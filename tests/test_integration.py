@@ -1,0 +1,104 @@
+"""Exercise TrackAtlas through Home Assistant's HTTP and WebSocket APIs."""
+
+import pytest
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.helpers.translation import async_get_translations
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+pytestmark = pytest.mark.usefixtures("enable_custom_integrations")
+
+
+DOMAIN = "trackatlas"
+FLOW_URL = "/api/config/config_entries/flow"
+STATUS_COMMAND = "trackatlas/foundation_status"
+MODULE_URL = "/trackatlas-assets/panel.js"
+
+
+@pytest.mark.parametrize(
+    ("language", "title"),
+    [("en", "Set up TrackAtlas"), ("fi", "Ota TrackAtlas käyttöön")],
+)
+async def test_translations_are_loaded_by_home_assistant(hass, language, title):
+    translations = await async_get_translations(hass, language, "config", [DOMAIN])
+    assert translations["component.trackatlas.config.step.user.title"] == title
+
+
+async def test_first_ui_setup_and_lifecycle(
+    hass, hass_client, hass_ws_client, hass_read_only_access_token
+):
+    """First install, unload, load and remove without restarting the HTTP server."""
+    assert await async_setup_component(hass, "frontend", {})
+    client = await hass_client()
+    readonly = await hass_client(hass_read_only_access_token)
+    denied = await readonly.post(FLOW_URL, json={"handler": DOMAIN})
+    assert denied.status == 401
+
+    form = await client.post(FLOW_URL, json={"handler": DOMAIN})
+    assert form.status == 200
+    flow = await form.json()
+    assert flow["type"] == "form"
+    assert flow["step_id"] == "user"
+
+    submitted = await client.post(f"{FLOW_URL}/{flow['flow_id']}", json={})
+    assert submitted.status == 200
+    assert (await submitted.json())["type"] == "create_entry"
+    (entry,) = hass.config_entries.async_entries(DOMAIN)
+    assert entry.state is ConfigEntryState.LOADED
+    assert not entry.data and not entry.options
+
+    duplicate = await client.post(FLOW_URL, json={"handler": DOMAIN})
+    assert (await duplicate.json())["reason"] == "single_instance_allowed"
+    assert len(hass.config_entries.async_entries(DOMAIN)) == 1
+
+    websocket = await hass_ws_client()
+    await websocket.send_json_auto_id({"type": "get_panels"})
+    panels = (await websocket.receive_json())["result"]
+    module = panels[DOMAIN]["config"]["_panel_custom"]["module_url"]
+    assert module == MODULE_URL
+    asset = await client.get(module)
+    assert asset.status == 200
+    assert "javascript" in asset.content_type
+    assert 'customElements.define("trackatlas-panel"' in await asset.text()
+
+    await websocket.send_json_auto_id({"type": STATUS_COMMAND})
+    assert (await websocket.receive_json())["success"]
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await websocket.send_json_auto_id({"type": "get_panels"})
+    assert DOMAIN not in (await websocket.receive_json())["result"]
+    await websocket.send_json_auto_id({"type": STATUS_COMMAND})
+    assert (await websocket.receive_json())["error"]["code"] == "not_loaded"
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await websocket.send_json_auto_id({"type": STATUS_COMMAND})
+    assert (await websocket.receive_json())["success"]
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await websocket.send_json_auto_id({"type": "get_panels"})
+    assert DOMAIN not in (await websocket.receive_json())["result"]
+    await websocket.send_json_auto_id({"type": STATUS_COMMAND})
+    assert (await websocket.receive_json())["error"]["code"] == "not_loaded"
+
+
+async def test_sidebar_metadata_and_status_require_admin(
+    hass, hass_ws_client, hass_client_no_auth, hass_read_only_access_token
+):
+    """Verify permission checks at the transport, independently of panel visibility."""
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    websocket = await hass_ws_client(access_token=hass_read_only_access_token)
+    await websocket.send_json_auto_id({"type": "get_panels"})
+    assert DOMAIN not in (await websocket.receive_json())["result"]
+    await websocket.send_json_auto_id({"type": STATUS_COMMAND})
+    denied = await websocket.receive_json()
+    assert denied["error"]["code"] == "unauthorized"
+
+    client = await hass_client_no_auth()
+    async with client.ws_connect("/api/websocket") as anonymous:
+        assert (await anonymous.receive_json())["type"] == "auth_required"
+        await anonymous.send_json({"type": STATUS_COMMAND, "id": 1})
+        assert (await anonymous.receive_json())["type"] == "auth_invalid"

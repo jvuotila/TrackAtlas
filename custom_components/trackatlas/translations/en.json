@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up TrackAtlas",
+        "description": "Add the TrackAtlas preview to the sidebar. Activity import and storage are unavailable in this preview."
+      }
+    }
+  }
+}

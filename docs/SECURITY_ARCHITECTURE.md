@@ -70,3 +70,22 @@ Before real private data is used, demonstrate real encrypted persistence, owner 
 Record commands, versions, architecture, expected/actual results and remaining gaps. No release with failing security requirements, known critical/high security flaws or unapproved security deviations. Maintainer review is required; automated tests and AI review are not an independent security audit. If a platform or dependency cannot satisfy these requirements, stop, record the blocker and propose alternatives; do not relax security.
 
 See [TESTING.md](TESTING.md) and [ACCEPTANCE.md](ACCEPTANCE.md) for evidence gates and [SECURITY.md](../SECURITY.md) for private vulnerability reporting.
+
+## 8. M01 feasibility evidence
+
+M01 installs an empty config entry and serves a local, non-sensitive sidebar
+shell. HA authenticates the status command and the backend requires an
+administrator and a loaded entry. No owner or vault exists in M01. The
+process-wide static asset and command cannot read, accept, or persist activity
+data. M02 must enforce the explicit active-owner and lock requirements before
+any private operation is added.
+
+The [SQLCipher probe](../experiments/sqlcipher_probe.py) used synthetic data on
+macOS ARM64 with Python 3.14.2, `sqlcipher3` 0.6.5 and SQLCipher 4.20.0.
+It checked wrong-passphrase and ordinary SQLite rejection, read/reopen,
+rollback, integrity, and marker absence in observed DB, WAL, SHM and
+rollback-journal files. It checked the configured memory temp policy but
+did not verify all temp paths. HA OS installation, storage configuration,
+encrypted recovery, owner checks and key lifecycle remain unverified. These
+results do not satisfy the private-data gate. See ADR-012 in
+[DECISIONS.md](DECISIONS.md).

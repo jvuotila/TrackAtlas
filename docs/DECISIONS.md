@@ -51,3 +51,81 @@ Add entries when decisions are made; avoid duplicating routine implementation no
 - Maintainer approval (where required):
 
 Never include real activity data, credentials or sensitive diagnostics in this log.
+
+### ADR-011 — Foundation panel and config entry
+
+- Status: Accepted for M01 (2026-12-16).
+- Home Assistant owns the single-entry constraint and setup permissions through
+  `single_config_entry` and the admin config flow endpoint. The entry is empty.
+  Owner selection, vault setup, credentials and private operations are outside M01.
+- The panel uses Home Assistant's custom panel API, local module registration,
+  and a WebSocket command protected by HA authentication and its admin
+  decorator. The command returns an empty success only while a config entry is
+  loaded. The admin sidebar flag controls navigation visibility. The static JS
+  file is public and contains only UI assets and strings. The command and
+  static route are registered once per Core process. Unload removes the panel
+  and disables status access; reload does not add another route.
+- The no-bundle Web Component keeps the panel small and uses HA theme variables
+  and the HA menu button. The alternative of adding Lit and a bundler would add
+  dependencies before the panel has enough state to justify them. Backend and
+  frontend need no TrackAtlas runtime packages beyond HA itself.
+- Evidence: [Core 2026.4.0 panel API](https://github.com/home-assistant/core/blob/2026.4.0/homeassistant/components/panel_custom/__init__.py),
+  [Core config entry API](https://github.com/home-assistant/core/blob/2026.4.0/homeassistant/config_entries.py),
+  [frontend menu source](https://github.com/home-assistant/frontend/blob/20260325.5/src/components/ha-menu-button.ts),
+  and the real Core HTTP/WebSocket tests in tests/test_integration.py.
+  Browser checks used the actual asset with a controlled host. Full HA browser
+  navigation and Companion App behavior remain to be verified.
+
+### ADR-012 — SQLCipher is a storage candidate
+
+- Status: Candidate pending M02 verification (2026-12-16).
+- Evaluated `sqlcipher3==0.6.5` (zlib binding license; bundled SQLCipher
+  Community uses BSD-3-Clause) against Python 3.14.2 alongside the locked
+  Core 2026.4.0 test dependencies. On macOS ARM64, the wheel reported SQLCipher
+  4.20.0 community and passed encrypted write/reopen, wrong-passphrase and
+  ordinary SQLite rejection, rollback, and the cipher integrity check. The
+  scan covered a live rollback journal and a separate WAL run including SHM.
+  The probe set and read back `temp_store=MEMORY`; this did not prove the
+  absence of every possible plaintext temporary artifact. See the probe and
+  [SQLCipher design](https://www.zetetic.net/sqlcipher/design/).
+- Candidate wheel listing includes CPython 3.14 wheels for both x86-64 and
+  aarch64 on musllinux 1.2 and manylinux 2.28. This is packaging evidence.
+  It does not show that the HA requirements installer selects or loads them
+  inside HA OS. The optional group is for experiments, outside the HA manifest.
+  Review the final native dependency, bundled cryptography and notices before
+  adopting a wheel for distribution.
+- Ordinary SQLite is ruled out for private persistence. A separately managed
+  encrypted storage service would add deployment and trust boundaries. Keep
+  the in-process candidate open pending real HA OS tests, encrypted backup
+  restore, temp spill verification, key lifecycle, and security review.
+
+### ADR-013 — MapLibre feasibility and no default basemap
+
+- Status: Candidate pending map milestone (2026-12-16).
+- `maplibre-gl@5.24.0` (BSD-3-Clause) rendered a local route and heatmap over a
+  neutral background in the Codex in-app browser, using a handwritten in-memory
+  style and synthetic GeoJSON. No tile, glyph, sprite, or style requests were
+  needed. The experiment rejects map resource requests. The local distribution
+  files measured 1,056,837 bytes of JS and 70,024 bytes of CSS before compression.
+- HA's published custom-panel interface provides a dedicated host. No supported
+  route/heatmap extension for HA's native map was established. MapLibre offers
+  explicit [line and heatmap layers](https://maplibre.org/maplibre-style-spec/layers/)
+  and separate control of map sources. Defer selecting or bundling a map library
+  until real touch, WebGL availability, performance, CSP and distribution notices
+  can be checked. M01 ships no map components, map data, or network integration.
+
+### ADR-014 — Development baseline and validation
+
+- Status: Accepted as a test baseline only (2026-12-16).
+- Pin Python 3.14.2, Core 2026.4.0 through
+  `pytest-homeassistant-custom-component==0.13.321`, and the corresponding
+  HA frontend 20260325.5. Home Assistant's [tagged package metadata](https://github.com/home-assistant/core/blob/2026.4.0/pyproject.toml)
+  specifies Python 3.14.2 as the minimum. The helper is MIT with bundled
+  Apache-2.0 HA test code; Core and HA frontend are Apache-2.0.
+- Ruff and mypy (MIT) check Python. TypeScript (Apache-2.0) type-checks the
+  no-bundle JS. Playwright (Apache-2.0) runs the browser tests in CI. The
+  package checks use Pillow (MIT-CMU) from the pinned test dependencies to
+  verify the preserved PNGs. None of these tools ship with TrackAtlas.
+- HACS layout and the custom-integration manifest are checked independently
+  of marketplace listing and release metadata. The baseline pins and CI
+  workflow do not imply a supported HA OS architecture matrix.

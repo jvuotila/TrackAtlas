@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TrackAtlas synthetic map feasibility</title>
+  <link rel="stylesheet" href="./maplibre-gl.css">
+  <style>
+    body { margin: 0; font: 1rem system-ui; }
+    #map { width: 100%; height: 75dvh; }
+    #result { margin-inline: 1rem; }
+  </style>
+  <div id="map" aria-label="Synthetic route and density map"></div>
+  <p id="result" role="status">Loading synthetic map…</p>
+  <script src="./maplibre-gl.js"></script>
+  <script type="module">
+    const result = document.getElementById("result");
+    const route = [[0, 0], [0.01, 0.02], [0.02, 0.015]];
+    const feature = (type, coordinates) => ({
+      type: "Feature", geometry: { type, coordinates }, properties: {},
+    });
+    try {
+      const map = new maplibregl.Map({
+        container: "map",
+        center: [0.01, 0.01],
+        zoom: 12,
+        style: {
+          version: 8,
+          sources: {
+            route: { type: "geojson", data: feature("LineString", route) },
+            points: { type: "geojson", data: { type: "FeatureCollection",
+              features: route.map((point) => feature("Point", point)) } },
+          },
+          layers: [
+            { id: "background", type: "background", paint: { "background-color": "#edf0f3" } },
+            { id: "density", type: "heatmap", source: "points" },
+            { id: "route", type: "line", source: "route", paint: {
+              "line-color": "#125baa", "line-width": 3,
+            } },
+          ],
+        },
+        transformRequest(url) {
+          const message = "Unexpected map resource request: " + url;
+          result.textContent = message;
+          throw new Error(message);
+        },
+      });
+      map.addControl(new maplibregl.NavigationControl());
+      map.on("error", ({ error }) => { result.textContent = String(error); });
+      map.once("idle", () => {
+        const routeVisible = map.queryRenderedFeatures({ layers: ["route"] }).length > 0;
+        if (result.textContent !== "Loading synthetic map…") return;
+        result.textContent = routeVisible && map.getLayer("density")
+          ? "Synthetic route and heatmap rendered. No map resources requested."
+          : "Expected both a route and a heatmap.";
+      });
+    } catch (error) {
+      result.textContent = String(error);
+    }
+  </script>
+</html>
