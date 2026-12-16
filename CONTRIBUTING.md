@@ -69,7 +69,7 @@ The lockfiles pin development and test dependencies. On Linux, Chromium may
 need system packages installed with `uv run --locked playwright install --with-deps chromium`.
 
 ```sh
-uv sync --locked
+uv sync --locked --group spike
 npm ci
 uv run --locked playwright install chromium
 uv run --locked ruff check .
@@ -77,13 +77,16 @@ uv run --locked ruff format --check .
 uv run --locked mypy
 npm run check
 npm run build
-uv run --locked pytest --cov=custom_components.trackatlas --cov-branch --cov-report=term-missing
+uv run --locked --group spike pytest --cov=custom_components.trackatlas --cov-branch --cov-report=term-missing
 ```
 
 The packaged panel is the JavaScript source itself. The build check checks
 that file's syntax and TypeScript checks it without generating a bundle. The
 browser tests load the packaged file with a controlled HA host. The Python
-integration tests use the locked real Core and frontend packages.
+integration tests use the locked real Core and frontend packages. The
+`spike` group supplies the real SQLCipher wheel for vault tests. The
+[clean install check](experiments/haos/README.md#automatic-installation-through-trackatlas)
+runs separately in a fresh environment without that group.
 
 The feasibility probes are separate from Home Assistant's installation.
 Run the SQLCipher probe with `uv run --locked --group spike python experiments/sqlcipher_probe.py`.

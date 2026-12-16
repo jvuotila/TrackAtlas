@@ -1,26 +1,76 @@
-/** @typedef {{language: string, callWS(message: {type: string}): Promise<unknown>}} HomeAssistant */
-/** @typedef {"ready" | "loading" | "unavailable"} Status */
-
+/** @typedef {{language: string, fetchWithAuth(path: string, options?: RequestInit): Promise<Response>}} HomeAssistant */
+/** @typedef {"loading" | "uninitialized" | "locked" | "unlocked" | "unavailable"} State */
 const messages = {
   en: {
     loading: "Connecting to TrackAtlas…",
-    ready: "The TrackAtlas preview is ready. Activity import and storage are unavailable.",
-    unavailable: "TrackAtlas is unavailable. Check your access and reopen the panel.",
+    uninitialized: "Create an encrypted vault for synthetic testing. Activity import is unavailable.",
+    locked: "The TrackAtlas vault is locked.",
+    unlocked: "The TrackAtlas vault is unlocked. Activity import is unavailable.",
+    unavailable: "TrackAtlas is unavailable. Reopen the panel to try again.",
+    forbidden: "Only the configured TrackAtlas vault owner can access it.",
+    vault_unavailable: "The vault could not be opened safely.",
+    unlock_failed: "Could not unlock the vault. Check the passphrase and try again.",
+    try_later: "Wait a few seconds before trying again.",
+    vault_locked: "The vault is locked. Unlock it to change the idle policy.",
+    secure_transport: "Open Home Assistant over HTTPS to enter a vault passphrase.",
+    invalid_passphrase: "Use a strong passphrase of at least 16 characters, up to 256 UTF-8 bytes.",
+    invalid_request: "Check the passphrase confirmation and confirm ownership.",
+    passphrase: "Vault passphrase",
+    confirmation: "Confirm passphrase",
+    ownership: "Make my Home Assistant account the vault owner",
+    create: "Create encrypted vault",
+    unlock: "Unlock vault",
+    lock: "Lock vault",
+    idle: "Lock after inactivity",
+    never: "Manual lock only",
+    five: "5 minutes",
+    fifteen: "15 minutes",
+    thirty: "30 minutes",
+    save: "Save idle policy",
   },
   fi: {
     loading: "Yhdistetään TrackAtlasiin…",
-    ready: "TrackAtlasin esikatselu on valmis. Aktiviteettien tuonti ja tallennus eivät ole käytettävissä.",
-    unavailable: "TrackAtlas ei ole käytettävissä. Tarkista käyttöoikeutesi ja avaa paneeli uudelleen.",
+    uninitialized: "Luo salattu holvi synteettistä testausta varten. Aktiviteettien tuonti ei ole käytettävissä.",
+    locked: "TrackAtlasin holvi on lukittu.",
+    unlocked: "TrackAtlasin holvi on avattu. Aktiviteettien tuonti ei ole käytettävissä.",
+    unavailable: "TrackAtlas ei ole käytettävissä. Yritä uudelleen avaamalla paneeli.",
+    forbidden: "Vain TrackAtlasin holvin omistaja voi käyttää sitä.",
+    vault_unavailable: "Holvia ei voitu avata turvallisesti.",
+    unlock_failed: "Holvin lukitusta ei voitu avata. Tarkista tunnuslause ja yritä uudelleen.",
+    try_later: "Odota muutama sekunti ennen uutta yritystä.",
+    vault_locked: "Holvi on lukittu. Avaa lukitus muuttaaksesi automaattista lukitusta.",
+    secure_transport: "Avaa Home Assistant HTTPS-yhteydellä, jotta voit syöttää tunnuslauseen.",
+    invalid_passphrase: "Käytä vahvaa tunnuslausetta, jossa on vähintään 16 merkkiä ja enintään 256 UTF-8-tavua.",
+    invalid_request: "Tarkista tunnuslauseen vahvistus ja vahvista omistajuus.",
+    passphrase: "Holvin tunnuslause",
+    confirmation: "Vahvista tunnuslause",
+    ownership: "Määritä Home Assistant -tilini holvin omistajaksi",
+    create: "Luo salattu holvi",
+    unlock: "Avaa holvin lukitus",
+    lock: "Lukitse holvi",
+    idle: "Lukitse käyttämättömänä",
+    never: "Vain manuaalinen lukitus",
+    five: "5 minuuttia",
+    fifteen: "15 minuuttia",
+    thirty: "30 minuuttia",
+    save: "Tallenna lukitusasetus",
   },
 };
 
 class TrackAtlasPanel extends HTMLElement {
   /** @type {HomeAssistant | undefined} */
   #hass;
-  /** @type {Status} */
-  #status = "loading";
+  /** @type {State} */
+  #state = "loading";
+  #error = "";
+  #idleMinutes = 15;
   #request = 0;
+  #pending = false;
+  #timer = 0;
   #message;
+  #controls;
+  #errorMessage;
+  #form;
 
   constructor() {
     super();
@@ -43,7 +93,19 @@ class TrackAtlasPanel extends HTMLElement {
         }
         h1 { font-size: 1.25rem; margin: 0; }
         main { padding: clamp(16px, 4vw, 48px); }
-        p { line-height: 1.5; max-inline-size: 60ch; overflow-wrap: anywhere; }
+        main > * { max-inline-size: 52ch; overflow-wrap: anywhere; }
+        p { line-height: 1.5; }
+        fieldset { display: grid; gap: 12px; min-inline-size: 0; border: 0; padding: 0; }
+        label { display: grid; gap: 4px; }
+        label.consent { display: flex; align-items: center; min-height: 44px; }
+        input:not([type=checkbox]), select, button {
+          font: inherit; color: inherit; background: var(--card-background-color, Canvas);
+          border: 1px solid var(--divider-color, ButtonBorder);
+          border-radius: 6px; min-height: 44px; padding: 6px 12px;
+          box-sizing: border-box; max-inline-size: 100%; min-inline-size: 0;
+        }
+        :focus-visible { outline: 2px solid var(--primary-color, Highlight); }
+        [hidden] { display: none; }
       </style>
       <header>
         <ha-menu-button></ha-menu-button>
@@ -51,8 +113,19 @@ class TrackAtlasPanel extends HTMLElement {
       </header>
       <main>
         <p role="status"></p>
+        <p role="alert" hidden></p>
+        <form hidden><fieldset></fieldset></form>
       </main>`;
-    this.#message = /** @type {HTMLParagraphElement} */ (root.querySelector("p"));
+    this.#message = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="status"]'));
+    this.#errorMessage = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="alert"]'));
+    this.#form = /** @type {HTMLFormElement} */ (root.querySelector("form"));
+    this.#controls = /** @type {HTMLFieldSetElement} */ (root.querySelector("fieldset"));
+    this.#form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (event.submitter instanceof HTMLButtonElement) {
+        this.#submit(event.submitter.value);
+      }
+    });
     this.#render();
   }
 
@@ -63,49 +136,168 @@ class TrackAtlasPanel extends HTMLElement {
 
   /** @param {HomeAssistant} value */
   set hass(value) {
-    const firstAssignment = this.#hass === undefined;
+    const first = !this.#hass;
+    const languageChanged = value.language !== this.#hass?.language;
     this.#hass = value;
     const menuButton = this.shadowRoot?.querySelector("ha-menu-button");
-    if (menuButton) {
-      Object.assign(menuButton, { hass: value });
-    }
-    this.#render();
-    if (firstAssignment && this.isConnected) {
-      void this.#checkStatus();
-    }
+    if (menuButton) Object.assign(menuButton, { hass: value });
+    if (languageChanged) this.#render();
+    if (first && this.isConnected) void this.#load();
   }
 
   connectedCallback() {
-    if (this.#hass) {
-      void this.#checkStatus();
-    }
+    if (this.#hass) void this.#load();
   }
 
   disconnectedCallback() {
     this.#request++;
+    clearTimeout(this.#timer);
+    this.#state = "loading";
+    this.#pending = false;
+    this.#error = "";
+    this.#render();
   }
 
-  async #checkStatus() {
+  /** @param {Record<string, string | boolean | number>} [body] */
+  async #load(body) {
+    const hass = this.#hass;
+    if (!hass || !this.isConnected || this.#pending) return;
     const request = ++this.#request;
-    this.#status = "loading";
-    this.#render();
+    clearTimeout(this.#timer);
+    const previousState = this.#state;
+    const previousIdle = this.#idleMinutes;
+    this.#pending = true;
+    if (body) this.#controls.disabled = true;
+    this.#error = "";
+    this.#errorMessage.hidden = true;
     try {
-      await this.#hass?.callWS({ type: "trackatlas/foundation_status" });
-      if (request === this.#request) {
-        this.#status = "ready";
+      const response = await hass.fetchWithAuth("/api/trackatlas/vault", {
+        cache: "no-store",
+        ...(body && {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      });
+      const result = await response.json();
+      if (request !== this.#request) return;
+      if (response.ok && ["uninitialized", "locked", "unlocked"].includes(result.state)) {
+        this.#state = result.state;
+        this.#idleMinutes = result.idle_minutes;
+      } else {
+        this.#error = result.error || "unavailable";
+        if (!body || ["vault_locked", "not_loaded", "forbidden", "vault_unavailable"].includes(this.#error)) {
+          this.#state = this.#error === "vault_locked" ? "locked" : "unavailable";
+        }
       }
     } catch {
+      if (request !== this.#request) return;
+      this.#state = "unavailable";
+    } finally {
       if (request === this.#request) {
-        this.#status = "unavailable";
+        this.#pending = false;
+        this.#render(Boolean(body) || this.#state !== previousState || this.#idleMinutes !== previousIdle);
+        if (this.#state === "unlocked") {
+          this.#timer = window.setTimeout(() => void this.#load(), 30000);
+        }
       }
     }
-    this.#render();
   }
 
-  #render() {
+  /** @param {string} action */
+  #submit(action) {
+    if (this.#pending) return;
+    const form = new FormData(this.#form);
+    if (action === "initialize" || action === "unlock") {
+      this.#form.reset();
+      const passphrase = String(form.get("passphrase") ?? "");
+      /** @type {Record<string, string | boolean | number>} */
+      const data = action === "initialize"
+        ? { action, passphrase, confirm: String(form.get("confirmation") ?? ""),
+            own_vault: form.has("ownership") }
+        : { action, passphrase };
+      void this.#load(data);
+    } else if (action === "set_idle") {
+      void this.#load({ action, minutes: Number(form.get("idle")) });
+    } else if (action === "lock") {
+      void this.#load({ action });
+    }
+  }
+
+  #render(rebuild = true) {
     const language = this.#hass?.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en";
+    const text = messages[language];
     this.#message.lang = language;
-    this.#message.textContent = messages[language][this.#status];
+    this.#message.textContent = text[this.#state];
+    const error = this.#error;
+    this.#errorMessage.lang = language;
+    this.#errorMessage.hidden = !error;
+    this.#errorMessage.textContent = Object.hasOwn(text, error)
+      ? text[/** @type {keyof typeof text} */ (error)]
+      : text.unavailable;
+    this.#form.lang = language;
+    this.#controls.disabled = this.#pending;
+    if (!rebuild) return;
+    this.#controls.replaceChildren();
+    this.#form.hidden = this.#state === "loading" || this.#state === "unavailable";
+    if (this.#form.hidden) return;
+    if (this.#state === "unlocked") {
+      const label = document.createElement("label");
+      label.textContent = text.idle;
+      const select = document.createElement("select");
+      select.name = "idle";
+      for (const [minutes, name] of [[0, text.never], [5, text.five], [15, text.fifteen], [30, text.thirty]]) {
+        const selected = minutes === this.#idleMinutes;
+        select.add(new Option(String(name), String(minutes), selected, selected));
+      }
+      label.append(select);
+      // The lock button comes first and remains available while editing idle policy.
+      this.#controls.append(this.#button("lock", text.lock), label, this.#button("set_idle", text.save));
+      return;
+    }
+    if (!window.isSecureContext) {
+      this.#errorMessage.hidden = false;
+      this.#errorMessage.textContent = text.secure_transport;
+      this.#form.hidden = true;
+      return;
+    }
+    const setup = this.#state === "uninitialized";
+    this.#controls.append(this.#passphrase("passphrase", text.passphrase, setup));
+    if (setup) {
+      const consent = document.createElement("label");
+      consent.className = "consent";
+      const ownership = document.createElement("input");
+      ownership.type = "checkbox";
+      ownership.name = "ownership";
+      ownership.required = true;
+      consent.append(ownership, text.ownership);
+      this.#controls.append(this.#passphrase("confirmation", text.confirmation, true), consent);
+    }
+    this.#controls.append(setup ? this.#button("initialize", text.create) : this.#button("unlock", text.unlock));
+  }
+
+  /** @param {string} name @param {string} text @param {boolean} setup */
+  #passphrase(name, text, setup) {
+    const label = document.createElement("label");
+    label.textContent = text;
+    const input = document.createElement("input");
+    input.type = "password";
+    input.name = name;
+    input.autocomplete = setup ? "new-password" : "current-password";
+    input.required = true;
+    input.minLength = 16;
+    input.maxLength = 256;
+    label.append(input);
+    return label;
+  }
+
+  /** @param {string} action @param {string} text */
+  #button(action, text) {
+    const button = document.createElement("button");
+    button.type = "submit";
+    button.value = action;
+    button.textContent = text;
+    return button;
   }
 }
 

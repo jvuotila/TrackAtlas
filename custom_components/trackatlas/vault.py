@@ -1,0 +1,206 @@
+"""Owner authorization and the in-memory vault lifecycle."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from pathlib import Path
+from sqlite3 import Connection
+from typing import TypedDict
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import Event, HomeAssistant
+from homeassistant.helpers.event import async_call_later
+
+from .storage import STORAGE_ERRORS, create_vault, open_vault, read_owner
+
+IDLE_MINUTES = (0, 5, 15, 30)
+RETRY_SECONDS = 5
+
+
+class VaultError(Exception):
+    """Safe error for an authenticated request."""
+
+    def __init__(self, code: str, status: int) -> None:
+        super().__init__(code)
+        self.code = code
+        self.status = status
+
+
+class VaultStatus(TypedDict):
+    """Non-sensitive lifecycle state shown to the authorized caller."""
+
+    state: str
+    idle_minutes: int
+
+
+class Vault:
+    """Serialize access to one vault and keep unlocking material in SQLCipher."""
+
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry[Vault], directory: Path
+    ) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.directory = directory
+        self.owner: str | None = None
+        self.available = True
+        self._active = True
+        self._database: Connection | None = None
+        self._mutex = asyncio.Lock()
+        self._cancel_idle: Callable[[], None] | None = None
+        self._generation = 0
+        self._retry_after = 0.0
+
+    async def async_load(self) -> None:
+        """Load the public owner binding. A damaged vault remains unavailable."""
+        try:
+            self.owner = await self.hass.async_add_executor_job(
+                read_owner, self.directory
+            )
+        except STORAGE_ERRORS:
+            self.available = False
+
+    async def _is_admin(self, user_id: str) -> bool:
+        user = await self.hass.auth.async_get_user(user_id)
+        return bool(
+            user and user.is_active and user.is_admin and not user.system_generated
+        )
+
+    async def _authorize(self, user_id: str) -> None:
+        if not self._active:
+            raise VaultError("not_loaded", 503)
+        if self.owner is not None and self.owner != user_id:
+            raise VaultError("forbidden", 403)
+        if not await self._is_admin(user_id):
+            if self.owner == user_id:
+                await self._close()
+            raise VaultError("forbidden", 403)
+        if not self._active:
+            raise VaultError("not_loaded", 503)
+        if not self.available:
+            raise VaultError("vault_unavailable", 503)
+
+    def _idle_minutes(self) -> int:
+        value = self.entry.options.get("idle_minutes")
+        return value if type(value) is int and value in IDLE_MINUTES else 15
+
+    def _status(self) -> VaultStatus:
+        if self.owner is None:
+            state = "uninitialized"
+        elif self._database is None:
+            state = "locked"
+        else:
+            state = "unlocked"
+        return {"state": state, "idle_minutes": self._idle_minutes()}
+
+    async def async_status(self, user_id: str) -> VaultStatus:
+        """Read status without extending the idle deadline."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            return self._status()
+
+    async def async_initialize(self, user_id: str, passphrase: str) -> VaultStatus:
+        """Bind a new vault to the explicitly consenting administrator."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            if self.owner is not None:
+                raise VaultError("already_initialized", 409)
+            try:
+                await self.hass.async_add_executor_job(
+                    create_vault, self.directory, user_id, passphrase
+                )
+            except STORAGE_ERRORS:
+                # Publishing may have succeeded before an I/O failure. Re-read
+                # on reload and never retry creation automatically in this run.
+                self.available = False
+                raise VaultError("vault_unavailable", 503) from None
+            self.owner = user_id
+            await self._authorize(user_id)
+            return self._status()
+
+    async def async_unlock(self, user_id: str, passphrase: str) -> VaultStatus:
+        """Open an existing vault after authenticating its stored owner."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            if self.owner is None:
+                raise VaultError("not_initialized", 409)
+            if self._database is not None:
+                return self._status()
+            clock = asyncio.get_running_loop()
+            if clock.time() < self._retry_after:
+                raise VaultError("try_later", 429)
+            try:
+                self._database = await self.hass.async_add_executor_job(
+                    open_vault, self.directory, self.owner, passphrase
+                )
+            except STORAGE_ERRORS:
+                self._retry_after = clock.time() + RETRY_SECONDS
+                raise VaultError("unlock_failed", 403) from None
+            try:
+                await self._authorize(user_id)
+            except VaultError:
+                await self._close()
+                raise
+            self._retry_after = 0
+            self._schedule_idle()
+            return self._status()
+
+    async def async_lock(self, user_id: str) -> VaultStatus:
+        """Lock this vault for all sessions."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            await self._close()
+            return self._status()
+
+    async def async_set_idle(self, user_id: str, minutes: int) -> VaultStatus:
+        """Change the idle policy through the owner UI."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            self.hass.config_entries.async_update_entry(
+                self.entry, options={**self.entry.options, "idle_minutes": minutes}
+            )
+            self._schedule_idle()
+            return self._status()
+
+    def _schedule_idle(self) -> None:
+        if self._cancel_idle:
+            self._cancel_idle()
+            self._cancel_idle = None
+        self._generation += 1
+        generation = self._generation
+
+        async def expire(_: object) -> None:
+            async with self._mutex:
+                if generation == self._generation:
+                    await self._close()
+
+        if minutes := self._idle_minutes():
+            self._cancel_idle = async_call_later(self.hass, minutes * 60, expire)
+
+    async def _close(self) -> None:
+        self._generation += 1
+        if self._cancel_idle:
+            self._cancel_idle()
+            self._cancel_idle = None
+        if self._database is not None:
+            database, self._database = self._database, None
+            await self.hass.async_add_executor_job(database.close)
+
+    async def async_owner_changed(self, event: Event[dict[str, str]]) -> None:
+        """Lock when Home Assistant removes or revokes the active owner."""
+        async with self._mutex:
+            if (
+                self.owner is not None
+                and self.owner == event.data.get("user_id")
+                and not await self._is_admin(self.owner)
+            ):
+                await self._close()
+
+    async def async_shutdown(self) -> None:
+        """Reject new requests and close any open connection on unload or stop."""
+        self._active = False
+        async with self._mutex:
+            await self._close()

@@ -1,0 +1,125 @@
+"""SQLCipher vault bootstrap and on-disk owner binding."""
+
+import os
+from contextlib import closing
+from pathlib import Path
+from sqlite3 import Connection
+from tempfile import TemporaryDirectory
+from typing import cast
+
+from sqlcipher3 import dbapi2 as sqlcipher
+
+DATABASE = "vault.db"
+OWNER = "owner"
+
+
+class VaultFormatError(ValueError):
+    """The existing vault cannot be safely used."""
+
+
+def read_owner(directory: Path) -> str | None:
+    """Read the public owner binding, distinguishing missing from damaged."""
+    if not os.path.lexists(directory):
+        return None
+    if directory.is_symlink() or not directory.is_dir():
+        raise VaultFormatError
+
+    owner_path = directory / OWNER
+    database = directory / DATABASE
+    if (
+        owner_path.is_symlink()
+        or not owner_path.is_file()
+        or database.is_symlink()
+        or not database.is_file()
+    ):
+        raise VaultFormatError
+    with owner_path.open(encoding="ascii") as owner_file:
+        owner = owner_file.read(129)
+    if not owner or len(owner) > 128 or not owner.isalnum():
+        raise VaultFormatError
+    return owner
+
+
+def _connect(path: Path, passphrase: str, mode: str) -> Connection:
+    # SQLCipher serializes through the vault runtime. Executor calls may use
+    # different threads, so the driver's thread-affinity check is disabled.
+    connection = sqlcipher.connect(
+        f"{path.as_uri()}?mode={mode}", uri=True, check_same_thread=False
+    )
+    try:
+        version = connection.execute("PRAGMA cipher_version").fetchone()
+        if not version or not version[0].startswith("4."):
+            raise VaultFormatError
+
+        # The binding calls sqlite3_key directly, so the secret is not SQL text.
+        connection.set_key(passphrase)
+        connection.execute("PRAGMA cipher_compatibility = 4")
+        if (
+            connection.execute("PRAGMA cipher_status").fetchone() != ("1",)
+            or connection.execute("PRAGMA cipher_use_hmac").fetchone() != ("1",)
+            or connection.execute("PRAGMA cipher_plaintext_header_size").fetchone()
+            != ("0",)
+        ):
+            raise VaultFormatError
+        connection.execute("PRAGMA temp_store = MEMORY")
+        if connection.execute("PRAGMA temp_store").fetchone() != (2,):
+            raise VaultFormatError
+        return cast(Connection, connection)
+    except BaseException:
+        connection.close()
+        raise
+
+
+def _sync_directory(path: Path) -> None:
+    """Make publication of directory entries durable on the config volume."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def create_vault(directory: Path, owner: str, passphrase: str) -> None:
+    """Publish the encrypted database and its owner binding together."""
+    if os.path.lexists(directory):
+        raise VaultFormatError
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".trackatlas-init-", dir=directory.parent) as temp:
+        candidate = Path(temp)
+        with closing(_connect(candidate / DATABASE, passphrase, "rwc")) as database:
+            database.execute("PRAGMA journal_mode = DELETE")
+            with database:
+                database.execute("CREATE TABLE vault (owner TEXT NOT NULL)")
+                database.execute("INSERT INTO vault VALUES (?)", (owner,))
+                database.execute("PRAGMA user_version = 1")
+        with (candidate / OWNER).open("x", encoding="ascii") as owner_file:
+            owner_file.write(owner)
+            owner_file.flush()
+            os.fsync(owner_file.fileno())
+        with closing(open_vault(candidate, owner, passphrase)):
+            pass
+        _sync_directory(candidate)
+        # One runtime serializes initialization; never replace an existing vault.
+        if os.path.lexists(directory):
+            raise VaultFormatError
+        candidate.rename(directory)
+        _sync_directory(directory.parent)
+
+
+def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
+    """Open only an existing vault and authenticate its encrypted binding."""
+    if read_owner(directory) != owner:
+        raise VaultFormatError
+    connection = _connect(directory / DATABASE, passphrase, "rw")
+    try:
+        if connection.execute("PRAGMA user_version").fetchone() != (
+            1,
+        ) or connection.execute("SELECT owner FROM vault").fetchmany(2) != [(owner,)]:
+            raise VaultFormatError
+        return connection
+    except BaseException:
+        connection.close()
+        raise
+
+
+STORAGE_ERRORS = (OSError, UnicodeError, sqlcipher.DatabaseError, VaultFormatError)
