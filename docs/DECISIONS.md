@@ -99,7 +99,7 @@ Never include real activity data, credentials or sensitive diagnostics in this l
   verified the x86-64 and ARM64 ELF headers, and passed the isolated probe
   on Core 2026.4.0/macOS with the already-installed wheel. The
   [HA OS startup probe](../experiments/haos/README.md) passed on the
-  maintainer's x86-64 instance (Core 2026.12.2, Python 3.14.10,
+  maintainer's Home Assistant OS 18.4 x86-64 instance (Core 2026.12.2, Python 3.14.10,
   `cp314-cp314-musllinux_1_2_x86_64`, SQLCipher 4.20.0 Community).
   Rollback journal and WAL cases both passed. The log confirms the native
   wheel ran in Core. A clean dependency install and ARM64 HA OS runtime
@@ -147,3 +147,35 @@ Never include real activity data, credentials or sensitive diagnostics in this l
 - HACS layout and the custom-integration manifest are checked independently
   of marketplace listing and release metadata. The baseline pins and CI
   workflow do not imply a supported HA OS architecture matrix.
+
+### ADR-015 — Bind the encrypted vault to the active HA administrator
+
+- Status: Implemented for synthetic M02 testing (2026-12-17); release
+  verification remains open.
+- The admin selecting **Create encrypted vault** explicitly opts into owning
+  the vault. Creating it in the authenticated sidebar keeps the passphrase
+  out of HA config flows, including on an existing M01 entry. Every
+  operation checks the actual authenticated account and its current status.
+  Being another administrator is insufficient. The generic M01 status
+  command still exposes only integration availability.
+- Secrets are accepted in bounded authenticated HTTPS request bodies, with
+  direct loopback allowed for local testing. Credentials are passed through
+  the binding's native key method so they are not interpolated into SQL
+  text. Raw-key syntax is rejected. The pinned SQLCipher backend uses
+  version 4 compatibility, page HMAC, zero plaintext header and memory
+  temporary storage. See the [SQLCipher API](https://www.zetetic.net/sqlcipher/sqlcipher-api/).
+- The public owner ID is stored beside the encrypted database and bound
+  again inside it. Publishing the directory only after a checked encrypted
+  write keeps owner identity and database together without a separate
+  update to the HA config entry. A missing or damaged part fails closed.
+  Reinstalling the integration does not reset ownership. No activity schema
+  is introduced.
+- HA executor calls handle filesystem and database work. The runtime
+  serializes calls before sharing a connection across executor threads.
+  The HTTP operation continues under HA ownership if a browser disconnects,
+  so unload can wait for it and close the connection. Unlock attempts are
+  spaced after failures. Status reads cannot extend the idle deadline.
+- Synthetic tests exercised wrong credentials, admin and non-owner denial,
+  revocation, lifecycle locks, incomplete vaults and restore of a closed
+  directory copy. HA-managed backup/restore, production-device verification,
+  and future private operations still require separate evidence.

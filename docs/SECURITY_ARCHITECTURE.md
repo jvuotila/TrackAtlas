@@ -89,3 +89,37 @@ did not verify all temp paths. HA OS installation, storage configuration,
 encrypted recovery, owner checks and key lifecycle remain unverified. These
 results do not satisfy the private-data gate. See ADR-012 in
 [DECISIONS.md](DECISIONS.md).
+
+## 9. M02 vault slice
+
+The TrackAtlas sidebar uses an authenticated Home Assistant HTTP endpoint for
+vault setup, status, lock and unlock. An active administrator explicitly
+claims ownership for their own HA user account and confirms a passphrase.
+The endpoint never accepts a caller-supplied owner ID. Later calls look up
+the live HA user and require the bound owner to remain an active
+administrator. HA user-removal and user-update events also trigger a lock
+when access is revoked. The original M01 config entry can remain in place.
+
+Passphrases travel only in a bounded JSON request body over HTTPS or direct
+loopback. They are excluded from HA config flow data, config entries, logs
+from TrackAtlas, query strings, and browser persistence. Use the existing
+secure HTTPS entry point for network access. The browser clears its
+password fields on submit. Runtime sessions close on explicit lock, idle
+lock, unload, shutdown or detected revocation. No Python or browser memory
+erasure is promised.
+
+SQLCipher is keyed through its native library API with the version 4
+compatibility settings, HMAC enabled and zero plaintext header. Temporary
+storage is set to memory and checked. The public owner binding and the
+encrypted vault are published together in an atomic directory rename.
+The authenticated database contains its own owner binding and schema
+version. Opening an existing vault must verify both; errors never create
+a replacement. Unload and removal leave the vault and owner binding intact.
+
+M02 currently supports a closed-vault test snapshot of the complete
+directory. The database, public binding and any other vault artifacts must
+stay together. This does not certify Home Assistant's backup pipeline or a
+live-storage backup procedure. No real activity data, GPX import, or owner
+transfer is supported. Loss of the passphrase has no recovery path in
+TrackAtlas. See [DECISIONS.md](DECISIONS.md) and [PROGRESS.md](PROGRESS.md)
+for the remaining gates.

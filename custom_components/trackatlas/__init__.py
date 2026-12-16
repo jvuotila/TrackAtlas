@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any
 
+from homeassistant.auth import EVENT_USER_REMOVED, EVENT_USER_UPDATED
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.websocket_api.connection import ActiveConnection
@@ -11,9 +12,13 @@ from homeassistant.components.websocket_api.decorators import (
     websocket_command,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
+
+from .vault import Vault
+from .vault_api import VaultView
 
 DOMAIN = "trackatlas"
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -31,12 +36,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             )
         ]
     )
+    hass.http.register_view(VaultView)
     websocket_api.async_register_command(hass, websocket_foundation_status)
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[Vault]) -> bool:
     """Add the panel while the single config entry is loaded."""
+    vault = Vault(hass, entry, Path(hass.config.path(".storage", "trackatlas_vault")))
+    await vault.async_load()
+    entry.runtime_data = vault
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=DOMAIN,
@@ -46,11 +55,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         module_url=PANEL_MODULE_URL,
         require_admin=True,
     )
+    for event_type in (EVENT_USER_UPDATED, EVENT_USER_REMOVED):
+        entry.async_on_unload(
+            hass.bus.async_listen(event_type, vault.async_owner_changed)
+        )
+
+    async def stop(_: Event) -> None:
+        await vault.async_shutdown()
+
+    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, stop))
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry[Vault]) -> bool:
     """Remove the sidebar panel on unload, reload, or removal."""
+    await entry.runtime_data.async_shutdown()
     frontend.async_remove_panel(hass, DOMAIN)
     return True
 

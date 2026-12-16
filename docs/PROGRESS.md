@@ -1,8 +1,8 @@
 # TrackAtlas — development progress
 
 **Target:** `v0.1.0-alpha.1`
-**Last updated:** 2026-12-16
-**Current milestone:** M01 merged and maintainer smoke-tested. M02 UI dependency install passed in clean Core on macOS; clean HA OS install remains open.
+**Last updated:** 2026-12-17
+**Current milestone:** M02 UI vault setup, SQLCipher storage, and owner-only access implemented for synthetic testing.
 
 This file is the handover between development sessions. Read the relevant
 requirements and decision records before starting work.
@@ -10,7 +10,7 @@ requirements and decision records before starting work.
 | ID | Scope | Status |
 | --- | --- | --- |
 | M01 | Project foundation, minimal HA integration/panel, CI and feasibility spikes | Merged ([PR #1](https://github.com/jvuotila/TrackAtlas/pull/1)); maintainer verified the sidebar |
-| M02 | Verified encrypted storage, key lifecycle and owner authorization | HA OS x86-64 synthetic runtime passed; automatic install passed in clean Core on macOS |
+| M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault slice implemented locally; synthetic checks and deployment evidence below |
 | M03 | Domain model, encrypted schema, transactions and migration | Not started |
 | M04 | GPX parsing/import, duplicates, metrics and original export | Not started |
 | M05 | Activity metadata and classifications, edit/delete, filters | Not started |
@@ -86,13 +86,15 @@ requirements and decision records before starting work.
   The startup check verified logging and removal of the temporary directory.
   This is packaging and harness evidence only.
 - **Maintainer HA OS result:** The one-shot synthetic probe reported PASS.
-  Core 2026.12.2, Python 3.14.10, x86-64, `sqlcipher3==0.6.5`,
+  Home Assistant OS 18.4, Core 2026.12.2, Python 3.14.10, x86-64,
+  `sqlcipher3==0.6.5`,
   `cp314-cp314-musllinux_1_2_x86_64`, SQLCipher 4.20.0 Community.
   Both rollback journal and WAL runs passed, including wrong-passphrase
   rejection, encrypted reopen, integrity checks and checks for the synthetic
   marker in the observed files. The log establishes runtime compatibility
-  on this instance. It did not capture HA OS or Supervisor versions or
-  whether the requirements installer fetched a fresh wheel.
+  on this instance. The Supervisor version and whether HA fetched a fresh
+  wheel remain unverified.
+
 ### Session — 2026-12-16 / M02 automatic dependency installation
 
 - **Implemented:** The local candidate pins `sqlcipher3==0.6.5` in TrackAtlas's
@@ -118,3 +120,34 @@ requirements and decision records before starting work.
   supported. Owner authorization, key lifecycle, lock behavior and
   encrypted recovery remain open. Use synthetic data until all gates in
   [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) are met.
+
+### Session — 2026-12-17 / M02 encrypted vault and owner access
+
+- **Implemented:** The TrackAtlas panel initializes a SQLCipher vault using
+  the authenticated administrator's explicit ownership confirmation. The
+  owner can unlock, lock and change the idle policy in the UI. Other users
+  cannot use the vault API. Existing M01 entries stay valid. The vault is
+  closed after setup, on reload or restart, and when owner access is revoked.
+  The passphrase is never put into HA configuration or a TrackAtlas file.
+- **Decisions:** See ADR-015 in [DECISIONS.md](DECISIONS.md). Scope is the vault
+  only; no import, activity storage or owner-transfer UI is present.
+- **Validation:** Core 2026.4.0, Python 3.14.2, macOS ARM64, SQLCipher 4.20.0.
+  `pytest tests/test_vault.py tests/test_integration.py tests/test_package.py`
+  passed 14 cases with synthetic data. Coverage included concurrent owner
+  claims, anonymous and non-owner denial, revoked owner locking, idle
+  expiry, reload and re-add, wrong passphrases and throttling, preserving a
+  damaged vault, and restoring an encrypted closed directory snapshot.
+  Ruff, mypy, TypeScript, JavaScript syntax and tagged Hassfest passed.
+  The app browser exercised create, unlock, idle settings and lock in the
+  controlled Finnish dark-mode UI, including 320 px and 1440 px layouts.
+  The automated local Playwright run was blocked by the Chromium launch
+  restriction before any browser assertion.
+- **Security and compatibility:** Passphrase entry requires HTTPS or direct
+  loopback. Native HA backup/restore and clean HA OS dependency installation
+  remain unverified. The HA OS 18.4 evidence above is for the synthetic
+  feasibility probe, separate from this vault implementation. No real
+  activity data should be used, and release gates remain open.
+- **Recommended next task:** Exercise the vault UI and encrypted HA backup
+  restore on disposable HA OS with synthetic data, including permission
+  changes and interrupted startup. Verify clean dependency installation
+  and run the automated browser suite before enabling any private data.

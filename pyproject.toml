@@ -34,3 +34,7 @@ relative_files = true
 
 [tool.coverage.paths]
 source = ["custom_components/trackatlas", "*/custom_components/trackatlas"]
+
+[[tool.mypy.overrides]]
+module = ["sqlcipher3", "sqlcipher3.*"]
+ignore_missing_imports = true

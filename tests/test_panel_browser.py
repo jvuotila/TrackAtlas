@@ -9,7 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 PANEL = ROOT / "custom_components" / "trackatlas" / "frontend" / "panel.js"
 HARNESS = Path(__file__).with_name("panel_harness.html")
-ORIGIN = "http://trackatlas.test"
+ORIGIN = "https://trackatlas.test"
 
 
 @pytest.fixture
@@ -40,8 +40,8 @@ def test_panel_fits_viewport_without_external_requests(chromium, width, height):
     page.goto(f"{ORIGIN}/?language=fi-FI&dark")
     status = page.get_by_role("status")
     expect(status).to_have_text(
-        "TrackAtlasin esikatselu on valmis. Aktiviteettien tuonti ja tallennus "
-        "eivät ole käytettävissä."
+        "Luo salattu holvi synteettistä testausta varten. "
+        "Aktiviteettien tuonti ei ole käytettävissä."
     )
     expect(status).to_have_css("color", "rgb(238, 238, 238)")
     page.add_style_tag(content="html { font-size: 200%; }")
@@ -52,7 +52,7 @@ def test_panel_fits_viewport_without_external_requests(chromium, width, height):
 @pytest.mark.parametrize(
     ("query", "message"),
     [
-        ("", "The TrackAtlas preview is ready."),
+        ("", "Create an encrypted vault for synthetic testing."),
         ("&deny", "TrackAtlas is unavailable."),
     ],
 )
@@ -82,3 +82,29 @@ def serve_panel(page):
 
     page.route("**/*", handle)
     return unexpected
+
+
+def test_owner_can_create_unlock_and_lock_in_ui(chromium):
+    page = chromium.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+    unexpected = serve_panel(page)
+    page.goto(ORIGIN)
+    passphrase = "synthetic-only UI passphrase"
+    page.get_by_label("Vault passphrase").fill(passphrase)
+    page.get_by_label("Confirm passphrase").fill(passphrase)
+    page.get_by_role("checkbox").check()
+    page.get_by_role("button", name="Create encrypted vault").click()
+    expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
+    expect(page.get_by_label("Vault passphrase")).to_have_value("")
+
+    page.get_by_label("Vault passphrase").fill(passphrase)
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.get_by_role("status")).to_contain_text(
+        "The TrackAtlas vault is unlocked."
+    )
+    expect(page.get_by_label("Vault passphrase")).to_have_count(0)
+    page.get_by_label("Lock after inactivity").select_option("5")
+    page.get_by_role("button", name="Save idle policy").click()
+    expect(page.get_by_label("Lock after inactivity")).to_have_value("5")
+    page.get_by_role("button", name="Lock vault").click()
+    expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
+    assert not unexpected

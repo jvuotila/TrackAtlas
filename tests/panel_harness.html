@@ -8,6 +8,7 @@
     body.dark {
       --primary-text-color: rgb(238, 238, 238);
       --primary-background-color: rgb(24, 24, 24);
+      --card-background-color: rgb(24, 24, 24);
       --app-header-background-color: rgb(24, 24, 24);
       --app-header-text-color: rgb(238, 238, 238);
     }
@@ -21,14 +22,30 @@
     document.body.classList.toggle("dark", params.has("dark"));
     const panel = document.querySelector("trackatlas-panel");
     panel.narrow = innerWidth < 768;
+    let state = "uninitialized";
+    let idleMinutes = 15;
     panel.hass = {
       language: params.get("language") ?? "en",
-      callWS: ({ type }) => new Promise((resolve, reject) => {
-        if (type !== "trackatlas/foundation_status") {
-          reject(new Error("Unexpected command"));
+      fetchWithAuth: (path, options) => new Promise((resolve) => {
+        if (path !== "/api/trackatlas/vault") {
+          resolve(Response.json({error: "not_loaded"}, {status: 404}));
           return;
         }
-        window.finishStatus = params.has("deny") ? reject : resolve;
+        const body = JSON.parse(options.body ?? "{}");
+        const actions = {
+          initialize: () => { state = "locked"; },
+          unlock: () => { state = "unlocked"; },
+          lock: () => { state = "locked"; },
+          set_idle: () => { idleMinutes = body.minutes; },
+        };
+        window.finishStatus = () => {
+          if (params.has("deny")) {
+            resolve(Response.json({error: "forbidden"}, {status: 403}));
+            return;
+          }
+          actions[body.action]?.();
+          resolve(Response.json({state, idle_minutes: idleMinutes}));
+        };
         if (!params.has("wait")) window.finishStatus();
       }),
     };

@@ -6,7 +6,8 @@ TrackAtlas is designed to be activity-agnostic. It is not limited to a single us
 
 > [!WARNING]
 > TrackAtlas is currently under active development. The M01 foundation preview
-adds a sidebar panel and UI setup. It cannot accept or store activity data.
+adds a sidebar panel and UI setup. The M02 vault is for synthetic
+validation; TrackAtlas cannot accept or store activity data.
 > Features described in this repository may be planned, partially implemented, or not yet available.
 > Security, privacy, and maintainability are first-class requirements for the project.
 
@@ -222,6 +223,14 @@ into the `custom_components` folder of an isolated Home Assistant config.
 Restart Home Assistant. As an administrator, go to **Settings → Devices &
 services → Add integration → TrackAtlas**, confirm the setup, and open
 **TrackAtlas** in the sidebar. TrackAtlas requires no YAML configuration.
+
+In an M02 test build, open the panel via HTTPS, choose a strong test
+passphrase, confirm it, and select **Create encrypted vault** while signed
+in as the intended owner. Unlock explicitly with the passphrase. The
+vault locks after restart or according to its idle policy. The owner
+binding and vault persist if the integration is removed. Copying or
+retaining a passphrase is the owner's responsibility; TrackAtlas has no
+password reset. Activity import remains unavailable.
 
 The repository uses the HACS custom integration layout. Home Assistant Core
 2026.4.0 is the development baseline and HACS minimum. See the
