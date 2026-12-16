@@ -48,3 +48,43 @@ to a scratch directory under `custom_components/`. Copy
 `experiments/sqlcipher_probe.py` into that component directory. Archive the
 scratch `custom_components` directory and this README. Do not copy the probe
 into the production TrackAtlas package.
+
+## Automatic installation through TrackAtlas
+
+The separate YAML probe above is historical deployment evidence. The M02
+candidate declares `sqlcipher3==0.6.5` in TrackAtlas's own manifest. Users set
+up only TrackAtlas, under **Settings → Devices & services → Add integration**.
+Home Assistant's requirements installer handles the wheel. The production
+integration has no synthetic probe in its startup path.
+
+To verify a clean HA OS install, use a disposable HA OS instance with an empty
+configuration and no restored backup. Install the candidate TrackAtlas
+package as a custom integration. Verify in the Core Python runtime that
+`importlib.metadata.distribution("sqlcipher3")` raises
+`PackageNotFoundError` before opening the TrackAtlas config flow. Add
+TrackAtlas in the UI and confirm the sidebar is ready. Collect the Core
+installation log and verify that the same Core Python runtime now reports
+distribution version 0.6.5 and a matching wheel tag. Run
+`experiments/sqlcipher_probe.py` in that runtime with synthetic data only.
+Capture HA OS, Supervisor, Core, Python, CPU architecture and the result.
+Inspection of Core's runtime is part of the deployment test; the TrackAtlas
+setup itself requires no YAML.
+
+To exercise the same manifest and config-flow path in a local Core harness:
+
+```sh
+test_env="$(mktemp -d)"
+UV_PROJECT_ENVIRONMENT="$test_env/venv" uv sync --locked
+"$test_env/venv/bin/python" -m pytest -q -s \
+  experiments/haos/test_trackatlas_ui_install.py::test_ui_config_flow_installs_sqlcipher
+```
+
+To test loading an existing TrackAtlas entry after an update, repeat with a
+new virtual environment and select
+`test_existing_entry_installs_sqlcipher_after_update` instead. Each check
+starts with SQLCipher absent.
+
+This opt-in check uses network access to let Core install the missing wheel
+through its normal installer, and does not run with the default test suite.
+It requires a fresh virtual environment without the `spike` group. A pass in
+the local harness is separate from the clean HA OS result.

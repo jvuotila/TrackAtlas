@@ -2,7 +2,7 @@
 
 **Target:** `v0.1.0-alpha.1`
 **Last updated:** 2026-12-16
-**Current milestone:** M01 merged and maintainer smoke-tested. M02 SQLCipher deployment testing started.
+**Current milestone:** M01 merged and maintainer smoke-tested. M02 UI dependency install passed in clean Core on macOS; clean HA OS install remains open.
 
 This file is the handover between development sessions. Read the relevant
 requirements and decision records before starting work.
@@ -10,7 +10,7 @@ requirements and decision records before starting work.
 | ID | Scope | Status |
 | --- | --- | --- |
 | M01 | Project foundation, minimal HA integration/panel, CI and feasibility spikes | Merged ([PR #1](https://github.com/jvuotila/TrackAtlas/pull/1)); maintainer verified the sidebar |
-| M02 | Verified encrypted storage, key lifecycle and owner authorization | Synthetic deployment probe ready; HA OS result pending |
+| M02 | Verified encrypted storage, key lifecycle and owner authorization | HA OS x86-64 synthetic runtime passed; automatic install passed in clean Core on macOS |
 | M03 | Domain model, encrypted schema, transactions and migration | Not started |
 | M04 | GPX parsing/import, duplicates, metrics and original export | Not started |
 | M05 | Activity metadata and classifications, edit/delete, filters | Not started |
@@ -70,6 +70,7 @@ requirements and decision records before starting work.
   entry contains no settings that require migration. Core 2026.4.0 is a
   tested library baseline, not a deployment compatibility claim. No
   production storage or map engine is selected.
+
 ### Session — 2026-12-16 / M02 deployment probe
 
 - **Task and scope:** Test SQLCipher on HA OS using synthetic data exclusively,
@@ -84,12 +85,36 @@ requirements and decision records before starting work.
   startup check both passed on macOS ARM64 with the preinstalled 0.6.5 wheel.
   The startup check verified logging and removal of the temporary directory.
   This is packaging and harness evidence only.
-- **Pending:** The maintainer will run the bundle in Home Assistant OS.
-  Record OS and Supervisor versions and the probe's Core, Python, wheel tag,
-  architecture and result. Record whether the dependency was freshly
-  installed. HA OS compatibility and the private-data gate remain unverified.
-- **Recommended next task:** Review the first HA OS result and reproduce on
-  any other target architecture before selecting the storage backend. Owner
-  authorization, key lifecycle, lock behavior and encrypted recovery still
-  need design and verification. Use synthetic data until all gates in
+- **Maintainer HA OS result:** The one-shot synthetic probe reported PASS.
+  Core 2026.12.2, Python 3.14.10, x86-64, `sqlcipher3==0.6.5`,
+  `cp314-cp314-musllinux_1_2_x86_64`, SQLCipher 4.20.0 Community.
+  Both rollback journal and WAL runs passed, including wrong-passphrase
+  rejection, encrypted reopen, integrity checks and checks for the synthetic
+  marker in the observed files. The log establishes runtime compatibility
+  on this instance. It did not capture HA OS or Supervisor versions or
+  whether the requirements installer fetched a fresh wheel.
+### Session — 2026-12-16 / M02 automatic dependency installation
+
+- **Implemented:** The local candidate pins `sqlcipher3==0.6.5` in TrackAtlas's
+  own manifest. The same UI config entry remains the only setup path. The
+  production component does not run the synthetic probe or handle activity
+  data. See ADR-012 in [DECISIONS.md](DECISIONS.md).
+- **Validation:** A fresh test environment used Core 2026.4.0, Python 3.14.2
+  and macOS ARM64. Before setup, the test confirmed SQLCipher was absent.
+  Opening the config flow through HA's authenticated HTTP endpoint caused
+  Core to install the wheel. Submitting the form loaded TrackAtlas.
+  `python -m pytest -q -s experiments/haos/test_trackatlas_ui_install.py`
+  passed for the UI setup case with wheel tag `cp314-cp314-macosx_11_0_arm64`.
+  A separate fresh Core environment with an existing config entry also
+  installed the wheel on startup. Both passed the synthetic rollback journal
+  and WAL checks and cleaned up temporary artifacts.
+- **Open check:** No disposable HA OS instance was available and the local
+  Virtualization framework reported no VM support. The earlier x86-64 HA OS
+  probe remains separate runtime evidence; it does not establish a fresh
+  TrackAtlas dependency install. The candidate is for development testing.
+- **Recommended next task:** Run the
+  [clean HA OS check](../experiments/haos/README.md#automatic-installation-through-trackatlas)
+  on x86-64 before shipping the dependency, then test ARM64 if it will be
+  supported. Owner authorization, key lifecycle, lock behavior and
+  encrypted recovery remain open. Use synthetic data until all gates in
   [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) are met.

@@ -78,7 +78,7 @@ Never include real activity data, credentials or sensitive diagnostics in this l
 
 ### ADR-012 — SQLCipher is a storage candidate
 
-- Status: Candidate pending M02 verification (2026-12-16).
+- Status: Candidate with an x86-64 HA OS runtime pass (2026-12-16).
 - Evaluated `sqlcipher3==0.6.5` (zlib binding license; bundled SQLCipher
   Community uses BSD-3-Clause) against Python 3.14.2 alongside the locked
   Core 2026.4.0 test dependencies. On macOS ARM64, the wheel reported SQLCipher
@@ -98,12 +98,24 @@ Never include real activity data, credentials or sensitive diagnostics in this l
   [PyPI's published digests](https://pypi.org/project/sqlcipher3/0.6.5/#files),
   verified the x86-64 and ARM64 ELF headers, and passed the isolated probe
   on Core 2026.4.0/macOS with the already-installed wheel. The
-  [HA OS startup probe](../experiments/haos/README.md) is ready for the
-  maintainer to run. The deployment gate stays open pending that result.
+  [HA OS startup probe](../experiments/haos/README.md) passed on the
+  maintainer's x86-64 instance (Core 2026.12.2, Python 3.14.10,
+  `cp314-cp314-musllinux_1_2_x86_64`, SQLCipher 4.20.0 Community).
+  Rollback journal and WAL cases both passed. The log confirms the native
+  wheel ran in Core. A clean dependency install and ARM64 HA OS runtime
+  remain unverified.
 - Ordinary SQLite is ruled out for private persistence. A separately managed
   encrypted storage service would add deployment and trust boundaries. Keep
-  the in-process candidate open pending real HA OS tests, encrypted backup
+  the in-process candidate open pending the remaining HA OS checks, encrypted backup
   restore, temp spill verification, key lifecycle, and security review.
+
+- The M02 candidate uses the
+  [Home Assistant manifest requirements](https://contributors.home-assistant.io/core/integrations/manifest/#requirements)
+  for automatic installation. The existing config flow remains unchanged.
+  An opt-in test started with a clean Core 2026.4.0 environment on macOS ARM64
+  and showed that opening TrackAtlas's UI flow installed 0.6.5, the entry
+  loaded, and the synthetic storage probe passed. This candidate is not
+  ready for release until the same installation path is verified on HA OS.
 
 ### ADR-013 — MapLibre feasibility and no default basemap
 
