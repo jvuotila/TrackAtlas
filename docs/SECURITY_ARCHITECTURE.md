@@ -1,0 +1,72 @@
+# TrackAtlas — security architecture
+
+**Status:** Required security design and verification gates for `0.1.0-alpha.1`. No encryption backend, implementation, compatibility result or security audit is claimed by this document. Read with [SECURITY.md](../SECURITY.md), [SPECIFICATION.md](SPECIFICATION.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [TESTING.md](TESTING.md). The requirements below take precedence over provisional security choices in other project documents. Resolve conflicts with the maintainer, never by weakening protection.
+
+## 1. Threat model and boundaries
+
+Private route history can expose home locations, routines, destinations and periods of absence. Treat original files, points, timestamps, import filenames, metadata, fingerprints, statistics, heatmaps, spatial indexes, logs containing private context and provider secrets as sensitive. A derived record is not public merely because it lacks raw GPS points.
+
+| Threat | Required protection / limitation |
+| --- | --- |
+| Copied database, stolen storage or backup | Encrypt all private persisted data; do not persist a usable unlocking secret. Strength depends on passphrase and cryptographic configuration. |
+| Unauthorized HA user or forged API request | Server-side authentication, explicit owner authorization and vault-state checks on every private operation. |
+| Malformed uploads and hostile metadata | Bounded parsing, safe XML handling, input validation, safe text rendering and resource limits. |
+| Unintended disclosure via HA, browsers or external services | No sensitive Recorder/entity/event/diagnostic data, plaintext staging, persistent frontend cache or default external network calls. |
+| Interrupted operations or damaged vault | Atomic writes, safe locking, validated migrations and tested encrypted recovery; do not overwrite a vault on failure. |
+| Fully compromised host or unlocked browser | Outside the protection of encryption at rest. Privileged HA administrators/host processes can modify software or inspect runtime memory. No claim of independent isolation from host administrators, malware, screen capture or browser extensions. |
+
+Use authenticated HA transport; remote access requires a securely configured HA environment and encrypted transport (HTTPS/WSS). Do not advertise safe remote use over unprotected HTTP. Explain that HA authentication alone does not encrypt data at rest.
+
+## 2. Vault and persistence boundary
+
+- One config entry, one local encrypted vault, one explicitly selected active HA administrator as owner in alpha. Store only non-sensitive installation settings, stable owner identity and necessary non-secret vault parameters outside the vault. Do not store activity-derived settings, filenames or location history outside it.
+- All private data persisted by TrackAtlas must be encrypted: original GPX, normalized geometry, editable metadata, hashes/fingerprints, derived metrics, indexes, caches, temporary files, transaction journals/WAL, migration and backup artifacts. Avoid private disk staging entirely if possible. Verify actual library behavior rather than relying on documentation alone.
+- Candidate: SQLCipher or equivalent maintained, reviewed encrypted storage. Choose only after demonstrating real encrypted read/write and reopen, wrong-key rejection, integrity protection appropriate to the design, safe journaling, migrations and restore, and availability on declared HA versions and architectures. No ordinary SQLite fallback, ad hoc encryption, fake encrypted repository or temporary plaintext storage for private data.
+- Use supported cryptographic APIs and library-recommended authenticated/integrity-protected storage settings, secure randomness and parameterized queries. Record selected versions, configuration, threat properties and dependency/license constraints in DECISIONS.md. Do not invent cipher modes or key derivation algorithms.
+- Run blocking storage, cryptographic and parsing work off the HA event loop; serialize or otherwise coordinate writes and locking according to documented driver/threading constraints. Use transactions, referential integrity and bounded operations.
+
+## 3. Passphrase and key lifecycle
+
+- First setup is restricted to the explicitly selected active admin owner; verify caller identity server-side. Require a strong passphrase and confirmation before initializing a new vault. Never replace or reset an existing vault implicitly, even on config flow retry or an incorrect passphrase.
+- Select a reviewed password-based key derivation mechanism (or the chosen storage library's documented passphrase interface). Validate work factor, salt/randomness, encoding and compatibility using actual supported hardware. Persist non-secret parameters only as required. Do not pre-hash or combine mechanisms without a reviewed reason.
+- No persisted passphrase, raw key, decryptable key wrapper with a locally persisted unlocking secret, or automatic unlocking in alpha. Do not let HA config flow data, tracing, error reporting or ordinary config entry storage capture secrets. Do not put credentials in URLs or include them in logs.
+- Unlock only after authenticated owner authorization and successful cryptographic verification. Bound and throttle failed attempts without making recovery impossible or leaking sensitive details. An invalid password, missing dependency, corrupt file or unsupported version must not result in plaintext fallback or vault recreation.
+- Default idle lock 15 minutes; allowed settings 5, 15, 30 minutes or manual-only idle policy. Count deliberate owner interactions with private operations, not status polling or background refresh. Explicit lock and restart/unload locking remain mandatory regardless of idle setting.
+- Keep usable keys and decrypted data only as long as needed. Clear application references and close connections on lock; Python/JS cannot promise forensic memory erasure. No password reset, recovery key, auto-unlock or owner-transfer UI in alpha. Loss of the passphrase means the data cannot be recovered through TrackAtlas.
+
+## 4. Authorization and locked-state behavior
+
+Use supported HA authentication mechanisms and check the actual authenticated identity for every operation. Being authenticated or being a different HA administrator is not sufficient. The owner must remain an active administrator. Never rely on UI visibility, client-provided user IDs, guessed resource identifiers or cached authorization alone. No anonymous private endpoints.
+
+| Operation | Locked | Unlocked |
+| --- | --- | --- |
+| Owner-visible vault status, unlock, non-sensitive setup/help | Owner only (setup restricted to eligible admin) | Owner only |
+| Lock | Owner only; idempotent | Owner only |
+| List/read/search/map/stats/import/edit/export/delete | Denied | Active admin owner only |
+| Any private operation by other user | Denied | Denied |
+
+A static panel shell or brand images may contain no private information. No private payload in panel registration, static assets or preloaded page state. Authentication/authorization failures must not disclose whether a guessed activity exists.
+
+Conceptual runtime states: uninitialized, locked, unlocking, unlocked, locking and failed/locked. Make transitions explicit and test races. On locking, deny new private operations, coordinate or cancel in-flight operations at safe transaction boundaries, invalidate pending request/session generations, prevent late private responses, close encrypted connections, clear application caches and notify open private views to clear data. Clients must clear the route layer, metadata, selected activity, results, previews and private transient state, including stale asynchronous results. Do not leave a private map visible behind a lock dialog. Reconnect and page restoration must check current authorization and vault state before showing private data. If a browser already received data while authorized, the server cannot guarantee remote erasure of copies.
+
+## 5. Imports, APIs and frontend
+
+- Treat uploaded files and all metadata as untrusted. Enforce documented byte/point/batch/request limits before costly work; reject unsafe XML, DTDs, external entities, external resource resolution and nonfinite/invalid coordinates. Never use client filenames as filesystem paths. Verify actual upload transport does not spool private data to plaintext disk. Use bounded in-memory parsing or verified encrypted staging only.
+- Validate DTOs and IDs at trust boundaries, parameterize database access, return minimal required private fields and sanitized errors. Restrict resource-intensive queries, avoid sensitive query-string parameters and prevent persistent caching of private responses. Verify HTTP cache headers and relevant WebSocket behavior. Use safe rendering; no executable user content.
+- Never put private data into HA Recorder, entity state/attributes, event payloads, logs at any level, diagnostics, public static paths, crash-report payloads, or browser localStorage/sessionStorage/IndexedDB/service-worker caches. Disable private response caching and clear UI memory on lock as far as runtime permits. An optional safe lock state entity is the only candidate for alpha; no activity aggregates or locations in HA entities.
+- Bundle frontend dependencies locally. No telemetry, third-party scripts/fonts, tracking pixels or external map requests by default. Default map is a local neutral canvas. External basemap is explicit opt-in with disclosure of tile-area/IP exposure and attribution; never send private geometry or metadata to map providers. Verify network requests, including style/glyph/sprite dependencies. Core functionality works without external accounts.
+
+## 6. Backup, migration, deletion and export
+
+- Define a consistent encrypted backup method using supported storage facilities. Verify that HA backup inclusion and restore behavior preserve encryption and do not include a usable unlocking key. Document passphrase retention separately from backups. Do not claim recovery until tested on the actual backend.
+- Version the schema and test upgrades, interruption, wrong passphrase, corruption and restoration. Preserve original bytes and metadata. No plaintext migration exports, implicit reset, or destructive recovery fallback.
+- Confirm deletion and remove activity source, normalized and derived records, links and cached results transactionally where possible. Explain old backups and limits of physical/forensic deletion. Integration unload/removal must not silently erase the vault; removal policy must be explicit.
+- Original GPX export is an explicit owner action, with clear warning that the downloaded file is plaintext and may contain private history. Stream without persistent server staging, require unlocked state, and prevent private response caching. The user's external copies are outside the vault's protection.
+
+## 7. Validation and release blockers
+
+Before real private data is used, demonstrate real encrypted persistence, owner authorization, lock/restart/fail-closed behavior, no plaintext staging or leakage, and encrypted backup/restore. Use exclusively synthetic data until these controls are verified. Test the actual selected storage backend and inspect DB/WAL/journal/temp artifacts for synthetic markers; such checks complement, not replace, review of cryptographic design. Validate supported HA installation environments separately from local/CI tests.
+
+Record commands, versions, architecture, expected/actual results and remaining gaps. No release with failing security requirements, known critical/high security flaws or unapproved security deviations. Maintainer review is required; automated tests and AI review are not an independent security audit. If a platform or dependency cannot satisfy these requirements, stop, record the blocker and propose alternatives; do not relax security.
+
+See [TESTING.md](TESTING.md) and [ACCEPTANCE.md](ACCEPTANCE.md) for evidence gates and [SECURITY.md](../SECURITY.md) for private vulnerability reporting.

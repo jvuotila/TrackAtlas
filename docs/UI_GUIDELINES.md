@@ -1,0 +1,30 @@
+# TrackAtlas — responsive UI and accessibility requirements
+
+## Mobile-first, desktop-capable
+
+Mobile use is a first-class requirement from the first implementation. Every MVP user flow must be possible on a phone and a desktop without a separate reduced-functionality mobile UI. Prioritize a map-centered experience, touch-friendly interaction and Home Assistant native visual conventions. Use responsive CSS, container-aware layouts, flexible dimensions and HA theme variables rather than device sniffing or fixed desktop widths. The breakpoints below are starting points, not a device whitelist.
+
+| Viewport (CSS pixels) | Expected layout |
+| --- | --- |
+| 320–479 wide | Single-column, map with compact controls, filters in accessible drawer/sheet, full-width forms and clear action buttons. |
+| 480–767 wide | Single-column or compact adaptive layout, suitable for phone landscape when height permits. |
+| 768–1023 wide | Tablet layout with optional secondary panel where space allows. |
+| 1024–1439 wide | Map and sidebar/detail pane where useful; tables with accessible responsive alternatives. |
+| 1440–2560 wide | Wide desktop layout uses available space for map and details; keep text/forms at readable widths rather than stretching every input. |
+
+Representative browser test sizes: 320x568, 390x844, 844x390, 768x1024, 1024x768, 1440x900, 1920x1080 and 2560x1440. Test actual HA panel available width (including host navigation) and standalone test harness where applicable. Adapt to viewport changes, sidebar opening/closing and orientation changes without losing filters or unsaved edits.
+
+## Interaction requirements
+
+- No page-level horizontal overflow at supported widths; intentional map panning and explicitly labeled scrollable data regions are exceptions. No hidden primary actions or desktop-only hover menus. Touch targets should be at least 44x44 CSS pixels where practical; maintain adequate spacing and clear focus indicators.
+- Map supports touch pan/pinch, mouse and keyboard interaction where supported by the map engine; provide accessible zoom/fit buttons. Resize the map when its container changes (e.g. ResizeObserver and appropriate map resize API). Do not hijack all page scrolling or trap focus in map controls. Preserve viewport during filtering unless user requests fit or documented behavior requires it.
+- Date period, category, equipment, tag and rating filters remain accessible at all widths. On phones use a drawer/sheet or equivalent compact controls with apply/reset and visible active-filter summary. On wide screens prefer persistent filters when useful. Preserve selection across layout changes; clear private state on lock.
+- Activity listing uses responsive cards/list or an appropriate table layout. No essential information or edit/export/delete actions disappear on mobile. Forms support touch, keyboard, mobile file picker, and desktop drag/drop as enhancement only. Show GPX per-file progress, errors and duplicate outcomes.
+- Star rating supports touch, keyboard and screen-reader labels (1–5 and unrated). Notes, classifications and equipment editing must be comfortable on a phone. Modal dialogs manage focus, support cancel and prevent background interaction. Primary actions remain reachable above virtual keyboard/safe areas; avoid fixed elements that conceal inputs.
+- Use semantic elements, labeled controls, logical tab order, visible focus, sufficient contrast, and non-color status cues. Aim for WCAG 2.2 AA in applicable web UI criteria; verify rather than claim conformance. Support text enlargement and long localized labels; do not disable browser zoom. Provide textual activity/summary alternatives for map-only information.
+- Support HA light/dark themes, English/Finnish and extensible localization; do not hardcode visible strings. Provide clear loading, empty, error, locked, success and offline states. Never cache private routes or metadata in persistent browser storage. Clear rendered data and transient frontend state on lock; do not show private map behind a lock dialog.
+- Keep frontend assets local and avoid external fonts/scripts. Use bounded map queries/rendering and avoid unnecessary re-renders. Respect reduced-motion preferences.
+
+## Acceptance
+
+All core functions must be available on both mobile and desktop: setup/unlock, GPX import, map/heatmap, date and metadata filtering, activity details/editing, category/equipment/tag management, statistics, export/delete and settings. Test viewport sizes in CI as described in `TESTING.md`; document manual verification on real devices, HA Companion App and browsers, with unverified support clearly stated. No release with a core flow that requires switching to desktop mode or an inaccessible primary control.

@@ -1,0 +1,70 @@
+# TrackAtlas — functional specification
+
+## Vision
+
+A privacy-first, self-hosted personal activity atlas for Home Assistant: import recorded journeys, visualize movement history, explore new places, and manage activity metadata and equipment. Applicable to any activity (motorcycling, cycling, hiking, paddling, travel, etc.) without encoding any of them in domain logic.
+
+Product identity: TrackAtlas; domain `trackatlas`; target `0.1.0-alpha.1`. English source UI with Finnish translation; other locales extensible. Preserve the existing brand/icon.png and brand/icon@2x.png under custom_components/trackatlas/. This specification describes target behavior, not implemented functionality. Where ARCHITECTURE.md presents provisional product behavior, use this specification for the MVP; record conflicts explicitly rather than weakening a security requirement.
+
+## MVP requirements
+
+### F01 — Installation and first run
+- UI-based configuration; no YAML required. One config entry/vault and one explicitly configured HA user owner in alpha. Only that authenticated active admin owner can access private data. No sharing or owner transfer UI in alpha; document recovery limitations.
+- First run sets a strong passphrase with confirmation and initializes a verified encrypted vault. Existing vault must never be replaced implicitly. On restart, show locked state and require manual unlock.
+- Register TrackAtlas as a sidebar panel; use normal HA navigation and theme variables. Setup/unload/reload must not register duplicates or leave jobs/connections behind.
+- HACS-compatible layout, packaged frontend, manifest, translations, documentation and manual custom_components installation. Public HACS listing is not required in alpha.
+
+### F02 — GPX import
+- Accept one or several GPX files via picker or drag/drop. A single file represents one activity, retaining all valid track segments in original order. Do not silently merge separate files or draw connectors across segment gaps. GPX `trk/trkseg/trkpt` supported; files with only planned routes/waypoints are rejected with a clear explanation for alpha.
+- Show a preview/summary and allow metadata assignment after the owner has unlocked the vault. Preview data is transient and subject to the same privacy rules as saved activities. Support shared metadata defaults for batches with per-file overrides, per-file success/error/duplicate result. Import each file atomically, failures do not corrupt successful imports. No disk-backed unencrypted upload staging.
+- Store original bytes exactly as received, original filename as private metadata, and normalized points for rendering/analysis. Compute SHA-256 over the original bytes and store the digest only inside the encrypted vault for exact duplicates; also detect identical normalized tracks with reliable timestamps via a versioned fingerprint. Validate the fingerprint rules against synthetic fixtures before enabling automatic skipping of normalized duplicates. Never silently merge merely similar tracks or timestamp-free tracks from distinct files; present warning/skip/explicit override where ambiguous. Repeat import is idempotent by default.
+- Validate XML safely, coordinate ranges, finite numbers, limits, and supported GPX format. Reject corrupt or empty tracks with sanitized errors. No XML external entities, DTDs or external resource resolution. Preserve original bytes even when normalized representations differ.
+- Extract recorded start/end times when available, distance, duration and elevation where reliable. Do not invent missing times, elevation or distance. Distance is a geodesic sum within each segment only; elapsed duration is end minus start when valid, not moving time. Missing values shown as unknown. Do not report moving time or elevation gain unless algorithm documented and tested.
+- Keep recorded timestamps immutable. Allow a separate user-editable activity date (override) for missing or incorrect dates; never rewrite GPX. If date is missing, ask for a date or allow undated. Never silently use import date as recorded date.
+
+### F03 — Activity management
+- Paginated list sorted by effective activity date descending by default, with search, filters, date, name, category, equipment, distance, duration and rating. Undated items explicitly identified. Select an activity to show its track and details.
+- Editable after any import: name, optional rating (integer 1–5 or null), notes (plain text), multiple categories, multiple equipment items, multiple tags, favorite, optional activity-date override. All are optional except a non-empty display name (default generated from GPX name or filename). No restriction on activity type.
+- Original bytes, recorded timestamps, coordinate sequence, recorded elevations, original source identifiers and derived metrics are not editable. Recalculation changes only derived results. No geometry editor, snapping modifications or track trimming in alpha.
+- Save/cancel and clear validation feedback. Atomic metadata updates. Use revision/version to reject stale writes where practical; never silently overwrite user changes. Bulk edit categories, equipment and tags with explicit add/remove/replace semantics and confirmation for destructive changes.
+- Delete an activity after confirmation, including source bytes, normalized geometry, link rows and derived data. Invalidate dependent caches/stats. Explain deletion does not remove prior backups and does not guarantee forensic erasure from SSDs. Export original byte-for-byte GPX only by explicit owner action, with plaintext export warning and no server-side persistent staging.
+
+### F04 — User-managed classifications
+- Categories: CRUD, name, optional color/icon/description, active/archived state. No seeded mandatory sports. Multiple categories per activity.
+- Equipment: CRUD, name, optional type label/icon/description, active/archived state. Multiple items per activity (e.g. bike and shoes or helmet). Show total distance, elapsed duration where known, count and last effective date within the authenticated panel. Do not sum equipment totals as global distance. Equipment types are arbitrary text in alpha.
+- Tags: user-created free-form labels, reusable with rename and removal. Normalize whitespace, define case-insensitive uniqueness, validate max lengths and render safely. Category/equipment names likewise unique by documented normalization within their collection. Use stable IDs; renaming retains associations.
+- Archive referenced categories/equipment by default; keep history/filterability. Permanent deletion only if unreferenced or after explicit confirmation to unlink; never delete activities by deleting labels. No default mapping or mandatory categories.
+
+### F05 — Map and heatmap
+- Dedicated panel map with zoom/pan/fit, empty/loading/error/locked states and individual route mode plus heatmap mode. Selecting a route leads to activity details; overlapping lines do not imply unique road count.
+- Heatmap measures repeated traversal intensity, approximated from equally spaced distance samples, not raw GPS recording frequency or time spent stopped. Collapse consecutive duplicates; respect segment breaks; cap/aggregate samples with documented deterministic behavior. Default sample spacing proposed 25 m, tune in spike; if heatmap normalization varies by zoom/filter scope explain legend. Point density is an approximation, not exact road segment visits or unique distance.
+- Common filters apply consistently to list, map, heatmap and summary: day, ISO week (Monday start), calendar month, year, all time, custom date range; previous/next period controls; categories, equipment, tags, rating minimum or unrated, favorite only, name/notes search. Multi-select within a dimension uses OR, across dimensions uses AND. Empty selection = no constraint; provide explicit uncategorized/untagged/no equipment filters. Archived items can be selected. A selected date scope excludes undated activities unless explicitly requested via undated filter.
+- Time boundaries use configured HA time zone and effective activity start/date, with inclusive start/exclusive end and DST-safe conversion. Date-only overrides remain local calendar dates. Do not split activities at midnight in alpha; document this.
+- Category color may be used for route display if one category selected; for multiple categories use neutral default or documented deterministic color. Show legend. No claim to exact road coverage in alpha.
+- Privacy mode: render tracks on a neutral local blank map by default, including useful scale/coordinates where feasible. Option to enable a verified basemap source (local URL preferred; explicit external provider opt-in and attribution). Keep filters and route payloads internal; never append route coordinates to external URLs. No dependency on native HA Map internals.
+
+### F06 — Statistics
+- Filtered activity count, total distance, sum of known elapsed durations (show coverage), average distance and monthly distance breakdown. Equipment/category views show the same metrics for their matched activities; cross-category totals may overlap. All aggregations count each activity once globally even if multiple tags/equipment/categories match.
+- Edits/deletes update map, list and stats consistently, without restart. No sensitive HA entity states or events in alpha. An optional non-sensitive lock state entity may be considered only after privacy review; no activity statistics or history through HA entities in alpha. Further summary entities later, opt-in and privacy-reviewed.
+
+### F07 — Settings, backup and security
+- Security status, manual lock/unlock, default idle lock (15 minutes, configurable 5/15/30 or manual only), error states and explicit tile privacy settings. Idle defined as owner interaction with private panel/API, not background polling or keep-alives. Lock all sessions on timeout, restart, unload or manual lock. Revoking the configured owner's authorization also denies access and triggers locking when detected. No automatic persisted unlock in alpha.
+- Document tested encrypted backup/restore procedure and recovery limitations; lost passphrase means data cannot be recovered in alpha. Explicit original GPX export is intentionally plaintext outside the vault. No password reset that silently replaces data. Key rotation and recovery key workflow deferred until securely designed/tested.
+- No online integrations or telemetry by default. See [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) for mandatory details.
+
+## Screens
+
+1. Locked / first-time setup.
+2. Map: heatmap, tracks, combined filters, summary and route selection.
+3. Activities: searchable/paginated list, import, details, edit, bulk edit, delete, export.
+4. Categories, Equipment and Tags: reusable management and statistics.
+5. Settings: lock controls, basemap configuration, backup instructions and version/about.
+
+### F08 — Responsive UI and quality
+- Mobile-first and desktop-capable: all MVP functions work on phones, tablets and large desktop screens. Use adaptive layout, touch-friendly controls, mobile file picker, accessible filter drawers, responsive map and forms, and HA theme/localization support. No desktop-only core flows. Follow `UI_GUIDELINES.md` for viewport, interaction and accessibility acceptance.
+- Provide keyboard-operable controls, accessible labels, visible loading/error/locked states, no external assets, no fake controls or hardcoded demo values in production.
+- Comprehensive, risk-based testing is mandatory from the first implementation. Cover functional behavior, boundary/failure cases, security, encryption, privacy, HA lifecycle, responsive UI, performance, migration and recovery as applicable. Follow `TESTING.md` and report actual verification and outstanding gaps. No release with failing mandatory security or core mobile/desktop checks.
+
+## Explicitly out of scope for alpha
+
+Unvisited roads, OSM map matching, explorer tiles, route planning and GPX planned-route export, waypoint notes/photos, maintenance reminders, FIT/TCX/KML, watched folders, Garmin/Strava/Traccar/OwnTracks, external ingest API/webhooks, sharing/multi-user vaults, auto-unlock, recovery keys, native HA map overlay, dashboard cards and sensitive HA stats/events. These must not block core MVP. See [ROADMAP.md](ROADMAP.md).

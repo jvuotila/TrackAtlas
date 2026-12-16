@@ -1,0 +1,36 @@
+# TrackAtlas — MVP acceptance checklist
+
+Target: `0.1.0-alpha.1`. This checklist tracks release evidence; it does not replace the detailed requirements in [SPECIFICATION.md](SPECIFICATION.md), [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md), [TESTING.md](TESTING.md) and [UI_GUIDELINES.md](UI_GUIDELINES.md). All checks start unverified. For each completed item, reference reproducible test results or explicitly approved manual evidence in PROGRESS.md. A skipped or unrun check is not a pass.
+
+## Foundation and storage
+
+- [ ] A01 — Installation and UI config flow succeed on every declared HA target; branding, panel, reload/unload and restart behavior verified.
+- [ ] A02 — Actual encrypted backend verified with wrong-key rejection, encrypted DB/journal/temp artifacts, atomic writes and no plaintext fallback.
+- [ ] A03 — Owner-only authorization on every private operation; anonymous, non-owner and inactive-owner requests denied, including direct API calls.
+- [ ] A04 — Manual unlock after restart, explicit and idle lock, in-flight request handling, cache/UI clearing and no persisted usable key verified.
+- [ ] A05 — Encrypted backup/restore and applicable migration/recovery cases tested; passphrase loss and runtime threat limitations documented.
+
+## Functional behavior
+
+- [ ] A06 — Single and batch GPX import preserve original bytes/segments, reject unsafe inputs, enforce limits and report per-file results and duplicates.
+- [ ] A07 — Missing measurements remain unknown; date override does not modify recorded timestamps; distance/duration algorithms and boundaries verified.
+- [ ] A08 — Activity metadata edit/bulk edit, classification CRUD/archive and multi-association behavior preserve immutable sources and refresh affected views.
+- [ ] A09 — Shared date/category/equipment/tag/rating/favorite/search filters select the same activities in list, maps and statistics; calendar/DST/undated and overlapping associations verified.
+- [ ] A10 — Track display and distance-resampled heatmap preserve segment gaps, avoid stationary oversampling and use understandable legends; no external map calls by default.
+- [ ] A11 — Statistics and equipment/category views are correct, without global double counting; original export is byte-identical with plaintext warning; confirmed deletion removes dependent private records/caches.
+
+## Privacy and usability
+
+- [ ] A12 — No private data leaks to HA Recorder, entities/events, logs, diagnostics, public static paths, persisted browser data, plaintext staging or default external services; opt-in basemap disclosure and network behavior verified.
+- [ ] A13 — All core workflows usable on mobile, tablet and desktop in EN/FI and light/dark themes; viewport, keyboard, touch and accessibility checks recorded.
+- [ ] A14 — Companion App and real-device support verified where claimed; unverified environments clearly disclosed.
+- [ ] A15 — Representative synthetic large-history and bulk-import performance measured; agreed bounds and failure behavior met.
+
+## Release gate
+
+- [ ] A16 — Relevant automated tests, lint, type checks, frontend build and HA/HACS metadata checks executed successfully; CI and reproducible commands documented.
+- [ ] A17 — No known critical/high security failures, failing mandatory checks or unusable core workflows; remaining non-blocking limitations explicitly documented.
+- [ ] A18 — Maintainer review completed; installation, configuration, privacy, recovery and release notes accurately reflect actual behavior; license and third-party notices preserved.
+- [ ] A19 — Maintainer explicitly authorizes release/tag. No automated publishing before approval.
+
+Use synthetic activity data until A02–A05 and A12 security controls are implemented and verified. Do not claim a formal audit or full accessibility conformance based solely on automated checks.
