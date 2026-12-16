@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from sqlcipher3 import dbapi2 as sqlcipher
 
 MARKER = "TRACKATLAS_SYNTHETIC_PROBE_" * 100
-SYNTHETIC_KEY = "M01 synthetic password for test artifacts only"
+SYNTHETIC_KEY = "TrackAtlas synthetic password for test artifacts only"
 
 
 def assert_unreadable(database: Path) -> None:
@@ -32,9 +32,11 @@ def assert_unreadable(database: Path) -> None:
             raise AssertionError("Ordinary SQLite read the database")
 
 
-def probe(journal_mode: str) -> None:
+def probe(journal_mode: str, parent: Path | None = None) -> str:
     """Test encrypted persistence and examine a live journal or WAL."""
-    with TemporaryDirectory(prefix="trackatlas-synthetic-") as directory:
+    if not __debug__:
+        raise RuntimeError("Run the SQLCipher probe with assertions enabled")
+    with TemporaryDirectory(prefix=".trackatlas-synthetic-", dir=parent) as directory:
         database = Path(directory) / "probe.db"
         with closing(sqlcipher.connect(database)) as connection:
             connection.execute(f"PRAGMA key = '{SYNTHETIC_KEY}'")
@@ -68,12 +70,12 @@ def probe(journal_mode: str) -> None:
             reopened.execute(f"PRAGMA key = '{SYNTHETIC_KEY}'")
             assert reopened.execute("SELECT payload FROM probe").fetchone() == (MARKER,)
             assert reopened.execute("PRAGMA cipher_integrity_check").fetchall() == []
-        print(
+        return (
             f"SQLCipher {cipher_version}, {journal_mode}: "
             f"{artifact_names}, checks passed"
         )
 
 
 if __name__ == "__main__":
-    probe("delete")
-    probe("wal")
+    print(probe("delete"))
+    print(probe("wal"))
