@@ -12,8 +12,9 @@ HARNESS = Path(__file__).with_name("panel_harness.html")
 ORIGIN = "http://trackatlas.test"
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def chromium():
+    """Close Playwright before Home Assistant pytest checks event-loop cleanup."""
     with sync_playwright() as playwright, playwright.chromium.launch() as browser:
         yield browser
 
