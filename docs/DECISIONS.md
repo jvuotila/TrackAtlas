@@ -94,6 +94,12 @@ Never include real activity data, credentials or sensitive diagnostics in this l
   inside HA OS. The optional group is for experiments, outside the HA manifest.
   Review the final native dependency, bundled cryptography and notices before
   adopting a wheel for distribution.
+- M02 checked the downloaded CPython 3.14 musllinux 1.2 wheels against
+  [PyPI's published digests](https://pypi.org/project/sqlcipher3/0.6.5/#files),
+  verified the x86-64 and ARM64 ELF headers, and passed the isolated probe
+  on Core 2026.4.0/macOS with the already-installed wheel. The
+  [HA OS startup probe](../experiments/haos/README.md) is ready for the
+  maintainer to run. The deployment gate stays open pending that result.
 - Ordinary SQLite is ruled out for private persistence. A separately managed
   encrypted storage service would add deployment and trust boundaries. Keep
   the in-process candidate open pending real HA OS tests, encrypted backup
