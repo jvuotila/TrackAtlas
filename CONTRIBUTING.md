@@ -60,3 +60,36 @@ Use the repository's documented test and build commands once established. Do not
 - [ ] Known limitations and unverified behavior are explicitly reported.
 
 AI-assisted contributions are welcome under the same quality requirements. The contributor remains responsible for reviewing, understanding, and validating the submitted code.
+
+## Development commands
+
+Use Python 3.14.2, Node.js 24.22.3 and uv 0.13.16 on Linux or macOS.
+`uv sync` installs the Python version in `.python-version` if needed.
+The lockfiles pin development and test dependencies. On Linux, Chromium may
+need system packages installed with `uv run --locked playwright install --with-deps chromium`.
+
+```sh
+uv sync --locked
+npm ci
+uv run --locked playwright install chromium
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked mypy
+npm run check
+npm run build
+uv run --locked pytest --cov=custom_components.trackatlas --cov-branch --cov-report=term-missing
+```
+
+The packaged panel is the JavaScript source itself. The build check checks
+that file's syntax and TypeScript checks it without generating a bundle. The
+browser tests load the packaged file with a controlled HA host. The Python
+integration tests use the locked real Core and frontend packages.
+
+The feasibility probes are separate from Home Assistant's installation.
+Run the SQLCipher probe with `uv run --locked --group spike python experiments/sqlcipher_probe.py`.
+It creates only transient, synthetic test databases. To reproduce the map
+experiment, run `npm pack maplibre-gl@5.24.0` in a scratch directory, unpack it,
+then copy `experiments/maplibre.html` into `package/dist`, beside the library's
+JavaScript and CSS. Serve that directory on localhost. No map tiles, glyphs, styles, or sprites should be
+requested. The local package includes the BSD-3-Clause license. Do not copy
+these third-party assets into the integration.

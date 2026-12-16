@@ -5,7 +5,8 @@ TrackAtlas is a privacy-first Home Assistant custom integration for importing, s
 TrackAtlas is designed to be activity-agnostic. It is not limited to a single use case such as motorcycling, cycling, hiking, or paddling. Users define their own categories, equipment, tags, and metadata.
 
 > [!WARNING]
-> TrackAtlas is currently under active development.
+> TrackAtlas is currently under active development. The M01 foundation preview
+adds a sidebar panel and UI setup. It cannot accept or store activity data.
 > Features described in this repository may be planned, partially implemented, or not yet available.
 > Security, privacy, and maintainability are first-class requirements for the project.
 
@@ -216,22 +217,29 @@ These documents define the intended behavior, architecture, quality requirements
 
 ## Installation
 
-Installation instructions will be added when the integration reaches a usable stage.
+For development testing, copy the `custom_components/trackatlas` directory
+into the `custom_components` folder of an isolated Home Assistant config.
+Restart Home Assistant. As an administrator, go to **Settings → Devices &
+services → Add integration → TrackAtlas**, confirm the setup, and open
+**TrackAtlas** in the sidebar. TrackAtlas requires no YAML configuration.
 
-The long-term goal is to support installation as a Home Assistant custom integration and be compatible with HACS.
+The repository uses the HACS custom integration layout. Home Assistant Core
+2026.4.0 is the development baseline and HACS minimum. See the
+[validation record](docs/PROGRESS.md) for what has actually been tested before
+choosing a deployment. There is no published M01 release.
 
 ---
 
 ## Contributing
 
-Contributions are welcome once the project structure and initial implementation are in place.
+See the [development commands](CONTRIBUTING.md#development-commands) to run the foundation checks.
 
 Before contributing, please read:
 
 - [AGENTS.md](AGENTS.md)
 - [SECURITY.md](SECURITY.md)
 
-If additional contribution guidelines are added later, they will be documented in a dedicated `CONTRIBUTING.md` file.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow.
 
 ---
 

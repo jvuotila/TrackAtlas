@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TrackAtlas panel test harness</title>
+  <style>
+    body { margin: 0; }
+    body.dark {
+      --primary-text-color: rgb(238, 238, 238);
+      --primary-background-color: rgb(24, 24, 24);
+      --app-header-background-color: rgb(24, 24, 24);
+      --app-header-text-color: rgb(238, 238, 238);
+    }
+    trackatlas-panel { min-height: 100dvh; }
+  </style>
+  <trackatlas-panel></trackatlas-panel>
+  <script type="module">
+    import "/panel.js";
+
+    const params = new URLSearchParams(location.search);
+    document.body.classList.toggle("dark", params.has("dark"));
+    const panel = document.querySelector("trackatlas-panel");
+    panel.narrow = innerWidth < 768;
+    panel.hass = {
+      language: params.get("language") ?? "en",
+      callWS: ({ type }) => new Promise((resolve, reject) => {
+        if (type !== "trackatlas/foundation_status") {
+          reject(new Error("Unexpected command"));
+          return;
+        }
+        window.finishStatus = params.has("deny") ? reject : resolve;
+        if (!params.has("wait")) window.finishStatus();
+      }),
+    };
+  </script>
+</html>

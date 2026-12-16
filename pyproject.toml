@@ -1,0 +1,36 @@
+[project]
+name = "trackatlas-dev"
+version = "0.1.0a1"
+requires-python = ">=3.14.2,<3.15"
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'linux'", "sys_platform == 'darwin'"]
+
+[dependency-groups]
+dev = [
+    "home-assistant-frontend==20260325.5",
+    "mypy==2.5.0",
+    "playwright==1.66.0",
+    "pytest-homeassistant-custom-component==0.13.321",
+    "ruff==0.17.7",
+]
+spike = ["sqlcipher3==0.6.5"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+
+[tool.mypy]
+strict = true
+files = ["custom_components/trackatlas"]
+
+[tool.coverage.run]
+source = ["custom_components.trackatlas"]
+relative_files = true
+
+[tool.coverage.paths]
+source = ["custom_components/trackatlas", "*/custom_components/trackatlas"]

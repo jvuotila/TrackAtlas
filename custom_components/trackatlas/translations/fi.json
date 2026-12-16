@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Ota TrackAtlas käyttöön",
+        "description": "Lisää TrackAtlasin esikatselu sivupalkkiin. Aktiviteettien tuonti ja tallennus eivät ole käytettävissä esikatselussa."
+      }
+    }
+  }
+}
