@@ -1,0 +1,246 @@
+# TrackAtlas
+
+TrackAtlas is a privacy-first Home Assistant custom integration for importing, storing, visualizing, and exploring personal activity history through interactive maps, heatmaps, and statistics.
+
+TrackAtlas is designed to be activity-agnostic. It is not limited to a single use case such as motorcycling, cycling, hiking, or paddling. Users define their own categories, equipment, tags, and metadata.
+
+> [!WARNING]
+> TrackAtlas is currently under active development.
+> Features described in this repository may be planned, partially implemented, or not yet available.
+> Security, privacy, and maintainability are first-class requirements for the project.
+
+---
+
+## Goals
+
+TrackAtlas aims to provide:
+
+- A privacy-first and local-first architecture
+- Encrypted storage for sensitive personal location history
+- Manual import of activity files such as GPX
+- Interactive route maps and heatmaps
+- Filtering by date, category, equipment, tags, rating, and favorites
+- Editable activity metadata without modifying original track data
+- Responsive user experience for both mobile and desktop
+- Clear, maintainable code and comprehensive automated tests
+
+---
+
+## Core Principles
+
+TrackAtlas is built around the following principles:
+
+- **Privacy by design**
+- **Encryption by default**
+- **Local-first architecture**
+- **Activity-agnostic design**
+- **Immutable original track data**
+- **Editable user-managed metadata**
+- **Mobile-first usability**
+- **Responsive design**
+- **Meaningful and comprehensive testing**
+- **No telemetry**
+
+---
+
+## Planned Features
+
+### Initial scope
+
+- Home Assistant custom integration
+- HACS-compatible project structure
+- UI-based configuration
+- Encrypted local database
+- Manual GPX import
+- Bulk GPX import
+- Activity list and activity detail views
+- Editable metadata:
+  - name
+  - notes
+  - rating
+  - tags
+  - categories
+  - equipment
+  - favorite status
+- User-defined categories
+- User-defined equipment
+- Interactive map view
+- Heatmap view
+- Date-based filtering:
+  - day
+  - week
+  - month
+  - year
+  - custom date range
+- Filtering by:
+  - category
+  - equipment
+  - tags
+  - rating
+  - favorite status
+- Basic activity and equipment statistics
+- Mobile-friendly and desktop-friendly UI
+
+### Planned later
+
+- FIT and TCX support
+- Garmin integration
+- Strava integration
+- Import rules and automatic classification
+- Explored vs unexplored roads
+- Map matching
+- Exploration statistics
+- Route planning
+- Waypoints and location notes
+- Attachments or photos
+
+---
+
+## Activity Model
+
+TrackAtlas separates activity data into three conceptual layers:
+
+### 1. Original source data
+This is the immutable imported activity data, such as:
+
+- original GPX file content
+- recorded coordinates
+- timestamps
+- elevations
+- source information
+
+This source data is treated as read-only after import.
+
+### 2. Editable metadata
+This is user-managed data that can be changed after import, such as:
+
+- activity name
+- notes
+- rating
+- categories
+- equipment
+- tags
+- favorite status
+
+### 3. Derived data
+This is generated from source data and metadata, such as:
+
+- distance
+- duration
+- heatmap information
+- statistics
+- explored-area calculations
+- future matched road data
+
+---
+
+## Privacy and Security
+
+TrackAtlas handles sensitive personal movement history.
+
+Location history may reveal:
+
+- home location
+- daily routines
+- frequently visited places
+- travel patterns
+- likely periods when a user is away from home
+
+For this reason, privacy and security are fundamental requirements of the project.
+
+Design goals include:
+
+- encryption of persisted sensitive user data
+- secure handling of imported files
+- no telemetry or analytics
+- minimal exposure of sensitive data through Home Assistant entities, logs, or diagnostics
+- preference for local processing over cloud-based processing
+
+See [SECURITY.md](SECURITY.md) for security expectations and reporting instructions.
+
+---
+
+## Mobile and Responsive Design
+
+TrackAtlas is intended to work well on:
+
+- phones
+- tablets
+- laptops
+- large desktop screens
+
+Mobile support is a primary requirement, not an afterthought.
+
+Core workflows should be usable on both small and large screens, including:
+
+- browsing activities
+- viewing maps and heatmaps
+- filtering results
+- importing activity files
+- editing metadata
+
+---
+
+## Development Status
+
+TrackAtlas is in an early stage.
+
+At this stage, the repository is focused on:
+
+- project structure
+- architecture
+- security requirements
+- data model design
+- testing strategy
+- initial implementation planning
+
+This repository may contain documentation and specifications before all features are implemented.
+
+---
+
+## Documentation
+
+Project documentation may include:
+
+- [AGENTS.md](AGENTS.md)
+- [SECURITY.md](SECURITY.md)
+- `docs/SPECIFICATION.md`
+- `docs/ARCHITECTURE.md`
+- `docs/TESTING.md`
+- `docs/UI_GUIDELINES.md`
+- `docs/ROADMAP.md`
+
+These documents define the intended behavior, architecture, quality requirements, and security expectations of the project.
+
+---
+
+## Installation
+
+Installation instructions will be added when the integration reaches a usable stage.
+
+The long-term goal is to support installation as a Home Assistant custom integration and be compatible with HACS.
+
+---
+
+## Contributing
+
+Contributions are welcome once the project structure and initial implementation are in place.
+
+Before contributing, please read:
+
+- [AGENTS.md](AGENTS.md)
+- [SECURITY.md](SECURITY.md)
+
+If additional contribution guidelines are added later, they will be documented in a dedicated `CONTRIBUTING.md` file.
+
+---
+
+## License
+
+TrackAtlas is licensed under the PolyForm Noncommercial License 1.0.0.
+
+Noncommercial use, modification, and redistribution are permitted under the full license terms. Commercial use is not licensed.
+
+See [LICENSE](LICENSE) for details.
+
+Copyright (c) 2026 Juho Vuotila.
