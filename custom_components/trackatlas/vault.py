@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from enum import StrEnum
 from pathlib import Path
 from sqlite3 import Connection
 from typing import TypedDict
@@ -16,6 +17,14 @@ from .storage import STORAGE_ERRORS, create_vault, open_vault, read_owner
 
 IDLE_MINUTES = (0, 5, 15, 30)
 RETRY_SECONDS = 5
+
+
+class Transport(StrEnum):
+    """Server-classified transport for a vault request."""
+
+    SECURE = "secure"
+    LOCAL_HTTP = "local_http"
+    OTHER_HTTP = "other_http"
 
 
 class VaultError(Exception):
@@ -32,6 +41,7 @@ class VaultStatus(TypedDict):
 
     state: str
     idle_minutes: int
+    local_http_enabled: bool
 
 
 class Vault:
@@ -92,7 +102,51 @@ class Vault:
             state = "locked"
         else:
             state = "unlocked"
-        return {"state": state, "idle_minutes": self._idle_minutes()}
+        return {
+            "state": state,
+            "idle_minutes": self._idle_minutes(),
+            "local_http_enabled": self._local_http_enabled(),
+        }
+
+    def _local_http_enabled(self) -> bool:
+        return (
+            self.owner is not None
+            and self.entry.options.get("allow_local_http") is True
+        )
+
+    def _require_transport(
+        self, transport: Transport, *, setup_opt_in: bool = False
+    ) -> None:
+        if transport is Transport.SECURE:
+            return
+        if transport is Transport.LOCAL_HTTP and (
+            setup_opt_in or self._local_http_enabled()
+        ):
+            return
+        raise VaultError("secure_transport", 400)
+
+    def _store_transport(self, enabled: bool) -> None:
+        options = dict(self.entry.options)
+        if enabled:
+            options["allow_local_http"] = True
+        else:
+            options.pop("allow_local_http", None)
+        self.hass.config_entries.async_update_entry(self.entry, options=options)
+
+    async def async_set_local_http(
+        self, user_id: str, transport: Transport, enabled: bool
+    ) -> VaultStatus:
+        """Change the configured owner's transport policy without sending a key."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            if transport is Transport.OTHER_HTTP:
+                raise VaultError("secure_transport", 400)
+            if self.owner is None:
+                raise VaultError("not_initialized", 409)
+            if enabled != self._local_http_enabled():
+                self._store_transport(enabled)
+                await self._close()
+            return self._status()
 
     async def async_status(self, user_id: str) -> VaultStatus:
         """Read status without extending the idle deadline."""
@@ -100,12 +154,17 @@ class Vault:
             await self._authorize(user_id)
             return self._status()
 
-    async def async_initialize(self, user_id: str, passphrase: str) -> VaultStatus:
+    async def async_initialize(
+        self, user_id: str, passphrase: str, transport: Transport, *, local_http: bool
+    ) -> VaultStatus:
         """Bind a new vault to the explicitly consenting administrator."""
         async with self._mutex:
             await self._authorize(user_id)
             if self.owner is not None:
                 raise VaultError("already_initialized", 409)
+            if local_http and transport is not Transport.LOCAL_HTTP:
+                raise VaultError("invalid_request", 400)
+            self._require_transport(transport, setup_opt_in=local_http)
             try:
                 await self.hass.async_add_executor_job(
                     create_vault, self.directory, user_id, passphrase
@@ -117,12 +176,17 @@ class Vault:
                 raise VaultError("vault_unavailable", 503) from None
             self.owner = user_id
             await self._authorize(user_id)
+            if local_http:
+                self._store_transport(True)
             return self._status()
 
-    async def async_unlock(self, user_id: str, passphrase: str) -> VaultStatus:
+    async def async_unlock(
+        self, user_id: str, passphrase: str, transport: Transport
+    ) -> VaultStatus:
         """Open an existing vault after authenticating its stored owner."""
         async with self._mutex:
             await self._authorize(user_id)
+            self._require_transport(transport)
             if self.owner is None:
                 raise VaultError("not_initialized", 409)
             if self._database is not None:
@@ -146,17 +210,21 @@ class Vault:
             self._schedule_idle()
             return self._status()
 
-    async def async_lock(self, user_id: str) -> VaultStatus:
+    async def async_lock(self, user_id: str, transport: Transport) -> VaultStatus:
         """Lock this vault for all sessions."""
         async with self._mutex:
             await self._authorize(user_id)
+            self._require_transport(transport)
             await self._close()
             return self._status()
 
-    async def async_set_idle(self, user_id: str, minutes: int) -> VaultStatus:
+    async def async_set_idle(
+        self, user_id: str, minutes: int, transport: Transport
+    ) -> VaultStatus:
         """Change the idle policy through the owner UI."""
         async with self._mutex:
             await self._authorize(user_id)
+            self._require_transport(transport)
             if self._database is None:
                 raise VaultError("vault_locked", 409)
             self.hass.config_entries.async_update_entry(

@@ -229,3 +229,125 @@ async def test_closed_vault_snapshot_preserves_synthetic_data(hass, entry, tmp_p
             assert db.execute("PRAGMA cipher_integrity_check").fetchall() == []
 
     await hass.async_add_executor_job(check_closed_copy)
+
+
+@pytest.mark.parametrize(
+    ("remote", "peer", "host", "headers", "expected"),
+    [
+        ("192.168.68.50", "192.168.68.50", "192.168.68.76", {}, "local_http"),
+        ("192.168.68.50", "192.168.68.50", "homeassistant.local", {}, "local_http"),
+        ("fd00::20", "fd00::20", "[fd00::33]", {}, "local_http"),
+        ("192.168.68.50", "192.168.68.50", "ha.example.com", {}, "other_http"),
+        ("203.0.113.8", "203.0.113.8", "homeassistant.local", {}, "other_http"),
+        ("192.168.68.50", "203.0.113.8", "homeassistant.local", {}, "other_http"),
+        (
+            "192.168.68.50",
+            "192.168.68.50",
+            "homeassistant.local",
+            {"X-Forwarded-For": "192.168.68.50"},
+            "other_http",
+        ),
+        ("127.0.0.1", "127.0.0.1", "localhost:8123", {}, "secure"),
+    ],
+)
+async def test_transport_uses_direct_peer_and_private_host(
+    entry,
+    remote,
+    peer,
+    host,
+    headers,
+    expected,
+):
+    from importlib import import_module
+    from unittest.mock import Mock
+
+    from aiohttp.test_utils import make_mocked_request
+
+    api = import_module("custom_components.trackatlas.vault_api")
+    transport = Mock()
+    transport.get_extra_info.side_effect = lambda name: (
+        (peer, 8123) if name == "peername" else None
+    )
+    request = make_mocked_request(
+        "GET", URL, headers={"Host": host, **headers}, transport=transport
+    ).clone(remote=remote)
+    assert api._classify_transport(request) == expected
+    assert api._classify_transport(request.clone(scheme="https")) == "secure"
+
+
+@pytest.fixture
+def connection_policy(entry, monkeypatch):
+    """Supply private/public peer categories while retaining real HTTP auth."""
+    from importlib import import_module
+
+    api = import_module("custom_components.trackatlas.vault_api")
+    peer = api.Transport.LOCAL_HTTP
+
+    def change_peer(value):
+        nonlocal peer
+        peer = api.Transport(value)
+
+    monkeypatch.setattr(api, "_classify_transport", lambda request: peer)
+    return change_peer
+
+
+async def test_lan_setup_requires_opt_in_and_policy_survives_reload(
+    hass, entry, hass_client, connection_policy
+):
+    owner = await hass_client()
+    response = await initialize(owner)
+    assert response.status == 400
+    assert (await response.json())["error"] == "secure_transport"
+    assert not entry.options
+
+    response = await initialize(owner, allow_local_http=True)
+    assert response.status == 200
+    assert (await response.json())["local_http_enabled"] is True
+    assert entry.options["allow_local_http"] is True
+    assert PASSPHRASE not in repr(entry.options)
+    database = Path(hass.config.path(".storage", "trackatlas_vault", "vault.db"))
+    assert not database.read_bytes().startswith(b"SQLite format 3")
+    with closing(sqlite3.connect(database)) as plaintext:
+        with pytest.raises(sqlite3.DatabaseError):
+            plaintext.execute("SELECT owner FROM vault").fetchone()
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    response = await owner.get(URL)
+    assert (await response.json())["local_http_enabled"] is True
+    connection_policy("other_http")
+    response = await owner.post(URL, json=unlock_body())
+    assert response.status == 400
+    assert (await response.json())["error"] == "secure_transport"
+
+    connection_policy("local_http")
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+
+
+async def test_only_owner_can_enable_lan_and_disable_locks_vault(
+    entry, hass_client, alternate_admin, connection_policy
+):
+    owner = await hass_client()
+    connection_policy("secure")
+    assert (await initialize(owner)).status == 200
+    enable = {"action": "set_local_http", "allow_local_http": True}
+    disable = {"action": "set_local_http", "allow_local_http": False}
+
+    connection_policy("other_http")
+    assert (await owner.post(URL, json=enable)).status == 400
+    connection_policy("local_http")
+    assert (await alternate_admin.post(URL, json=enable)).status == 403
+    assert (await owner.post(URL, json=unlock_body())).status == 400
+    assert (await owner.post(URL, json=enable)).status == 200
+    assert (await alternate_admin.post(URL, json=unlock_body())).status == 403
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+
+    assert (await alternate_admin.post(URL, json=disable)).status == 403
+    response = await owner.post(URL, json=disable)
+    assert response.status == 200
+    status = await response.json()
+    assert status["state"] == "locked"
+    assert status["local_http_enabled"] is False
+    assert "allow_local_http" not in entry.options
+    assert (await owner.post(URL, json=unlock_body())).status == 400
+    connection_policy("secure")
+    assert (await owner.post(URL, json=unlock_body())).status == 200
