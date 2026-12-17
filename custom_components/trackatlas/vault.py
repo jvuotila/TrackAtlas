@@ -18,6 +18,7 @@ from .storage import (
     STORAGE_ERRORS,
     GPXFilePage,
     create_vault,
+    ensure_gpx_metrics,
     import_gpx,
     list_gpx_files,
     open_vault,
@@ -325,6 +326,26 @@ class Vault:
                 raise VaultError("list_failed", 503) from None
             await self._authorize(user_id)
             return page
+
+    async def async_calculate_gpx_metrics(
+        self, user_id: str, transport: Transport, activity_id: str
+    ) -> None:
+        """Fill in missing derived values while the owner's vault is unlocked."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            try:
+                found = await self.hass.async_add_executor_job(
+                    ensure_gpx_metrics, self._database, activity_id
+                )
+            except STORAGE_ERRORS:
+                raise VaultError("metrics_failed", 503) from None
+            await self._authorize(user_id)
+            if not found:
+                raise VaultError("file_not_found", 404)
+            self._schedule_idle()
 
     async def async_export_gpx(
         self,

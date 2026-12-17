@@ -2,6 +2,8 @@
 /** @typedef {"loading" | "uninitialized" | "locked" | "unlocked" | "unavailable"} State */
 const MAX_GPX_BYTES = 16 * 1024 * 1024;
 const MAX_BATCH_FILES = 20;
+/** @typedef {{id: string, filename: string, metrics_ready: boolean,
+ * distance_m: number | null, elapsed_us: number | null}} GPXFile */
 
 const messages = {
   en: {
@@ -22,6 +24,12 @@ const messages = {
     export_failed: "Could not download the original GPX.",
     file_not_found: "This GPX is no longer available.",
     export_busy: "Too many downloads are in progress. Try again shortly.",
+    calculateMetrics: "Calculate metrics",
+    calculating_metrics: "Calculating distance and elapsed duration…",
+    metrics_failed: "Could not calculate the activity metrics.",
+    distance: "Distance",
+    elapsedDuration: "Elapsed duration",
+    unknown: "Unknown",
     filesLoading: "Loading imported files…",
     filesEmpty: "No GPX files imported yet.",
     list_failed: "Could not load imported files. Reopen TrackAtlas to try again.",
@@ -87,6 +95,12 @@ const messages = {
     export_failed: "Alkuperäistä GPX-tiedostoa ei voitu ladata.",
     file_not_found: "Tämä GPX-tiedosto ei ole enää käytettävissä.",
     export_busy: "Liian monta latausta on käynnissä. Yritä hetken päästä uudelleen.",
+    calculateMetrics: "Laske tunnusluvut",
+    calculating_metrics: "Lasketaan matkaa ja kokonaiskestoa…",
+    metrics_failed: "Aktiviteetin tunnuslukuja ei voitu laskea.",
+    distance: "Matka",
+    elapsedDuration: "Kokonaiskesto",
+    unknown: "Tuntematon",
     filesLoading: "Ladataan tuotuja tiedostoja…",
     filesEmpty: "GPX-tiedostoja ei ole vielä tuotu.",
     list_failed: "Tuotuja tiedostoja ei voitu ladata. Avaa TrackAtlas uudelleen.",
@@ -136,6 +150,13 @@ const messages = {
   },
 };
 
+/** @param {number} microseconds */
+function formatDuration(microseconds) {
+  const seconds = Math.floor(microseconds / 1e6);
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map((part) => String(part).padStart(2, "0")).join(":");
+}
+
 class TrackAtlasPanel extends HTMLElement {
   /** @type {HomeAssistant | undefined} */
   #hass;
@@ -156,14 +177,15 @@ class TrackAtlasPanel extends HTMLElement {
   #filesMessage;
   #fileList;
   #exportWarning;
-  #exportMessage;
+  #fileActionMessage;
   /** @type {AbortController | undefined} */
-  #exportAbort;
-  /** @type {"" | "exporting" | "export_failed" | "export_busy" | "file_not_found"} */
-  #exportStatus = "";
+  #fileActionAbort;
+  /** @type {"" | "exporting" | "export_failed" | "export_busy" | "file_not_found"
+   * | "calculating_metrics" | "metrics_failed"} */
+  #fileActionStatus = "";
   #previousFiles;
   #nextFiles;
-  /** @type {{id: string, filename: string}[]} */
+  /** @type {GPXFile[]} */
   #files = [];
   /** @type {(string | null)[]} */
   #fileCursors = [null];
@@ -220,6 +242,7 @@ class TrackAtlasPanel extends HTMLElement {
           border-radius: 6px; margin: 0 0 16px; padding: 12px; }
         #transport p { margin: 0; }
         #saved-files li > button { margin: 4px 0 4px 8px; }
+        #saved-files li > small { display: block; }
         [hidden] { display: none; }
       </style>
       <header>
@@ -236,7 +259,7 @@ class TrackAtlasPanel extends HTMLElement {
           <h2 id="saved-files-heading"></h2>
           <p aria-live="polite"></p>
           <p class="export-warning" id="gpx-export-warning" hidden></p>
-          <p class="export-message" aria-live="polite" hidden></p>
+          <p class="file-action-message" aria-live="polite" hidden></p>
           <ul aria-labelledby="saved-files-heading"></ul>
           <button type="button" class="previous"></button>
           <button type="button" class="next"></button>
@@ -253,7 +276,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesMessage = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector("p[aria-live]"));
     this.#fileList = /** @type {HTMLUListElement} */ (this.#filesSection.querySelector("ul"));
     this.#exportWarning = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector(".export-warning"));
-    this.#exportMessage = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector(".export-message"));
+    this.#fileActionMessage = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector(".file-action-message"));
     this.#previousFiles = /** @type {HTMLButtonElement} */ (this.#filesSection.querySelector(".previous"));
     this.#nextFiles = /** @type {HTMLButtonElement} */ (this.#filesSection.querySelector(".next"));
     this.#previousFiles.addEventListener("click", () => {
@@ -485,9 +508,9 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #clearFiles() {
-    this.#exportAbort?.abort();
-    this.#exportAbort = undefined;
-    this.#exportStatus = "";
+    this.#fileActionAbort?.abort();
+    this.#fileActionAbort = undefined;
+    this.#fileActionStatus = "";
     this.#filesAbort?.abort();
     this.#filesAbort = undefined;
     this.#files = [];
@@ -535,18 +558,21 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
-  /** @param {{id: string, filename: string}} file */
-  async #export(file) {
+  /** @param {GPXFile} file @param {"export" | "metrics"} action */
+  async #runFileAction(file, action) {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" ||
-        !this.#transportPermitted() || this.#exportAbort) return;
+        !this.#transportPermitted() || this.#fileActionAbort) return;
 
     const controller = new AbortController();
-    this.#exportAbort = controller;
-    this.#exportStatus = "exporting";
+    this.#fileActionAbort = controller;
+    const calculate = action === "metrics";
+    const failure = calculate ? "metrics_failed" : "export_failed";
+    this.#fileActionStatus = calculate ? "calculating_metrics" : "exporting";
     this.#render(false);
     try {
-      const response = await hass.fetchWithAuth("/api/trackatlas/export", {
+      const path = calculate ? "/api/trackatlas/files" : "/api/trackatlas/export";
+      const response = await hass.fetchWithAuth(path, {
         method: "POST",
         cache: "no-store",
         signal: controller.signal,
@@ -558,8 +584,11 @@ class TrackAtlasPanel extends HTMLElement {
         this.#resetSession();
         void this.#load();
       } else if (!response.ok) {
-        this.#exportStatus = response.status === 404 ? "file_not_found"
-          : response.status === 429 ? "export_busy" : "export_failed";
+        this.#fileActionStatus = response.status === 404 ? "file_not_found"
+          : !calculate && response.status === 429 ? "export_busy" : failure;
+      } else if (calculate) {
+        this.#fileActionAbort = undefined;
+        await this.#loadFiles(this.#fileCursors);
       } else {
         const original = await response.blob();
         if (controller.signal.aborted) return;
@@ -569,13 +598,13 @@ class TrackAtlasPanel extends HTMLElement {
         link.download = file.filename;
         link.click();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        this.#exportStatus = "";
+        this.#fileActionStatus = "";
       }
     } catch {
-      if (!controller.signal.aborted) this.#exportStatus = "export_failed";
+      if (!controller.signal.aborted) this.#fileActionStatus = failure;
     } finally {
       if (!controller.signal.aborted) {
-        this.#exportAbort = undefined;
+        this.#fileActionAbort = undefined;
         this.#render(false);
       }
     }
@@ -591,19 +620,41 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesMessage.hidden = !this.#filesStatus;
     this.#exportWarning.textContent = text.exportWarning;
     this.#exportWarning.hidden = !this.#files.length;
-    this.#exportMessage.textContent = this.#exportStatus ? text[this.#exportStatus] : "";
-    this.#exportMessage.hidden = !this.#exportStatus;
+    this.#fileActionMessage.textContent = this.#fileActionStatus ? text[this.#fileActionStatus] : "";
+    this.#fileActionMessage.hidden = !this.#fileActionStatus;
     this.#fileList.replaceChildren(...this.#files.map((file) => {
       const row = document.createElement("li");
       const name = document.createElement("span");
       name.textContent = file.filename;
       const download = this.#button("export", text.exportOriginal);
       download.type = "button";
-      download.disabled = Boolean(this.#exportAbort);
+      download.disabled = Boolean(this.#fileActionAbort);
       download.setAttribute("aria-label", `${text.exportOriginal} ${file.filename}`);
       download.setAttribute("aria-describedby", "gpx-export-warning");
-      download.addEventListener("click", () => void this.#export(file));
+      download.addEventListener("click", () => void this.#runFileAction(file, "export"));
       row.append(name, download);
+      if (file.metrics_ready) {
+        const summary = document.createElement("small");
+        const distance = file.distance_m === null
+          ? text.unknown
+          : new Intl.NumberFormat(language, {
+              style: "unit",
+              unit: file.distance_m >= 1000 ? "kilometer" : "meter",
+              maximumFractionDigits: 2,
+            }).format(file.distance_m >= 1000 ? file.distance_m / 1000 : file.distance_m);
+        const duration = file.elapsed_us === null
+          ? text.unknown
+          : formatDuration(file.elapsed_us);
+        summary.textContent = `${text.distance}: ${distance} · ${text.elapsedDuration}: ${duration}`;
+        row.append(summary);
+      } else {
+        const calculate = this.#button("metrics", text.calculateMetrics);
+        calculate.type = "button";
+        calculate.disabled = Boolean(this.#fileActionAbort);
+        calculate.setAttribute("aria-label", `${text.calculateMetrics} ${file.filename}`);
+        calculate.addEventListener("click", () => void this.#runFileAction(file, "metrics"));
+        row.append(calculate);
+      }
       return row;
     }));
     this.#previousFiles.textContent = text.previousFiles;

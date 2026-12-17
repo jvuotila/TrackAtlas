@@ -300,3 +300,18 @@ Superseded for account eligibility and vault selection by ADR-017.
   authorized stream cannot continue after a lock completes. The
   plaintext copy intentionally downloaded by the owner is outside the
   vault's encryption boundary.
+
+### ADR-022 — Derive metrics from ordered GPX samples
+
+- Use Home Assistant's uncached WGS84 Vincenty inverse helper so private
+  coordinates do not remain in the process-wide cache used by the
+  distance wrapper. Sum within segment boundaries and report unknown
+  when a leg does not converge. No new dependency is required.
+- Persist meters and integer elapsed microseconds in the encrypted
+  v2 metrics table with algorithm version 1. Elapsed duration depends
+  on the recorded endpoints and known timestamp order. No moving time,
+  elevation adjustment or timestamp interpolation is used.
+- Commit metrics together with new imports. For previous imports, an
+  explicit owner action calculates missing metrics from the indexed
+  point rows. This preserves the source and user metadata and avoids
+  running an unbounded calculation during vault unlock.

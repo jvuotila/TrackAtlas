@@ -27,7 +27,12 @@
     const transport = params.get("transport") ?? "secure";
     window.vaultRequests = [];
     const importedSources = new Map();
-    if (params.has("delayFiles")) importedSources.set("seeded", {id: "seeded", filename: "previously-imported.gpx"});
+    if (params.has("delayFiles") || params.has("legacyMetrics")) {
+      importedSources.set("seeded", {
+        id: "seeded", filename: "previously-imported.gpx", metrics_ready: false,
+        distance_m: null, elapsed_us: null,
+      });
+    }
     let idleMinutes = 15;
     panel.hass = {
       language: params.get("language") ?? "en",
@@ -38,7 +43,16 @@
             return;
           }
           const files = Array.from(importedSources.values()).reverse();
-          if (params.has("delayFiles")) {
+          if (options.method === "POST") {
+            const id = JSON.parse(options.body).id;
+            const file = files.find((candidate) => candidate.id === id);
+            if (!file) {
+              resolve(Response.json({error: "file_not_found"}, {status: 404}));
+              return;
+            }
+            Object.assign(file, {metrics_ready: true, distance_m: 1200, elapsed_us: 65000000});
+            resolve(Response.json({result: "calculated"}));
+          } else if (params.has("delayFiles")) {
             window.finishFiles = () => resolve(Response.json({files, next_cursor: null}));
           } else {
             resolve(Response.json({files, next_cursor: null}));
@@ -66,6 +80,9 @@
               importedSources.set(source, {
                 id: String(importedSources.size + 1),
                 filename: decodeURIComponent(options.headers["X-TrackAtlas-Filename"]),
+                metrics_ready: true,
+                distance_m: 110.574,
+                elapsed_us: null,
               });
             }
             resolve(Response.json({result: duplicate ? "duplicate" : "imported"},

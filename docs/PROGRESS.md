@@ -12,7 +12,7 @@ requirements and decision records before starting work.
 | M01 | Project foundation, minimal HA integration/panel, CI and feasibility spikes | Merged ([PR #1](https://github.com/jvuotila/TrackAtlas/pull/1)); maintainer verified the sidebar |
 | M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
 | M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
-| M04 | GPX parsing/import, duplicates, metrics and original export | Batch import and saved list merged; large-file import and saved list verified on HA OS; original GPX export implemented locally |
+| M04 | GPX parsing/import, duplicates, metrics and original export | Batch import and saved list merged; large-file import and saved list verified on HA OS; original export and metrics local |
 | M05 | Activity metadata and classifications, edit/delete, filters | Not started |
 | M06 | Responsive frontend, activity workflows and localization | Not started |
 | M07 | Maps, heatmaps and shared filter state | Not started |
@@ -473,3 +473,30 @@ requirements and decision records before starting work.
 - **Next:** Verify export on disposable HA OS with synthetic data.
   Metrics, normalized duplicate detection, preview and Supervisor
   recovery while activity writes are in progress remain open.
+
+### Session — 2026-12-17 / M04 GPX distance and elapsed duration
+
+- New imports store distance and elapsed duration inside the encrypted
+  activity transaction and show them beside the saved filename. Earlier
+  imports offer **Calculate metrics** to fill missing rows from saved
+  geometry. This requires neither reimport nor a schema migration.
+- Distance sums horizontal WGS84 geodesics within each segment. It skips
+  connections between segments and tracks. Coincident samples contribute
+  zero. A file with no measurable leg, or a leg where the solver cannot
+  converge, displays **Unknown**. Elapsed duration is the difference
+  between the first and last point timestamps, including time across
+  gaps. It requires two timed endpoints and nondecreasing known
+  timestamps. Untimed interior points do not change the elapsed result.
+- 73 backend and packaging tests passed with synthetic data. Coverage
+  includes known WGS84 distances, separate segments, antimeridian and
+  nonconvergent legs, unknown and zero values, rollback during metric
+  storage, and a legacy calculation that preserves the original
+  export. Two concurrent 16 MiB imports also calculated distance for
+  150,000 points each. Ruff, mypy, TypeScript, JavaScript syntax,
+  Hassfest and the synthetic journal and WAL probe passed.
+- The in-app browser showed calculated distance and elapsed duration for
+  a previously imported synthetic fixture in the panel harness. Local
+  Playwright could not launch Chromium in the macOS sandbox.
+- The export code and its verification docs were committed locally as
+  `261c6ea`. Metric changes are local and uncommitted. Next, verify
+  the new metrics and export on disposable HA OS with synthetic data.

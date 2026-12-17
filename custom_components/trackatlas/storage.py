@@ -3,6 +3,7 @@
 import os
 from contextlib import closing
 from hashlib import sha256
+from itertools import groupby
 from pathlib import Path
 from sqlite3 import Connection
 from tempfile import TemporaryDirectory
@@ -11,8 +12,9 @@ from uuid import uuid4
 
 from sqlcipher3 import dbapi2 as sqlcipher
 
+from .activity_metrics import ALGORITHM_VERSION, ActivityMetrics, calculate_metrics
 from .activity_schema import ACTIVITY_SCHEMA_VERSION, create_activity_schema
-from .gpx import MAX_GPX_BYTES, parse_gpx
+from .gpx import MAX_GPX_BYTES, Point, parse_gpx
 
 DATABASE = "vault.db"
 OWNER = "owner"
@@ -195,6 +197,64 @@ def import_gpx(connection: Connection, filename: str, content: bytes) -> bool:
                         for index, point in enumerate(points)
                     ),
                 )
+        _insert_metrics(
+            connection,
+            activity_id,
+            calculate_metrics(
+                segment for track_segments in track.tracks for segment in track_segments
+            ),
+        )
+    return True
+
+
+def _insert_metrics(
+    connection: Connection, activity_id: str, metrics: ActivityMetrics
+) -> None:
+    connection.execute(
+        """
+        INSERT INTO activity_metrics (
+            activity_id, recorded_start_us, recorded_end_us,
+            distance_m, elapsed_us, algorithm_version
+        ) VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (activity_id, *metrics, ALGORITHM_VERSION),
+    )
+
+
+def ensure_gpx_metrics(connection: Connection, activity_id: str) -> bool:
+    """Calculate missing metrics from the saved geometry without rewriting the GPX."""
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            """
+            SELECT metrics.algorithm_version
+            FROM activity_source AS source
+            LEFT JOIN activity_metrics AS metrics USING (activity_id)
+            WHERE source.activity_id = ? AND source.format = 'gpx'
+            """,
+            (activity_id,),
+        ).fetchone()
+        if row is None:
+            return False
+        if row[0] is not None:
+            return True
+
+        rows = connection.execute(
+            """
+            SELECT track_index, segment_index, latitude, longitude,
+                   elevation_m, recorded_at_us
+            FROM activity_point
+            WHERE activity_id = ?
+            ORDER BY track_index, segment_index, point_index
+            """,
+            (activity_id,),
+        )
+        with closing(rows):
+            segments = groupby(rows, key=lambda row: (row[0], row[1]))
+            metrics = calculate_metrics(
+                (Point(*row[2:]) for row in segment) for _, segment in segments
+            )
+        _insert_metrics(connection, activity_id, metrics)
     return True
 
 
@@ -203,6 +263,9 @@ class GPXFile(TypedDict):
 
     id: str
     filename: str
+    distance_m: float | None
+    elapsed_us: int | None
+    metrics_ready: bool
 
 
 class GPXFilePage(TypedDict):
@@ -221,9 +284,12 @@ def list_gpx_files(connection: Connection, before: int | None) -> GPXFilePage:
     upper_bound = MAX_SOURCE_ROWID if before is None else before - 1
     rows = connection.execute(
         """
-        SELECT rowid, activity_id, filename FROM activity_source
-        WHERE format = 'gpx' AND rowid <= ?
-        ORDER BY rowid DESC
+        SELECT source.rowid, source.activity_id, source.filename, metrics.distance_m,
+               metrics.elapsed_us, metrics.algorithm_version
+        FROM activity_source AS source
+        LEFT JOIN activity_metrics AS metrics USING (activity_id)
+        WHERE source.format = 'gpx' AND source.rowid <= ?
+        ORDER BY source.rowid DESC
         LIMIT ?
         """,
         (upper_bound, GPX_PAGE_SIZE + 1),
@@ -231,8 +297,14 @@ def list_gpx_files(connection: Connection, before: int | None) -> GPXFilePage:
     page = rows[:GPX_PAGE_SIZE]
     return {
         "files": [
-            {"id": activity_id, "filename": filename}
-            for _, activity_id, filename in page
+            {
+                "id": activity_id,
+                "filename": filename,
+                "distance_m": distance,
+                "elapsed_us": elapsed,
+                "metrics_ready": version is not None,
+            }
+            for _, activity_id, filename, distance, elapsed, version in page
         ],
         "next_cursor": str(page[-1][0]) if len(rows) > GPX_PAGE_SIZE else None,
     }

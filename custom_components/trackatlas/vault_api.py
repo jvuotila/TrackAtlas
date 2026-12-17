@@ -283,6 +283,30 @@ class GPXImportView(HomeAssistantView):
         )
 
 
+async def _read_activity_id(request: web.Request) -> str | None:
+    """Read one opaque activity ID from a bounded request body."""
+    length = request.content_length
+    if (
+        length is None
+        or not 0 < length <= 128
+        or request.content_type != "application/json"
+        or "Content-Encoding" in request.headers
+    ):
+        return None
+    try:
+        async with asyncio.timeout(5):
+            data = json.loads(await request.content.readexactly(length))
+    except ValueError, asyncio.IncompleteReadError, TimeoutError:
+        return None
+    if not isinstance(data, dict) or data.keys() != {"id"}:
+        return None
+    activity_id = data["id"]
+    if not isinstance(activity_id, str) or not fullmatch(r"[a-f0-9]{32}", activity_id):
+        return None
+
+    return activity_id
+
+
 class GPXFilesView(HomeAssistantView):
     """Return one page of filenames for the authenticated and unlocked owner."""
 
@@ -303,6 +327,28 @@ class GPXFilesView(HomeAssistantView):
         # Retain vault serialization if the browser leaves mid-query.
         task = request.app[KEY_HASS].async_create_task(self._list(request, before))
         return await asyncio.shield(task)
+
+    async def post(self, request: web.Request) -> web.Response:
+        """Calculate metrics for an existing import without reading its source."""
+        activity_id = await _read_activity_id(request)
+        if activity_id is None:
+            return _response({"error": "invalid_request"}, 400)
+        task = request.app[KEY_HASS].async_create_task(
+            self._calculate_metrics(request, activity_id)
+        )
+        return await asyncio.shield(task)
+
+    async def _calculate_metrics(
+        self, request: web.Request, activity_id: str
+    ) -> web.Response:
+        try:
+            vault = await _vault(request)
+            await vault.async_calculate_gpx_metrics(
+                request[KEY_HASS_USER].id, _classify_transport(request), activity_id
+            )
+            return _response({"result": "calculated"})
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
 
     async def _list(self, request: web.Request, before: int | None) -> web.Response:
         try:
@@ -327,27 +373,9 @@ class GPXExportView(HomeAssistantView):
 
     async def post(self, request: web.Request) -> web.StreamResponse:
         """Accept only a small opaque identifier in the request body."""
-        length = request.content_length
-        if (
-            length is None
-            or not 0 < length <= 128
-            or request.content_type != "application/json"
-            or "Content-Encoding" in request.headers
-        ):
+        activity_id = await _read_activity_id(request)
+        if activity_id is None:
             return _response({"error": "invalid_request"}, 400)
-        try:
-            async with asyncio.timeout(5):
-                data = json.loads(await request.content.readexactly(length))
-        except ValueError, asyncio.IncompleteReadError, TimeoutError:
-            return _response({"error": "invalid_request"}, 400)
-        if not isinstance(data, dict) or data.keys() != {"id"}:
-            return _response({"error": "invalid_request"}, 400)
-        activity_id = data["id"]
-        if not isinstance(activity_id, str) or not fullmatch(
-            r"[a-f0-9]{32}", activity_id
-        ):
-            return _response({"error": "invalid_request"}, 400)
-
         if self._active_exports >= 2:
             return _response({"error": "export_busy"}, 429)
         self._active_exports += 1

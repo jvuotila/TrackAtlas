@@ -214,6 +214,9 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
     expect(button).to_be_disabled()
     saved = page.get_by_role("list", name="Imported GPX files")
     expect(saved.locator("li span")).to_have_text(["last.gpx", "first.gpx"])
+    expect(saved.locator("li small")).to_have_text(
+        ["Distance: 110.57 m · Elapsed duration: Unknown"] * 2
+    )
     expect(
         page.get_by_text("GPX downloads are plaintext.", exact=False)
     ).to_be_visible()
@@ -252,4 +255,24 @@ def test_saved_filenames_return_on_unlock_and_ignore_late_response(chromium):
     page.wait_for_function("() => typeof window.finishFiles === 'function'")
     page.evaluate("window.finishFiles()")
     expect(saved.locator("li span")).to_have_text(["previously-imported.gpx"])
+    assert not unexpected
+
+
+def test_calculate_metrics_for_a_previously_imported_file(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&legacyMetrics")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX metrics test")
+    page.get_by_role("button", name="Unlock vault").click()
+    calculate = page.get_by_role(
+        "button", name="Calculate metrics previously-imported.gpx"
+    )
+    expect(calculate).to_be_visible()
+    calculate.click()
+
+    saved = page.get_by_role("list", name="Imported GPX files")
+    expect(saved.locator("li small")).to_have_text(
+        "Distance: 1.2 km · Elapsed duration: 00:01:05"
+    )
+    expect(calculate).to_have_count(0)
     assert not unexpected
