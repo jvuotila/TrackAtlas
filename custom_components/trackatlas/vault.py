@@ -14,7 +14,15 @@ from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.event import async_call_later
 
 from .gpx import GPXError, GPXLimitError
-from .storage import STORAGE_ERRORS, create_vault, import_gpx, open_vault, read_owner
+from .storage import (
+    STORAGE_ERRORS,
+    GPXFilePage,
+    create_vault,
+    import_gpx,
+    list_gpx_files,
+    open_vault,
+    read_owner,
+)
 
 IDLE_MINUTES = (0, 5, 15, 30, 1440, 10080, 43200)
 RETRY_SECONDS = 5
@@ -298,6 +306,24 @@ class Vault:
                 return imported
         finally:
             self._import_pending = False
+
+    async def async_list_gpx_files(
+        self, user_id: str, transport: Transport, before: int | None
+    ) -> GPXFilePage:
+        """Read only the caller's filenames while their vault is unlocked."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            try:
+                page = await self.hass.async_add_executor_job(
+                    list_gpx_files, self._database, before
+                )
+            except STORAGE_ERRORS:
+                raise VaultError("list_failed", 503) from None
+            await self._authorize(user_id)
+            return page
 
     def _schedule_idle(self) -> None:
         if self._cancel_idle:

@@ -12,6 +12,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 VAULT_URL = "/api/trackatlas/vault"
 IMPORT_URL = "/api/trackatlas/import"
+FILES_URL = "/api/trackatlas/files"
 PASSPHRASE = "synthetic M04 vault passphrase"
 FILENAME = "synthetic café.gpx"
 FIXTURE = Path(__file__).with_name("fixtures") / "synthetic.gpx"
@@ -336,3 +337,68 @@ def test_sql_failure_rolls_back_source_and_geometry(storage, tmp_path):
         with db:
             db.execute("DROP TRIGGER synthetic_write_failure")
         assert storage.import_gpx(db, FILENAME, FIXTURE.read_bytes())
+
+
+async def test_saved_files_are_private_and_reappear_after_unlock(
+    hass,
+    entry,
+    hass_client,
+    hass_client_no_auth,
+    hass_read_only_access_token,
+):
+    owner = await hass_client()
+    other = await hass_client(hass_read_only_access_token)
+    anonymous = await hass_client_no_auth()
+    assert (await anonymous.get(FILES_URL)).status == 401
+    for client in (owner, other):
+        await initialize(client)
+        assert (await client.get(FILES_URL)).status == 409
+        await unlock(client)
+    assert (await (await owner.get(FILES_URL)).json()) == {
+        "files": [],
+        "next_cursor": None,
+    }
+    assert (await upload(owner, FIXTURE.read_bytes())).status == 201
+    response = await owner.get(FILES_URL)
+    assert response.status == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert await response.json() == {"files": [FILENAME], "next_cursor": None}
+    assert (await (await other.get(FILES_URL)).json()) == {
+        "files": [],
+        "next_cursor": None,
+    }
+    assert (
+        await owner.get(FILES_URL, headers={"Host": "trackatlas.example"})
+    ).status == 400
+    assert (await owner.post(VAULT_URL, json={"action": "lock"})).status == 200
+    response = await owner.get(FILES_URL)
+    assert response.status == 409
+    assert await response.json() == {"error": "vault_locked"}
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await unlock(owner)
+    assert (await (await owner.get(FILES_URL)).json()) == {
+        "files": [FILENAME],
+        "next_cursor": None,
+    }
+
+
+async def test_saved_file_pages_are_bounded_and_newest_first(entry, hass_client):
+    owner = await hass_client()
+    await initialize(owner)
+    await unlock(owner)
+    source = FIXTURE.read_bytes()
+    for index in range(51):
+        response = await upload(
+            owner,
+            source + b"\n" * index,
+            **{"X-TrackAtlas-Filename": f"synthetic-{index}.gpx"},
+        )
+        assert response.status == 201
+
+    page = await (await owner.get(FILES_URL)).json()
+    assert page["files"] == [f"synthetic-{index}.gpx" for index in range(50, 0, -1)]
+    assert page["next_cursor"]
+    response = await owner.get(FILES_URL, params={"before": page["next_cursor"]})
+    assert await response.json() == {"files": ["synthetic-0.gpx"], "next_cursor": None}
+    for cursor in ("-1", "9223372036854775808", "invalid"):
+        assert (await owner.get(FILES_URL, params={"before": cursor})).status == 400

@@ -1,4 +1,4 @@
-/** @typedef {{language: string, fetchWithAuth(path: string, options?: RequestInit): Promise<Response>}} HomeAssistant */
+/** @typedef {{language: string, user?: {id: string}, fetchWithAuth(path: string, options?: RequestInit): Promise<Response>}} HomeAssistant */
 /** @typedef {"loading" | "uninitialized" | "locked" | "unlocked" | "unavailable"} State */
 const MAX_GPX_BYTES = 16 * 1024 * 1024;
 const MAX_BATCH_FILES = 20;
@@ -15,6 +15,12 @@ const messages = {
     importingGPX: "Importing GPX files…",
     importComplete: "GPX import finished. Review the result for each file.",
     importResults: "GPX import results",
+    savedFiles: "Imported GPX files",
+    filesLoading: "Loading imported files…",
+    filesEmpty: "No GPX files imported yet.",
+    list_failed: "Could not load imported files. Reopen TrackAtlas to try again.",
+    previousFiles: "Newer files",
+    nextFiles: "Older files",
     importWaiting: "Waiting to import",
     importSkipped: "Not attempted",
     import_batch_too_large: "Select no more than 20 GPX files at a time.",
@@ -68,6 +74,12 @@ const messages = {
     importingGPX: "Tuodaan GPX-tiedostoja…",
     importComplete: "GPX-tuonti on päättynyt. Tarkista kunkin tiedoston tulos.",
     importResults: "GPX-tuonnin tulokset",
+    savedFiles: "Tuodut GPX-tiedostot",
+    filesLoading: "Ladataan tuotuja tiedostoja…",
+    filesEmpty: "GPX-tiedostoja ei ole vielä tuotu.",
+    list_failed: "Tuotuja tiedostoja ei voitu ladata. Avaa TrackAtlas uudelleen.",
+    previousFiles: "Uudemmat tiedostot",
+    nextFiles: "Vanhemmat tiedostot",
     importWaiting: "Odottaa tuontia",
     importSkipped: "Tuontia ei yritetty",
     import_batch_too_large: "Valitse kerralla enintään 20 GPX-tiedostoa.",
@@ -127,6 +139,23 @@ class TrackAtlasPanel extends HTMLElement {
   /** @type {{name: string, outcome: keyof typeof messages.en}[]} */
   #importResults = [];
   #importList;
+  #filesSection;
+  #filesHeading;
+  #filesMessage;
+  #fileList;
+  #previousFiles;
+  #nextFiles;
+  /** @type {string[]} */
+  #files = [];
+  /** @type {(string | null)[]} */
+  #fileCursors = [null];
+  /** @type {string | null} */
+  #nextFileCursor = null;
+  /** @type {"" | "filesLoading" | "filesEmpty" | "list_failed"} */
+  #filesStatus = "";
+  /** @type {AbortController | undefined} */
+  #filesAbort;
+  #refreshFilesPending = false;
   /** @type {AbortController | undefined} */
   #uploadAbort;
   #timer = 0;
@@ -184,6 +213,13 @@ class TrackAtlasPanel extends HTMLElement {
         <fieldset id="transport" hidden></fieldset>
         <form hidden><fieldset></fieldset></form>
         <ul id="import-results" hidden></ul>
+        <section id="saved-files" aria-labelledby="saved-files-heading" hidden>
+          <h2 id="saved-files-heading"></h2>
+          <p aria-live="polite"></p>
+          <ul aria-labelledby="saved-files-heading"></ul>
+          <button type="button" class="previous"></button>
+          <button type="button" class="next"></button>
+        </section>
       </main>`;
     this.#message = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="status"]'));
     this.#errorMessage = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="alert"]'));
@@ -191,6 +227,18 @@ class TrackAtlasPanel extends HTMLElement {
     this.#controls = /** @type {HTMLFieldSetElement} */ (this.#form.querySelector("fieldset"));
     this.#policy = /** @type {HTMLFieldSetElement} */ (root.querySelector("#transport"));
     this.#importList = /** @type {HTMLUListElement} */ (root.querySelector("#import-results"));
+    this.#filesSection = /** @type {HTMLElement} */ (root.querySelector("#saved-files"));
+    this.#filesHeading = /** @type {HTMLHeadingElement} */ (this.#filesSection.querySelector("h2"));
+    this.#filesMessage = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector("p"));
+    this.#fileList = /** @type {HTMLUListElement} */ (this.#filesSection.querySelector("ul"));
+    this.#previousFiles = /** @type {HTMLButtonElement} */ (this.#filesSection.querySelector(".previous"));
+    this.#nextFiles = /** @type {HTMLButtonElement} */ (this.#filesSection.querySelector(".next"));
+    this.#previousFiles.addEventListener("click", () => {
+      if (this.#fileCursors.length > 1) void this.#loadFiles(this.#fileCursors.slice(0, -1));
+    });
+    this.#nextFiles.addEventListener("click", () => {
+      if (this.#nextFileCursor) void this.#loadFiles([...this.#fileCursors, this.#nextFileCursor]);
+    });
     this.#form.addEventListener("submit", (event) => {
       event.preventDefault();
       if (event.submitter instanceof HTMLButtonElement) {
@@ -208,12 +256,14 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {HomeAssistant} value */
   set hass(value) {
     const first = !this.#hass;
+    const accountChanged = !first && value.user?.id !== this.#hass?.user?.id;
     const languageChanged = value.language !== this.#hass?.language;
     this.#hass = value;
     const menuButton = this.shadowRoot?.querySelector("ha-menu-button");
     if (menuButton) Object.assign(menuButton, { hass: value });
-    if (languageChanged) this.#render();
-    if (first && this.isConnected) void this.#load();
+    if (accountChanged) this.#resetSession();
+    else if (languageChanged) this.#render();
+    if ((first || accountChanged) && this.isConnected) void this.#load();
   }
 
   connectedCallback() {
@@ -221,8 +271,14 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this.#resetSession();
+  }
+
+  #resetSession() {
     this.#request++;
     this.#clearImports();
+    this.#clearFiles();
+    this.#refreshFilesPending = false;
     clearTimeout(this.#timer);
     this.#state = "loading";
     this.#setupLocalHttp = false;
@@ -244,7 +300,9 @@ class TrackAtlasPanel extends HTMLElement {
     this.#pending = true;
     if (body) {
       if (body.action === "lock" || body.action === "set_local_http") {
+        this.#refreshFilesPending = false;
         this.#clearImports();
+        this.#clearFiles();
         this.#render(false);
       }
       this.#controls.disabled = true;
@@ -286,6 +344,13 @@ class TrackAtlasPanel extends HTMLElement {
           this.#transport !== previousTransport || this.#localHttpEnabled !== previousLocalHttp
         );
         if (this.#state === "unlocked") {
+          if (this.#refreshFilesPending || previousState !== "unlocked" ||
+              body?.action === "lock" || body?.action === "set_local_http" ||
+              previousTransport !== this.#transport ||
+              previousLocalHttp !== this.#localHttpEnabled) {
+            this.#refreshFilesPending = false;
+            void this.#loadFiles();
+          }
           this.#timer = window.setTimeout(() => void this.#load(), 30000);
         }
       }
@@ -387,12 +452,86 @@ class TrackAtlasPanel extends HTMLElement {
       if (result.outcome === "importWaiting") result.outcome = "importSkipped";
     }
     this.#render();
+    this.#refreshFilesPending = true;
     void this.#load();
+  }
+
+  #transportPermitted() {
+    return (this.#transport === "secure" && window.isSecureContext)
+      || (this.#transport === "local_http" && (this.#localHttpEnabled || this.#setupLocalHttp));
+  }
+
+  #clearFiles() {
+    this.#filesAbort?.abort();
+    this.#filesAbort = undefined;
+    this.#files = [];
+    this.#fileCursors = [null];
+    this.#nextFileCursor = null;
+    this.#filesStatus = "";
+  }
+
+  /** @param {(string | null)[]} cursors */
+  async #loadFiles(cursors = [null]) {
+    const hass = this.#hass;
+    if (!hass || !this.isConnected || this.#state !== "unlocked" || !this.#transportPermitted()) return;
+    this.#clearFiles();
+    const controller = new AbortController();
+    this.#filesAbort = controller;
+    this.#filesStatus = "filesLoading";
+    this.#render(false);
+    const before = cursors.at(-1);
+    const query = before ? `?before=${encodeURIComponent(before)}` : "";
+    try {
+      const response = await hass.fetchWithAuth(`/api/trackatlas/files${query}`, {
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      const result = await response.json().catch(() => undefined);
+      if (controller.signal.aborted) return;
+      if (response.ok && Array.isArray(result?.files)) {
+        this.#files = result.files;
+        this.#fileCursors = cursors;
+        this.#nextFileCursor = result.next_cursor;
+        this.#filesStatus = this.#files.length ? "" : "filesEmpty";
+      } else if (result?.error === "vault_locked") {
+        this.#resetSession();
+        void this.#load();
+      } else {
+        this.#filesStatus = "list_failed";
+      }
+    } catch {
+      if (!controller.signal.aborted) this.#filesStatus = "list_failed";
+    } finally {
+      if (!controller.signal.aborted) {
+        this.#filesAbort = undefined;
+        this.#render(this.#state !== "unlocked");
+      }
+    }
+  }
+
+  /** @param {typeof messages.en} text @param {string} language */
+  #renderFiles(text, language) {
+    this.#filesSection.hidden = this.#state !== "unlocked" || !this.#transportPermitted();
+    if (this.#filesSection.hidden) this.#clearFiles();
+    this.#filesSection.lang = language;
+    this.#filesHeading.textContent = text.savedFiles;
+    this.#filesMessage.textContent = this.#filesStatus ? text[this.#filesStatus] : "";
+    this.#filesMessage.hidden = !this.#filesStatus;
+    this.#fileList.replaceChildren(...this.#files.map((filename) => {
+      const row = document.createElement("li");
+      row.textContent = filename;
+      return row;
+    }));
+    this.#previousFiles.textContent = text.previousFiles;
+    this.#previousFiles.hidden = this.#fileCursors.length <= 1;
+    this.#nextFiles.textContent = text.nextFiles;
+    this.#nextFiles.hidden = !this.#nextFileCursor;
   }
 
   #render(rebuild = true) {
     const language = this.#hass?.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en";
     const text = messages[language];
+    this.#renderFiles(text, language);
     this.#message.lang = language;
     if (this.#state !== "unlocked") this.#clearImports();
     this.#message.textContent = this.#uploadAbort
@@ -420,8 +559,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#policy.lang = language;
     const available = this.#state !== "loading" && this.#state !== "unavailable";
     this.#renderTransport(text, available);
-    const permitted = (this.#transport === "secure" && window.isSecureContext)
-      || (this.#transport === "local_http" && (this.#localHttpEnabled || this.#setupLocalHttp));
+    const permitted = this.#transportPermitted();
     this.#form.hidden = !available || !permitted;
     if (this.#form.hidden) {
       if (available && this.#policy.hidden) {

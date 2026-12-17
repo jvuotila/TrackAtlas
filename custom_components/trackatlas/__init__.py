@@ -17,7 +17,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
 from .vault import VaultRuntime
-from .vault_api import GPXImportView, VaultView
+from .vault_api import GPXFilesView, GPXImportView, VaultView
 
 DOMAIN = "trackatlas"
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -37,6 +37,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     hass.http.register_view(VaultView)
     hass.http.register_view(GPXImportView)
+    hass.http.register_view(GPXFilesView)
     websocket_api.async_register_command(hass, websocket_foundation_status)
     return True
 

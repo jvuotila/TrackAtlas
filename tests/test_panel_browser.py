@@ -212,9 +212,36 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
         ]
     )
     expect(button).to_be_disabled()
+    saved = page.get_by_role("list", name="Imported GPX files")
+    expect(saved.get_by_role("listitem")).to_have_text(["last.gpx", "first.gpx"])
 
     page.get_by_role("button", name="Lock vault").click()
     expect(status).to_have_text("The TrackAtlas vault is locked.")
+    expect(saved).to_have_count(0)
     expect(results).to_have_count(0)
     expect(picker).to_have_count(0)
+    assert not unexpected
+
+
+def test_saved_filenames_return_on_unlock_and_ignore_late_response(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&delayFiles")
+    passphrase = "synthetic list test passphrase"
+    saved = page.get_by_role("list", name="Imported GPX files")
+    page.get_by_label("Vault passphrase").fill(passphrase)
+    page.get_by_role("button", name="Unlock vault").click()
+    page.wait_for_function("() => typeof window.finishFiles === 'function'")
+    page.get_by_role("button", name="Lock vault").click()
+    expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
+    page.evaluate("window.finishFiles()")
+    expect(saved).to_have_count(0)
+    expect(page.get_by_text("previously-imported.gpx")).to_have_count(0)
+
+    page.evaluate("window.finishFiles = undefined")
+    page.get_by_label("Vault passphrase").fill(passphrase)
+    page.get_by_role("button", name="Unlock vault").click()
+    page.wait_for_function("() => typeof window.finishFiles === 'function'")
+    page.evaluate("window.finishFiles()")
+    expect(saved.get_by_role("listitem")).to_have_text(["previously-imported.gpx"])
     assert not unexpected

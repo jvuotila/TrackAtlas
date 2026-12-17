@@ -12,7 +12,7 @@ requirements and decision records before starting work.
 | M01 | Project foundation, minimal HA integration/panel, CI and feasibility spikes | Merged ([PR #1](https://github.com/jvuotila/TrackAtlas/pull/1)); maintainer verified the sidebar |
 | M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
 | M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
-| M04 | GPX parsing/import, duplicates, metrics and original export | Single-file import merged ([PR #16](https://github.com/jvuotila/TrackAtlas/pull/16)); batch import and higher limits validated locally |
+| M04 | GPX parsing/import, duplicates, metrics and original export | Batch import merged ([PR #17](https://github.com/jvuotila/TrackAtlas/pull/17)); large synthetic import verified on HA OS |
 | M05 | Activity metadata and classifications, edit/delete, filters | Not started |
 | M06 | Responsive frontend, activity workflows and localization | Not started |
 | M07 | Maps, heatmaps and shared filter state | Not started |
@@ -410,7 +410,37 @@ requirements and decision records before starting work.
   could not launch Chromium in the macOS sandbox.
 - **Maintainer evidence:** The Finnish panel screenshot showed the
   duplicate result from the previously merged single-file build.
-- **Next:** Verify the batch and larger-file behavior on disposable HA OS
-  and test Supervisor recovery during activity writes. Preview, normalized
-  duplicate detection, metrics and original export remain open. See
-  ADR-020 in [DECISIONS.md](DECISIONS.md).
+- **HA OS large-file verification:** After updating to the batch build
+  ([PR #17](https://github.com/jvuotila/TrackAtlas/pull/17)), the maintainer's
+  Proxmox VM screenshot shows `trackatlas-synthetic-100k.gpx` saved to the
+  encrypted vault. The fixture is 9.31 MiB with 100,000 synthetic points
+  across two segments, exceeding both previous per-file limits.
+- **Next:** Verify a mixed multi-file batch and Supervisor restore of
+  completed imports on disposable HA OS. Backup consistency during
+  activity writes remains open, along with preview, normalized duplicate
+  detection, metrics and original export. See ADR-020 in
+  [DECISIONS.md](DECISIONS.md).
+
+### Session — 2026-12-17 / M04 saved GPX filenames
+
+- **Implemented:** The unlocked TrackAtlas panel shows a separate
+  **Imported GPX files** list from the active user's encrypted vault.
+  It loads on unlock or panel reopen and refreshes after a batch.
+  The list shows the original filenames, newest first, in pages of 50.
+  English and Finnish labels and empty/error states are available.
+- **Access:** The endpoint returns filenames and a numeric page cursor.
+  It checks the authenticated owner, transport policy and unlocked
+  state, reads no file contents, and returns `Cache-Control: no-store`.
+  The panel clears the list when locking, leaving the panel, changing
+  accounts, or detecting a remote lock. Late list responses cannot
+  repopulate the panel after the local session is cleared.
+- **Validation:** 62 backend and packaging tests passed with synthetic
+  data, including account isolation, lock denial, preserved filenames
+  after reload and unlock, and pagination. Ruff, mypy, TypeScript,
+  JavaScript syntax checks, and Hassfest passed. The in-app browser
+  showed a synthetic filename after import and again after lock/unlock,
+  when the batch result was gone. Local Playwright could not launch
+  Chromium in the macOS sandbox.
+- **Scope:** This introduces a read-only filename list with no database
+  migration. HA OS verification, original export and the activity map
+  remain open. Keep all test imports synthetic.
