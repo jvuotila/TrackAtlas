@@ -10,7 +10,7 @@ requirements and decision records before starting work.
 | ID | Scope | Status |
 | --- | --- | --- |
 | M01 | Project foundation, minimal HA integration/panel, CI and feasibility spikes | Merged ([PR #1](https://github.com/jvuotila/TrackAtlas/pull/1)); maintainer verified the sidebar |
-| M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified a HACS update and synthetic HA OS backup and restore on Proxmox |
+| M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
 | M03 | Domain model, encrypted schema, transactions and migration | Not started |
 | M04 | GPX parsing/import, duplicates, metrics and original export | Not started |
 | M05 | Activity metadata and classifications, edit/delete, filters | Not started |
@@ -251,3 +251,25 @@ requirements and decision records before starting work.
   installation with SQLCipher confirmed absent before TrackAtlas setup.
   Preserve the synthetic-only scope while authorization, live-vault
   backup and release validation remain open.
+
+### Session — 2026-12-17 / M02 clean HA OS SQLCipher installation
+
+- **Maintainer verification:** Before installing TrackAtlas on the clean
+  Proxmox HA OS test VM, a Python 3.14 package metadata lookup inside
+  the Home Assistant Core container reported `PackageNotFoundError` for
+  `sqlcipher3`. After the TrackAtlas installation and UI setup, the same
+  command returned `0.6.5`. This verifies automatic dependency installation
+  on the tested VM without YAML or the separate probe.
+- **Vault smoke test:** The maintainer confirmed that creating, locking
+  and unlocking a synthetic vault through the TrackAtlas panel worked on
+  the fresh installation.
+- **Owner-only access:** The second test account could not see TrackAtlas
+  in the sidebar before receiving administrator rights. After promotion,
+  the account could open the panel but saw the Finnish owner-only message.
+  This confirms the non-owner administrator denial in the UI on the test VM.
+- **Restart locking:** The maintainer restarted Home Assistant on the
+  test VM and confirmed that TrackAtlas required the vault passphrase
+  again.
+- **Scope:** The exact HA OS, Core and Supervisor versions and wheel tag
+  were not shown. Live-vault backup and release verification remain open.
+  Keep testing synthetic only.
