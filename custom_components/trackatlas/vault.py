@@ -13,7 +13,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.event import async_call_later
 
-from .gpx import GPXError
+from .gpx import GPXError, GPXLimitError
 from .storage import STORAGE_ERRORS, create_vault, import_gpx, open_vault, read_owner
 
 IDLE_MINUTES = (0, 5, 15, 30, 1440, 10080, 43200)
@@ -287,6 +287,8 @@ class Vault:
                     imported = await self.hass.async_add_executor_job(
                         import_gpx, self._database, filename, content
                     )
+                except GPXLimitError:
+                    raise VaultError("gpx_limits", 413) from None
                 except GPXError:
                     raise VaultError("invalid_gpx", 400) from None
                 except STORAGE_ERRORS:

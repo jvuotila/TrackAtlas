@@ -15,6 +15,7 @@ from .vault import IDLE_MINUTES, Transport, Vault, VaultError, VaultRuntime, Vau
 MAX_REQUEST_BYTES = 4096
 MAX_PASSPHRASE_BYTES = 256
 MIN_PASSPHRASE_LENGTH = 8
+MAX_ACTIVE_UPLOADS = 2
 
 
 PRIVATE_NETWORKS = tuple(
@@ -243,7 +244,7 @@ class GPXImportView(HomeAssistantView):
             or "\\" in filename
         ):
             return _response({"error": "invalid_gpx"}, 400)
-        if self._active_uploads >= 4:
+        if self._active_uploads >= MAX_ACTIVE_UPLOADS:
             return _response({"error": "import_busy"}, 429)
         self._active_uploads += 1
         # The HA-owned task keeps the DB operation and its lock alive if the
