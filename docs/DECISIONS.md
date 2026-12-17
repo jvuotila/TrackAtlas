@@ -223,4 +223,6 @@ Superseded for account eligibility and vault selection by ADR-017.
 - Legacy vaults retain their original location, owner and settings. The
   original owner can unlock with the same passphrase. No ciphertext rewrite,
   ownership transfer or version bump is needed. The backup test covers the
-  new directory layout on Home Assistant Core.
+  new directory layout on Home Assistant Core. On HA OS, the maintainer
+  successfully restored a Supervisor backup taken while both synthetic
+  vaults were unlocked. See [PROGRESS.md](PROGRESS.md) for the scope.

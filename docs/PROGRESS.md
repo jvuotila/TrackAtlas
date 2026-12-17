@@ -304,3 +304,15 @@ requirements and decision records before starting work.
 - **Result:** The synthetic two-account and upgrade smoke checks passed
   on the disposable Proxmox HA OS VM. Live-vault backup consistency
   and release verification remain open.
+
+### Session — 2026-12-17 / M02 two-vault Supervisor recovery
+
+- **Maintainer verification:** The maintainer backed up the disposable
+  Proxmox HA OS VM through Home Assistant while both synthetic per-user
+  vaults were unlocked, then restored that backup to the clean VM snapshot.
+  Both restored vaults started locked, accepted their respective original
+  passphrases, and retained their separate settings.
+- **Scope:** This confirms recovery with open vault connections in the
+  current synthetic build. TrackAtlas has no activity import or writes
+  during this test. Backup consistency during activity writes, HA OS
+  archive inspection, and release verification remain open.
