@@ -455,6 +455,7 @@ class GPXFile(TypedDict):
     elapsed_us: int | None
     metrics_ready: bool
     revision: int
+    gpx_date: NotRequired[str | None]
     effective_date: NotRequired[str | None]
     rating: NotRequired[int | None]
     favorite: NotRequired[bool]

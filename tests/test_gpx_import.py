@@ -1551,6 +1551,12 @@ async def test_activity_filters_use_effective_local_dates_across_dst(
     day = await query_activities(client, period="day", anchor="2024-03-10")
     assert set(names(day)) == {"first.gpx", "last.gpx", "override.gpx"}
     assert {row["effective_date"] for row in day["files"]} == {"2024-03-10"}
+    dated = {row["filename"]: row for row in day["files"]}
+    assert dated["override.gpx"]["gpx_date"] == "2024-03-12"
+    assert dated["first.gpx"]["gpx_date"] == "2024-03-10"
+    (undated,) = (await query_activities(client, period="undated"))["files"]
+    assert undated["gpx_date"] is None
+
     assert day["calendar"] == {
         "anchor": "2024-03-10",
         "start": "2024-03-10",

@@ -3,7 +3,7 @@
 const MAX_GPX_BYTES = 16 * 1024 * 1024;
 const MAX_BATCH_FILES = 20;
 /** @typedef {{id: string, filename: string, name?: string, revision: number, metrics_ready: boolean,
- * distance_m: number | null, elapsed_us: number | null, effective_date?: string | null,
+ * distance_m: number | null, elapsed_us: number | null, gpx_date?: string | null, effective_date?: string | null,
  * rating?: number | null, favorite?: boolean, labels?: Record<ClassificationKind, string[]>}} GPXFile */
 /** @typedef {{name: string | null, tracks: number, segments: number, points: number,
  * distance_m: number | null, elapsed_us: number | null}} GPXPreview */
@@ -19,6 +19,9 @@ const MAX_BATCH_FILES = 20;
 /** @typedef {{activities: Record<string, number>, kind: ClassificationKind,
  * operation: BulkOperation, labels: string[], confirm: boolean}} BulkEdit */
 const classificationKinds = /** @type {const} */ (["category", "equipment", "tag"]);
+const addClassificationLabel = /** @type {const} */ ({
+  category: "addCategory", equipment: "addEquipment", tag: "addTag",
+});
 
 /** @typedef {{search: string, period: string, anchor: string | null,
  * start: string | null, end: string | null, rating: number | "unrated" | null,
@@ -86,6 +89,18 @@ const messages = {
     cancelMetadata: "Cancel",
     metadata_loading: "Loading activity…",
     manageClassifications: "Manage classifications",
+    addCategory: "Add category",
+    addEquipment: "Add equipment",
+    addTag: "Add tag",
+    editClassification: "Edit classification",
+    assignClassifications: "Assign categories, equipment, and tags",
+    searchLabels: "Find in this group",
+    selectedLabels: "selected",
+    noMatchingLabels: "No labels match.",
+    noAssignableLabels: "Create labels in Manage classifications before assigning them to this activity.",
+    gpxDate: "Date from GPX",
+    noGpxDate: "No start date in the GPX",
+    overrideHelp: "Leave blank to use the date from GPX.",
     bulkEdit: "Bulk edit classifications",
     bulkActivities: "Activities on this page",
     bulkLabels: "Classifications",
@@ -263,6 +278,18 @@ const messages = {
     cancelMetadata: "Peruuta",
     metadata_loading: "Ladataan aktiviteettia…",
     manageClassifications: "Hallitse luokituksia",
+    addCategory: "Lisää kategoria",
+    addEquipment: "Lisää varuste",
+    addTag: "Lisää tunniste",
+    editClassification: "Muokkaa luokitusta",
+    assignClassifications: "Valitse kategoriat, varusteet ja tunnisteet",
+    searchLabels: "Hae tästä ryhmästä",
+    selectedLabels: "valittu",
+    noMatchingLabels: "Hakua vastaavia luokituksia ei löytynyt.",
+    noAssignableLabels: "Luo luokituksia luokitusten hallinnassa ennen niiden liittämistä aktiviteettiin.",
+    gpxDate: "Päivämäärä GPX-tiedostosta",
+    noGpxDate: "GPX-tiedostossa ei ole alkupäivää",
+    overrideHelp: "Jätä tyhjäksi, jos haluat käyttää GPX-tiedoston päivämäärää.",
     bulkEdit: "Muokkaa usean aktiviteetin luokituksia",
     bulkActivities: "Tämän sivun aktiviteetit",
     bulkLabels: "Luokitukset",
@@ -472,6 +499,9 @@ class TrackAtlasPanel extends HTMLElement {
   #filterAbort;
   #metadataForm;
   #manageLabels;
+  #addCategoryButton;
+  /** @type {HTMLButtonElement | undefined} */
+  #classificationOpener;
   #bulkButton;
   #bulkForm;
   /** @type {AbortController | undefined} */
@@ -545,6 +575,23 @@ class TrackAtlasPanel extends HTMLElement {
         #transport p { margin: 0; }
         #activity-editor, #classification-editor, #bulk-editor, #delete-editor, #filter-editor { margin-block: 16px; }
         .association-options { max-block-size: 15rem; overflow: auto; }
+        .activity-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
+        .activity-primary {
+          background: var(--primary-color, ButtonFace);
+          color: var(--text-primary-color, ButtonText);
+        }
+        .activity-primary:disabled { opacity: 0.6; }
+        .assignment-group, .activity-dates {
+          min-inline-size: 0; border: 1px solid var(--divider-color, ButtonBorder);
+          border-radius: 6px; padding: 8px 12px;
+        }
+        .assignment-group legend { padding-inline: 4px; }
+        .assignment-options { display: grid; gap: 2px; padding: 2px 6px 2px 2px; }
+        .assignment-options label { gap: 8px; }
+        .assignment-options [hidden] { display: none; }
+        .activity-dates p, #activity-editor .assignment-heading { margin: 0; }
+        .activity-dates p strong { display: block; }
+        #activity-editor .editor-actions { display: flex; flex-wrap: wrap; gap: 8px; }
         #activity-editor legend, #classification-editor legend, #bulk-editor legend, #delete-editor legend { font-weight: bold; margin-bottom: 8px; }
         .activity-name { display: block; }
         #saved-files li > button { margin: 4px 0 4px 8px; }
@@ -575,8 +622,11 @@ class TrackAtlasPanel extends HTMLElement {
             <button type="button" class="previous-period"></button>
             <button type="button" class="next-period"></button>
           </div>
-          <button type="button" class="manage-classifications"></button>
-          <button type="button" class="bulk-classifications"></button>
+          <div class="activity-toolbar">
+            <button type="button" class="add-category activity-primary"></button>
+            <button type="button" class="manage-classifications"></button>
+            <button type="button" class="bulk-classifications"></button>
+          </div>
           <form id="bulk-editor" autocomplete="off" hidden></form>
           <form id="classification-editor" autocomplete="off" hidden></form>
           <form id="activity-editor" autocomplete="off" hidden></form>
@@ -620,7 +670,15 @@ class TrackAtlasPanel extends HTMLElement {
     });
     this.#manageLabels = /** @type {HTMLButtonElement} */ (root.querySelector(".manage-classifications"));
     this.#labelForm = /** @type {HTMLFormElement} */ (root.querySelector("#classification-editor"));
-    this.#manageLabels.addEventListener("click", () => void this.#manageClassifications());
+    this.#addCategoryButton = /** @type {HTMLButtonElement} */ (root.querySelector(".add-category"));
+    this.#manageLabels.addEventListener("click", () => {
+      this.#classificationOpener = this.#manageLabels;
+      void this.#manageClassifications();
+    });
+    this.#addCategoryButton.addEventListener("click", () => {
+      this.#classificationOpener = this.#addCategoryButton;
+      void this.#manageClassifications("category");
+    });
     this.#metadataForm = /** @type {HTMLFormElement} */ (root.querySelector("#activity-editor"));
     this.#deleteForm = /** @type {HTMLFormElement} */ (root.querySelector("#delete-editor"));
     this.#fileList = /** @type {HTMLUListElement} */ (this.#filesSection.querySelector("ul"));
@@ -1421,6 +1479,7 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #closeClassifications() {
+    this.#classificationOpener = undefined;
     this.#labelAbort?.abort();
     this.#labelAbort = undefined;
     this.#labelForm.onsubmit = null;
@@ -1454,7 +1513,7 @@ class TrackAtlasPanel extends HTMLElement {
         const result = await response.json();
         if (controller.signal.aborted) return;
         this.#requireClassificationResponse(response, result);
-        selected = remove ? "" : result.id;
+        selected = remove || change.id === null ? "" : result.id;
       }
       const items = await this.#loadClassificationItems(hass, controller.signal);
       if (controller.signal.aborted) return;
@@ -1507,7 +1566,8 @@ class TrackAtlasPanel extends HTMLElement {
   #showClassifications(items, text, kind, selected) {
     const fields = document.createElement("fieldset");
     const legend = document.createElement("legend");
-    legend.textContent = text.manageClassifications;
+    const current = items.find((item) => item.kind === kind && item.id === selected);
+    legend.textContent = current ? text.editClassification : text[addClassificationLabel[kind]];
     fields.append(legend);
 
     const kinds = document.createElement("select");
@@ -1519,7 +1579,6 @@ class TrackAtlasPanel extends HTMLElement {
     for (const item of items.filter((row) => row.kind === kind)) {
       selection.add(new Option(classificationName(item, text), item.id ?? ""));
     }
-    const current = items.find((item) => item.kind === kind && item.id === selected);
     selection.value = current?.id ?? "";
     addField(fields, text.labelSelection, selection);
     const show = () => {
@@ -1531,6 +1590,15 @@ class TrackAtlasPanel extends HTMLElement {
     };
     kinds.addEventListener("change", show);
     selection.addEventListener("change", show);
+    if (current) {
+      const add = this.#button("add", text[addClassificationLabel[kind]]);
+      add.type = "button";
+      add.addEventListener("click", () => {
+        selection.value = "";
+        show();
+      });
+      fields.append(add);
+    }
 
     const name = document.createElement("input");
     name.required = true;
@@ -1575,10 +1643,11 @@ class TrackAtlasPanel extends HTMLElement {
     const close = this.#button("close", text.closeClassifications);
     close.type = "button";
     close.addEventListener("click", () => {
+      const opener = this.#classificationOpener ?? this.#manageLabels;
       this.#closeClassifications();
       this.#fileActionStatus = "";
       this.#render(false);
-      this.#manageLabels.focus();
+      opener.focus();
     });
     fields.append(close);
     this.#labelForm.replaceChildren(fields);
@@ -1681,6 +1750,21 @@ class TrackAtlasPanel extends HTMLElement {
     name.maxLength = 255;
     name.value = metadata.name;
     addField(fields, text.activityName, name);
+    const assignmentHeading = document.createElement("h3");
+    assignmentHeading.className = "assignment-heading";
+    assignmentHeading.textContent = text.assignClassifications;
+    fields.append(assignmentHeading);
+    const choices = {
+      category: this.#assignmentOptions(fields, "category", text, items, metadata),
+      equipment: this.#assignmentOptions(fields, "equipment", text, items, metadata),
+      tag: this.#assignmentOptions(fields, "tag", text, items, metadata),
+    };
+    if (!Object.values(choices).some((boxes) => boxes.length)) {
+      const empty = document.createElement("p");
+      empty.textContent = text.noAssignableLabels;
+      fields.append(empty);
+    }
+
     const notes = document.createElement("textarea");
     notes.rows = 3;
     notes.maxLength = 2000;
@@ -1699,35 +1783,23 @@ class TrackAtlasPanel extends HTMLElement {
     date.type = "date";
     date.max = "9999-12-31";
     date.value = metadata.date_override ?? "";
-    addField(fields, text.dateOverride, date);
+    const dates = document.createElement("fieldset");
+    dates.className = "activity-dates";
+    const gpxDate = document.createElement("p");
+    const gpxDateLabel = document.createElement("strong");
+    gpxDateLabel.textContent = text.gpxDate;
+    const gpxDateValue = document.createElement("span");
+    gpxDateValue.textContent = file.gpx_date ?? text.noGpxDate;
+    gpxDate.append(gpxDateLabel, gpxDateValue);
+    const overrideHelp = document.createElement("small");
+    overrideHelp.id = "date-override-help";
+    overrideHelp.textContent = text.overrideHelp;
+    date.setAttribute("aria-describedby", overrideHelp.id);
+    dates.append(gpxDate);
+    addField(dates, text.dateOverride, date);
+    dates.append(overrideHelp);
+    fields.append(dates);
 
-    /** @type {Map<ClassificationKind, HTMLInputElement[]>} */
-    const choices = new Map();
-    for (const kind of classificationKinds) {
-      const group = document.createElement("fieldset");
-      group.className = "association-options";
-      const title = document.createElement("legend");
-      title.textContent = text[kind];
-      group.append(title);
-      const linked = metadata.associations?.[kind] ?? [];
-      const boxes = [];
-      for (const item of items) {
-        if (item.kind !== kind || !item.id || (item.archived && !linked.includes(item.id))) continue;
-        const checkbox = document.createElement("input");
-        checkbox.type = "checkbox";
-        checkbox.value = item.id;
-        checkbox.checked = linked.includes(item.id);
-        addField(group, classificationName(item, text), checkbox);
-        boxes.push(checkbox);
-      }
-      choices.set(kind, boxes);
-      if (boxes.length) fields.append(group);
-    }
-    if (items.length) {
-      const hint = document.createElement("small");
-      hint.textContent = text.associationLimit;
-      fields.append(hint);
-    }
     const save = this.#button("save", text.saveMetadata);
     const cancel = this.#button("cancel", text.cancelMetadata);
     cancel.type = "button";
@@ -1737,13 +1809,17 @@ class TrackAtlasPanel extends HTMLElement {
       this.#render(false);
       this.#focusEdit(file);
     });
-    fields.append(save, cancel);
+    const actions = document.createElement("div");
+    actions.className = "editor-actions";
+    save.classList.add("activity-primary");
+    actions.append(save, cancel);
+    fields.append(actions);
     this.#metadataForm.replaceChildren(fields);
     this.#metadataForm.hidden = false;
     this.#metadataForm.onsubmit = (event) => {
       event.preventDefault();
       const selected = (/** @type {ClassificationKind} */ kind) =>
-        (choices.get(kind) ?? []).filter((box) => box.checked).map((box) => box.value);
+        choices[kind].filter((box) => box.checked).map((box) => box.value);
       const associations = {
         category: selected("category"), equipment: selected("equipment"), tag: selected("tag"),
       };
@@ -1763,6 +1839,70 @@ class TrackAtlasPanel extends HTMLElement {
       });
     };
     name.focus();
+  }
+
+  /** @param {HTMLElement} parent @param {ClassificationKind} kind
+   * @param {typeof messages.en} text @param {Classification[]} items
+   * @param {ActivityMetadata} metadata */
+  #assignmentOptions(parent, kind, text, items, metadata) {
+    const linked = new Set(metadata.associations?.[kind] ?? []);
+    const available = items.filter((item) =>
+      item.kind === kind && item.id !== null && (!item.archived || linked.has(item.id))
+    );
+    if (!available.length) return [];
+
+    const group = document.createElement("fieldset");
+    group.className = "assignment-group";
+    const title = document.createElement("legend");
+    title.textContent = text[kind];
+    group.append(title);
+    const options = document.createElement("div");
+    options.className = "association-options assignment-options";
+    // Put current links first on open while keeping checkbox positions stable during editing.
+    available.sort((first, second) =>
+      Number(linked.has(second.id ?? "")) - Number(linked.has(first.id ?? ""))
+    );
+    const boxes = available.map((item) => {
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.value = item.id ?? "";
+      checkbox.checked = linked.has(checkbox.value);
+      addField(options, classificationName(item, text), checkbox);
+      return checkbox;
+    });
+
+    if (available.length > 8) {
+      const search = document.createElement("input");
+      search.type = "search";
+      search.maxLength = 100;
+      addField(group, text.searchLabels, search);
+      const empty = document.createElement("small");
+      empty.textContent = text.noMatchingLabels;
+      empty.hidden = true;
+      search.addEventListener("input", () => {
+        const query = search.value.trim().toLocaleLowerCase();
+        let matches = 0;
+        for (const [index, checkbox] of boxes.entries()) {
+          const label = checkbox.closest("label");
+          if (!label) continue;
+          label.hidden = !available[index].name.toLocaleLowerCase().includes(query);
+          if (!label.hidden) matches += 1;
+        }
+        empty.hidden = matches > 0;
+      });
+      group.append(empty);
+      const selectedCount = document.createElement("small");
+      selectedCount.setAttribute("aria-live", "polite");
+      const updateCount = () => {
+        selectedCount.textContent = boxes.filter((box) => box.checked).length + " " + text.selectedLabels;
+      };
+      options.addEventListener("change", updateCount);
+      updateCount();
+      group.append(selectedCount);
+    }
+    group.append(options);
+    parent.append(group);
+    return boxes;
   }
 
   /** @param {typeof messages.en} text @param {string} language */
@@ -1797,6 +1937,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#previousCalendar.disabled = editorOpen || !this.#calendar?.previous;
     this.#nextCalendar.disabled = editorOpen || !this.#calendar?.next;
     this.#manageLabels.disabled = editorOpen;
+    this.#addCategoryButton.textContent = text.addCategory;
+    this.#addCategoryButton.disabled = editorOpen;
     this.#bulkButton.textContent = text.bulkEdit;
     this.#bulkButton.hidden = !this.#files.length;
     this.#bulkButton.disabled = editorOpen;

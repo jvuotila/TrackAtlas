@@ -1,8 +1,8 @@
 # TrackAtlas — development progress
 
 **Target:** `v0.1.0-alpha.1`
-**Last updated:** 2026-12-17
-**Current milestone:** M05 activity metadata, synthetic data only.
+**Last updated:** 2026-12-18
+**Current milestone:** M06 activity workflow usability, synthetic data only.
 
 This file is the handover between development sessions. Read the relevant
 requirements and decision records before starting work.
@@ -13,8 +13,8 @@ requirements and decision records before starting work.
 | M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
 | M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
 | M04 | GPX parsing/import, duplicates, metrics and original export | [PR #19](https://github.com/jvuotila/TrackAtlas/pull/19) merged. Maintainer verified the v2-to-v3 upgrade, GPX preview, normalized duplicates and a Supervisor restore smoke test on Proxmox |
-| M05 | Activity metadata and classifications, edit/delete, filters | Implementation complete locally. Synthetic HA OS verification pending for metadata, classifications, bulk editing, deletion and filters |
-| M06 | Responsive frontend, activity workflows and localization | Not started |
+| M05 | Activity metadata and classifications, edit/delete, filters | Merged ([PR #20](https://github.com/jvuotila/TrackAtlas/pull/20)); full synthetic HA OS walkthrough remains pending |
+| M06 | Responsive frontend, activity workflows and localization | Category creation, assignments and date editor improved locally. HA OS verification pending |
 | M07 | Maps, heatmaps and shared filter state | Not started |
 | M08 | Statistics and equipment/category summaries | Not started |
 | M09 | Integrated security, lifecycle, recovery, mobile and release validation | Not started |
@@ -720,3 +720,34 @@ requirements and decision records before starting work.
   HA OS VM with synthetic data. Shared map and statistics filter
   consumers belong to later milestones. See ADR-028 and ADR-029 in
   [DECISIONS.md](DECISIONS.md).
+
+### Session — 2026-12-18 / M06 activity editor usability
+
+- **Add category** opens a blank category form directly from the unlocked
+  panel. After creation, the form stays in add mode so another save
+  creates another label. **Manage classifications** still supports
+  selecting and editing existing categories, equipment and tags.
+- The activity editor groups category, equipment and tag assignments
+  near the top. Existing links appear first. Long groups can be searched
+  without losing checked items, and show how many items are selected.
+  The editor stays in the existing authenticated panel in English and
+  Finnish.
+- The list response supplies the read-only GPX date independently of
+  the effective date. The editor shows **Date from GPX** above the
+  optional **Activity date override**. Clearing an override returns the
+  activity to its GPX date. Both dates use the existing rule for the
+  recorded first point in Home Assistant's time zone. A missing first
+  timestamp still displays as undated. No storage migration or new
+  dependency was required.
+- **Validation:** 102 backend and packaging tests passed with synthetic
+  data. The date test checks the GPX date for a legacy row, an overridden
+  row and an undated row. Ruff, mypy, TypeScript, JavaScript syntax,
+  Hassfest and the synthetic SQLCipher journal and WAL probe passed.
+- The in-app browser verified consecutive category creation, retained
+  selections across a search, separate date values, clearing an
+  override, and lock cleanup at 320 px in English. It saved and reopened
+  equipment and tag assignments in Finnish dark mode at 1440 px. The
+  automated Playwright cases could not launch Chromium in the local
+  macOS sandbox.
+- **Next:** Verify the updated activity editor on disposable HA OS with
+  synthetic data, then continue the remaining M06 usability work.

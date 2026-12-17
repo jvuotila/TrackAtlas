@@ -30,6 +30,7 @@
     if (params.has("delayFiles") || params.has("legacyMetrics") || params.has("metadata") || params.has("bulk")) {
       importedSources.set("seeded", {
         id: "seeded", filename: "previously-imported.gpx", metrics_ready: false, revision: 1,
+        gpx_date: "2024-01-02",
         distance_m: null, elapsed_us: null,
       });
     }
@@ -49,6 +50,12 @@
       classifications.set("hills", {kind: "category", id: "hills", name: "Synthetic hills"});
       classifications.set("bike", {kind: "equipment", id: "bike", name: "Synthetic bicycle"});
       classifications.set("weekend", {kind: "tag", id: "weekend", name: "Synthetic weekend"});
+    }
+    if (params.has("assignmentSearch")) {
+      for (let index = 1; index <= 9; index++) {
+        const id = "search-" + index;
+        classifications.set(id, {kind: "category", id, name: "Synthetic category " + index});
+      }
     }
     let idleMinutes = 15;
     panel.hass = {
@@ -74,7 +81,12 @@
               files = files.slice(0, 1);
             }
           }
-          const result = () => resolve(Response.json({files, next_cursor: cursor}));
+          const result = () => resolve(Response.json({
+            files: files.map((row) => row.gpx_date === undefined ? row : ({
+              ...row, effective_date: metadataById.get(row.id)?.date_override || row.gpx_date,
+            })),
+            next_cursor: cursor,
+          }));
           if (params.has("delayFiles")) window.finishFiles = result;
           else result();
           return;

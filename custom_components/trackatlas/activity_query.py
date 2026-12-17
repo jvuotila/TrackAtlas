@@ -243,6 +243,7 @@ def list_activities(
             ]
             for kind in ClassificationKind
         }
+        gpx_date = _local_date(recorded, zone) if recorded is not None else None
         files.append(
             {
                 "id": activity_id,
@@ -252,8 +253,8 @@ def list_activities(
                 "distance_m": distance,
                 "elapsed_us": elapsed,
                 "metrics_ready": version is not None,
-                "effective_date": override
-                or (_local_date(recorded, zone) if recorded is not None else None),
+                "gpx_date": gpx_date,
+                "effective_date": override or gpx_date,
                 "rating": rating,
                 "favorite": bool(favorite),
                 "labels": labels,
