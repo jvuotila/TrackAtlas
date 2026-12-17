@@ -26,15 +26,19 @@
     let localHttpEnabled = false;
     const transport = params.get("transport") ?? "secure";
     window.vaultRequests = [];
-    let lastImport;
+    const importedSources = new Set();
     let idleMinutes = 15;
     panel.hass = {
       language: params.get("language") ?? "en",
       fetchWithAuth: (path, options) => new Promise((resolve) => {
         if (path === "/api/trackatlas/import") {
           void options.body.text().then((source) => {
-            const duplicate = source === lastImport;
-            lastImport = source;
+            if (!source.includes("<trk>")) {
+              resolve(Response.json({error: "invalid_gpx"}, {status: 400}));
+              return;
+            }
+            const duplicate = importedSources.has(source);
+            importedSources.add(source);
             resolve(Response.json({result: duplicate ? "duplicate" : "imported"},
               {status: duplicate ? 200 : 201}));
           });

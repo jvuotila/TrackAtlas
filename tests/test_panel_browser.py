@@ -168,27 +168,53 @@ def test_nonlocal_http_offers_no_override(chromium):
     assert not unexpected
 
 
-def test_synthetic_import_reports_duplicate_and_clears_on_lock(chromium):
+def test_batch_reports_each_result_and_clears_on_lock(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked")
     page.get_by_label("Vault passphrase").fill("synthetic GPX test passphrase")
     page.get_by_role("button", name="Unlock vault").click()
 
-    picker = page.get_by_label("Synthetic GPX file")
-    button = page.get_by_role("button", name="Import GPX")
+    picker = page.get_by_label("Synthetic GPX files")
+    button = page.get_by_role("button", name="Import GPX files")
     expect(button).to_be_disabled()
-    fixture = HARNESS.parent / "fixtures" / "synthetic.gpx"
-    picker.set_input_files(fixture)
+    fixture = (HARNESS.parent / "fixtures" / "synthetic.gpx").read_bytes()
+    picker.set_input_files(
+        [
+            {"name": "first.gpx", "mimeType": "application/gpx+xml", "buffer": fixture},
+            {
+                "name": "invalid.gpx",
+                "mimeType": "application/gpx+xml",
+                "buffer": b"invalid",
+            },
+            {
+                "name": "duplicate.gpx",
+                "mimeType": "application/gpx+xml",
+                "buffer": fixture,
+            },
+            {
+                "name": "last.gpx",
+                "mimeType": "application/gpx+xml",
+                "buffer": fixture + b"\n",
+            },
+        ]
+    )
     button.click()
     status = page.get_by_role("status")
-    expect(status).to_have_text("Synthetic GPX saved to the encrypted vault.")
+    expect(status).to_have_text("GPX import finished. Review the result for each file.")
+    results = page.get_by_role("list", name="GPX import results")
+    expect(results.get_by_role("listitem")).to_have_text(
+        [
+            "first.gpx — Synthetic GPX saved to the encrypted vault.",
+            "invalid.gpx — Choose a supported GPX file with valid track points.",
+            "duplicate.gpx — This GPX is already in your vault.",
+            "last.gpx — Synthetic GPX saved to the encrypted vault.",
+        ]
+    )
     expect(button).to_be_disabled()
-    picker.set_input_files(fixture)
-    button.click()
-    expect(status).to_have_text("This GPX is already in your vault.")
 
     page.get_by_role("button", name="Lock vault").click()
     expect(status).to_have_text("The TrackAtlas vault is locked.")
+    expect(results).to_have_count(0)
     expect(picker).to_have_count(0)
     assert not unexpected

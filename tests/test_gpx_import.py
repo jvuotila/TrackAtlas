@@ -150,12 +150,18 @@ async def test_duplicate_is_vault_scoped_and_survives_reload(
         + GPX_END,
         ("<!DOCTYPE gpx>" + (GPX_START + GPX_END).decode()).encode("utf-16"),
         GPX_START + b"<ext>" * 33 + b"</ext>" * 33 + GPX_END,
-        GPX_START + b"<ext/>" * 150_000 + GPX_END,
+        GPX_START + b"<ext/>" * 600_000 + GPX_END,
         GPX_START
         + b"<trk><trkseg>"
-        + b"<trkpt lat='0' lon='0'/>" * 25_001
+        + b"<trkpt lat='0' lon='0'/>" * 150_001
         + b"</trkseg></trk>"
         + GPX_END,
+        GPX_START
+        + b"<trk>"
+        + b"<trkseg><trkpt lat='0' lon='0'/></trkseg>" * 4_097
+        + b"</trk>"
+        + GPX_END,
+        GPX_START + b"<trk><name>" + b"x" * 4097 + b"</name></trk>" + GPX_END,
     ],
     ids=[
         "malformed",
@@ -170,6 +176,8 @@ async def test_duplicate_is_vault_scoped_and_survives_reload(
         "depth-limit",
         "element-limit",
         "point-limit",
+        "segment-limit",
+        "field-limit",
     ],
 )
 def test_parser_rejects_invalid_files(storage, payload):
@@ -182,9 +190,10 @@ def test_gpx_10_and_missing_measurements_are_supported(storage):
     gpx = import_module("custom_components.trackatlas.gpx")
     result = gpx.parse_gpx(
         b'<gpx xmlns="http://www.topografix.com/GPX/1/0" version="1.0">'
-        b"<trk><trkseg><trkpt lat='0' lon='0'/></trkseg></trk></gpx>"
+        b"<trk><name> </name><trkseg><trkpt lat='0' lon='0'/></trkseg></trk></gpx>"
     )
     point = result.tracks[0][0][0]
+    assert result.name is None
     assert point.elevation_m is None and point.recorded_at_us is None
 
 
@@ -199,10 +208,14 @@ async def test_upload_limits_auth_and_transport(
     assert (await upload(owner, source)).status == 409
     await unlock(owner)
 
-    response = await upload(owner, b"0" * (4 * 1024 * 1024 + 1))
+    response = await upload(owner, b"0" * (16 * 1024 * 1024 + 1))
     assert response.status == 413
     assert await response.json() == {"error": "import_too_large"}
     assert (await upload(owner, b"<gpx>")).status == 400
+    too_deep = GPX_START + b"<ext>" * 33 + b"</ext>" * 33 + GPX_END
+    response = await upload(owner, too_deep)
+    assert response.status == 413
+    assert await response.json() == {"error": "gpx_limits"}
     assert (
         await upload(owner, source, **{"Content-Encoding": "identity"})
     ).status == 400
@@ -214,6 +227,57 @@ async def test_upload_limits_auth_and_transport(
     ).status == 400
     assert (await upload(owner, source, Host="trackatlas.example")).status == 400
     assert (await upload(owner, source)).status == 201
+
+
+async def test_large_imports_at_both_limits_in_two_vaults(
+    hass,
+    entry,
+    storage,
+    hass_client,
+    hass_admin_user,
+    hass_read_only_user,
+    hass_read_only_access_token,
+):
+    first = await hass_client()
+    second = await hass_client(hass_read_only_access_token)
+    for client in (first, second):
+        await initialize(client)
+        await unlock(client)
+
+    # Realistic timed points plus a synthetic extension at the byte boundary.
+    point = (
+        b"<trkpt lat='0.001' lon='0.002'><ele>1</ele>"
+        b"<time>2020-01-01T00:00:00Z</time></trkpt>"
+    )
+    geometry = GPX_START + b"<trk><trkseg>" + point * 150_000 + b"</trkseg></trk>"
+    extension_start = b"<extensions><synthetic xmlns='urn:trackatlas:test'>"
+    extension_end = b"</synthetic></extensions>" + GPX_END
+    size = 16 * 1024 * 1024
+    padding = size - len(geometry) - len(extension_start) - len(extension_end)
+    payload = geometry + extension_start + b"x" * padding + extension_end
+    assert len(payload) == size
+
+    responses = await asyncio.gather(upload(first, payload), upload(second, payload))
+    assert [(response.status, await response.json()) for response in responses] == [
+        (201, {"result": "imported"}),
+        (201, {"result": "imported"}),
+    ]
+
+    for client in (first, second):
+        assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
+
+    def inspect_vaults():
+        for user in (hass_admin_user, hass_read_only_user):
+            directory = Path(hass.config.path(".storage", "trackatlas_vaults", user.id))
+            with closing(storage.open_vault(directory, user.id, PASSPHRASE)) as db:
+                assert db.execute("SELECT count(*) FROM activity_point").fetchone() == (
+                    150_000,
+                )
+                assert db.execute(
+                    "SELECT length(content) FROM activity_source"
+                ).fetchone() == (size,)
+
+    await hass.async_add_executor_job(inspect_vaults)
 
 
 async def test_lock_during_upload_prevents_write_after_reunlock(entry, hass_client):

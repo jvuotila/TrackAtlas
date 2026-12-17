@@ -2,7 +2,7 @@
 
 **Target:** `v0.1.0-alpha.1`
 **Last updated:** 2026-12-17
-**Current milestone:** M04 bounded synthetic GPX import.
+**Current milestone:** M04 synthetic GPX batch import.
 
 This file is the handover between development sessions. Read the relevant
 requirements and decision records before starting work.
@@ -12,7 +12,7 @@ requirements and decision records before starting work.
 | M01 | Project foundation, minimal HA integration/panel, CI and feasibility spikes | Merged ([PR #1](https://github.com/jvuotila/TrackAtlas/pull/1)); maintainer verified the sidebar |
 | M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
 | M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
-| M04 | GPX parsing/import, duplicates, metrics and original export | Single-file synthetic import and exact duplicates implemented locally; HA OS verification pending |
+| M04 | GPX parsing/import, duplicates, metrics and original export | Single-file import merged ([PR #16](https://github.com/jvuotila/TrackAtlas/pull/16)); batch import and higher limits validated locally |
 | M05 | Activity metadata and classifications, edit/delete, filters | Not started |
 | M06 | Responsive frontend, activity workflows and localization | Not started |
 | M07 | Maps, heatmaps and shared filter state | Not started |
@@ -380,3 +380,37 @@ requirements and decision records before starting work.
   activity writes on disposable HA OS. Batch/preview, normalized track
   duplicate detection, metrics and original export remain open. Keep all
   data synthetic. See ADR-019 in [DECISIONS.md](DECISIONS.md).
+
+### Session — 2026-12-17 / M04 GPX batches and higher limits
+
+- **Implemented:** Select up to 20 synthetic GPX files in the unlocked
+  panel. The browser uploads one file at a time and shows a result beside
+  each filename. Invalid files and duplicates leave successful imports
+  intact. Each file uses the same independent SQLCipher transaction as
+  before. Locking the vault clears the displayed results and stops the
+  browser's queue.
+- **Limits:** Raised the per-file caps from 4 to 16 MiB and from 25,000 to
+  150,000 points. The parser now reads XML events directly and retains
+  normalized points without building an XML tree. Additional caps are
+  4,096 segments, 600,000 XML elements, nesting depth 32, and 4,096
+  characters per captured XML field. Two uploads can run concurrently
+  across the integration and only one can run per vault. The HTTP read
+  timeout remains 15 seconds per upload.
+- **Synthetic boundary test:** Two Home Assistant accounts concurrently
+  uploaded 16 MiB fixtures with 150,000 timed points each. Both vaults
+  retained all points and the full source length. The isolated run took
+  2.84 seconds end to end and peaked at 461 MiB RSS, including pytest,
+  Core, both requests, SQLCipher, and test fixtures, on macOS ARM64
+  with Core 2026.4.0, Python 3.14.2 and SQLCipher 4.20.0. This verifies
+  the new boundary locally. Peak resource use on HA OS remains unmeasured.
+- **Validation:** 60 backend and packaging tests, Ruff, mypy, TypeScript,
+  JavaScript syntax, Hassfest, and the synthetic journal and WAL probe
+  passed. The in-app browser showed all four per-file results in a mixed
+  synthetic batch and cleared them on lock. The local Playwright case
+  could not launch Chromium in the macOS sandbox.
+- **Maintainer evidence:** The Finnish panel screenshot showed the
+  duplicate result from the previously merged single-file build.
+- **Next:** Verify the batch and larger-file behavior on disposable HA OS
+  and test Supervisor recovery during activity writes. Preview, normalized
+  duplicate detection, metrics and original export remain open. See
+  ADR-020 in [DECISIONS.md](DECISIONS.md).

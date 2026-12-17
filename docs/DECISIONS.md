@@ -273,3 +273,17 @@ Superseded for account eligibility and vault selection by ADR-017.
   from writing after re-unlock. HTTP responses contain only the outcome
   or a sanitized error. See [PROGRESS.md](PROGRESS.md) for test results
   and deployment checks still open.
+
+### ADR-020 — Queue GPX batches as independent uploads
+
+- The panel sends a sequence of individual authenticated requests. It
+  retains only transient file handles and outcome labels in the browser.
+  There is no multipart staging or batch-wide transaction. A malformed
+  or duplicate file cannot roll back a successful file from the same
+  selection.
+- Replace the XML tree builder with direct normalization from XML events.
+  Keep DTD rejection and parser limits. Raise the input caps to 16 MiB and
+  150,000 points per file, while limiting the integration to two active
+  uploads. The real Core and SQLCipher test stored two concurrent
+  synthetic files at both caps. See [PROGRESS.md](PROGRESS.md) for the
+  measured test environment and remaining HA OS validation.
