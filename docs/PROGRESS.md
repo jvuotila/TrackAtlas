@@ -2,7 +2,7 @@
 
 **Target:** `v0.1.0-alpha.1`
 **Last updated:** 2026-12-17
-**Current milestone:** M02 synthetic vault and opt-in local HTTP mode.
+**Current milestone:** M03 encrypted activity schema and synthetic recovery.
 
 This file is the handover between development sessions. Read the relevant
 requirements and decision records before starting work.
@@ -11,7 +11,7 @@ requirements and decision records before starting work.
 | --- | --- | --- |
 | M01 | Project foundation, minimal HA integration/panel, CI and feasibility spikes | Merged ([PR #1](https://github.com/jvuotila/TrackAtlas/pull/1)); maintainer verified the sidebar |
 | M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
-| M03 | Domain model, encrypted schema, transactions and migration | Not started |
+| M03 | Domain model, encrypted schema, transactions and migration | Schema v2 implemented locally and validated with synthetic data |
 | M04 | GPX parsing/import, duplicates, metrics and original export | Not started |
 | M05 | Activity metadata and classifications, edit/delete, filters | Not started |
 | M06 | Responsive frontend, activity workflows and localization | Not started |
@@ -316,3 +316,33 @@ requirements and decision records before starting work.
   current synthetic build. TrackAtlas has no activity import or writes
   during this test. Backup consistency during activity writes, HA OS
   archive inspection, and release verification remain open.
+
+### Session — 2026-12-17 / M03 encrypted activity storage
+
+- **Implemented:** Schema v2 inside each SQLCipher vault, with editable
+  activity metadata, immutable source bytes and an encrypted SHA-256 digest,
+  ordered tracks, segments and points, nullable measurements, derived
+  metrics and classification links. Foreign keys are enabled on every vault
+  connection. The panel and HTTP API still expose only vault operations.
+- **Migration:** New vaults start at v2. An existing v1 vault upgrades
+  in place on the owner's first successful unlock. Schema changes and
+  the version stamp commit together. Tests verified an authenticated
+  upgrade, repeat open, failed migration rollback and retry, wrong-key
+  rejection, and preservation of damaged or unsupported vault files.
+- **Interrupted write and recovery:** A subprocess wrote synthetic
+  activity rows, spilled encrypted pages to disk, and exited before commit.
+  Reopening recovered the previous activity and original bytes, discarded
+  the partial write, and passed SQLite and SQLCipher integrity checks.
+  The synthetic markers and passphrase were absent from the observed
+  database and rollback journal. Core backup and startup restore also
+  preserved synthetic activity rows, source bytes and points.
+- **Validation:** 39 backend and packaging tests passed on macOS ARM64,
+  Core 2026.4.0, Python 3.14.2, sqlcipher3 0.6.5 and SQLCipher 4.20.0.
+  Ruff, mypy, TypeScript, JavaScript syntax, Core 2026.4.0 Hassfest,
+  the synthetic rollback journal and WAL probe, and diff checks passed.
+  The browser suite was not rerun for this backend-only change.
+- **Next:** Verify the v1-to-v2 upgrade on disposable HA OS before using
+  the new build there. Test Supervisor recovery during activity writes
+  once import is available. The process-exit check does not simulate
+  physical power loss. Keep all data synthetic. See ADR-018 in
+  [DECISIONS.md](DECISIONS.md).

@@ -1,0 +1,271 @@
+"""Exercise M03 migrations and crash recovery with the native SQLCipher driver."""
+
+import sqlite3
+import subprocess
+import sys
+from contextlib import closing, contextmanager
+from hashlib import sha256
+from importlib import import_module
+from pathlib import Path
+
+import pytest
+from sqlcipher3 import dbapi2 as sqlcipher
+
+OWNER = "syntheticowner"
+PASSPHRASE = "synthetic M03 vault passphrase"
+SOURCE = b"TRACKATLAS_SYNTHETIC_ACTIVITY_BYTES\x00\r\n"
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def storage(hass, enable_custom_integrations):
+    return import_module("custom_components.trackatlas.storage")
+
+
+@contextmanager
+def keyed_connection(directory):
+    """Use the preceding on-disk format without running the current migration."""
+    with closing(sqlcipher.connect(directory / "vault.db")) as db:
+        db.set_key(PASSPHRASE)
+        db.execute("PRAGMA cipher_compatibility = 4")
+        yield db
+
+
+@pytest.fixture
+def legacy_vault(tmp_path):
+    directory = tmp_path / "legacy"
+    directory.mkdir()
+    (directory / "owner").write_text(OWNER, encoding="ascii")
+    with keyed_connection(directory) as db, db:
+        db.execute("PRAGMA journal_mode = DELETE")
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE vault (owner TEXT NOT NULL)")
+        db.execute("INSERT INTO vault VALUES (?)", (OWNER,))
+        db.execute("PRAGMA user_version = 1")
+    return directory
+
+
+def test_v1_migrates_in_place_and_reopens_as_v2(storage, legacy_vault):
+    database = legacy_vault / "vault.db"
+    original_inode = database.stat().st_ino
+    with pytest.raises(sqlcipher.DatabaseError):
+        storage.open_vault(legacy_vault, OWNER, "wrong synthetic passphrase")
+    with keyed_connection(legacy_vault) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (1,)
+
+    with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        assert db.execute("SELECT owner FROM vault").fetchone() == (OWNER,)
+        assert db.execute("SELECT count(*) FROM activity").fetchone() == (0,)
+    with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+    assert database.stat().st_ino == original_inode
+
+
+def test_failed_migration_rolls_back_schema_and_version(storage, legacy_vault):
+    with keyed_connection(legacy_vault) as db, db:
+        db.execute("CREATE TABLE activity_segment (sentinel TEXT)")
+        db.execute("INSERT INTO activity_segment VALUES ('synthetic legacy row')")
+
+    with pytest.raises(sqlcipher.OperationalError, match="activity_segment"):
+        storage.open_vault(legacy_vault, OWNER, PASSPHRASE)
+
+    with keyed_connection(legacy_vault) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (1,)
+        assert db.execute(
+            "SELECT name FROM sqlite_schema WHERE type = 'table'"
+        ).fetchall() == [
+            ("vault",),
+            ("activity_segment",),
+        ]
+        assert db.execute("SELECT sentinel FROM activity_segment").fetchone() == (
+            "synthetic legacy row",
+        )
+        with db:
+            db.execute("DROP TABLE activity_segment")
+
+    with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        assert db.execute("SELECT owner FROM vault").fetchone() == (OWNER,)
+
+
+@pytest.mark.parametrize("version", [0, 3])
+def test_unsupported_version_leaves_encrypted_database_intact(
+    storage, legacy_vault, version
+):
+    with keyed_connection(legacy_vault) as db:
+        db.execute(f"PRAGMA user_version = {version}")
+    database = legacy_vault / "vault.db"
+    original = database.read_bytes()
+    with pytest.raises(storage.VaultFormatError):
+        storage.open_vault(legacy_vault, OWNER, PASSPHRASE)
+    assert database.read_bytes() == original
+
+
+def test_corrupt_encrypted_database_is_not_recreated(storage, tmp_path):
+    directory = tmp_path / "vault"
+    storage.create_vault(directory, OWNER, PASSPHRASE)
+    database = directory / "vault.db"
+    damaged = bytes(4096) + database.read_bytes()[4096:]
+    database.write_bytes(damaged)
+    with pytest.raises(sqlcipher.DatabaseError):
+        storage.open_vault(directory, OWNER, PASSPHRASE)
+    assert database.read_bytes() == damaged
+    assert (directory / "owner").read_text(encoding="ascii") == OWNER
+
+
+def test_activity_schema_preserves_original_and_enforces_relationships(
+    storage, tmp_path
+):
+    directory = tmp_path / "vault"
+    storage.create_vault(directory, OWNER, PASSPHRASE)
+    with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        with db:
+            db.execute("INSERT INTO activity (id, name) VALUES ('a', 'Synthetic')")
+            db.execute(
+                "INSERT INTO activity_source VALUES (?, ?, ?, ?, ?)",
+                ("a", "gpx", "synthetic.gpx", SOURCE, sha256(SOURCE).digest()),
+            )
+            db.execute("INSERT INTO activity_track VALUES ('a', 0)")
+            db.executemany(
+                "INSERT INTO activity_segment VALUES ('a', 0, ?)", [(0,), (1,)]
+            )
+            db.executemany(
+                """
+                INSERT INTO activity_point (
+                    activity_id, track_index, segment_index, point_index,
+                    latitude, longitude, recorded_at_us
+                ) VALUES ('a', 0, ?, 0, 0, 0, ?)
+                """,
+                [(0, None), (1, 123)],
+            )
+            db.execute(
+                "INSERT INTO tag VALUES ('test-tag', 'Synthetic tag', 'synthetic tag')"
+            )
+            db.execute("INSERT INTO activity_tag VALUES ('a', 'test-tag')")
+
+        with pytest.raises(sqlcipher.IntegrityError), db:
+            db.execute(
+                "INSERT INTO activity (id, name) VALUES ('duplicate', 'Duplicate')"
+            )
+            db.execute(
+                "INSERT INTO activity_source VALUES (?, ?, ?, ?, ?)",
+                ("duplicate", "gpx", "copy.gpx", SOURCE, sha256(SOURCE).digest()),
+            )
+        assert db.execute("SELECT id FROM activity").fetchall() == [("a",)]
+        with pytest.raises(sqlcipher.IntegrityError), db:
+            db.execute("INSERT INTO activity_segment VALUES ('a', 1, 0)")
+        with pytest.raises(sqlcipher.IntegrityError), db:
+            db.execute("UPDATE activity SET rating = 6 WHERE id = 'a'")
+        with pytest.raises(sqlcipher.IntegrityError), db:
+            db.execute("DELETE FROM tag WHERE id = 'test-tag'")
+        with pytest.raises(sqlcipher.IntegrityError), db:
+            db.execute("INSERT INTO activity_tag VALUES ('a', 'test-tag')")
+        with pytest.raises(sqlcipher.IntegrityError, match="immutable"), db:
+            db.execute(
+                "UPDATE activity_source SET content = ? WHERE activity_id = 'a'",
+                (b"other",),
+            )
+
+        with db:
+            db.execute(
+                "UPDATE activity SET name = 'Renamed synthetic activity' WHERE id = 'a'"
+            )
+        assert db.execute("SELECT content FROM activity_source").fetchone() == (SOURCE,)
+        assert db.execute(
+            "SELECT segment_index, recorded_at_us FROM activity_point "
+            "ORDER BY segment_index"
+        ).fetchall() == [(0, None), (1, 123)]
+
+        with db:
+            db.execute("DELETE FROM activity WHERE id = 'a'")
+        for table in (
+            "activity_source",
+            "activity_track",
+            "activity_segment",
+            "activity_point",
+            "activity_tag",
+        ):
+            assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
+        assert db.execute("SELECT count(*) FROM tag").fetchone() == (1,)
+        assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_process_exit_recovers_committed_data_and_discards_partial_activity(
+    storage, tmp_path
+):
+    directory = tmp_path / "vault"
+    storage.create_vault(directory, OWNER, PASSPHRASE)
+    with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db, db:
+        db.execute(
+            "INSERT INTO activity (id, name) VALUES (?, ?)",
+            ("committed", "Original synthetic name"),
+        )
+        db.execute(
+            "INSERT INTO activity_source VALUES (?, ?, ?, ?, ?)",
+            ("committed", "gpx", "synthetic.gpx", SOURCE, sha256(SOURCE).digest()),
+        )
+    database = directory / "vault.db"
+    committed_bytes = database.read_bytes()
+
+    # Small page cache and a large synthetic payload force dirty pages to disk
+    # before the process exits without closing the connection.
+    writer = """
+import os
+import sys
+from hashlib import sha256
+from pathlib import Path
+from custom_components.trackatlas.storage import open_vault
+
+db = open_vault(Path(sys.argv[1]), "syntheticowner", "synthetic M03 vault passphrase")
+db.execute("PRAGMA cache_size = 3")
+db.execute("BEGIN IMMEDIATE")
+db.execute(
+    "UPDATE activity SET name = ? WHERE id = 'committed'",
+    ("TRACKATLAS_INTERRUPTED_NAME",),
+)
+db.execute("INSERT INTO activity (id, name) VALUES ('interrupted', 'Interrupted')")
+content = b"TRACKATLAS_SYNTHETIC_INTERRUPTED_SOURCE" * 32768
+db.execute(
+    "INSERT INTO activity_source VALUES (?, ?, ?, ?, ?)",
+    ("interrupted", "gpx", "interrupted.gpx", content, sha256(content).digest()),
+)
+db.execute("INSERT INTO activity_track VALUES ('interrupted', 0)")
+os._exit(79)
+"""
+    result = subprocess.run(
+        [sys.executable, "-B", "-c", writer, str(directory)],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 79, result.stderr
+    journal = directory / "vault.db-journal"
+    assert journal.stat().st_size > 512
+    assert database.read_bytes() != committed_bytes
+    for artifact in (database, journal):
+        data = artifact.read_bytes()
+        assert SOURCE not in data
+        assert b"TRACKATLAS_INTERRUPTED_NAME" not in data
+        assert b"TRACKATLAS_SYNTHETIC_INTERRUPTED_SOURCE" not in data
+        assert PASSPHRASE.encode() not in data
+
+    with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db:
+        assert db.execute("SELECT id, name FROM activity").fetchall() == [
+            ("committed", "Original synthetic name"),
+        ]
+        assert db.execute("SELECT content FROM activity_source").fetchall() == [
+            (SOURCE,)
+        ]
+        assert db.execute("SELECT count(*) FROM activity_track").fetchone() == (0,)
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert db.execute("PRAGMA cipher_integrity_check").fetchall() == []
+    assert not journal.exists()
+    with (
+        closing(sqlite3.connect(database)) as unkeyed,
+        pytest.raises(sqlite3.DatabaseError),
+    ):
+        unkeyed.execute("SELECT content FROM activity_source")

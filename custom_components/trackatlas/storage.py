@@ -9,6 +9,8 @@ from typing import cast
 
 from sqlcipher3 import dbapi2 as sqlcipher
 
+from .activity_schema import ACTIVITY_SCHEMA_VERSION, create_activity_schema
+
 DATABASE = "vault.db"
 OWNER = "owner"
 
@@ -62,7 +64,10 @@ def _connect(path: Path, passphrase: str, mode: str) -> Connection:
         ):
             raise VaultFormatError
         connection.execute("PRAGMA temp_store = MEMORY")
-        if connection.execute("PRAGMA temp_store").fetchone() != (2,):
+        connection.execute("PRAGMA foreign_keys = ON")
+        if connection.execute("PRAGMA temp_store").fetchone() != (
+            2,
+        ) or connection.execute("PRAGMA foreign_keys").fetchone() != (1,):
             raise VaultFormatError
         return cast(Connection, connection)
     except BaseException:
@@ -89,9 +94,10 @@ def create_vault(directory: Path, owner: str, passphrase: str) -> None:
         with closing(_connect(candidate / DATABASE, passphrase, "rwc")) as database:
             database.execute("PRAGMA journal_mode = DELETE")
             with database:
+                database.execute("BEGIN IMMEDIATE")
                 database.execute("CREATE TABLE vault (owner TEXT NOT NULL)")
                 database.execute("INSERT INTO vault VALUES (?)", (owner,))
-                database.execute("PRAGMA user_version = 1")
+                create_activity_schema(database)
         with (candidate / OWNER).open("x", encoding="ascii") as owner_file:
             owner_file.write(owner)
             owner_file.flush()
@@ -112,10 +118,20 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
         raise VaultFormatError
     connection = _connect(directory / DATABASE, passphrase, "rw")
     try:
-        if connection.execute("PRAGMA user_version").fetchone() != (
-            1,
-        ) or connection.execute("SELECT owner FROM vault").fetchmany(2) != [(owner,)]:
+        version = connection.execute("PRAGMA user_version").fetchone()
+        if version not in ((1,), (ACTIVITY_SCHEMA_VERSION,)):
             raise VaultFormatError
+        if connection.execute("SELECT owner FROM vault").fetchmany(2) != [(owner,)]:
+            raise VaultFormatError
+        if version == (1,):
+            with connection:
+                # sqlite3's implicit DML transaction does not cover initial DDL.
+                connection.execute("BEGIN IMMEDIATE")
+                version = connection.execute("PRAGMA user_version").fetchone()
+                if version == (1,):
+                    create_activity_schema(connection)
+                elif version != (ACTIVITY_SCHEMA_VERSION,):
+                    raise VaultFormatError
         return connection
     except BaseException:
         connection.close()
