@@ -10,6 +10,7 @@ from homeassistant.components.http.const import KEY_HASS_USER
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
 from .gpx import MAX_GPX_BYTES
+from .storage import MAX_SOURCE_ROWID
 from .vault import IDLE_MINUTES, Transport, Vault, VaultError, VaultRuntime, VaultStatus
 
 MAX_REQUEST_BYTES = 4096
@@ -279,3 +280,35 @@ class GPXImportView(HomeAssistantView):
             {"result": "imported" if imported else "duplicate"},
             201 if imported else 200,
         )
+
+
+class GPXFilesView(HomeAssistantView):
+    """Return one page of filenames for the authenticated and unlocked owner."""
+
+    url = "/api/trackatlas/files"
+    name = "api:trackatlas:files"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:
+        cursor = request.query.get("before")
+        before = None
+        if cursor is not None:
+            if not (cursor.isascii() and cursor.isdecimal() and len(cursor) <= 19):
+                return _response({"error": "invalid_request"}, 400)
+            before = int(cursor)
+            if not 0 < before <= MAX_SOURCE_ROWID:
+                return _response({"error": "invalid_request"}, 400)
+
+        # Retain vault serialization if the browser leaves mid-query.
+        task = request.app[KEY_HASS].async_create_task(self._list(request, before))
+        return await asyncio.shield(task)
+
+    async def _list(self, request: web.Request, before: int | None) -> web.Response:
+        try:
+            vault = await _vault(request)
+            page = await vault.async_list_gpx_files(
+                request[KEY_HASS_USER].id, _classify_transport(request), before
+            )
+            return _response(page)
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)

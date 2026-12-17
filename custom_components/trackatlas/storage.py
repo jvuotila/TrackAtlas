@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 from sqlite3 import Connection
 from tempfile import TemporaryDirectory
-from typing import cast
+from typing import TypedDict, cast
 from uuid import uuid4
 
 from sqlcipher3 import dbapi2 as sqlcipher
@@ -196,3 +196,33 @@ def import_gpx(connection: Connection, filename: str, content: bytes) -> bool:
                     ),
                 )
     return True
+
+
+class GPXFilePage(TypedDict):
+    """Filenames and a cursor for older files within the same vault."""
+
+    files: list[str]
+    next_cursor: str | None
+
+
+GPX_PAGE_SIZE = 50
+MAX_SOURCE_ROWID = 2**63 - 1
+
+
+def list_gpx_files(connection: Connection, before: int | None) -> GPXFilePage:
+    """Read one bounded page in reverse import order without reading any BLOBs."""
+    upper_bound = MAX_SOURCE_ROWID if before is None else before - 1
+    rows = connection.execute(
+        """
+        SELECT rowid, filename FROM activity_source
+        WHERE format = 'gpx' AND rowid <= ?
+        ORDER BY rowid DESC
+        LIMIT ?
+        """,
+        (upper_bound, GPX_PAGE_SIZE + 1),
+    ).fetchall()
+    page = rows[:GPX_PAGE_SIZE]
+    return {
+        "files": [filename for _, filename in page],
+        "next_cursor": str(page[-1][0]) if len(rows) > GPX_PAGE_SIZE else None,
+    }

@@ -26,11 +26,25 @@
     let localHttpEnabled = false;
     const transport = params.get("transport") ?? "secure";
     window.vaultRequests = [];
-    const importedSources = new Set();
+    const importedSources = new Map();
+    if (params.has("delayFiles")) importedSources.set("seeded", "previously-imported.gpx");
     let idleMinutes = 15;
     panel.hass = {
       language: params.get("language") ?? "en",
       fetchWithAuth: (path, options) => new Promise((resolve) => {
+        if (path === "/api/trackatlas/files") {
+          if (state !== "unlocked") {
+            resolve(Response.json({error: "vault_locked"}, {status: 409}));
+            return;
+          }
+          const names = Array.from(importedSources.values()).reverse();
+          if (params.has("delayFiles")) {
+            window.finishFiles = () => resolve(Response.json({files: names, next_cursor: null}));
+          } else {
+            resolve(Response.json({files: names, next_cursor: null}));
+          }
+          return;
+        }
         if (path === "/api/trackatlas/import") {
           void options.body.text().then((source) => {
             if (!source.includes("<trk>")) {
@@ -38,7 +52,9 @@
               return;
             }
             const duplicate = importedSources.has(source);
-            importedSources.add(source);
+            if (!duplicate) {
+              importedSources.set(source, decodeURIComponent(options.headers["X-TrackAtlas-Filename"]));
+            }
             resolve(Response.json({result: duplicate ? "duplicate" : "imported"},
               {status: duplicate ? 200 : 201}));
           });
