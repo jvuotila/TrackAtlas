@@ -15,7 +15,7 @@ from homeassistant.helpers.event import async_call_later
 
 from .storage import STORAGE_ERRORS, create_vault, open_vault, read_owner
 
-IDLE_MINUTES = (0, 5, 15, 30)
+IDLE_MINUTES = (0, 5, 15, 30, 1440, 10080, 43200)
 RETRY_SECONDS = 5
 
 
