@@ -1,8 +1,11 @@
 """SQLCipher vault bootstrap and on-disk owner binding."""
 
 import os
+from collections.abc import Generator
 from contextlib import closing
+from enum import StrEnum
 from hashlib import sha256
+from itertools import groupby
 from pathlib import Path
 from sqlite3 import Connection
 from tempfile import TemporaryDirectory
@@ -11,11 +14,18 @@ from uuid import uuid4
 
 from sqlcipher3 import dbapi2 as sqlcipher
 
-from .activity_schema import ACTIVITY_SCHEMA_VERSION, create_activity_schema
-from .gpx import parse_gpx
+from .activity_metrics import ALGORITHM_VERSION, ActivityMetrics, calculate_metrics
+from .activity_schema import (
+    ACTIVITY_SCHEMA_VERSION,
+    create_activity_schema,
+    create_gpx_fingerprint_schema,
+)
+from .gpx import MAX_GPX_BYTES, Point, parse_gpx
+from .gpx_fingerprint import FINGERPRINT_VERSION, IndexedPoint, fingerprint_gpx
 
 DATABASE = "vault.db"
 OWNER = "owner"
+_LEGACY_FINGERPRINT_BATCH = 8
 
 
 class VaultFormatError(ValueError):
@@ -101,6 +111,7 @@ def create_vault(directory: Path, owner: str, passphrase: str) -> None:
                 database.execute("CREATE TABLE vault (owner TEXT NOT NULL)")
                 database.execute("INSERT INTO vault VALUES (?)", (owner,))
                 create_activity_schema(database)
+                create_gpx_fingerprint_schema(database)
         with (candidate / OWNER).open("x", encoding="ascii") as owner_file:
             owner_file.write(owner)
             owner_file.flush()
@@ -122,17 +133,19 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
     connection = _connect(directory / DATABASE, passphrase, "rw")
     try:
         version = connection.execute("PRAGMA user_version").fetchone()
-        if version not in ((1,), (ACTIVITY_SCHEMA_VERSION,)):
+        if version not in ((1,), (2,), (ACTIVITY_SCHEMA_VERSION,)):
             raise VaultFormatError
         if connection.execute("SELECT owner FROM vault").fetchmany(2) != [(owner,)]:
             raise VaultFormatError
-        if version == (1,):
+        if version != (ACTIVITY_SCHEMA_VERSION,):
             with connection:
                 # sqlite3's implicit DML transaction does not cover initial DDL.
                 connection.execute("BEGIN IMMEDIATE")
                 version = connection.execute("PRAGMA user_version").fetchone()
                 if version == (1,):
                     create_activity_schema(connection)
+                if version in ((1,), (2,)):
+                    create_gpx_fingerprint_schema(connection)
                 elif version != (ACTIVITY_SCHEMA_VERSION,):
                     raise VaultFormatError
         return connection
@@ -144,8 +157,17 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
 STORAGE_ERRORS = (OSError, UnicodeError, sqlcipher.DatabaseError, VaultFormatError)
 
 
-def import_gpx(connection: Connection, filename: str, content: bytes) -> bool:
-    """Store one validated GPX atomically. Return false for identical source bytes."""
+class ImportResult(StrEnum):
+    """The outcome of one encrypted GPX import attempt."""
+
+    IMPORTED = "imported"
+    DUPLICATE = "duplicate"
+    NORMALIZED_DUPLICATE = "normalized_duplicate"
+    DUPLICATE_CHECK_PENDING = "duplicate_check_pending"
+
+
+def import_gpx(connection: Connection, filename: str, content: bytes) -> ImportResult:
+    """Check duplicates and store each accepted GPX in one transaction."""
     track = parse_gpx(content)
     digest = sha256(content).digest()
     activity_id = uuid4().hex
@@ -156,7 +178,19 @@ def import_gpx(connection: Connection, filename: str, content: bytes) -> bool:
         if connection.execute(
             "SELECT 1 FROM activity_source WHERE sha256 = ?", (digest,)
         ).fetchone():
-            return False
+            return ImportResult.DUPLICATE
+        fingerprint = fingerprint_gpx(
+            (track_index, segment_index, point_index, point)
+            for track_index, segments in enumerate(track.tracks)
+            for segment_index, points in enumerate(segments)
+            for point_index, point in enumerate(points)
+        )
+        if fingerprint is not None:
+            comparison = _compare_gpx_fingerprint(
+                connection, fingerprint, track.tracks[0][0][0]
+            )
+            if comparison is not None:
+                return comparison
         connection.execute(
             "INSERT INTO activity (id, name) VALUES (?, ?)", (activity_id, name)
         )
@@ -195,13 +229,147 @@ def import_gpx(connection: Connection, filename: str, content: bytes) -> bool:
                         for index, point in enumerate(points)
                     ),
                 )
+        _remember_fingerprint(connection, activity_id, fingerprint)
+        _insert_metrics(
+            connection,
+            activity_id,
+            calculate_metrics(
+                segment for track_segments in track.tracks for segment in track_segments
+            ),
+        )
+    return ImportResult.IMPORTED
+
+
+def _remember_fingerprint(
+    connection: Connection, activity_id: str, digest: bytes | None
+) -> None:
+    # NULL records that a track was checked and cannot be compared reliably.
+    connection.execute(
+        "INSERT INTO activity_gpx_fingerprint VALUES (?, ?, ?)",
+        (activity_id, FINGERPRINT_VERSION, digest),
+    )
+
+
+def _saved_gpx_points(
+    connection: Connection, activity_id: str
+) -> Generator[IndexedPoint]:
+    rows = connection.execute(
+        """
+        SELECT track_index, segment_index, point_index, latitude, longitude,
+               elevation_m, recorded_at_us
+        FROM activity_point
+        WHERE activity_id = ?
+        ORDER BY track_index, segment_index, point_index
+        """,
+        (activity_id,),
+    )
+    with closing(rows):
+        for track, segment, index, latitude, longitude, elevation, instant in rows:
+            yield track, segment, index, Point(latitude, longitude, elevation, instant)
+
+
+def _compare_gpx_fingerprint(
+    connection: Connection, digest: bytes, first: Point
+) -> ImportResult | None:
+    if connection.execute(
+        """
+        SELECT 1 FROM activity_gpx_fingerprint WHERE version = ? AND digest = ? LIMIT 1
+        """,
+        (FINGERPRINT_VERSION, digest),
+    ).fetchone():
+        return ImportResult.NORMALIZED_DUPLICATE
+
+    # Legacy imports without a fingerprint need comparison only if the
+    # first sample already agrees. Cache the checked candidates on every
+    # attempt and defer the import rather than silently skipping comparisons.
+    candidates = connection.execute(
+        """
+        SELECT point.activity_id
+        FROM activity_point AS point
+        JOIN activity_source AS source USING (activity_id)
+        LEFT JOIN activity_gpx_fingerprint AS fingerprint
+            ON fingerprint.activity_id = point.activity_id AND fingerprint.version = ?
+        WHERE point.track_index = 0 AND point.segment_index = 0
+            AND point.point_index = 0
+            AND point.recorded_at_us = ? AND point.latitude = ? AND point.longitude = ?
+            AND source.format = 'gpx' AND fingerprint.activity_id IS NULL
+        ORDER BY point.activity_id
+        LIMIT ?
+        """,
+        (
+            FINGERPRINT_VERSION,
+            first.recorded_at_us,
+            first.latitude,
+            first.longitude,
+            _LEGACY_FINGERPRINT_BATCH + 1,
+        ),
+    ).fetchall()
+    for (activity_id,) in candidates[:_LEGACY_FINGERPRINT_BATCH]:
+        with closing(_saved_gpx_points(connection, activity_id)) as points:
+            existing = fingerprint_gpx(points)
+        _remember_fingerprint(connection, activity_id, existing)
+        if existing == digest:
+            return ImportResult.NORMALIZED_DUPLICATE
+    if len(candidates) > _LEGACY_FINGERPRINT_BATCH:
+        return ImportResult.DUPLICATE_CHECK_PENDING
+    return None
+
+
+def _insert_metrics(
+    connection: Connection, activity_id: str, metrics: ActivityMetrics
+) -> None:
+    connection.execute(
+        """
+        INSERT INTO activity_metrics (
+            activity_id, recorded_start_us, recorded_end_us,
+            distance_m, elapsed_us, algorithm_version
+        ) VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (activity_id, *metrics, ALGORITHM_VERSION),
+    )
+
+
+def ensure_gpx_metrics(connection: Connection, activity_id: str) -> bool:
+    """Calculate missing metrics from the saved geometry without rewriting the GPX."""
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        row = connection.execute(
+            """
+            SELECT metrics.algorithm_version
+            FROM activity_source AS source
+            LEFT JOIN activity_metrics AS metrics USING (activity_id)
+            WHERE source.activity_id = ? AND source.format = 'gpx'
+            """,
+            (activity_id,),
+        ).fetchone()
+        if row is None:
+            return False
+        if row[0] is not None:
+            return True
+
+        with closing(_saved_gpx_points(connection, activity_id)) as points:
+            segments = groupby(points, key=lambda row: (row[0], row[1]))
+            metrics = calculate_metrics(
+                (row[3] for row in segment) for _, segment in segments
+            )
+        _insert_metrics(connection, activity_id, metrics)
     return True
 
 
-class GPXFilePage(TypedDict):
-    """Filenames and a cursor for older files within the same vault."""
+class GPXFile(TypedDict):
+    """An opaque activity ID and the original filename."""
 
-    files: list[str]
+    id: str
+    filename: str
+    distance_m: float | None
+    elapsed_us: int | None
+    metrics_ready: bool
+
+
+class GPXFilePage(TypedDict):
+    """Files and a cursor for older imports in the same vault."""
+
+    files: list[GPXFile]
     next_cursor: str | None
 
 
@@ -214,15 +382,39 @@ def list_gpx_files(connection: Connection, before: int | None) -> GPXFilePage:
     upper_bound = MAX_SOURCE_ROWID if before is None else before - 1
     rows = connection.execute(
         """
-        SELECT rowid, filename FROM activity_source
-        WHERE format = 'gpx' AND rowid <= ?
-        ORDER BY rowid DESC
+        SELECT source.rowid, source.activity_id, source.filename, metrics.distance_m,
+               metrics.elapsed_us, metrics.algorithm_version
+        FROM activity_source AS source
+        LEFT JOIN activity_metrics AS metrics USING (activity_id)
+        WHERE source.format = 'gpx' AND source.rowid <= ?
+        ORDER BY source.rowid DESC
         LIMIT ?
         """,
         (upper_bound, GPX_PAGE_SIZE + 1),
     ).fetchall()
     page = rows[:GPX_PAGE_SIZE]
     return {
-        "files": [filename for _, filename in page],
+        "files": [
+            {
+                "id": activity_id,
+                "filename": filename,
+                "distance_m": distance,
+                "elapsed_us": elapsed,
+                "metrics_ready": version is not None,
+            }
+            for _, activity_id, filename, distance, elapsed, version in page
+        ],
         "next_cursor": str(page[-1][0]) if len(rows) > GPX_PAGE_SIZE else None,
     }
+
+
+def read_original_gpx(connection: Connection, activity_id: str) -> bytes | None:
+    """Read the original source bytes within the current import size limit."""
+    row = connection.execute(
+        """
+        SELECT content FROM activity_source
+        WHERE activity_id = ? AND format = 'gpx' AND length(content) <= ?
+        """,
+        (activity_id, MAX_GPX_BYTES),
+    ).fetchone()
+    return None if row is None else cast(bytes, row[0])

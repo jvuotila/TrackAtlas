@@ -12,7 +12,7 @@ requirements and decision records before starting work.
 | M01 | Project foundation, minimal HA integration/panel, CI and feasibility spikes | Merged ([PR #1](https://github.com/jvuotila/TrackAtlas/pull/1)); maintainer verified the sidebar |
 | M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
 | M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
-| M04 | GPX parsing/import, duplicates, metrics and original export | Batch import merged ([PR #17](https://github.com/jvuotila/TrackAtlas/pull/17)); large synthetic import verified on HA OS |
+| M04 | GPX parsing/import, duplicates, metrics and original export | Batch import and saved list merged; export, metrics and normalized duplicate detection local |
 | M05 | Activity metadata and classifications, edit/delete, filters | Not started |
 | M06 | Responsive frontend, activity workflows and localization | Not started |
 | M07 | Maps, heatmaps and shared filter state | Not started |
@@ -441,6 +441,120 @@ requirements and decision records before starting work.
   showed a synthetic filename after import and again after lock/unlock,
   when the batch result was gone. Local Playwright could not launch
   Chromium in the macOS sandbox.
-- **Scope:** This introduces a read-only filename list with no database
-  migration. HA OS verification, original export and the activity map
-  remain open. Keep all test imports synthetic.
+- **Maintainer verification:** On the Proxmox HA OS test VM after the
+  saved-list update ([PR #18](https://github.com/jvuotila/TrackAtlas/pull/18)),
+  previously imported synthetic GPX files appeared without reimporting.
+  The list disappeared on lock and returned after unlock.
+- **Scope:** The read-only list needed no database migration. Original
+  export and the activity map remain open. Keep all test imports
+  synthetic.
+
+### Session — 2026-12-17 / M04 original GPX export
+
+- **Implemented:** The unlocked saved-file list now offers
+  **Download original** for each GPX. The panel warns that downloads
+  are plaintext and keeps export an explicit user action. The list
+  provides opaque activity IDs for selection. It still loads without
+  reading original file contents.
+- **Access and storage:** The export uses the authenticated owner,
+  the vault lock and the existing transport policy. Its response is
+  an attachment with `Cache-Control: no-store`. The server reads one
+  bounded BLOB and streams it without writing a plaintext file.
+  A vault lock waits for an in-flight authorized export to finish or
+  time out. The panel cancels the download request on local lock or
+  account change.
+- **Validation:** 63 backend and packaging tests, Ruff, mypy,
+  TypeScript, JavaScript syntax, and Hassfest passed. The HA HTTP
+  tests exported byte-exact synthetic sources, including a 16 MiB
+  source, and denied anonymous, other-account, locked and disallowed
+  transport requests. The in-app browser downloaded a synthetic
+  original and its bytes matched the fixture. Local Playwright
+  could not launch Chromium in the macOS sandbox.
+- **Next:** Verify export on disposable HA OS with synthetic data.
+  Metrics, normalized duplicate detection, preview and Supervisor
+  recovery while activity writes are in progress remain open.
+
+### Session — 2026-12-17 / M04 GPX distance and elapsed duration
+
+- New imports store distance and elapsed duration inside the encrypted
+  activity transaction and show them beside the saved filename. Earlier
+  imports offer **Calculate metrics** to fill missing rows from saved
+  geometry. This requires neither reimport nor a schema migration.
+- Distance sums horizontal WGS84 geodesics within each segment. It skips
+  connections between segments and tracks. Coincident samples contribute
+  zero. A file with no measurable leg, or a leg where the solver cannot
+  converge, displays **Unknown**. Elapsed duration is the difference
+  between the first and last point timestamps, including time across
+  gaps. It requires two timed endpoints and nondecreasing known
+  timestamps. Untimed interior points do not change the elapsed result.
+- 73 backend and packaging tests passed with synthetic data. Coverage
+  includes known WGS84 distances, separate segments, antimeridian and
+  nonconvergent legs, unknown and zero values, rollback during metric
+  storage, and a legacy calculation that preserves the original
+  export. Two concurrent 16 MiB imports also calculated distance for
+  150,000 points each. Ruff, mypy, TypeScript, JavaScript syntax,
+  Hassfest and the synthetic journal and WAL probe passed.
+- The in-app browser showed calculated distance and elapsed duration for
+  a previously imported synthetic fixture in the panel harness. Local
+  Playwright could not launch Chromium in the macOS sandbox.
+- The export code and its verification docs were committed locally as
+  `261c6ea`. Metric changes are local and uncommitted. Next, verify
+  the new metrics and export on disposable HA OS with synthetic data.
+
+### Session — 2026-12-17 / M04 normalized GPX duplicates
+
+- The panel now distinguishes exact-byte duplicates from matching
+  normalized tracks. A normalized match keeps the first import and
+  its original GPX bytes. The comparison uses ordered coordinates,
+  elevations, UTC timestamps, and track and segment boundaries.
+  Filenames, GPX descriptions, and XML formatting do not affect it.
+  Files with missing, decreasing, or zero-span timestamps use only
+  the exact-byte duplicate check.
+- Vault schema v3 adds the encrypted fingerprint table and lookup
+  indexes. The first owner unlock upgrades v1 and v2 transactionally.
+  Older imports are checked on demand using their first recorded sample.
+  The importer examines up to eight unindexed candidates per attempt,
+  saves their results, and asks the user to retry if more candidates
+  remain. It does not insert the new file while the check is incomplete.
+- 87 backend and packaging tests passed with synthetic data. Coverage
+  includes alternate XML and UTC offsets, similar-but-distinct tracks,
+  preserved original bytes, account isolation, reload, legacy lookup,
+  and migration rollback. Ruff, mypy, TypeScript, JavaScript syntax,
+  Hassfest, and the synthetic journal and WAL probe passed. The in-app
+  browser displayed the normalized-match result and retained original
+  in the saved list. Local Playwright could not launch Chromium in the
+  macOS sandbox.
+- Metrics and their verification docs were committed locally as
+  `1648aad`. Normalized duplicate detection is local and uncommitted.
+  Next, verify the v2-to-v3 upgrade and duplicate feedback on the
+  disposable HA OS VM with synthetic data.
+
+### Session — 2026-12-17 / M04 GPX preview before import
+
+- The batch picker previews each synthetic GPX file before offering
+  **Import previewed files**. Valid rows show the track name when present,
+  track, segment and point counts, distance and elapsed duration. Invalid
+  rows show their own errors and are excluded from confirmation.
+- Preview requires an authenticated user and their unlocked vault over
+  an allowed transport. It shares the GPX parser, metrics and upload
+  limits with import, including 16 MiB and 150,000 points per file and
+  up to 20 files per batch. Preview responses are non-cacheable.
+  Preview does not modify the vault or stage a plaintext file.
+  Confirmation runs the usual validation, duplicate checks and atomic
+  encrypted write for each valid file.
+- 89 backend and packaging tests passed with synthetic data. The HA
+  HTTP tests verified counts and metrics, unchanged encrypted database
+  bytes and an empty saved list after preview, followed by a successful
+  import. They also checked anonymous, locked and disallowed transport
+  requests, invalid GPX and the upload size cap. Ruff, mypy, TypeScript,
+  JavaScript syntax, Hassfest and the synthetic journal and WAL probe
+  passed.
+- The in-app browser showed a valid preview and an invalid file error
+  together. The saved list stayed empty until confirmation, which
+  imported only the valid file. The two targeted Playwright tests could
+  not start Chromium in the macOS sandbox.
+- Normalized duplicate detection and its tests and docs were committed
+  locally as `cbe1a53`. Preview changes are local and uncommitted.
+  Next, verify preview and confirmation alongside the v2-to-v3 upgrade
+  and duplicate feedback on disposable HA OS with synthetic data.
+  Supervisor recovery during activity writes remains open.

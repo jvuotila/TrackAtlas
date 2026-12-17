@@ -287,3 +287,65 @@ Superseded for account eligibility and vault selection by ADR-017.
   uploads. The real Core and SQLCipher test stored two concurrent
   synthetic files at both caps. See [PROGRESS.md](PROGRESS.md) for the
   measured test environment and remaining HA OS validation.
+
+### ADR-021 — Stream explicitly requested original GPX bytes
+
+- Select a file using an opaque activity ID in the POST body. Resolve
+  that ID in the caller's unlocked vault and return the stored bytes
+  as a non-cacheable attachment. The browser uses the original filename
+  from the saved list. The request creates no plaintext server file.
+- Bound the source read to the GPX import cap and allow up to two
+  concurrent exports. The server holds vault serialization through the
+  transfer, which has a 10-second network timeout so an already
+  authorized stream cannot continue after a lock completes. The
+  plaintext copy intentionally downloaded by the owner is outside the
+  vault's encryption boundary.
+
+### ADR-022 — Derive metrics from ordered GPX samples
+
+- Use Home Assistant's uncached WGS84 Vincenty inverse helper so private
+  coordinates do not remain in the process-wide cache used by the
+  distance wrapper. Sum within segment boundaries and report unknown
+  when a leg does not converge. No new dependency is required.
+- Persist meters and integer elapsed microseconds in the encrypted
+  v2 metrics table with algorithm version 1. Elapsed duration depends
+  on the recorded endpoints and known timestamp order. No moving time,
+  elevation adjustment or timestamp interpolation is used.
+- Commit metrics together with new imports. For previous imports, an
+  explicit owner action calculates missing metrics from the indexed
+  point rows. This preserves the source and user metadata and avoids
+  running an unbounded calculation during vault unlock.
+
+### ADR-023 — Fingerprint fully timed normalized GPX tracks
+
+- After checking the original SHA-256, compare a separate versioned
+  SHA-256 fingerprint of ordered samples. The canonical binary
+  representation includes track, segment, and point positions, UTC
+  microseconds, coordinates, and the presence and value of elevation.
+  Signed zero is canonicalized. No coordinate rounding or similarity
+  threshold is applied. Require timestamps on every point, in
+  nondecreasing order with a positive time span.
+- Schema v3 stores the new digest only in the encrypted vault, with a
+  nullable record for files excluded from normalized matching. It
+  retains existing sources and metadata. A first-point index narrows
+  v2 candidates without rereading original XML or eagerly fingerprinting
+  every activity during unlock.
+- Process at most eight previously unindexed candidates in the import
+  transaction. Save comparison results for retry before accepting an
+  upload whose check is incomplete. A confirmed match reports a distinct
+  outcome and keeps the original import. Older duplicate records are
+  retained if they already existed before the change.
+
+### ADR-024 — Preview GPX without staging an import
+
+- Reuse the authenticated raw upload handler, per-vault serialization,
+  upload bounds, parser and metric calculations for preview. The
+  preview calculation takes only GPX bytes and returns a bounded summary
+  without an encrypted database handle. The HA HTTP test verifies that
+  preview leaves the existing vault bytes and saved activity list
+  unchanged.
+- Keep valid file selections in browser memory until explicit
+  confirmation. A changed selection or loss of vault access clears
+  the preview. Confirmation submits the files to the usual import
+  endpoint, which validates again and makes the duplicate decision
+  against the current vault in the import transaction.

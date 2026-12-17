@@ -176,8 +176,10 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
     page.get_by_role("button", name="Unlock vault").click()
 
     picker = page.get_by_label("Synthetic GPX files")
-    button = page.get_by_role("button", name="Import GPX files")
-    expect(button).to_be_disabled()
+    preview_button = page.get_by_role("button", name="Preview GPX files")
+    import_button = page.get_by_role("button", name="Import previewed files")
+    expect(preview_button).to_be_disabled()
+    expect(import_button).to_have_count(0)
     fixture = (HARNESS.parent / "fixtures" / "synthetic.gpx").read_bytes()
     picker.set_input_files(
         [
@@ -193,27 +195,52 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
                 "buffer": fixture,
             },
             {
+                "name": "normalized.gpx",
+                "mimeType": "application/gpx+xml",
+                "buffer": fixture + b"<!-- synthetic normalized match -->",
+            },
+            {
                 "name": "last.gpx",
                 "mimeType": "application/gpx+xml",
                 "buffer": fixture + b"\n",
             },
         ]
     )
-    button.click()
+    preview_button.click()
+    previews = page.get_by_role("list", name="GPX preview results")
+    expect(previews.get_by_text("Tracks: 2", exact=False)).to_have_count(4)
+    expect(previews.get_by_text("invalid.gpx", exact=False)).to_contain_text(
+        "Choose a supported GPX file"
+    )
+    expect(page.get_by_text("No GPX files imported yet.")).to_be_visible()
+    import_button.click()
     status = page.get_by_role("status")
     expect(status).to_have_text("GPX import finished. Review the result for each file.")
     results = page.get_by_role("list", name="GPX import results")
     expect(results.get_by_role("listitem")).to_have_text(
         [
             "first.gpx — Synthetic GPX saved to the encrypted vault.",
-            "invalid.gpx — Choose a supported GPX file with valid track points.",
             "duplicate.gpx — This GPX is already in your vault.",
+            "normalized.gpx — The same recorded track is already in your vault. "
+            "The original import was kept.",
             "last.gpx — Synthetic GPX saved to the encrypted vault.",
         ]
     )
-    expect(button).to_be_disabled()
+    expect(preview_button).to_be_disabled()
+    expect(import_button).to_have_count(0)
     saved = page.get_by_role("list", name="Imported GPX files")
-    expect(saved.get_by_role("listitem")).to_have_text(["last.gpx", "first.gpx"])
+    expect(saved.locator("li span")).to_have_text(["last.gpx", "first.gpx"])
+    expect(saved.locator("li small")).to_have_text(
+        ["Distance: 110.57 m · Elapsed duration: Unknown"] * 2
+    )
+    expect(
+        page.get_by_text("GPX downloads are plaintext.", exact=False)
+    ).to_be_visible()
+    with page.expect_download() as downloading:
+        saved.get_by_role("button", name="Download original first.gpx").click()
+    download = downloading.value
+    assert download.suggested_filename == "first.gpx"
+    assert download.path().read_bytes() == fixture
 
     page.get_by_role("button", name="Lock vault").click()
     expect(status).to_have_text("The TrackAtlas vault is locked.")
@@ -243,5 +270,50 @@ def test_saved_filenames_return_on_unlock_and_ignore_late_response(chromium):
     page.get_by_role("button", name="Unlock vault").click()
     page.wait_for_function("() => typeof window.finishFiles === 'function'")
     page.evaluate("window.finishFiles()")
-    expect(saved.get_by_role("listitem")).to_have_text(["previously-imported.gpx"])
+    expect(saved.locator("li span")).to_have_text(["previously-imported.gpx"])
+    assert not unexpected
+
+
+def test_calculate_metrics_for_a_previously_imported_file(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&legacyMetrics")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX metrics test")
+    page.get_by_role("button", name="Unlock vault").click()
+    calculate = page.get_by_role(
+        "button", name="Calculate metrics previously-imported.gpx"
+    )
+    expect(calculate).to_be_visible()
+    calculate.click()
+
+    saved = page.get_by_role("list", name="Imported GPX files")
+    expect(saved.locator("li small")).to_have_text(
+        "Distance: 1.2 km · Elapsed duration: 00:01:05"
+    )
+    expect(calculate).to_have_count(0)
+    assert not unexpected
+
+
+def test_changing_file_selection_invalidates_preview(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX preview test")
+    page.get_by_role("button", name="Unlock vault").click()
+    fixture = HARNESS.parent / "fixtures" / "synthetic.gpx"
+    picker = page.get_by_label("Synthetic GPX files")
+    picker.set_input_files(fixture)
+    page.get_by_role("button", name="Preview GPX files").click()
+    confirm = page.get_by_role("button", name="Import previewed files")
+    expect(confirm).to_be_visible()
+    picker.set_input_files(
+        {
+            "name": "replacement.gpx",
+            "mimeType": "application/gpx+xml",
+            "buffer": b"invalid",
+        }
+    )
+    expect(confirm).to_have_count(0)
+    expect(page.get_by_role("list", name="GPX preview results")).to_have_count(0)
+    expect(page.get_by_text("No GPX files imported yet.")).to_be_visible()
     assert not unexpected

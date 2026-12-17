@@ -27,7 +27,12 @@
     const transport = params.get("transport") ?? "secure";
     window.vaultRequests = [];
     const importedSources = new Map();
-    if (params.has("delayFiles")) importedSources.set("seeded", "previously-imported.gpx");
+    if (params.has("delayFiles") || params.has("legacyMetrics")) {
+      importedSources.set("seeded", {
+        id: "seeded", filename: "previously-imported.gpx", metrics_ready: false,
+        distance_m: null, elapsed_us: null,
+      });
+    }
     let idleMinutes = 15;
     panel.hass = {
       language: params.get("language") ?? "en",
@@ -37,12 +42,44 @@
             resolve(Response.json({error: "vault_locked"}, {status: 409}));
             return;
           }
-          const names = Array.from(importedSources.values()).reverse();
-          if (params.has("delayFiles")) {
-            window.finishFiles = () => resolve(Response.json({files: names, next_cursor: null}));
+          const files = Array.from(importedSources.values()).reverse();
+          if (options.method === "POST") {
+            const id = JSON.parse(options.body).id;
+            const file = files.find((candidate) => candidate.id === id);
+            if (!file) {
+              resolve(Response.json({error: "file_not_found"}, {status: 404}));
+              return;
+            }
+            Object.assign(file, {metrics_ready: true, distance_m: 1200, elapsed_us: 65000000});
+            resolve(Response.json({result: "calculated"}));
+          } else if (params.has("delayFiles")) {
+            window.finishFiles = () => resolve(Response.json({files, next_cursor: null}));
           } else {
-            resolve(Response.json({files: names, next_cursor: null}));
+            resolve(Response.json({files, next_cursor: null}));
           }
+          return;
+        }
+        if (path === "/api/trackatlas/export") {
+          const id = JSON.parse(options.body).id;
+          const source = Array.from(importedSources).find(([, file]) => file.id === id);
+          if (state !== "unlocked" || !source) {
+            resolve(Response.json({error: "vault_locked"}, {status: 409}));
+            return;
+          }
+          resolve(new Response(source[0], {headers: {"Content-Type": "application/octet-stream"}}));
+          return;
+        }
+        if (path === "/api/trackatlas/preview") {
+          void options.body.text().then((source) => {
+            if (!source.includes("<trk>")) {
+              resolve(Response.json({error: "invalid_gpx"}, {status: 400}));
+              return;
+            }
+            resolve(Response.json({preview: {
+              name: "Synthetic preview", tracks: 2, segments: 3, points: 4,
+              distance_m: 110.574, elapsed_us: null,
+            }}));
+          });
           return;
         }
         if (path === "/api/trackatlas/import") {
@@ -51,9 +88,19 @@
               resolve(Response.json({error: "invalid_gpx"}, {status: 400}));
               return;
             }
+            if (source.includes("synthetic normalized match")) {
+              resolve(Response.json({result: "normalized_duplicate"}));
+              return;
+            }
             const duplicate = importedSources.has(source);
             if (!duplicate) {
-              importedSources.set(source, decodeURIComponent(options.headers["X-TrackAtlas-Filename"]));
+              importedSources.set(source, {
+                id: String(importedSources.size + 1),
+                filename: decodeURIComponent(options.headers["X-TrackAtlas-Filename"]),
+                metrics_ready: true,
+                distance_m: 110.574,
+                elapsed_us: null,
+              });
             }
             resolve(Response.json({result: duplicate ? "duplicate" : "imported"},
               {status: duplicate ? 200 : 201}));

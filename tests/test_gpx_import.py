@@ -12,7 +12,9 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 VAULT_URL = "/api/trackatlas/vault"
 IMPORT_URL = "/api/trackatlas/import"
+PREVIEW_URL = "/api/trackatlas/preview"
 FILES_URL = "/api/trackatlas/files"
+EXPORT_URL = "/api/trackatlas/export"
 PASSPHRASE = "synthetic M04 vault passphrase"
 FILENAME = "synthetic café.gpx"
 FIXTURE = Path(__file__).with_name("fixtures") / "synthetic.gpx"
@@ -53,9 +55,9 @@ async def unlock(client):
     assert response.status == 200
 
 
-def upload(client, payload, **headers):
+def upload(client, payload, *, endpoint=IMPORT_URL, **headers):
     return client.post(
-        IMPORT_URL,
+        endpoint,
         data=payload,
         headers={
             "Content-Type": "application/octet-stream",
@@ -96,6 +98,15 @@ async def test_import_preserves_original_bytes_and_segment_boundaries(
             assert db.execute(
                 "SELECT filename, content, sha256 FROM activity_source"
             ).fetchone() == (FILENAME, source, sha256(source).digest())
+            recorded_start, recorded_end, distance, elapsed = db.execute(
+                """
+                SELECT recorded_start_us, recorded_end_us, distance_m, elapsed_us
+                FROM activity_metrics
+                """
+            ).fetchone()
+            assert recorded_start == 1577836800000000
+            assert recorded_end is None and elapsed is None
+            assert distance == pytest.approx(110.574, abs=0.002)
             assert db.execute(
                 """
                 SELECT track_index, segment_index, point_index,
@@ -250,7 +261,13 @@ async def test_large_imports_at_both_limits_in_two_vaults(
         b"<trkpt lat='0.001' lon='0.002'><ele>1</ele>"
         b"<time>2020-01-01T00:00:00Z</time></trkpt>"
     )
-    geometry = GPX_START + b"<trk><trkseg>" + point * 150_000 + b"</trkseg></trk>"
+    second_point = point.replace(b"lat='0.001'", b"lat='0.003'")
+    geometry = (
+        GPX_START
+        + b"<trk><trkseg>"
+        + (point + second_point) * 75_000
+        + b"</trkseg></trk>"
+    )
     extension_start = b"<extensions><synthetic xmlns='urn:trackatlas:test'>"
     extension_end = b"</synthetic></extensions>" + GPX_END
     size = 16 * 1024 * 1024
@@ -263,6 +280,15 @@ async def test_large_imports_at_both_limits_in_two_vaults(
         (201, {"result": "imported"}),
         (201, {"result": "imported"}),
     ]
+
+    page = await (await first.get(FILES_URL)).json()
+    (file,) = page["files"]
+    assert file["metrics_ready"]
+    assert file["distance_m"] > 0
+    assert file["elapsed_us"] == 0
+    response = await first.post(EXPORT_URL, json={"id": file["id"]})
+    assert response.status == 200
+    assert await response.read() == payload
 
     for client in (first, second):
         assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
@@ -313,30 +339,32 @@ async def test_lock_during_upload_prevents_write_after_reunlock(entry, hass_clie
     assert (await upload(owner, source)).status == 201
 
 
-def test_sql_failure_rolls_back_source_and_geometry(storage, tmp_path):
+@pytest.mark.parametrize("table", ["activity_point", "activity_metrics"])
+def test_sql_failure_rolls_back_original_geometry_and_metrics(storage, tmp_path, table):
     directory = tmp_path / "synthetic"
     storage.create_vault(directory, "testowner", PASSPHRASE)
     with closing(storage.open_vault(directory, "testowner", PASSPHRASE)) as db:
         with db:
             db.execute(
-                """
-                CREATE TRIGGER synthetic_write_failure BEFORE INSERT ON activity_point
-                WHEN NEW.segment_index = 1 BEGIN SELECT RAISE(ABORT, 'test fault'); END
+                f"""
+                CREATE TRIGGER synthetic_write_failure BEFORE INSERT ON {table}
+                BEGIN SELECT RAISE(ABORT, 'test fault'); END
                 """
             )
         with pytest.raises(storage.STORAGE_ERRORS):
             storage.import_gpx(db, FILENAME, FIXTURE.read_bytes())
-        for table in (
+        for name in (
             "activity",
             "activity_source",
             "activity_track",
             "activity_segment",
             "activity_point",
+            "activity_metrics",
         ):
-            assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (0,)
+            assert db.execute(f"SELECT count(*) FROM {name}").fetchone() == (0,)
         with db:
             db.execute("DROP TRIGGER synthetic_write_failure")
-        assert storage.import_gpx(db, FILENAME, FIXTURE.read_bytes())
+        assert storage.import_gpx(db, FILENAME, FIXTURE.read_bytes()) == "imported"
 
 
 async def test_saved_files_are_private_and_reappear_after_unlock(
@@ -362,7 +390,11 @@ async def test_saved_files_are_private_and_reappear_after_unlock(
     response = await owner.get(FILES_URL)
     assert response.status == 200
     assert response.headers["Cache-Control"] == "no-store"
-    assert await response.json() == {"files": [FILENAME], "next_cursor": None}
+    page = await response.json()
+    assert page["next_cursor"] is None
+    (saved,) = page["files"]
+    assert saved["filename"] == FILENAME
+    assert len(saved["id"]) == 32
     assert (await (await other.get(FILES_URL)).json()) == {
         "files": [],
         "next_cursor": None,
@@ -377,7 +409,7 @@ async def test_saved_files_are_private_and_reappear_after_unlock(
     assert await hass.config_entries.async_reload(entry.entry_id)
     await unlock(owner)
     assert (await (await owner.get(FILES_URL)).json()) == {
-        "files": [FILENAME],
+        "files": [saved],
         "next_cursor": None,
     }
 
@@ -396,9 +428,347 @@ async def test_saved_file_pages_are_bounded_and_newest_first(entry, hass_client)
         assert response.status == 201
 
     page = await (await owner.get(FILES_URL)).json()
-    assert page["files"] == [f"synthetic-{index}.gpx" for index in range(50, 0, -1)]
+    assert [file["filename"] for file in page["files"]] == [
+        f"synthetic-{index}.gpx" for index in range(50, 0, -1)
+    ]
     assert page["next_cursor"]
     response = await owner.get(FILES_URL, params={"before": page["next_cursor"]})
-    assert await response.json() == {"files": ["synthetic-0.gpx"], "next_cursor": None}
+    last_page = await response.json()
+    assert [file["filename"] for file in last_page["files"]] == ["synthetic-0.gpx"]
+    assert last_page["next_cursor"] is None
     for cursor in ("-1", "9223372036854775808", "invalid"):
         assert (await owner.get(FILES_URL, params={"before": cursor})).status == 400
+
+
+async def test_original_export_preserves_bytes_and_checks_owner_lock_and_transport(
+    entry,
+    hass_client,
+    hass_client_no_auth,
+    hass_read_only_access_token,
+):
+    owner = await hass_client()
+    other = await hass_client(hass_read_only_access_token)
+    anonymous = await hass_client_no_auth()
+    for client in (owner, other):
+        await initialize(client)
+        await unlock(client)
+    source = FIXTURE.read_bytes().replace(b"\n", b"\r\n")
+    assert (await upload(owner, source)).status == 201
+    page = await (await owner.get(FILES_URL)).json()
+    request = {"id": page["files"][0]["id"]}
+
+    assert (await anonymous.post(EXPORT_URL, json=request)).status == 401
+    denied = await other.post(EXPORT_URL, json=request)
+    assert denied.status == 404
+    assert await denied.json() == {"error": "file_not_found"}
+    assert (await owner.post(EXPORT_URL, json={"id": "../synthetic.gpx"})).status == 400
+    assert (
+        await owner.post(
+            EXPORT_URL, json=request, headers={"Host": "trackatlas.example"}
+        )
+    ).status == 400
+
+    response = await owner.post(EXPORT_URL, json=request)
+    assert response.status == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Content-Disposition"] == "attachment"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.content_type == "application/octet-stream"
+    assert await response.read() == source
+
+    assert (await owner.post(VAULT_URL, json={"action": "lock"})).status == 200
+    response = await owner.post(EXPORT_URL, json=request)
+    assert response.status == 409
+    assert await response.json() == {"error": "vault_locked"}
+    assert "Content-Disposition" not in response.headers
+
+
+async def test_existing_gpx_gets_metrics_without_reimport(
+    hass,
+    entry,
+    storage,
+    hass_client,
+    hass_admin_user,
+    hass_read_only_access_token,
+):
+    owner = await hass_client()
+    other = await hass_client(hass_read_only_access_token)
+    for client in (owner, other):
+        await initialize(client)
+        await unlock(client)
+    source = FIXTURE.read_bytes().replace(
+        b"<ele>-4</ele>", b"<ele>-4</ele><time>2020-01-01T02:00:00Z</time>"
+    )
+    assert (await upload(owner, source)).status == 201
+    page = await (await owner.get(FILES_URL)).json()
+    activity_id = page["files"][0]["id"]
+    request = {"id": activity_id}
+    assert (await owner.post(VAULT_URL, json={"action": "lock"})).status == 200
+
+    def simulate_older_import():
+        directory = Path(
+            hass.config.path(".storage", "trackatlas_vaults", hass_admin_user.id)
+        )
+        with (
+            closing(
+                storage.open_vault(directory, hass_admin_user.id, PASSPHRASE)
+            ) as db,
+            db,
+        ):
+            db.execute(
+                "DELETE FROM activity_metrics WHERE activity_id = ?", (activity_id,)
+            )
+
+    await hass.async_add_executor_job(simulate_older_import)
+    assert (await owner.post(FILES_URL, json=request)).status == 409
+    assert (await other.post(FILES_URL, json=request)).status == 404
+
+    await unlock(owner)
+    page = await (await owner.get(FILES_URL)).json()
+    assert not page["files"][0]["metrics_ready"]
+    for _ in range(2):
+        response = await owner.post(FILES_URL, json=request)
+        assert response.status == 200
+        assert response.headers["Cache-Control"] == "no-store"
+    page = await (await owner.get(FILES_URL)).json()
+    (file,) = page["files"]
+    assert file["metrics_ready"]
+    assert file["distance_m"] == pytest.approx(110.574, abs=0.002)
+    assert file["elapsed_us"] == 7_200_000_000
+    response = await owner.post(EXPORT_URL, json=request)
+    assert await response.read() == source
+
+
+TIMED_POINT_A = (
+    b"<trkpt lat='0' lon='0'><ele>0</ele><time>2020-01-01T00:00:00Z</time></trkpt>"
+)
+TIMED_POINT_B = (
+    b"<trkpt lat='0.001' lon='0.002'><ele>3</ele>"
+    b"<time>2020-01-01T00:00:05Z</time></trkpt>"
+)
+
+
+def timed_gpx(points=TIMED_POINT_A + TIMED_POINT_B):
+    return GPX_START + b"<trk><trkseg>" + points + b"</trkseg></trk>" + GPX_END
+
+
+def equivalent_timed_gpx():
+    return (
+        timed_gpx()
+        .replace(b"<trk>", b"<trk><name>Reformatted synthetic track</name>\r\n")
+        .replace(b"lat='0' lon='0'", b"lon='-0.00' lat='0.000'")
+        .replace(b"<ele>0</ele>", b"<ele>-0.000</ele>")
+        .replace(b"2020-01-01T00:00:05Z", b"2020-01-01T02:00:05+02:00")
+    )
+
+
+async def test_normalized_duplicate_keeps_the_first_original_in_its_own_vault(
+    hass,
+    entry,
+    hass_client,
+    hass_read_only_access_token,
+):
+    owner = await hass_client()
+    other = await hass_client(hass_read_only_access_token)
+    for client in (owner, other):
+        await initialize(client)
+        await unlock(client)
+    original, variant = timed_gpx(), equivalent_timed_gpx()
+    assert original != variant
+    assert (await upload(owner, original)).status == 201
+    assert await (await upload(owner, original)).json() == {"result": "duplicate"}
+    response = await upload(
+        owner, variant, **{"X-TrackAtlas-Filename": "same-track.gpx"}
+    )
+    assert response.status == 200
+    assert await response.json() == {"result": "normalized_duplicate"}
+    assert (await upload(other, variant)).status == 201
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await unlock(owner)
+    assert await (await upload(owner, variant)).json() == {
+        "result": "normalized_duplicate"
+    }
+    page = await (await owner.get(FILES_URL)).json()
+    (file,) = page["files"]
+    assert file["filename"] == FILENAME
+    response = await owner.post(EXPORT_URL, json={"id": file["id"]})
+    assert await response.read() == original
+
+
+@pytest.mark.parametrize(
+    "different",
+    [
+        timed_gpx().replace(b"0.001", b"0.001001"),
+        timed_gpx().replace(b"<ele>3</ele>", b""),
+        timed_gpx().replace(b"00:00:05Z", b"00:00:06Z"),
+        timed_gpx().replace(b"</trkpt><trkpt", b"</trkpt></trkseg><trkseg><trkpt"),
+        timed_gpx().replace(
+            b"</trkpt><trkpt", b"</trkpt></trkseg></trk><trk><trkseg><trkpt"
+        ),
+        timed_gpx(TIMED_POINT_B + TIMED_POINT_A),
+    ],
+    ids=["coordinate", "elevation", "timestamp", "segment", "track", "point-order"],
+)
+def test_distinct_normalized_tracks_are_not_skipped(storage, tmp_path, different):
+    directory = tmp_path / "synthetic"
+    storage.create_vault(directory, "testowner", PASSPHRASE)
+    with closing(storage.open_vault(directory, "testowner", PASSPHRASE)) as db:
+        assert storage.import_gpx(db, FILENAME, timed_gpx()) == "imported"
+        assert storage.import_gpx(db, "different.gpx", different) == "imported"
+        assert db.execute("SELECT COUNT(*) FROM activity_source").fetchone() == (2,)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        timed_gpx().replace(b"<time>2020-01-01T00:00:05Z</time>", b""),
+        timed_gpx()
+        .replace(b"<time>2020-01-01T00:00:05Z</time>", b"")
+        .replace(b"<time>2020-01-01T00:00:00Z</time>", b""),
+        timed_gpx().replace(b"00:00:05Z", b"00:00:00Z"),
+        timed_gpx(TIMED_POINT_B + TIMED_POINT_A),
+    ],
+    ids=["one-missing", "both-missing", "same-instant", "backwards"],
+)
+def test_unreliably_timed_tracks_use_only_exact_byte_duplicates(
+    storage, tmp_path, source
+):
+    directory = tmp_path / "synthetic"
+    storage.create_vault(directory, "testowner", PASSPHRASE)
+    with closing(storage.open_vault(directory, "testowner", PASSPHRASE)) as db:
+        assert storage.import_gpx(db, FILENAME, source) == "imported"
+        assert storage.import_gpx(db, "copy.gpx", source) == "duplicate"
+        assert storage.import_gpx(db, "reformatted.gpx", source + b"\n") == "imported"
+        assert db.execute("SELECT digest FROM activity_gpx_fingerprint").fetchall() == [
+            (None,),
+            (None,),
+        ]
+
+
+async def test_v2_upgrade_finds_legacy_match_without_replacing_source(
+    hass,
+    entry,
+    storage,
+    hass_client,
+    hass_admin_user,
+):
+    owner = await hass_client()
+    await initialize(owner)
+    await unlock(owner)
+    original = timed_gpx()
+    assert (await upload(owner, original)).status == 201
+    assert (await owner.post(VAULT_URL, json={"action": "lock"})).status == 200
+
+    def simulate_v2():
+        directory = Path(
+            hass.config.path(".storage", "trackatlas_vaults", hass_admin_user.id)
+        )
+        with (
+            closing(
+                storage.open_vault(directory, hass_admin_user.id, PASSPHRASE)
+            ) as db,
+            db,
+        ):
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DROP TABLE activity_gpx_fingerprint")
+            db.execute("DROP INDEX activity_gpx_first_point")
+            db.execute("PRAGMA user_version = 2")
+
+    await hass.async_add_executor_job(simulate_v2)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await unlock(owner)
+    response = await upload(owner, equivalent_timed_gpx())
+    assert response.status == 200
+    assert await response.json() == {"result": "normalized_duplicate"}
+    page = await (await owner.get(FILES_URL)).json()
+    (file,) = page["files"]
+    response = await owner.post(EXPORT_URL, json={"id": file["id"]})
+    assert await response.read() == original
+
+
+def test_legacy_comparisons_are_bounded_and_resume_on_retry(storage, tmp_path):
+    directory = tmp_path / "synthetic"
+    storage.create_vault(directory, "testowner", PASSPHRASE)
+    with closing(storage.open_vault(directory, "testowner", PASSPHRASE)) as db:
+        for index in range(1, 10):
+            variant = timed_gpx().replace(b"0.002", f"0.00{index}".encode())
+            assert storage.import_gpx(db, f"older-{index}.gpx", variant) == "imported"
+
+        with db:
+            db.execute("DELETE FROM activity_gpx_fingerprint")
+        distinct = timed_gpx().replace(b"0.002", b"0.02")
+        assert storage.import_gpx(db, FILENAME, distinct) == "duplicate_check_pending"
+        assert db.execute(
+            "SELECT COUNT(*) FROM activity_gpx_fingerprint"
+        ).fetchone() == (8,)
+        assert db.execute("SELECT COUNT(*) FROM activity_source").fetchone() == (9,)
+
+        assert storage.import_gpx(db, FILENAME, distinct) == "imported"
+        assert db.execute("SELECT COUNT(*) FROM activity_source").fetchone() == (10,)
+        assert db.execute(
+            "SELECT COUNT(*) FROM activity_gpx_fingerprint"
+        ).fetchone() == (10,)
+
+
+async def test_preview_reports_synthetic_summary_without_writing_to_the_vault(
+    hass,
+    entry,
+    hass_client,
+    hass_client_no_auth,
+    hass_admin_user,
+):
+    owner = await hass_client()
+    anonymous = await hass_client_no_auth()
+    source = FIXTURE.read_bytes()
+    assert (await upload(anonymous, source, endpoint=PREVIEW_URL)).status == 401
+    await initialize(owner)
+    assert (await upload(owner, source, endpoint=PREVIEW_URL)).status == 409
+    await unlock(owner)
+
+    database = Path(
+        hass.config.path(
+            ".storage", "trackatlas_vaults", hass_admin_user.id, "vault.db"
+        )
+    )
+    before = database.read_bytes()
+    response = await upload(owner, source, endpoint=PREVIEW_URL)
+    assert response.status == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert await response.json() == {
+        "preview": {
+            "name": "TRACKATLAS_SYNTHETIC_GPX_TRACK",
+            "tracks": 2,
+            "segments": 3,
+            "points": 4,
+            "distance_m": pytest.approx(110.574, abs=0.002),
+            "elapsed_us": None,
+        }
+    }
+    assert database.read_bytes() == before
+    assert await (await owner.get(FILES_URL)).json() == {
+        "files": [],
+        "next_cursor": None,
+    }
+    assert (await upload(owner, source)).status == 201
+
+
+async def test_preview_rejects_bad_transport_and_invalid_or_large_source(
+    entry, hass_client
+):
+    owner = await hass_client()
+    await initialize(owner)
+    await unlock(owner)
+    source = FIXTURE.read_bytes()
+    for payload, headers, expected in (
+        (source, {"Host": "trackatlas.example"}, 400),
+        (b"<gpx>", {}, 400),
+        (b"x" * (16 * 1024 * 1024 + 1), {}, 413),
+    ):
+        response = await upload(owner, payload, endpoint=PREVIEW_URL, **headers)
+        assert response.status == expected
+        assert "preview" not in await response.json()
+    assert await (await owner.get(FILES_URL)).json() == {
+        "files": [],
+        "next_cursor": None,
+    }

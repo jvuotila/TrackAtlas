@@ -3,6 +3,7 @@
 import asyncio
 import json
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
+from re import fullmatch
 from urllib.parse import unquote
 
 from aiohttp import web
@@ -10,7 +11,7 @@ from homeassistant.components.http.const import KEY_HASS_USER
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
 from .gpx import MAX_GPX_BYTES
-from .storage import MAX_SOURCE_ROWID
+from .storage import MAX_SOURCE_ROWID, ImportResult
 from .vault import IDLE_MINUTES, Transport, Vault, VaultError, VaultRuntime, VaultStatus
 
 MAX_REQUEST_BYTES = 4096
@@ -210,9 +211,11 @@ class VaultView(HomeAssistantView):
 
 
 class GPXImportView(HomeAssistantView):
-    """Accept a single raw GPX body on the authenticated Core HTTP transport."""
+    """Accept one bounded GPX body for a preview or an encrypted import."""
 
     url = "/api/trackatlas/import"
+    _preview_url = "/api/trackatlas/preview"
+    extra_urls = [_preview_url]
     name = "api:trackatlas:import"
     requires_auth = True
 
@@ -251,11 +254,11 @@ class GPXImportView(HomeAssistantView):
         # The HA-owned task keeps the DB operation and its lock alive if the
         # browser disconnects during the executor job.
         task = request.app[KEY_HASS].async_create_task(
-            self._import(request, filename, length)
+            self._upload(request, filename, length)
         )
         return await asyncio.shield(task)
 
-    async def _import(
+    async def _upload(
         self, request: web.Request, filename: str, length: int
     ) -> web.Response:
         async def read_body() -> bytes:
@@ -264,11 +267,12 @@ class GPXImportView(HomeAssistantView):
 
         try:
             vault = await _vault(request)
-            imported = await vault.async_import_gpx(
+            result = await vault.async_upload_gpx(
                 request[KEY_HASS_USER].id,
                 _classify_transport(request),
                 filename,
                 read_body,
+                preview=request.path == self._preview_url,
             )
         except VaultError as error:
             return _response({"error": error.code}, error.status)
@@ -276,10 +280,35 @@ class GPXImportView(HomeAssistantView):
             return _response({"error": "import_interrupted"}, 400)
         finally:
             self._active_uploads -= 1
-        return _response(
-            {"result": "imported" if imported else "duplicate"},
-            201 if imported else 200,
-        )
+        if isinstance(result, ImportResult):
+            return _response(
+                {"result": result}, 201 if result == ImportResult.IMPORTED else 200
+            )
+        return _response({"preview": result})
+
+
+async def _read_activity_id(request: web.Request) -> str | None:
+    """Read one opaque activity ID from a bounded request body."""
+    length = request.content_length
+    if (
+        length is None
+        or not 0 < length <= 128
+        or request.content_type != "application/json"
+        or "Content-Encoding" in request.headers
+    ):
+        return None
+    try:
+        async with asyncio.timeout(5):
+            data = json.loads(await request.content.readexactly(length))
+    except ValueError, asyncio.IncompleteReadError, TimeoutError:
+        return None
+    if not isinstance(data, dict) or data.keys() != {"id"}:
+        return None
+    activity_id = data["id"]
+    if not isinstance(activity_id, str) or not fullmatch(r"[a-f0-9]{32}", activity_id):
+        return None
+
+    return activity_id
 
 
 class GPXFilesView(HomeAssistantView):
@@ -303,6 +332,28 @@ class GPXFilesView(HomeAssistantView):
         task = request.app[KEY_HASS].async_create_task(self._list(request, before))
         return await asyncio.shield(task)
 
+    async def post(self, request: web.Request) -> web.Response:
+        """Calculate metrics for an existing import without reading its source."""
+        activity_id = await _read_activity_id(request)
+        if activity_id is None:
+            return _response({"error": "invalid_request"}, 400)
+        task = request.app[KEY_HASS].async_create_task(
+            self._calculate_metrics(request, activity_id)
+        )
+        return await asyncio.shield(task)
+
+    async def _calculate_metrics(
+        self, request: web.Request, activity_id: str
+    ) -> web.Response:
+        try:
+            vault = await _vault(request)
+            await vault.async_calculate_gpx_metrics(
+                request[KEY_HASS_USER].id, _classify_transport(request), activity_id
+            )
+            return _response({"result": "calculated"})
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
+
     async def _list(self, request: web.Request, before: int | None) -> web.Response:
         try:
             vault = await _vault(request)
@@ -312,3 +363,67 @@ class GPXFilesView(HomeAssistantView):
             return _response(page)
         except VaultError as error:
             return _response({"error": error.code}, error.status)
+
+
+class GPXExportView(HomeAssistantView):
+    """Stream an explicitly requested original source as a plaintext download."""
+
+    url = "/api/trackatlas/export"
+    name = "api:trackatlas:export"
+    requires_auth = True
+
+    def __init__(self) -> None:
+        self._active_exports = 0
+
+    async def post(self, request: web.Request) -> web.StreamResponse:
+        """Accept only a small opaque identifier in the request body."""
+        activity_id = await _read_activity_id(request)
+        if activity_id is None:
+            return _response({"error": "invalid_request"}, 400)
+        if self._active_exports >= 2:
+            return _response({"error": "export_busy"}, 429)
+        self._active_exports += 1
+        # The task must own the connection mutex even if the request is cancelled.
+        task = request.app[KEY_HASS].async_create_task(
+            self._export(request, activity_id)
+        )
+        return await asyncio.shield(task)
+
+    async def _export(
+        self, request: web.Request, activity_id: str
+    ) -> web.StreamResponse:
+        stream = web.StreamResponse(
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Type": "application/octet-stream",
+                "Content-Disposition": "attachment",
+                "X-Content-Type-Options": "nosniff",
+            }
+        )
+
+        async def send(content: bytes) -> None:
+            stream.content_length = len(content)
+            async with asyncio.timeout(10):
+                await stream.prepare(request)
+                for offset in range(0, len(content), 64 * 1024):
+                    await stream.write(content[offset : offset + 64 * 1024])
+                await stream.write_eof()
+
+        try:
+            vault = await _vault(request)
+            await vault.async_export_gpx(
+                request[KEY_HASS_USER].id,
+                _classify_transport(request),
+                activity_id,
+                send,
+            )
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
+        except ConnectionError, TimeoutError:
+            if not stream.prepared:
+                return _response({"error": "export_failed"}, 503)
+            if request.transport is not None:
+                request.transport.close()
+        finally:
+            self._active_exports -= 1
+        return stream
