@@ -317,3 +317,49 @@ def test_changing_file_selection_invalidates_preview(chromium):
     expect(page.get_by_role("list", name="GPX preview results")).to_have_count(0)
     expect(page.get_by_text("No GPX files imported yet.")).to_be_visible()
     assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1440])
+def test_edit_activity_metadata_save_cancel_and_lock(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&metadata")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX metadata test")
+    page.get_by_role("button", name="Unlock vault").click()
+    edit = page.get_by_role("button", name="Edit activity previously-imported.gpx")
+    name = page.get_by_label("Activity name")
+    edit.click()
+    expect(name).to_be_focused()
+    expect(name).to_have_value("Synthetic original name")
+    name.fill("Discard this synthetic edit")
+    page.get_by_role("button", name="Cancel", exact=True).click()
+    expect(name).to_have_count(0)
+    expect(edit).to_be_focused()
+    edit.click()
+    expect(name).to_have_value("Synthetic original name")
+
+    name.fill("<b>Synthetic display name</b>")
+    page.get_by_label("Notes").fill("Synthetic notes")
+    page.get_by_label("Rating").select_option("5")
+    page.get_by_label("Favorite").check()
+    page.get_by_label("Activity date override").fill("2024-02-29")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    page.get_by_role("button", name="Save activity").click()
+    expect(page.get_by_text("Activity saved.")).to_be_visible()
+    expect(
+        page.get_by_text("<b>Synthetic display name</b>", exact=True)
+    ).to_be_visible()
+    expect(name).to_have_count(0)
+    edit.click()
+    expect(page.get_by_label("Notes")).to_have_value("Synthetic notes")
+    expect(page.get_by_label("Rating")).to_have_value("5")
+    expect(page.get_by_label("Favorite")).to_be_checked()
+    expect(page.get_by_label("Activity date override")).to_have_value("2024-02-29")
+
+    page.get_by_role("button", name="Lock vault").click()
+    expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
+    expect(name).to_have_count(0)
+    expect(page.get_by_text("<b>Synthetic display name</b>", exact=True)).to_have_count(
+        0
+    )
+    assert not unexpected

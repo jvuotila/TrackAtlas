@@ -2,7 +2,7 @@
 
 **Target:** `v0.1.0-alpha.1`
 **Last updated:** 2026-12-17
-**Current milestone:** M04 synthetic GPX batch import.
+**Current milestone:** M05 activity metadata, synthetic data only.
 
 This file is the handover between development sessions. Read the relevant
 requirements and decision records before starting work.
@@ -13,7 +13,7 @@ requirements and decision records before starting work.
 | M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
 | M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
 | M04 | GPX parsing/import, duplicates, metrics and original export | [PR #19](https://github.com/jvuotila/TrackAtlas/pull/19) merged. Maintainer verified the v2-to-v3 upgrade, GPX preview, normalized duplicates and a Supervisor restore smoke test on Proxmox |
-| M05 | Activity metadata and classifications, edit/delete, filters | Not started |
+| M05 | Activity metadata and classifications, edit/delete, filters | Basic activity editing implemented locally. HA OS verification and remaining M05 workflows are open |
 | M06 | Responsive frontend, activity workflows and localization | Not started |
 | M07 | Maps, heatmaps and shared filter state | Not started |
 | M08 | Statistics and equipment/category summaries | Not started |
@@ -593,3 +593,32 @@ requirements and decision records before starting work.
   procedure is in
   [TESTING.md](TESTING.md#ha-os-supervisor-recovery-during-gpx-import).
   No runtime or storage format changes were made.
+
+### Session — 2026-12-17 / M05 basic activity metadata
+
+- **Implemented:** The unlocked saved GPX list offers **Edit activity**
+  with English and Finnish labels. Owners can save or cancel changes
+  to the display name, plain-text notes, optional 1–5 rating, favorite
+  and optional calendar-date override. The saved list shows the display
+  name and keeps the original filename available for export.
+- **Storage and access:** Saves update only editable fields in SQLCipher
+  under the vault mutex. The existing activity revision prevents stale
+  saves. The metadata endpoint uses bounded, non-cacheable JSON and
+  the existing owner, unlocked vault and transport checks. Locking
+  clears the editor and its draft. No migration or dependency was
+  required. See ADR-025 in [DECISIONS.md](DECISIONS.md).
+- **Validation:** 92 backend and packaging tests passed using synthetic
+  data. The tests verified exact original export, unchanged source,
+  geometry, recorded timestamps, metrics and fingerprint rows, saved
+  values after reload, stale-save rejection, validation, cross-vault
+  isolation and lock/transport checks. Ruff, mypy, TypeScript, JS
+  syntax, Hassfest and the synthetic SQLCipher journal and WAL probe
+  passed on the local setup.
+- **Browser validation:** The in-app harness verified save, cancel,
+  reopened values, plain-text rendering and lock cleanup in English.
+  The Finnish dark-theme editor saved at 320 px without horizontal
+  overflow. The automated 320 and 1440 px Playwright tests could not
+  start Chromium in the local macOS sandbox.
+- **Next:** Verify the editor and original export on disposable HA OS
+  with synthetic data. Continue M05 with user-managed classifications
+  and associations. Bulk edit, confirmed delete and filters remain open.

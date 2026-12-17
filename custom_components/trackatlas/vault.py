@@ -17,6 +17,7 @@ from .activity_metrics import GPXPreview, preview_gpx
 from .gpx import GPXError, GPXLimitError
 from .storage import (
     STORAGE_ERRORS,
+    ActivityMetadata,
     GPXFilePage,
     ImportResult,
     create_vault,
@@ -24,8 +25,10 @@ from .storage import (
     import_gpx,
     list_gpx_files,
     open_vault,
+    read_activity_metadata,
     read_original_gpx,
     read_owner,
+    save_activity_metadata,
 )
 
 IDLE_MINUTES = (0, 5, 15, 30, 1440, 10080, 43200)
@@ -356,6 +359,40 @@ class Vault:
                 raise VaultError("file_not_found", 404)
             self._schedule_idle()
 
+    async def async_activity_metadata(
+        self,
+        user_id: str,
+        transport: Transport,
+        activity_id: str,
+        update: ActivityMetadata | None,
+    ) -> ActivityMetadata | None:
+        """Read or edit metadata while holding the owner's unlocked vault."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            result = None
+            try:
+                if update is None:
+                    result = await self.hass.async_add_executor_job(
+                        read_activity_metadata, self._database, activity_id
+                    )
+                    outcome = "read" if result is not None else "missing"
+                else:
+                    outcome = await self.hass.async_add_executor_job(
+                        save_activity_metadata, self._database, activity_id, update
+                    )
+            except STORAGE_ERRORS:
+                raise VaultError("metadata_failed", 503) from None
+            await self._authorize(user_id)
+            if outcome == "missing":
+                raise VaultError("file_not_found", 404)
+            if outcome == "stale":
+                raise VaultError("metadata_stale", 409)
+            self._schedule_idle()
+            return result
+
     async def async_export_gpx(
         self,
         user_id: str,
@@ -371,7 +408,9 @@ class Vault:
                 raise VaultError("vault_locked", 409)
             try:
                 content = await self.hass.async_add_executor_job(
-                    read_original_gpx, self._database, activity_id
+                    read_original_gpx,
+                    self._database,
+                    activity_id,
                 )
             except STORAGE_ERRORS:
                 raise VaultError("export_failed", 503) from None

@@ -349,3 +349,21 @@ Superseded for account eligibility and vault selection by ADR-017.
   the preview. Confirmation submits the files to the usual import
   endpoint, which validates again and makes the duplicate decision
   against the current vault in the import transaction.
+
+### ADR-025 — Edit activity metadata with a revision check
+
+- Reuse the existing encrypted activity fields and revision. Save
+  all editable fields in one update conditioned on the revision
+  read when the editor opened. Reject stale updates and let the
+  user reopen the current values. Original source, recorded points,
+  metrics and fingerprints stay in their existing tables. The
+  authenticated integration test compares these rows before and
+  after editing and verifies byte-identical GPX export.
+- Treat the date override as a calendar date, with an empty value
+  clearing it. Preserve all recorded instants. Read notes only when
+  opening an individual activity. The paginated list needs only
+  the display name in addition to its existing summary.
+- Bound metadata requests to 32 KiB and accept a name of at most
+  255 characters and plain-text notes of at most 2,000 characters.
+  Use the vault's existing authorization, transport and locking
+  policy for both metadata reads and writes.

@@ -2,10 +2,13 @@
 /** @typedef {"loading" | "uninitialized" | "locked" | "unlocked" | "unavailable"} State */
 const MAX_GPX_BYTES = 16 * 1024 * 1024;
 const MAX_BATCH_FILES = 20;
-/** @typedef {{id: string, filename: string, metrics_ready: boolean,
+/** @typedef {{id: string, filename: string, name?: string, metrics_ready: boolean,
  * distance_m: number | null, elapsed_us: number | null}} GPXFile */
 /** @typedef {{name: string | null, tracks: number, segments: number, points: number,
  * distance_m: number | null, elapsed_us: number | null}} GPXPreview */
+
+/** @typedef {{name: string, notes: string | null, rating: number | null,
+ * favorite: boolean, date_override: string | null, revision: number}} ActivityMetadata */
 
 const messages = {
   en: {
@@ -29,6 +32,21 @@ const messages = {
     importComplete: "GPX import finished. Review the result for each file.",
     importResults: "GPX import results",
     savedFiles: "Imported GPX files",
+    editMetadata: "Edit activity",
+    activityName: "Activity name",
+    notes: "Notes",
+    rating: "Rating",
+    unrated: "Unrated",
+    favorite: "Favorite",
+    dateOverride: "Activity date override",
+    saveMetadata: "Save activity",
+    cancelMetadata: "Cancel",
+    metadata_loading: "Loading activity…",
+    metadata_saving: "Saving activity…",
+    metadata_saved: "Activity saved.",
+    metadata_failed: "Could not read or save this activity.",
+    metadata_invalid: "Enter a name and check the notes, rating, and date.",
+    metadata_stale: "This activity changed elsewhere. Cancel and reopen it to see the latest values.",
     exportOriginal: "Download original",
     exportWarning: "GPX downloads are plaintext. Export synthetic files only.",
     exporting: "Preparing original GPX…",
@@ -111,6 +129,21 @@ const messages = {
     importComplete: "GPX-tuonti on päättynyt. Tarkista kunkin tiedoston tulos.",
     importResults: "GPX-tuonnin tulokset",
     savedFiles: "Tuodut GPX-tiedostot",
+    editMetadata: "Muokkaa aktiviteettia",
+    activityName: "Aktiviteetin nimi",
+    notes: "Muistiinpanot",
+    rating: "Arvosana",
+    unrated: "Ei arvosanaa",
+    favorite: "Suosikki",
+    dateOverride: "Aktiviteetin päivämäärän ohitus",
+    saveMetadata: "Tallenna aktiviteetti",
+    cancelMetadata: "Peruuta",
+    metadata_loading: "Ladataan aktiviteettia…",
+    metadata_saving: "Tallennetaan aktiviteettia…",
+    metadata_saved: "Aktiviteetti tallennettu.",
+    metadata_failed: "Aktiviteettia ei voitu lukea tai tallentaa.",
+    metadata_invalid: "Anna nimi ja tarkista muistiinpanot, arvosana ja päivämäärä.",
+    metadata_stale: "Aktiviteettia muutettiin muualla. Peruuta ja avaa se uudelleen nähdäksesi uusimmat tiedot.",
     exportOriginal: "Lataa alkuperäinen",
     exportWarning: "Ladattuja GPX-tiedostoja ei salata. Vie vain synteettisiä tiedostoja.",
     exporting: "Valmistellaan alkuperäistä GPX-tiedostoa…",
@@ -221,10 +254,14 @@ class TrackAtlasPanel extends HTMLElement {
   #fileList;
   #exportWarning;
   #fileActionMessage;
+  #metadataForm;
+  /** @type {AbortController | undefined} */
+  #metadataAbort;
   /** @type {AbortController | undefined} */
   #fileActionAbort;
   /** @type {"" | "exporting" | "export_failed" | "export_busy" | "file_not_found"
-   * | "calculating_metrics" | "metrics_failed"} */
+   * | "calculating_metrics" | "metrics_failed" | "metadata_loading" | "metadata_saved"
+   * | "metadata_failed" | "metadata_invalid" | "metadata_stale" | "metadata_saving"} */
   #fileActionStatus = "";
   #previousFiles;
   #nextFiles;
@@ -274,7 +311,7 @@ class TrackAtlasPanel extends HTMLElement {
         fieldset { display: grid; gap: 12px; min-inline-size: 0; border: 0; padding: 0; }
         label { display: grid; gap: 4px; }
         label.consent { display: flex; align-items: center; min-height: 44px; }
-        input:not([type=checkbox]), select, button {
+        input:not([type=checkbox]), textarea, select, button {
           font: inherit; color: inherit; background: var(--card-background-color, Canvas);
           border: 1px solid var(--divider-color, ButtonBorder);
           border-radius: 6px; min-height: 44px; padding: 6px 12px;
@@ -284,6 +321,9 @@ class TrackAtlasPanel extends HTMLElement {
         #transport { border: 1px solid var(--divider-color, ButtonBorder);
           border-radius: 6px; margin: 0 0 16px; padding: 12px; }
         #transport p { margin: 0; }
+        #activity-editor { margin-block: 16px; }
+        #activity-editor legend { font-weight: bold; margin-bottom: 8px; }
+        .activity-name { display: block; }
         #saved-files li > button { margin: 4px 0 4px 8px; }
         #saved-files li > small, #import-results li > small { display: block; }
         [hidden] { display: none; }
@@ -304,6 +344,7 @@ class TrackAtlasPanel extends HTMLElement {
           <p aria-live="polite"></p>
           <p class="export-warning" id="gpx-export-warning" hidden></p>
           <p class="file-action-message" aria-live="polite" hidden></p>
+          <form id="activity-editor" autocomplete="off" hidden></form>
           <ul aria-labelledby="saved-files-heading"></ul>
           <button type="button" class="previous"></button>
           <button type="button" class="next"></button>
@@ -324,6 +365,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesSection = /** @type {HTMLElement} */ (root.querySelector("#saved-files"));
     this.#filesHeading = /** @type {HTMLHeadingElement} */ (this.#filesSection.querySelector("h2"));
     this.#filesMessage = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector("p[aria-live]"));
+    this.#metadataForm = /** @type {HTMLFormElement} */ (root.querySelector("#activity-editor"));
     this.#fileList = /** @type {HTMLUListElement} */ (this.#filesSection.querySelector("ul"));
     this.#exportWarning = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector(".export-warning"));
     this.#fileActionMessage = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector(".file-action-message"));
@@ -570,6 +612,7 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #clearFiles() {
+    this.#clearMetadata();
     this.#fileActionAbort?.abort();
     this.#fileActionAbort = undefined;
     this.#fileActionStatus = "";
@@ -672,6 +715,141 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
+  #clearMetadata() {
+    this.#metadataAbort?.abort();
+    this.#metadataAbort = undefined;
+    this.#metadataForm.onsubmit = null;
+    this.#metadataForm.replaceChildren();
+    this.#metadataForm.hidden = true;
+  }
+
+  /** @param {GPXFile} file @param {typeof messages.en} text
+   * @param {ActivityMetadata} [update] */
+  async #editMetadata(file, text, update) {
+    const hass = this.#hass;
+    if (!hass || !this.isConnected || this.#state !== "unlocked" ||
+        !this.#transportPermitted() || this.#metadataAbort) return;
+
+    const controller = new AbortController();
+    this.#metadataAbort = controller;
+    const fields = this.#metadataForm.querySelector("fieldset");
+    if (fields) fields.disabled = true;
+    this.#fileActionStatus = update ? "metadata_saving" : "metadata_loading";
+    this.#render(false);
+    try {
+      const response = await hass.fetchWithAuth("/api/trackatlas/metadata", {
+        method: update ? "PUT" : "POST",
+        cache: "no-store",
+        signal: controller.signal,
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({id: file.id, ...update}),
+      });
+      const result = await response.json().catch(() => undefined);
+      if (controller.signal.aborted) return;
+      if (response.status === 401 || response.status === 403 || result?.error === "vault_locked") {
+        this.#resetSession();
+        void this.#load();
+      } else if (!response.ok || !result) {
+        this.#fileActionStatus = result?.error === "metadata_stale" ? "metadata_stale"
+          : result?.error === "metadata_invalid" ? "metadata_invalid"
+          : response.status === 404 ? "file_not_found" : "metadata_failed";
+      } else if (update) {
+        file.name = update.name.trim();
+        this.#metadataAbort = undefined;
+        this.#clearMetadata();
+        this.#fileActionStatus = "metadata_saved";
+      } else {
+        this.#fileActionStatus = "";
+        this.#showMetadataForm(file, text, result);
+      }
+    } catch {
+      if (!controller.signal.aborted) this.#fileActionStatus = "metadata_failed";
+    } finally {
+      if (!controller.signal.aborted) {
+        this.#metadataAbort = undefined;
+        if (fields) fields.disabled = false;
+        this.#render(false);
+        if (update && this.#metadataForm.hidden) this.#focusEdit(file);
+      }
+    }
+  }
+
+  /** @param {GPXFile} file */
+  #focusEdit(file) {
+    const edit = this.#fileList.querySelector('[data-edit-id="' + CSS.escape(file.id) + '"]');
+    if (edit instanceof HTMLButtonElement) edit.focus();
+  }
+
+  /** @param {GPXFile} file @param {typeof messages.en} text @param {ActivityMetadata} metadata */
+  #showMetadataForm(file, text, metadata) {
+    const fields = document.createElement("fieldset");
+    const legend = document.createElement("legend");
+    legend.textContent = text.editMetadata;
+    fields.append(legend);
+
+    /** @param {string} title @param {string} key
+     * @param {HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement} control */
+    const addField = (title, key, control) => {
+      const label = document.createElement("label");
+      if (control instanceof HTMLInputElement && control.type === "checkbox") {
+        label.className = "consent";
+      }
+      control.name = key;
+      label.append(title, control);
+      fields.append(label);
+    };
+
+    const name = document.createElement("input");
+    name.required = true;
+    name.maxLength = 255;
+    name.value = metadata.name;
+    addField(text.activityName, "name", name);
+    const notes = document.createElement("textarea");
+    notes.rows = 3;
+    notes.maxLength = 2000;
+    notes.value = metadata.notes ?? "";
+    addField(text.notes, "notes", notes);
+    const rating = document.createElement("select");
+    rating.add(new Option(text.unrated, ""));
+    for (const value of ["1", "2", "3", "4", "5"]) rating.add(new Option(value, value));
+    rating.value = String(metadata.rating ?? "");
+    addField(text.rating, "rating", rating);
+    const favorite = document.createElement("input");
+    favorite.type = "checkbox";
+    favorite.checked = metadata.favorite;
+    addField(text.favorite, "favorite", favorite);
+    const date = document.createElement("input");
+    date.type = "date";
+    date.max = "9999-12-31";
+    date.value = metadata.date_override ?? "";
+    addField(text.dateOverride, "date_override", date);
+
+    const save = this.#button("save", text.saveMetadata);
+    const cancel = this.#button("cancel", text.cancelMetadata);
+    cancel.type = "button";
+    cancel.addEventListener("click", () => {
+      this.#clearMetadata();
+      this.#fileActionStatus = "";
+      this.#render(false);
+      this.#focusEdit(file);
+    });
+    fields.append(save, cancel);
+    this.#metadataForm.replaceChildren(fields);
+    this.#metadataForm.hidden = false;
+    this.#metadataForm.onsubmit = (event) => {
+      event.preventDefault();
+      void this.#editMetadata(file, text, {
+        name: name.value,
+        notes: notes.value || null,
+        rating: rating.value ? Number(rating.value) : null,
+        favorite: favorite.checked,
+        date_override: date.value || null,
+        revision: metadata.revision,
+      });
+    };
+    name.focus();
+  }
+
   /** @param {typeof messages.en} text @param {string} language */
   #renderFiles(text, language) {
     this.#filesSection.hidden = this.#state !== "unlocked" || !this.#transportPermitted();
@@ -694,7 +872,19 @@ class TrackAtlasPanel extends HTMLElement {
       download.setAttribute("aria-label", `${text.exportOriginal} ${file.filename}`);
       download.setAttribute("aria-describedby", "gpx-export-warning");
       download.addEventListener("click", () => void this.#runFileAction(file, "export"));
-      row.append(name, download);
+      if (file.name && file.name !== file.filename) {
+        const activityName = document.createElement("strong");
+        activityName.className = "activity-name";
+        activityName.textContent = file.name;
+        row.append(activityName);
+      }
+      const edit = this.#button("edit", text.editMetadata);
+      edit.type = "button";
+      edit.dataset.editId = file.id;
+      edit.disabled = Boolean(this.#metadataAbort) || !this.#metadataForm.hidden;
+      edit.setAttribute("aria-label", text.editMetadata + " " + file.filename);
+      edit.addEventListener("click", () => void this.#editMetadata(file, text));
+      row.append(name, download, edit);
       if (file.metrics_ready) {
         const summary = document.createElement("small");
         summary.textContent = formatMetrics(file, text, language);

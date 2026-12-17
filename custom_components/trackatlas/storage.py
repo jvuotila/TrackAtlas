@@ -9,7 +9,7 @@ from itertools import groupby
 from pathlib import Path
 from sqlite3 import Connection
 from tempfile import TemporaryDirectory
-from typing import TypedDict, cast
+from typing import Literal, TypedDict, cast
 from uuid import uuid4
 
 from sqlcipher3 import dbapi2 as sqlcipher
@@ -356,11 +356,77 @@ def ensure_gpx_metrics(connection: Connection, activity_id: str) -> bool:
     return True
 
 
+class ActivityMetadata(TypedDict):
+    """Editable fields and the revision used to detect conflicting saves."""
+
+    name: str
+    notes: str | None
+    rating: int | None
+    favorite: bool
+    date_override: str | None
+    revision: int
+
+
+def read_activity_metadata(
+    connection: Connection, activity_id: str
+) -> ActivityMetadata | None:
+    """Read editable fields without fetching the original or recorded points."""
+    row = connection.execute(
+        """
+        SELECT name, notes, rating, favorite, date_override, revision
+        FROM activity WHERE id = ?
+        """,
+        (activity_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    name, notes, rating, favorite, date_override, revision = row
+    return {
+        "name": name,
+        "notes": notes,
+        "rating": rating,
+        "favorite": bool(favorite),
+        "date_override": date_override,
+        "revision": revision,
+    }
+
+
+def save_activity_metadata(
+    connection: Connection, activity_id: str, metadata: ActivityMetadata
+) -> Literal["saved", "stale", "missing"]:
+    """Atomically update the editable fields if the revision still matches."""
+    with connection:
+        changed = connection.execute(
+            """
+            UPDATE activity SET name = ?, notes = ?, rating = ?, favorite = ?,
+                date_override = ?, revision = revision + 1
+            WHERE id = ? AND revision = ?
+            """,
+            (
+                metadata["name"],
+                metadata["notes"],
+                metadata["rating"],
+                metadata["favorite"],
+                metadata["date_override"],
+                activity_id,
+                metadata["revision"],
+            ),
+        ).rowcount
+        if changed:
+            return "saved"
+        if connection.execute(
+            "SELECT 1 FROM activity WHERE id = ?", (activity_id,)
+        ).fetchone():
+            return "stale"
+        return "missing"
+
+
 class GPXFile(TypedDict):
     """An opaque activity ID and the original filename."""
 
     id: str
     filename: str
+    name: str
     distance_m: float | None
     elapsed_us: int | None
     metrics_ready: bool
@@ -382,10 +448,13 @@ def list_gpx_files(connection: Connection, before: int | None) -> GPXFilePage:
     upper_bound = MAX_SOURCE_ROWID if before is None else before - 1
     rows = connection.execute(
         """
-        SELECT source.rowid, source.activity_id, source.filename, metrics.distance_m,
+        SELECT source.rowid, source.activity_id, source.filename, activity.name,
+               metrics.distance_m,
                metrics.elapsed_us, metrics.algorithm_version
         FROM activity_source AS source
-        LEFT JOIN activity_metrics AS metrics USING (activity_id)
+        JOIN activity ON activity.id = source.activity_id
+        LEFT JOIN activity_metrics AS metrics
+            ON metrics.activity_id = source.activity_id
         WHERE source.format = 'gpx' AND source.rowid <= ?
         ORDER BY source.rowid DESC
         LIMIT ?
@@ -398,11 +467,12 @@ def list_gpx_files(connection: Connection, before: int | None) -> GPXFilePage:
             {
                 "id": activity_id,
                 "filename": filename,
+                "name": name,
                 "distance_m": distance,
                 "elapsed_us": elapsed,
                 "metrics_ready": version is not None,
             }
-            for _, activity_id, filename, distance, elapsed, version in page
+            for _, activity_id, filename, name, distance, elapsed, version in page
         ],
         "next_cursor": str(page[-1][0]) if len(rows) > GPX_PAGE_SIZE else None,
     }

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from datetime import date
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
 from re import fullmatch
 from urllib.parse import unquote
@@ -11,7 +12,7 @@ from homeassistant.components.http.const import KEY_HASS_USER
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
 from .gpx import MAX_GPX_BYTES
-from .storage import MAX_SOURCE_ROWID, ImportResult
+from .storage import MAX_SOURCE_ROWID, ActivityMetadata, ImportResult
 from .vault import IDLE_MINUTES, Transport, Vault, VaultError, VaultRuntime, VaultStatus
 
 MAX_REQUEST_BYTES = 4096
@@ -121,20 +122,8 @@ class VaultView(HomeAssistantView):
 
     async def post(self, request: web.Request) -> web.Response:
         """Read a small JSON body without passing secrets through config flows."""
-        length = request.content_length
-        if (
-            length is None
-            or not 0 < length <= MAX_REQUEST_BYTES
-            or request.content_type != "application/json"
-            or "Content-Encoding" in request.headers
-        ):
-            return _response({"error": "invalid_request"}, 400)
-        try:
-            async with asyncio.timeout(5):
-                data = json.loads(await request.content.readexactly(length))
-        except ValueError, RecursionError, asyncio.IncompleteReadError, TimeoutError:
-            return _response({"error": "invalid_request"}, 400)
-        if not isinstance(data, dict):
+        data = await _read_json(request, MAX_REQUEST_BYTES)
+        if data is None:
             return _response({"error": "invalid_request"}, 400)
         # Keep the executor operation owned by HA even if the browser disconnects.
         task = request.app[KEY_HASS].async_create_task(self._apply(request, data))
@@ -287,12 +276,12 @@ class GPXImportView(HomeAssistantView):
         return _response({"preview": result})
 
 
-async def _read_activity_id(request: web.Request) -> str | None:
-    """Read one opaque activity ID from a bounded request body."""
+async def _read_json(request: web.Request, limit: int) -> dict[str, object] | None:
+    """Read a bounded JSON object without disk staging."""
     length = request.content_length
     if (
         length is None
-        or not 0 < length <= 128
+        or not 0 < length <= limit
         or request.content_type != "application/json"
         or "Content-Encoding" in request.headers
     ):
@@ -300,15 +289,129 @@ async def _read_activity_id(request: web.Request) -> str | None:
     try:
         async with asyncio.timeout(5):
             data = json.loads(await request.content.readexactly(length))
-    except ValueError, asyncio.IncompleteReadError, TimeoutError:
+    except ValueError, RecursionError, asyncio.IncompleteReadError, TimeoutError:
         return None
-    if not isinstance(data, dict) or data.keys() != {"id"}:
-        return None
-    activity_id = data["id"]
-    if not isinstance(activity_id, str) or not fullmatch(r"[a-f0-9]{32}", activity_id):
-        return None
+    return data if isinstance(data, dict) else None
 
-    return activity_id
+
+def _activity_id(value: object) -> str | None:
+    return (
+        value if isinstance(value, str) and fullmatch(r"[a-f0-9]{32}", value) else None
+    )
+
+
+async def _read_activity_id(request: web.Request) -> str | None:
+    """Read one opaque activity ID from a bounded request body."""
+    data = await _read_json(request, 128)
+    return (
+        _activity_id(data["id"]) if data is not None and data.keys() == {"id"} else None
+    )
+
+
+def _editable_text(value: object, limit: int) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) <= limit
+        and "\x00" not in value
+        and all(not "\ud800" <= char <= "\udfff" for char in value)
+    )
+
+
+def _parse_metadata(data: dict[str, object]) -> ActivityMetadata | None:
+    if data.keys() != {
+        "id",
+        "name",
+        "notes",
+        "rating",
+        "favorite",
+        "date_override",
+        "revision",
+    }:
+        return None
+    name = data["name"]
+    notes = data["notes"]
+    rating = data["rating"]
+    favorite = data["favorite"]
+    date_override = data["date_override"]
+    revision = data["revision"]
+    if (
+        not isinstance(name, str)
+        or not name.strip()
+        or not _editable_text(name, 255)
+        or (
+            notes is not None
+            and (not isinstance(notes, str) or not _editable_text(notes, 2000))
+        )
+        or (rating is not None and (type(rating) is not int or not 1 <= rating <= 5))
+        or not isinstance(favorite, bool)
+        or type(revision) is not int
+        or not 1 <= revision < 2**53 - 1
+    ):
+        return None
+    if date_override is not None:
+        if not isinstance(date_override, str) or not fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date_override
+        ):
+            return None
+        try:
+            date.fromisoformat(date_override)
+        except ValueError:
+            return None
+    return {
+        "name": name.strip(),
+        "notes": notes or None,
+        "rating": rating,
+        "favorite": favorite,
+        "date_override": date_override,
+        "revision": revision,
+    }
+
+
+class ActivityMetadataView(HomeAssistantView):
+    """Read and save editable fields of an activity in the caller's vault."""
+
+    url = "/api/trackatlas/metadata"
+    name = "api:trackatlas:metadata"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:
+        activity_id = await _read_activity_id(request)
+        if activity_id is None:
+            return _response({"error": "metadata_invalid"}, 400)
+        return await self._process(request, activity_id, None)
+
+    async def put(self, request: web.Request) -> web.Response:
+        data = await _read_json(request, 32 * 1024)
+        if data is None or (activity_id := _activity_id(data.get("id"))) is None:
+            return _response({"error": "metadata_invalid"}, 400)
+        update = _parse_metadata(data)
+        if update is None:
+            return _response({"error": "metadata_invalid"}, 400)
+        return await self._process(request, activity_id, update)
+
+    async def _process(
+        self, request: web.Request, activity_id: str, update: ActivityMetadata | None
+    ) -> web.Response:
+        # Keep the executor job and its vault lock alive on browser disconnect.
+        task = request.app[KEY_HASS].async_create_task(
+            self._apply(request, activity_id, update)
+        )
+        return await asyncio.shield(task)
+
+    async def _apply(
+        self, request: web.Request, activity_id: str, update: ActivityMetadata | None
+    ) -> web.Response:
+        try:
+            vault = await _vault(request)
+            metadata = await vault.async_activity_metadata(
+                request[KEY_HASS_USER].id,
+                _classify_transport(request),
+                activity_id,
+                update,
+            )
+            return _response(metadata if metadata is not None else {"result": "saved"})
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
 
 
 class GPXFilesView(HomeAssistantView):

@@ -27,12 +27,16 @@
     const transport = params.get("transport") ?? "secure";
     window.vaultRequests = [];
     const importedSources = new Map();
-    if (params.has("delayFiles") || params.has("legacyMetrics")) {
+    if (params.has("delayFiles") || params.has("legacyMetrics") || params.has("metadata")) {
       importedSources.set("seeded", {
         id: "seeded", filename: "previously-imported.gpx", metrics_ready: false,
         distance_m: null, elapsed_us: null,
       });
     }
+    let metadata = {
+      name: "Synthetic original name", notes: null, rating: null,
+      favorite: false, date_override: null, revision: 1,
+    };
     let idleMinutes = 15;
     panel.hass = {
       language: params.get("language") ?? "en",
@@ -56,6 +60,28 @@
             window.finishFiles = () => resolve(Response.json({files, next_cursor: null}));
           } else {
             resolve(Response.json({files, next_cursor: null}));
+          }
+          return;
+        }
+        if (path === "/api/trackatlas/metadata") {
+          if (state !== "unlocked") {
+            resolve(Response.json({error: "vault_locked"}, {status: 409}));
+            return;
+          }
+          const {id, ...update} = JSON.parse(options.body);
+          const file = Array.from(importedSources.values()).find((row) => row.id === id);
+          if (!file) {
+            resolve(Response.json({error: "file_not_found"}, {status: 404}));
+          } else if (options.method === "PUT") {
+            if (update.revision !== metadata.revision) {
+              resolve(Response.json({error: "metadata_stale"}, {status: 409}));
+              return;
+            }
+            metadata = {...update, revision: metadata.revision + 1};
+            file.name = metadata.name;
+            resolve(Response.json({result: "saved"}));
+          } else {
+            resolve(Response.json(metadata));
           }
           return;
         }

@@ -14,6 +14,7 @@ VAULT_URL = "/api/trackatlas/vault"
 IMPORT_URL = "/api/trackatlas/import"
 PREVIEW_URL = "/api/trackatlas/preview"
 FILES_URL = "/api/trackatlas/files"
+METADATA_URL = "/api/trackatlas/metadata"
 EXPORT_URL = "/api/trackatlas/export"
 PASSPHRASE = "synthetic M04 vault passphrase"
 FILENAME = "synthetic café.gpx"
@@ -772,3 +773,140 @@ async def test_preview_rejects_bad_transport_and_invalid_or_large_source(
         "files": [],
         "next_cursor": None,
     }
+
+
+async def test_edit_activity_metadata_preserves_original_and_recorded_data(
+    hass, entry, storage, hass_client, hass_admin_user, caplog
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    source = FIXTURE.read_bytes()
+    assert (await upload(client, source)).status == 201
+    activity_id = (await (await client.get(FILES_URL)).json())["files"][0]["id"]
+    selection = {"id": activity_id}
+    directory = Path(
+        hass.config.path(".storage", "trackatlas_vaults", hass_admin_user.id)
+    )
+
+    def recorded_rows():
+        with closing(
+            storage.open_vault(directory, hass_admin_user.id, PASSPHRASE)
+        ) as db:
+            return [
+                db.execute(f"SELECT * FROM {table} ORDER BY rowid").fetchall()
+                for table in (
+                    "activity_source",
+                    "activity_track",
+                    "activity_segment",
+                    "activity_point",
+                    "activity_metrics",
+                    "activity_gpx_fingerprint",
+                )
+            ]
+
+    before = await hass.async_add_executor_job(recorded_rows)
+    response = await client.post(METADATA_URL, json=selection)
+    assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
+    original = await response.json()
+    assert original["revision"] == 1
+    assert original["rating"] is None and original["date_override"] is None
+    changed = {
+        "name": "  TRACKATLAS_SYNTHETIC_RENAME  ",
+        "notes": "<b>Synthetic notes</b>\nSecond line",
+        "rating": 5,
+        "favorite": True,
+        "date_override": "2024-02-29",
+        "revision": 1,
+    }
+    response = await client.put(METADATA_URL, json=selection | changed)
+    assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
+    saved = changed | {"name": changed["name"].strip(), "revision": 2}
+    assert (await (await client.post(METADATA_URL, json=selection)).json()) == saved
+
+    stale = await client.put(METADATA_URL, json=selection | original)
+    assert stale.status == 409
+    assert await stale.json() == {"error": "metadata_stale"}
+    assert (await (await client.post(METADATA_URL, json=selection)).json()) == saved
+
+    page = await (await client.get(FILES_URL)).json()
+    assert page["files"][0]["name"] == saved["name"]
+    assert page["files"][0]["filename"] == FILENAME
+    assert "notes" not in page["files"][0]
+    assert (await (await client.post(EXPORT_URL, json=selection)).read()) == source
+    assert await hass.async_add_executor_job(recorded_rows) == before
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert (await client.post(METADATA_URL, json=selection)).status == 409
+    await unlock(client)
+    assert (await (await client.post(METADATA_URL, json=selection)).json()) == saved
+    cleared = saved | {
+        "notes": None,
+        "rating": None,
+        "favorite": False,
+        "date_override": None,
+    }
+    assert (await client.put(METADATA_URL, json=selection | cleared)).status == 200
+    assert (await (await client.post(METADATA_URL, json=selection)).json()) == (
+        cleared | {"revision": 3}
+    )
+    assert await hass.async_add_executor_job(recorded_rows) == before
+    for private_text in (saved["name"], saved["notes"]):
+        assert private_text not in caplog.text
+        assert private_text.encode() not in (directory / "vault.db").read_bytes()
+
+
+async def test_activity_metadata_rejects_bad_fields_and_access(
+    entry, hass_client, hass_client_no_auth, hass_read_only_access_token, monkeypatch
+):
+    owner = await hass_client()
+    guest = await hass_client(hass_read_only_access_token)
+    anonymous = await hass_client_no_auth()
+    await initialize(owner)
+    await unlock(owner)
+    assert (await upload(owner, FIXTURE.read_bytes())).status == 201
+    activity_id = (await (await owner.get(FILES_URL)).json())["files"][0]["id"]
+    selection = {"id": activity_id}
+    original = await (await owner.post(METADATA_URL, json=selection)).json()
+    update = selection | original
+
+    for changes in (
+        {"name": "  "},
+        {"name": "x" * 256},
+        {"notes": "x" * 2001},
+        {"notes": "\ud800"},
+        {"notes": "synthetic\x00notes"},
+        {"rating": True},
+        {"rating": 1.0},
+        {"rating": 6},
+        {"favorite": 1},
+        {"date_override": "2025-02-29"},
+        {"date_override": "20240229"},
+        {"revision": False},
+        {"recorded_at_us": 0},
+        {"id": "invalid"},
+        {"notes": "x" * (32 * 1024)},
+    ):
+        response = await owner.put(METADATA_URL, json=update | changes)
+        assert response.status == 400
+        assert await response.json() == {"error": "metadata_invalid"}
+    assert (await (await owner.post(METADATA_URL, json=selection)).json()) == original
+
+    assert (await anonymous.post(METADATA_URL, json=selection)).status == 401
+    assert (await anonymous.put(METADATA_URL, json=update)).status == 401
+    await initialize(guest)
+    await unlock(guest)
+    assert (await guest.post(METADATA_URL, json=selection)).status == 404
+    assert (await guest.put(METADATA_URL, json=update)).status == 404
+    vault_api = import_module("custom_components.trackatlas.vault_api")
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            vault_api, "_classify_transport", lambda _: vault_api.Transport.OTHER_HTTP
+        )
+        for method, body in ((owner.post, selection), (owner.put, update)):
+            response = await method(METADATA_URL, json=body)
+            assert response.status == 400
+            assert await response.json() == {"error": "secure_transport"}
+    assert (await owner.post(VAULT_URL, json={"action": "lock"})).status == 200
+    assert (await owner.post(METADATA_URL, json=selection)).status == 409
+    assert (await owner.put(METADATA_URL, json=update)).status == 409
