@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from datetime import UTC
 from enum import StrEnum
 from pathlib import Path
 from sqlite3 import Connection
@@ -12,8 +13,10 @@ from typing import TypedDict
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.event import async_call_later
+from homeassistant.util import dt as dt_util
 
 from .activity_metrics import GPXPreview, preview_gpx
+from .activity_query import ActivityFilters, list_activities
 from .classifications import (
     BulkClassificationEdit,
     Classification,
@@ -32,6 +35,7 @@ from .storage import (
     GPXFilePage,
     ImportResult,
     create_vault,
+    delete_activity,
     ensure_gpx_metrics,
     import_gpx,
     list_gpx_files,
@@ -350,6 +354,34 @@ class Vault:
             await self._authorize(user_id)
             return page
 
+    async def async_filter_activities(
+        self,
+        user_id: str,
+        transport: Transport,
+        filters: ActivityFilters,
+        cursor: tuple[int, int, int] | None,
+    ) -> dict[str, object]:
+        """Run the calendar and classification query inside the unlocked vault."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            zone = await dt_util.async_get_time_zone(self.hass.config.time_zone) or UTC
+            try:
+                page = await self.hass.async_add_executor_job(
+                    list_activities,
+                    self._database,
+                    filters,
+                    cursor,
+                    zone,
+                    dt_util.now(zone).date(),
+                )
+            except STORAGE_ERRORS:
+                raise VaultError("list_failed", 503) from None
+            await self._authorize(user_id)
+            return page
+
     async def async_calculate_gpx_metrics(
         self, user_id: str, transport: Transport, activity_id: str
     ) -> None:
@@ -467,6 +499,28 @@ class Vault:
             await self._authorize(user_id)
             self._schedule_idle()
             return changed
+
+    async def async_delete_activity(
+        self, user_id: str, transport: Transport, activity_id: str, revision: int
+    ) -> None:
+        """Serialize a confirmed deletion against import, export, and lock."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            try:
+                outcome = await self.hass.async_add_executor_job(
+                    delete_activity, self._database, activity_id, revision
+                )
+            except STORAGE_ERRORS:
+                raise VaultError("delete_failed", 503) from None
+            await self._authorize(user_id)
+            if outcome == "missing":
+                raise VaultError("file_not_found", 404)
+            if outcome == "stale":
+                raise VaultError("delete_stale", 409)
+            self._schedule_idle()
 
     async def async_export_gpx(
         self,

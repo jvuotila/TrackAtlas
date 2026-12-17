@@ -18,6 +18,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .vault import VaultRuntime
 from .vault_api import (
+    ActivityListView,
     ActivityMetadataView,
     BulkActivityView,
     ClassificationsView,
@@ -47,6 +48,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.http.register_view(GPXImportView)
     hass.http.register_view(GPXFilesView)
     hass.http.register_view(ActivityMetadataView)
+    hass.http.register_view(ActivityListView)
     hass.http.register_view(BulkActivityView)
     hass.http.register_view(ClassificationsView)
     hass.http.register_view(GPXExportView)

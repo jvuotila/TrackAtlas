@@ -17,6 +17,7 @@ FILES_URL = "/api/trackatlas/files"
 METADATA_URL = "/api/trackatlas/metadata"
 CLASSIFICATIONS_URL = "/api/trackatlas/classifications"
 BULK_URL = "/api/trackatlas/bulk-classifications"
+ACTIVITY_LIST_URL = "/api/trackatlas/activity-list"
 EXPORT_URL = "/api/trackatlas/export"
 PASSPHRASE = "synthetic M04 vault passphrase"
 FILENAME = "synthetic café.gpx"
@@ -441,6 +442,16 @@ async def test_saved_file_pages_are_bounded_and_newest_first(entry, hass_client)
     assert last_page["next_cursor"] is None
     for cursor in ("-1", "9223372036854775808", "invalid"):
         assert (await owner.get(FILES_URL, params={"before": cursor})).status == 400
+
+    ordered = await query_activities(owner)
+    assert [row["id"] for row in ordered["files"]] == [
+        row["id"] for row in page["files"]
+    ]
+    next_page = await query_activities(owner, before=ordered["next_cursor"])
+    assert [row["id"] for row in next_page["files"]] == [
+        row["id"] for row in last_page["files"]
+    ]
+    assert next_page["next_cursor"] is None
 
 
 async def test_original_export_preserves_bytes_and_checks_owner_lock_and_transport(
@@ -1257,3 +1268,426 @@ async def test_bulk_request_bounds_and_cross_vault_isolation(
     assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
     response = await client.post(BULK_URL, json=payload)
     assert response.status == 409 and await response.json() == {"error": "vault_locked"}
+
+
+async def test_confirmed_activity_delete_cascades_and_preserves_shared_records(
+    hass, entry, storage, hass_client, hass_admin_user
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    retained = FIXTURE.read_bytes()
+    removed = timed_gpx()
+    assert (await upload(client, retained)).status == 201
+    assert (
+        await upload(
+            client, removed, **{"X-TrackAtlas-Filename": "synthetic-delete.gpx"}
+        )
+    ).status == 201
+    selected = await saved_activities(client)
+    target, survivor = selected
+    target_id = target["id"]
+    for kind in ("category", "equipment", "tag"):
+        label = await create_classification(client, kind, "Shared synthetic " + kind)
+        response = await client.post(
+            BULK_URL, json=bulk_edit(selected, kind, "add", [label["id"]])
+        )
+        assert response.status == 200
+        selected = await saved_activities(client)
+
+    before_labels = await (await client.get(CLASSIFICATIONS_URL)).json()
+    survivor_before = await (
+        await client.post(METADATA_URL, json={"id": survivor["id"]})
+    ).json()
+    assert (await (await upload(client, equivalent_timed_gpx())).json()) == {
+        "result": "normalized_duplicate"
+    }
+    request = {"id": target_id, "revision": selected[0]["revision"], "confirm": True}
+    response = await client.delete(FILES_URL, json=request)
+    assert response.status == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert await response.json() == {"result": "deleted"}
+    assert (await client.delete(FILES_URL, json=request)).status == 404
+    assert (await client.post(EXPORT_URL, json={"id": target_id})).status == 404
+    assert (await client.post(METADATA_URL, json={"id": target_id})).status == 404
+    assert (await client.post(FILES_URL, json={"id": target_id})).status == 404
+    assert await saved_activities(client) == [selected[1]]
+    assert (await (await client.get(CLASSIFICATIONS_URL)).json()) == before_labels
+    assert (
+        await (await client.post(METADATA_URL, json={"id": survivor["id"]})).json()
+    ) == (survivor_before)
+
+    directory = Path(
+        hass.config.path(".storage", "trackatlas_vaults", hass_admin_user.id)
+    )
+
+    def verify_cascade():
+        with closing(
+            storage.open_vault(directory, hass_admin_user.id, PASSPHRASE)
+        ) as db:
+            assert db.execute("SELECT id FROM activity").fetchall() == [
+                (survivor["id"],)
+            ]
+            for table in (
+                "activity_source",
+                "activity_track",
+                "activity_segment",
+                "activity_point",
+                "activity_metrics",
+                "activity_gpx_fingerprint",
+                "activity_category",
+                "activity_equipment",
+                "activity_tag",
+            ):
+                assert db.execute(
+                    f"SELECT DISTINCT activity_id FROM {table}"
+                ).fetchall() == [(survivor["id"],)]
+            assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+    await hass.async_add_executor_job(verify_cascade)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await unlock(client)
+    assert await saved_activities(client) == [selected[1]]
+    assert (
+        await (await client.post(EXPORT_URL, json={"id": survivor["id"]})).read()
+    ) == retained
+    assert (await upload(client, equivalent_timed_gpx())).status == 201
+
+
+async def test_activity_delete_requires_current_revision_confirmation_and_vault_access(
+    entry, hass_client, hass_client_no_auth, hass_read_only_access_token, monkeypatch
+):
+    client = await hass_client()
+    other = await hass_client(hass_read_only_access_token)
+    for owner in (client, other):
+        await initialize(owner)
+        await unlock(owner)
+        assert (await upload(owner, FIXTURE.read_bytes())).status == 201
+    target = (await saved_activities(client))[0]
+    other_target = (await saved_activities(other))[0]
+    request = {"id": target["id"], "revision": target["revision"], "confirm": True}
+    for invalid in (
+        {"confirm": False},
+        {"confirm": 1},
+        {"revision": True},
+        {"id": "../synthetic.gpx"},
+        {"unexpected": True},
+    ):
+        result = await client.delete(FILES_URL, json=request | invalid)
+        assert result.status == 400
+        assert await result.json() == {"error": "delete_invalid"}
+    result = await client.delete(FILES_URL, json={"id": target["id"], "revision": 1})
+    assert result.status == 400
+
+    anonymous = await hass_client_no_auth()
+    assert (await anonymous.delete(FILES_URL, json=request)).status == 401
+    assert (await other.delete(FILES_URL, json=request)).status == 404
+    assert (
+        await client.delete(FILES_URL, json=request | {"id": other_target["id"]})
+    ).status == 404
+    vault_api = import_module("custom_components.trackatlas.vault_api")
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            vault_api, "_classify_transport", lambda _: vault_api.Transport.OTHER_HTTP
+        )
+        result = await client.delete(FILES_URL, json=request)
+        assert result.status == 400 and await result.json() == {
+            "error": "secure_transport"
+        }
+
+    selection = {"id": target["id"]}
+    current = await (await client.post(METADATA_URL, json=selection)).json()
+    updated = current | selection | {"name": "New synthetic name"}
+    assert (await client.put(METADATA_URL, json=updated)).status == 200
+    result = await client.delete(FILES_URL, json=request)
+    assert result.status == 409 and await result.json() == {"error": "delete_stale"}
+    assert (await saved_activities(client))[0]["name"] == updated["name"]
+    assert await saved_activities(other) == [other_target]
+    assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
+    result = await client.delete(FILES_URL, json=request | {"revision": 2})
+    assert result.status == 409 and await result.json() == {"error": "vault_locked"}
+
+
+async def test_delete_rollback_preserves_export_and_dependent_rows(
+    hass, entry, storage, hass_client, hass_admin_user
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    source = timed_gpx()
+    assert (await upload(client, source)).status == 201
+    (activity,) = await saved_activities(client)
+    directory = Path(
+        hass.config.path(".storage", "trackatlas_vaults", hass_admin_user.id)
+    )
+
+    def interrupt_delete():
+        with (
+            closing(
+                storage.open_vault(directory, hass_admin_user.id, PASSPHRASE)
+            ) as db,
+            db,
+        ):
+            db.execute(
+                """
+                CREATE TRIGGER synthetic_interrupt_delete
+                BEFORE DELETE ON activity_point WHEN OLD.point_index = 1
+                BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END
+                """
+            )
+
+    await hass.async_add_executor_job(interrupt_delete)
+    response = await client.delete(
+        FILES_URL,
+        json={"id": activity["id"], "revision": activity["revision"], "confirm": True},
+    )
+    assert response.status == 503
+    assert await response.json() == {"error": "delete_failed"}
+    assert await saved_activities(client) == [activity]
+    assert (
+        await (await client.post(EXPORT_URL, json={"id": activity["id"]})).read()
+    ) == source
+    assert (await (await upload(client, equivalent_timed_gpx())).json()) == {
+        "result": "normalized_duplicate"
+    }
+
+    def check_points():
+        with closing(
+            storage.open_vault(directory, hass_admin_user.id, PASSPHRASE)
+        ) as db:
+            assert db.execute(
+                "SELECT point_index FROM activity_point ORDER BY point_index"
+            ).fetchall() == [(0,), (1,)]
+            assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+    await hass.async_add_executor_job(check_points)
+
+
+def activity_filters(**overrides):
+    return {
+        "search": "",
+        "groups": {"category": [], "equipment": [], "tag": []},
+        "missing": [],
+        "rating": None,
+        "favorite": False,
+        "period": "all",
+        "anchor": None,
+        "start": None,
+        "end": None,
+    } | overrides
+
+
+async def query_activities(client, *, before=None, **filters):
+    result = await client.post(
+        ACTIVITY_LIST_URL,
+        json={"filters": activity_filters(**filters), "before": before},
+    )
+    assert result.status == 200 and result.headers["Cache-Control"] == "no-store"
+    return await result.json()
+
+
+async def test_activity_filters_use_effective_local_dates_across_dst(
+    hass, entry, storage, hass_admin_user, hass_client
+):
+    await hass.config.async_set_time_zone("America/New_York")
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    for name, instant in {
+        "first": "2024-03-10T05:00:00Z",
+        "last": "2024-03-11T03:59:59Z",
+        "next": "2024-03-11T04:00:00Z",
+        "override": "2024-03-12T10:00:00Z",
+    }.items():
+        source = timed_gpx().replace(b"2020-01-01T00:00:00Z", instant.encode())
+        assert (
+            await upload(client, source, **{"X-TrackAtlas-Filename": name + ".gpx"})
+        ).status == 201
+    assert (
+        await upload(
+            client,
+            timed_gpx().replace(TIMED_POINT_A, b"<trkpt lat='0' lon='0'/>"),
+            **{"X-TrackAtlas-Filename": "undated.gpx"},
+        )
+    ).status == 201
+    files = {row["filename"]: row for row in await saved_activities(client)}
+    selection = {"id": files["override.gpx"]["id"]}
+    metadata = await (await client.post(METADATA_URL, json=selection)).json()
+    assert (
+        await client.put(
+            METADATA_URL, json=metadata | selection | {"date_override": "2024-03-10"}
+        )
+    ).status == 200
+
+    # An older retained GPX may have no metrics row until metrics are requested.
+    directory = Path(
+        hass.config.path(".storage", "trackatlas_vaults", hass_admin_user.id)
+    )
+
+    def remove_legacy_metrics():
+        with (
+            closing(
+                storage.open_vault(directory, hass_admin_user.id, PASSPHRASE)
+            ) as db,
+            db,
+        ):
+            db.execute(
+                "DELETE FROM activity_metrics WHERE activity_id = ?",
+                (files["first.gpx"]["id"],),
+            )
+
+    await hass.async_add_executor_job(remove_legacy_metrics)
+
+    def names(page):
+        return [row["filename"] for row in page["files"]]
+
+    assert names(await query_activities(client)) == [
+        "next.gpx",
+        "last.gpx",
+        "override.gpx",
+        "first.gpx",
+        "undated.gpx",
+    ]
+    day = await query_activities(client, period="day", anchor="2024-03-10")
+    assert set(names(day)) == {"first.gpx", "last.gpx", "override.gpx"}
+    assert {row["effective_date"] for row in day["files"]} == {"2024-03-10"}
+    assert day["calendar"] == {
+        "anchor": "2024-03-10",
+        "start": "2024-03-10",
+        "end": "2024-03-10",
+        "previous": "2024-03-09",
+        "next": "2024-03-11",
+    }
+    assert names(
+        await query_activities(client, period="week", anchor="2024-03-11")
+    ) == ["next.gpx"]
+    for period in ("month", "year"):
+        assert (
+            len(
+                (await query_activities(client, period=period, anchor="2024-03-10"))[
+                    "files"
+                ]
+            )
+            == 4
+        )
+    custom = await query_activities(
+        client, period="custom", start="2024-03-11", end="2024-03-11"
+    )
+    assert names(custom) == ["next.gpx"]
+    assert names(await query_activities(client, period="undated")) == ["undated.gpx"]
+
+
+async def test_activity_filters_combine_dimensions_and_require_unlocked_owner(
+    entry, hass_client, hass_client_no_auth, hass_read_only_access_token
+):
+    client = await hass_client()
+    other = await hass_client(hass_read_only_access_token)
+    for owner in (client, other):
+        await initialize(owner)
+        await unlock(owner)
+    for index in range(4):
+        source = FIXTURE.read_bytes() + f"<!-- synthetic search {index} -->".encode()
+        assert (
+            await upload(
+                client, source, **{"X-TrackAtlas-Filename": f"synthetic-{index}.gpx"}
+            )
+        ).status == 201
+    rows = {row["filename"]: row for row in await saved_activities(client)}
+    category_a = (await create_classification(client, "category", "Synthetic A"))["id"]
+    category_b = (await create_classification(client, "category", "Synthetic B"))["id"]
+    equipment = (await create_classification(client, "equipment", "Synthetic kit"))[
+        "id"
+    ]
+    saved_tag = await create_classification(client, "tag", "Synthetic labeled")
+    tag = saved_tag["id"]
+    assert (await client.post(CLASSIFICATIONS_URL, json=saved_tag)).status == 200
+    for index, categories in enumerate(
+        ([category_a], [category_b], [category_a, category_b], [])
+    ):
+        selection = {"id": rows[f"synthetic-{index}.gpx"]["id"]}
+        old = await (await client.post(METADATA_URL, json=selection)).json()
+        update = (
+            old
+            | selection
+            | {
+                "name": f"Synthetic activity {index}",
+                "notes": "Synthetic Straße" if index == 0 else None,
+                "favorite": index in (0, 3),
+                "rating": index + 2 if index < 3 else None,
+                "associations": {
+                    "category": categories,
+                    "equipment": [equipment] if index in (0, 2) else [],
+                    "tag": [tag] if index == 2 else [],
+                },
+            }
+        )
+        assert (await client.put(METADATA_URL, json=update)).status == 200
+
+    def filenames(page):
+        return {row["filename"] for row in page["files"]}
+
+    labels = (await (await client.get(CLASSIFICATIONS_URL)).json())["items"]
+    archived = next(label for label in labels if label["id"] == category_b)
+    assert (
+        await client.post(CLASSIFICATIONS_URL, json=archived | {"archived": True})
+    ).status == 200
+    scope = {"category": [category_a, category_b], "equipment": [equipment], "tag": []}
+    assert filenames(await query_activities(client, groups=scope)) == {
+        "synthetic-0.gpx",
+        "synthetic-2.gpx",
+    }
+    assert filenames(await query_activities(client, groups=scope, rating=4)) == {
+        "synthetic-2.gpx"
+    }
+    assert filenames(await query_activities(client, groups=scope, favorite=True)) == {
+        "synthetic-0.gpx"
+    }
+    assert filenames(await query_activities(client, search="STRASSE")) == {
+        "synthetic-0.gpx"
+    }
+    assert filenames(await query_activities(client, rating="unrated")) == {
+        "synthetic-3.gpx"
+    }
+    scope = {"category": [category_b], "equipment": [], "tag": []}
+    assert filenames(
+        await query_activities(client, groups=scope, missing=["category"])
+    ) == {
+        "synthetic-1.gpx",
+        "synthetic-2.gpx",
+        "synthetic-3.gpx",
+    }
+    assert filenames(await query_activities(client, missing=["tag", "equipment"])) == {
+        "synthetic-1.gpx",
+        "synthetic-3.gpx",
+    }
+    selected = await query_activities(
+        client, groups={"category": [], "equipment": [], "tag": [tag]}
+    )
+    (row,) = selected["files"]
+    assert row["labels"] == {
+        "category": ["Synthetic A", "Synthetic B"],
+        "equipment": ["Synthetic kit"],
+        "tag": ["Synthetic labeled"],
+    }
+    assert (await query_activities(other))["files"] == []
+    request = {"filters": activity_filters(), "before": None}
+    anonymous = await hass_client_no_auth()
+    assert (await anonymous.post(ACTIVITY_LIST_URL, json=request)).status == 401
+    for invalid in (
+        {"period": "custom", "start": "2024-03-12", "end": "2024-03-11"},
+        {"period": "week", "anchor": "2026-02-29"},
+        {"rating": True},
+        {"missing": ["wrong"]},
+        {"search": "x" * 256},
+    ):
+        result = await client.post(
+            ACTIVITY_LIST_URL, json=request | {"filters": activity_filters(**invalid)}
+        )
+        assert result.status == 400 and await result.json() == {
+            "error": "filters_invalid"
+        }
+    assert (
+        await client.post(ACTIVITY_LIST_URL, json=request | {"before": "1:0:bad"})
+    ).status == 400
+    assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
+    assert (await client.post(ACTIVITY_LIST_URL, json=request)).status == 409

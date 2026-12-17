@@ -13,7 +13,7 @@ requirements and decision records before starting work.
 | M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
 | M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
 | M04 | GPX parsing/import, duplicates, metrics and original export | [PR #19](https://github.com/jvuotila/TrackAtlas/pull/19) merged. Maintainer verified the v2-to-v3 upgrade, GPX preview, normalized duplicates and a Supervisor restore smoke test on Proxmox |
-| M05 | Activity metadata and classifications, edit/delete, filters | Basic editing, classifications, associations and bulk editing implemented locally. HA OS verification, activity deletion and filters are open |
+| M05 | Activity metadata and classifications, edit/delete, filters | Implementation complete locally. Synthetic HA OS verification pending for metadata, classifications, bulk editing, deletion and filters |
 | M06 | Responsive frontend, activity workflows and localization | Not started |
 | M07 | Maps, heatmaps and shared filter state | Not started |
 | M08 | Statistics and equipment/category summaries | Not started |
@@ -681,3 +681,42 @@ requirements and decision records before starting work.
   case could not launch Chromium in the local macOS sandbox.
 - **Next:** Verify the bulk editor on disposable HA OS with synthetic
   data. Confirmed activity deletion and filters remain open in M05.
+
+### Session — 2026-12-17 / M05 confirmed deletion and activity filters
+
+- Bulk editing, tests and docs were committed locally as `47b0faf`.
+  The unlocked activity list now supports confirmed single-activity
+  deletion and combined filters. This completes the local M05
+  implementation. HA OS testing remains open.
+- **Deletion:** The panel identifies the selected activity and asks for
+  confirmation. A revision-checked SQLCipher delete cascades through
+  the original source, recorded geometry and timestamps, metrics,
+  fingerprint and classification links. Shared labels and other
+  activities are retained. The list reloads after deletion and falls
+  back a page if the current page becomes empty. The panel explains
+  that older backups and downloads are unaffected and forensic erasure
+  is not guaranteed.
+- **Activity list:** The panel defaults to newest effective date first
+  and displays undated activities last. Filters support day, ISO week,
+  month, year, all time, custom and undated periods; category, equipment
+  and tags with unassigned choices; minimum rating or unrated;
+  favorites; and name/notes search. Archived labels stay selectable.
+  The date override affects the displayed date and query without
+  changing recorded timestamps. Filter parameters are sent in the
+  authenticated request body, and the panel clears them on lock.
+- **Validation:** 102 backend and packaging tests passed with synthetic
+  data. Coverage includes deletion cascades and rollback, stale and
+  missing targets, preserved shared labels and original export,
+  post-delete reimport, timezone and daylight-saving boundaries,
+  legacy dates, filter composition, pagination and owner isolation.
+  Ruff, mypy, TypeScript, JavaScript syntax, Hassfest and the
+  synthetic SQLCipher journal and WAL probe passed.
+- The in-app browser verified cancellation and confirmation, pagination
+  after deletion, search and clearing, and filter draft cleanup on lock.
+  The filter form fit 320 px without horizontal overflow. The automated
+  deletion and filter Playwright cases could not launch Chromium in
+  the local macOS sandbox.
+- **Next:** Verify the complete M05 workflow on the disposable Proxmox
+  HA OS VM with synthetic data. Shared map and statistics filter
+  consumers belong to later milestones. See ADR-028 and ADR-029 in
+  [DECISIONS.md](DECISIONS.md).

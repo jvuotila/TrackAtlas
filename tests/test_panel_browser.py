@@ -474,3 +474,68 @@ def test_bulk_edit_confirmation_and_reopened_associations(chromium):
     expect(apply).to_have_count(0)
     expect(first).to_have_count(0)
     assert not unexpected
+
+
+def test_confirmed_activity_delete_refreshes_previous_page(chromium):
+    page = chromium.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&deletePaging")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX deletion test")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Older files").click()
+    delete = page.get_by_role("button", name="Delete activity previously-imported.gpx")
+    delete.click()
+    dialog = page.get_by_role("group", name="Delete activity", exact=True)
+    expect(dialog.get_by_text("previously-imported.gpx", exact=True)).to_be_visible()
+    expect(dialog.get_by_text("Existing backups", exact=False)).to_be_visible()
+    permanent = dialog.get_by_role("button", name="Delete permanently")
+    expect(permanent).to_be_disabled()
+    dialog.get_by_role("button", name="Cancel", exact=True).click()
+    expect(delete).to_be_focused()
+
+    delete.click()
+    dialog.get_by_role(
+        "checkbox", name="I confirm that I want to delete this activity"
+    ).check()
+    permanent.click()
+    expect(page.get_by_text("Activity deleted.", exact=True)).to_be_visible()
+    expect(delete).to_have_count(0)
+    expect(
+        page.get_by_role("button", name="Delete activity another-synthetic.gpx")
+    ).to_be_visible()
+    expect(page.get_by_role("button", name="Newer files")).to_have_count(0)
+    assert not unexpected
+
+
+def test_activity_search_clear_and_lock_at_phone_width(chromium):
+    page = chromium.new_page(viewport={"width": 320, "height": 750}, has_touch=True)
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX filtering test")
+    page.get_by_role("button", name="Unlock vault").click()
+    open_filters = page.get_by_role("button", name="Filter activities")
+    open_filters.click()
+    search = page.get_by_label("Search names and notes")
+    search.fill("another-synthetic")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    page.get_by_role("button", name="Apply filters").click()
+    list_region = page.get_by_role("list", name="Imported GPX files")
+    expect(list_region.get_by_text("another-synthetic.gpx", exact=True)).to_be_visible()
+    expect(
+        list_region.get_by_text("previously-imported.gpx", exact=True)
+    ).to_have_count(0)
+    page.get_by_role("button", name="Clear filters").click()
+    expect(
+        list_region.get_by_text("previously-imported.gpx", exact=True)
+    ).to_be_visible()
+    open_filters.click()
+    search.fill("synthetic unsaved search")
+    page.get_by_role("button", name="Lock vault").click()
+    expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
+    expect(search).to_have_count(0)
+    page.get_by_label("Vault passphrase").fill("synthetic GPX filtering test")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(
+        list_region.get_by_text("previously-imported.gpx", exact=True)
+    ).to_be_visible()
+    assert not unexpected

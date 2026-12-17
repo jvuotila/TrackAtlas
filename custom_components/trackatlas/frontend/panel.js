@@ -3,7 +3,8 @@
 const MAX_GPX_BYTES = 16 * 1024 * 1024;
 const MAX_BATCH_FILES = 20;
 /** @typedef {{id: string, filename: string, name?: string, revision: number, metrics_ready: boolean,
- * distance_m: number | null, elapsed_us: number | null}} GPXFile */
+ * distance_m: number | null, elapsed_us: number | null, effective_date?: string | null,
+ * rating?: number | null, favorite?: boolean, labels?: Record<ClassificationKind, string[]>}} GPXFile */
 /** @typedef {{name: string | null, tracks: number, segments: number, points: number,
  * distance_m: number | null, elapsed_us: number | null}} GPXPreview */
 
@@ -18,6 +19,13 @@ const MAX_BATCH_FILES = 20;
 /** @typedef {{activities: Record<string, number>, kind: ClassificationKind,
  * operation: BulkOperation, labels: string[], confirm: boolean}} BulkEdit */
 const classificationKinds = /** @type {const} */ (["category", "equipment", "tag"]);
+
+/** @typedef {{search: string, period: string, anchor: string | null,
+ * start: string | null, end: string | null, rating: number | "unrated" | null,
+ * favorite: boolean, groups: Record<ClassificationKind, string[]>,
+ * missing: ClassificationKind[]}} ActivityFilters */
+/** @typedef {{anchor: string | null, start: string | null, end: string | null,
+ * previous: string | null, next: string | null}} ActivityCalendar */
 
 const messages = {
   en: {
@@ -41,6 +49,32 @@ const messages = {
     importComplete: "GPX import finished. Review the result for each file.",
     importResults: "GPX import results",
     savedFiles: "Imported GPX files",
+    filterActivities: "Filter activities",
+    clearFilters: "Clear filters",
+    applyFilters: "Apply filters",
+    searchActivities: "Search names and notes",
+    activityPeriod: "Activity date",
+    allTime: "All time",
+    periodDay: "Day",
+    periodWeek: "ISO week",
+    periodMonth: "Month",
+    periodYear: "Year",
+    customPeriod: "Custom range",
+    undated: "Undated",
+    periodAnchor: "Date in this period",
+    periodStart: "From date",
+    periodEnd: "Through date",
+    previousPeriod: "Previous period",
+    nextPeriod: "Next period",
+    anyRating: "Any rating",
+    minimumRating: "Minimum rating",
+    favoritesOnly: "Favorites only",
+    noCategory: "Uncategorized",
+    noEquipment: "No equipment",
+    noTag: "Untagged",
+    filteredEmpty: "No activities match your filters.",
+    filters_invalid: "Check the dates and filter selections.",
+    filtersLoading: "Loading filter choices…",
     editMetadata: "Edit activity",
     activityName: "Activity name",
     notes: "Notes",
@@ -102,6 +136,15 @@ const messages = {
     metadata_invalid: "Enter a name and check the notes, rating, and date.",
     metadata_stale: "This activity changed elsewhere. Cancel and reopen it to see the latest values.",
     exportOriginal: "Download original",
+    deleteActivity: "Delete activity",
+    deleteExplanation: "This removes the activity and its original GPX from the vault. Existing backups and downloaded copies are unaffected. Forensic erasure from the storage device is not guaranteed.",
+    confirmActivityDelete: "I confirm that I want to delete this activity",
+    deletePermanently: "Delete permanently",
+    deleting_activity: "Deleting activity…",
+    activity_deleted: "Activity deleted.",
+    delete_failed: "Could not delete the activity. Refresh the list before trying again.",
+    delete_stale: "The activity changed. Cancel to refresh the list, then review it again.",
+    delete_invalid: "The deletion could not be confirmed. Refresh the list and review the activity again.",
     exportWarning: "GPX downloads are plaintext. Export synthetic files only.",
     exporting: "Preparing original GPX…",
     export_failed: "Could not download the original GPX.",
@@ -183,6 +226,32 @@ const messages = {
     importComplete: "GPX-tuonti on päättynyt. Tarkista kunkin tiedoston tulos.",
     importResults: "GPX-tuonnin tulokset",
     savedFiles: "Tuodut GPX-tiedostot",
+    filterActivities: "Suodata aktiviteetteja",
+    clearFilters: "Tyhjennä suodattimet",
+    applyFilters: "Käytä suodattimia",
+    searchActivities: "Hae nimistä ja muistiinpanoista",
+    activityPeriod: "Aktiviteetin päivämäärä",
+    allTime: "Kaikki ajat",
+    periodDay: "Päivä",
+    periodWeek: "ISO-viikko",
+    periodMonth: "Kuukausi",
+    periodYear: "Vuosi",
+    customPeriod: "Oma aikaväli",
+    undated: "Päiväämätön",
+    periodAnchor: "Aikavälille kuuluva päivämäärä",
+    periodStart: "Alkupäivä",
+    periodEnd: "Loppupäivä",
+    previousPeriod: "Edellinen aikaväli",
+    nextPeriod: "Seuraava aikaväli",
+    anyRating: "Kaikki arvosanat",
+    minimumRating: "Vähimmäisarvosana",
+    favoritesOnly: "Vain suosikit",
+    noCategory: "Ei kategoriaa",
+    noEquipment: "Ei varusteita",
+    noTag: "Ei tunnisteita",
+    filteredEmpty: "Suodattimia vastaavia aktiviteetteja ei ole.",
+    filters_invalid: "Tarkista päivämäärät ja suodatinvalinnat.",
+    filtersLoading: "Ladataan suodatinvalintoja…",
     editMetadata: "Muokkaa aktiviteettia",
     activityName: "Aktiviteetin nimi",
     notes: "Muistiinpanot",
@@ -244,6 +313,15 @@ const messages = {
     metadata_invalid: "Anna nimi ja tarkista muistiinpanot, arvosana ja päivämäärä.",
     metadata_stale: "Aktiviteettia muutettiin muualla. Peruuta ja avaa se uudelleen nähdäksesi uusimmat tiedot.",
     exportOriginal: "Lataa alkuperäinen",
+    deleteActivity: "Poista aktiviteetti",
+    deleteExplanation: "Tämä poistaa aktiviteetin ja sen alkuperäisen GPX-tiedoston holvista. Aiemmat varmuuskopiot ja ladatut kopiot säilyvät. Tietojen lopullista häviämistä tallennuslaitteelta ei voida taata.",
+    confirmActivityDelete: "Vahvistan, että haluan poistaa tämän aktiviteetin",
+    deletePermanently: "Poista pysyvästi",
+    deleting_activity: "Poistetaan aktiviteettia…",
+    activity_deleted: "Aktiviteetti poistettu.",
+    delete_failed: "Aktiviteettia ei voitu poistaa. Päivitä lista ennen uutta yritystä.",
+    delete_stale: "Aktiviteettia muutettiin. Päivitä lista peruuttamalla ja tarkista aktiviteetti uudelleen.",
+    delete_invalid: "Poistoa ei voitu vahvistaa. Päivitä lista ja tarkista aktiviteetti uudelleen.",
     exportWarning: "Ladattuja GPX-tiedostoja ei salata. Vie vain synteettisiä tiedostoja.",
     exporting: "Valmistellaan alkuperäistä GPX-tiedostoa…",
     export_failed: "Alkuperäistä GPX-tiedostoa ei voitu ladata.",
@@ -345,6 +423,14 @@ function classificationName(item, text) {
   return item.archived ? item.name + " (" + text.archived + ")" : item.name;
 }
 
+/** @returns {ActivityFilters} */
+function emptyFilters() {
+  return {
+    search: "", period: "all", anchor: null, start: null, end: null, rating: null,
+    favorite: false, groups: {category: [], equipment: [], tag: []}, missing: [],
+  };
+}
+
 class TrackAtlasPanel extends HTMLElement {
   /** @type {HomeAssistant | undefined} */
   #hass;
@@ -371,6 +457,19 @@ class TrackAtlasPanel extends HTMLElement {
   #fileList;
   #exportWarning;
   #fileActionMessage;
+  #deleteForm;
+  #filterButton;
+  #clearFilterButton;
+  #filterForm;
+  #calendarControls;
+  #calendarLabel;
+  #previousCalendar;
+  #nextCalendar;
+  #filters = emptyFilters();
+  /** @type {ActivityCalendar | undefined} */
+  #calendar;
+  /** @type {AbortController | undefined} */
+  #filterAbort;
   #metadataForm;
   #manageLabels;
   #bulkButton;
@@ -394,7 +493,7 @@ class TrackAtlasPanel extends HTMLElement {
   #fileCursors = [null];
   /** @type {string | null} */
   #nextFileCursor = null;
-  /** @type {"" | "filesLoading" | "filesEmpty" | "list_failed"} */
+  /** @type {"" | "filesLoading" | "filesEmpty" | "filteredEmpty" | "list_failed" | "filters_invalid"} */
   #filesStatus = "";
   /** @type {AbortController | undefined} */
   #filesAbort;
@@ -444,9 +543,9 @@ class TrackAtlasPanel extends HTMLElement {
         #transport { border: 1px solid var(--divider-color, ButtonBorder);
           border-radius: 6px; margin: 0 0 16px; padding: 12px; }
         #transport p { margin: 0; }
-        #activity-editor, #classification-editor, #bulk-editor { margin-block: 16px; }
+        #activity-editor, #classification-editor, #bulk-editor, #delete-editor, #filter-editor { margin-block: 16px; }
         .association-options { max-block-size: 15rem; overflow: auto; }
-        #activity-editor legend, #classification-editor legend, #bulk-editor legend { font-weight: bold; margin-bottom: 8px; }
+        #activity-editor legend, #classification-editor legend, #bulk-editor legend, #delete-editor legend { font-weight: bold; margin-bottom: 8px; }
         .activity-name { display: block; }
         #saved-files li > button { margin: 4px 0 4px 8px; }
         #saved-files li > small, #import-results li > small { display: block; }
@@ -468,11 +567,20 @@ class TrackAtlasPanel extends HTMLElement {
           <p aria-live="polite"></p>
           <p class="export-warning" id="gpx-export-warning" hidden></p>
           <p class="file-action-message" aria-live="polite" hidden></p>
+          <button type="button" class="filter-activities"></button>
+          <button type="button" class="clear-filters" hidden></button>
+          <form id="filter-editor" autocomplete="off" hidden></form>
+          <div class="calendar-controls" hidden>
+            <p class="calendar-label"></p>
+            <button type="button" class="previous-period"></button>
+            <button type="button" class="next-period"></button>
+          </div>
           <button type="button" class="manage-classifications"></button>
           <button type="button" class="bulk-classifications"></button>
           <form id="bulk-editor" autocomplete="off" hidden></form>
           <form id="classification-editor" autocomplete="off" hidden></form>
           <form id="activity-editor" autocomplete="off" hidden></form>
+          <form id="delete-editor" autocomplete="off" hidden></form>
           <ul aria-labelledby="saved-files-heading"></ul>
           <button type="button" class="previous"></button>
           <button type="button" class="next"></button>
@@ -496,10 +604,25 @@ class TrackAtlasPanel extends HTMLElement {
     this.#bulkButton = /** @type {HTMLButtonElement} */ (root.querySelector(".bulk-classifications"));
     this.#bulkForm = /** @type {HTMLFormElement} */ (root.querySelector("#bulk-editor"));
     this.#bulkButton.addEventListener("click", () => void this.#bulkEdit());
+    this.#filterButton = /** @type {HTMLButtonElement} */ (root.querySelector(".filter-activities"));
+    this.#clearFilterButton = /** @type {HTMLButtonElement} */ (root.querySelector(".clear-filters"));
+    this.#filterForm = /** @type {HTMLFormElement} */ (root.querySelector("#filter-editor"));
+    this.#calendarControls = /** @type {HTMLElement} */ (root.querySelector(".calendar-controls"));
+    this.#calendarLabel = /** @type {HTMLElement} */ (root.querySelector(".calendar-label"));
+    this.#previousCalendar = /** @type {HTMLButtonElement} */ (root.querySelector(".previous-period"));
+    this.#nextCalendar = /** @type {HTMLButtonElement} */ (root.querySelector(".next-period"));
+    this.#previousCalendar.addEventListener("click", () => this.#movePeriod(this.#calendar?.previous));
+    this.#nextCalendar.addEventListener("click", () => this.#movePeriod(this.#calendar?.next));
+    this.#filterButton.addEventListener("click", () => void this.#openFilters());
+    this.#clearFilterButton.addEventListener("click", () => {
+      this.#filters = emptyFilters();
+      void this.#loadFiles();
+    });
     this.#manageLabels = /** @type {HTMLButtonElement} */ (root.querySelector(".manage-classifications"));
     this.#labelForm = /** @type {HTMLFormElement} */ (root.querySelector("#classification-editor"));
     this.#manageLabels.addEventListener("click", () => void this.#manageClassifications());
     this.#metadataForm = /** @type {HTMLFormElement} */ (root.querySelector("#activity-editor"));
+    this.#deleteForm = /** @type {HTMLFormElement} */ (root.querySelector("#delete-editor"));
     this.#fileList = /** @type {HTMLUListElement} */ (this.#filesSection.querySelector("ul"));
     this.#exportWarning = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector(".export-warning"));
     this.#fileActionMessage = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector(".file-action-message"));
@@ -547,6 +670,7 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #resetSession() {
+    this.#filters = emptyFilters();
     this.#request++;
     this.#clearImports();
     this.#clearFiles();
@@ -572,6 +696,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#pending = true;
     if (body) {
       if (body.action === "lock" || body.action === "set_local_http") {
+        this.#filters = emptyFilters();
         this.#refreshFilesPending = false;
         this.#clearImports();
         this.#clearFiles();
@@ -746,6 +871,9 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #clearFiles() {
+    this.#closeFilterForm();
+    this.#calendar = undefined;
+    this.#clearDeleteForm();
     this.#clearBulkEdit();
     this.#clearMetadata();
     this.#closeClassifications();
@@ -760,8 +888,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesStatus = "";
   }
 
-  /** @param {(string | null)[]} cursors */
-  async #loadFiles(cursors = [null]) {
+  /** @param {(string | null)[]} cursors @param {"" | "activity_deleted" | "metadata_saved" | "bulk_saved" | "bulk_unchanged"} actionStatus */
+  async #loadFiles(cursors = [null], actionStatus = "") {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" || !this.#transportPermitted()) return;
     this.#clearFiles();
@@ -770,24 +898,34 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesStatus = "filesLoading";
     this.#render(false);
     const before = cursors.at(-1);
-    const query = before ? `?before=${encodeURIComponent(before)}` : "";
     try {
-      const response = await hass.fetchWithAuth(`/api/trackatlas/files${query}`, {
+      const response = await hass.fetchWithAuth("/api/trackatlas/activity-list", {
+        method: "POST",
         cache: "no-store",
         signal: controller.signal,
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({filters: this.#filters, before}),
       });
       const result = await response.json().catch(() => undefined);
       if (controller.signal.aborted) return;
       if (response.ok && Array.isArray(result?.files)) {
+        if (!result.files.length && cursors.length > 1) {
+          await this.#loadFiles(cursors.slice(0, -1), actionStatus);
+          return;
+        }
+        this.#fileActionStatus = actionStatus;
         this.#files = result.files;
         this.#fileCursors = cursors;
         this.#nextFileCursor = result.next_cursor;
-        this.#filesStatus = this.#files.length ? "" : "filesEmpty";
+        this.#calendar = result.calendar;
+        this.#filters.anchor ??= this.#calendar?.anchor ?? null;
+        this.#filesStatus = this.#files.length ? ""
+          : this.#hasFilters() ? "filteredEmpty" : "filesEmpty";
       } else if (result?.error === "vault_locked") {
         this.#resetSession();
         void this.#load();
       } else {
-        this.#filesStatus = "list_failed";
+        this.#filesStatus = result?.error === "filters_invalid" ? "filters_invalid" : "list_failed";
       }
     } catch {
       if (!controller.signal.aborted) this.#filesStatus = "list_failed";
@@ -851,6 +989,279 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
+  #closeFilterForm() {
+    this.#filterAbort?.abort();
+    this.#filterAbort = undefined;
+    this.#filterForm.onsubmit = null;
+    this.#filterForm.replaceChildren();
+    this.#filterForm.hidden = true;
+  }
+
+  #hasFilters() {
+    return Boolean(this.#filters.search || this.#filters.period !== "all" ||
+      this.#filters.rating || this.#filters.favorite || this.#filters.missing.length ||
+      Object.values(this.#filters.groups).some((ids) => ids.length));
+  }
+
+  /** @param {string | null | undefined} anchor */
+  #movePeriod(anchor) {
+    if (!anchor) return;
+    this.#filters.anchor = anchor;
+    void this.#loadFiles();
+  }
+
+  async #openFilters() {
+    const hass = this.#hass;
+    if (!hass || !this.isConnected || this.#state !== "unlocked" ||
+        !this.#transportPermitted() || this.#filterAbort) return;
+    const controller = new AbortController();
+    this.#filterAbort = controller;
+    const text = messages[hass.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en"];
+    this.#fileActionStatus = "filtersLoading";
+    this.#render(false);
+    try {
+      const items = await this.#loadClassificationItems(hass, controller.signal);
+      if (controller.signal.aborted) return;
+      this.#fileActionStatus = "";
+      this.#showFilters(text, items);
+    } catch (error) {
+      this.#showClassificationError(error, controller.signal);
+    } finally {
+      if (!controller.signal.aborted) {
+        this.#filterAbort = undefined;
+        this.#render(false);
+      }
+    }
+  }
+
+  /** @param {typeof messages.en} text @param {Classification[]} items */
+  #showFilters(text, items) {
+    const filters = this.#filters;
+    const fields = document.createElement("fieldset");
+    const legend = document.createElement("legend");
+    legend.textContent = text.filterActivities;
+    fields.append(legend);
+
+    const search = document.createElement("input");
+    search.type = "search";
+    search.maxLength = 255;
+    search.value = filters.search;
+    addField(fields, text.searchActivities, search);
+
+    const period = document.createElement("select");
+    for (const [value, label] of [
+      ["all", text.allTime], ["day", text.periodDay], ["week", text.periodWeek],
+      ["month", text.periodMonth], ["year", text.periodYear], ["custom", text.customPeriod],
+      ["undated", text.undated],
+    ]) period.add(new Option(label, value));
+    period.value = filters.period;
+    addField(fields, text.activityPeriod, period);
+
+    /** @param {HTMLElement} parent @param {string} title @param {string | null} value */
+    const dateField = (parent, title, value) => {
+      const input = document.createElement("input");
+      input.type = "date";
+      input.min = "0001-01-01";
+      input.max = "9999-12-31";
+      input.value = value ?? "";
+      addField(parent, title, input);
+      return input;
+    };
+    const anchorSection = document.createElement("div");
+    const anchor = dateField(anchorSection, text.periodAnchor, filters.anchor ?? this.#calendar?.anchor ?? null);
+    const range = document.createElement("fieldset");
+    const start = dateField(range, text.periodStart, filters.start);
+    const end = dateField(range, text.periodEnd, filters.end);
+    const showPeriodInputs = () => {
+      anchorSection.hidden = ["all", "undated", "custom"].includes(period.value);
+      range.hidden = period.value !== "custom";
+      range.disabled = range.hidden;
+      start.required = !range.hidden;
+      end.required = !range.hidden;
+    };
+    period.addEventListener("change", showPeriodInputs);
+    showPeriodInputs();
+    fields.append(anchorSection, range);
+
+    const rating = document.createElement("select");
+    rating.add(new Option(text.anyRating, ""));
+    rating.add(new Option(text.unrated, "unrated"));
+    for (const score of [1, 2, 3, 4, 5]) rating.add(new Option(String(score), String(score)));
+    rating.value = String(filters.rating ?? "");
+    addField(fields, text.minimumRating, rating);
+
+    const favorite = document.createElement("input");
+    favorite.type = "checkbox";
+    favorite.checked = filters.favorite;
+    addField(fields, text.favoritesOnly, favorite);
+
+    const missingLabels = {category: text.noCategory, equipment: text.noEquipment, tag: text.noTag};
+    /** @type {Map<ClassificationKind, HTMLInputElement[]>} */
+    const groups = new Map();
+    /** @type {Map<ClassificationKind, HTMLInputElement>} */
+    const missing = new Map();
+    for (const kind of classificationKinds) {
+      const group = document.createElement("fieldset");
+      group.className = "association-options";
+      const title = document.createElement("legend");
+      title.textContent = text[kind];
+      group.append(title);
+      const unlinked = document.createElement("input");
+      unlinked.type = "checkbox";
+      unlinked.checked = filters.missing.includes(kind);
+      addField(group, missingLabels[kind], unlinked);
+      missing.set(kind, unlinked);
+      const boxes = [];
+      for (const item of items) {
+        if (item.kind !== kind || !item.id) continue;
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.value = item.id;
+        checkbox.checked = filters.groups[kind].includes(item.id);
+        addField(group, classificationName(item, text), checkbox);
+        boxes.push(checkbox);
+      }
+      groups.set(kind, boxes);
+      fields.append(group);
+    }
+
+    const apply = this.#button("apply", text.applyFilters);
+    const cancel = this.#button("cancel", text.cancelMetadata);
+    cancel.type = "button";
+    cancel.addEventListener("click", () => {
+      this.#closeFilterForm();
+      this.#fileActionStatus = "";
+      this.#render(false);
+      this.#filterButton.focus();
+    });
+    fields.append(apply, cancel);
+    this.#filterForm.replaceChildren(fields);
+    this.#filterForm.hidden = false;
+    this.#filterForm.onsubmit = (event) => {
+      event.preventDefault();
+      const selected = (/** @type {ClassificationKind} */ kind) =>
+        (groups.get(kind) ?? []).filter((box) => box.checked).map((box) => box.value);
+      const selectedGroups = {
+        category: selected("category"), equipment: selected("equipment"), tag: selected("tag"),
+      };
+      if (Object.values(selectedGroups).some((ids) => ids.length > 50) ||
+          (period.value === "custom" && start.value > end.value)) {
+        this.#fileActionStatus = "filters_invalid";
+        this.#render(false);
+        return;
+      }
+      this.#filters = {
+        search: search.value.trim(),
+        period: period.value,
+        anchor: anchorSection.hidden ? null : anchor.value || null,
+        start: range.hidden ? null : start.value,
+        end: range.hidden ? null : end.value,
+        rating: rating.value === "unrated" ? "unrated" : Number(rating.value) || null,
+        favorite: favorite.checked,
+        groups: selectedGroups,
+        missing: classificationKinds.filter((kind) => missing.get(kind)?.checked),
+      };
+      void this.#loadFiles();
+    };
+    search.focus();
+  }
+
+  #clearDeleteForm() {
+    this.#deleteForm.onsubmit = null;
+    this.#deleteForm.replaceChildren();
+    this.#deleteForm.hidden = true;
+  }
+
+  /** @param {GPXFile} file @param {typeof messages.en} text */
+  #confirmActivityDelete(file, text) {
+    const fields = document.createElement("fieldset");
+    const legend = document.createElement("legend");
+    legend.textContent = text.deleteActivity;
+    const target = document.createElement("strong");
+    target.textContent = file.name && file.name !== file.filename
+      ? file.name + " (" + file.filename + ")" : file.filename;
+    const help = document.createElement("p");
+    help.textContent = text.deleteExplanation;
+    fields.append(legend, target, help);
+
+    const confirm = document.createElement("input");
+    confirm.type = "checkbox";
+    addField(fields, text.confirmActivityDelete, confirm);
+    const remove = this.#button("delete", text.deletePermanently);
+    remove.disabled = true;
+    const cancel = this.#button("cancel", text.cancelMetadata);
+    cancel.type = "button";
+    confirm.addEventListener("change", () => { remove.disabled = !confirm.checked; });
+    cancel.addEventListener("click", () => {
+      const refresh = ["delete_stale", "file_not_found", "delete_invalid", "delete_failed"]
+        .includes(this.#fileActionStatus);
+      this.#clearDeleteForm();
+      this.#fileActionStatus = "";
+      if (refresh) void this.#loadFiles(this.#fileCursors);
+      else {
+        this.#render(false);
+        const button = this.#fileList.querySelector('[data-delete-id="' + CSS.escape(file.id) + '"]');
+        if (button instanceof HTMLButtonElement) button.focus();
+      }
+    });
+    fields.append(remove, cancel);
+    this.#deleteForm.replaceChildren(fields);
+    this.#deleteForm.hidden = false;
+    this.#deleteForm.onsubmit = (event) => {
+      event.preventDefault();
+      if (confirm.checked && !remove.disabled) void this.#deleteActivity(file, fields, confirm);
+    };
+    this.#render(false);
+    cancel.focus();
+  }
+
+  /** @param {GPXFile} file @param {HTMLFieldSetElement} fields
+   * @param {HTMLInputElement} confirmation */
+  async #deleteActivity(file, fields, confirmation) {
+    const hass = this.#hass;
+    if (!hass || !this.isConnected || this.#state !== "unlocked" ||
+        !this.#transportPermitted() || this.#fileActionAbort) return;
+
+    const controller = new AbortController();
+    this.#fileActionAbort = controller;
+    fields.disabled = true;
+    this.#fileActionStatus = "deleting_activity";
+    this.#render(false);
+    try {
+      const response = await hass.fetchWithAuth("/api/trackatlas/files", {
+        method: "DELETE", cache: "no-store", signal: controller.signal,
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({id: file.id, revision: file.revision, confirm: true}),
+      });
+      const result = await response.json().catch(() => undefined);
+      if (controller.signal.aborted) return;
+      if (response.ok && result?.result === "deleted") {
+        this.#fileActionAbort = undefined;
+        await this.#loadFiles(this.#fileCursors, "activity_deleted");
+      } else if ([401, 403].includes(response.status) ||
+        ["vault_locked", "secure_transport", "not_loaded", "vault_unavailable"].includes(result?.error)) {
+        this.#resetSession();
+        void this.#load();
+      } else {
+        this.#fileActionStatus = result?.error === "delete_stale" ? "delete_stale"
+          : result?.error === "delete_invalid" ? "delete_invalid"
+          : response.status === 404 ? "file_not_found" : "delete_failed";
+      }
+    } catch {
+      if (!controller.signal.aborted) this.#fileActionStatus = "delete_failed";
+    } finally {
+      if (!controller.signal.aborted && this.#fileActionAbort === controller) {
+        this.#fileActionAbort = undefined;
+        confirmation.checked = false;
+        confirmation.disabled = true;
+        const remove = fields.querySelector('button[type="submit"]');
+        if (remove instanceof HTMLButtonElement) remove.disabled = true;
+        fields.disabled = false;
+        this.#render(false);
+      }
+    }
+  }
+
   #clearBulkEdit() {
     this.#bulkAbort?.abort();
     this.#bulkAbort = undefined;
@@ -884,12 +1295,10 @@ class TrackAtlasPanel extends HTMLElement {
         const result = await response.json();
         if (controller.signal.aborted) return;
         this.#requireClassificationResponse(response, result);
-        for (const file of this.#files) {
-          if (result.changed.includes(file.id)) file.revision += 1;
-        }
         this.#bulkAbort = undefined;
-        this.#clearBulkEdit();
-        this.#fileActionStatus = result.changed.length ? "bulk_saved" : "bulk_unchanged";
+        await this.#loadFiles(
+          this.#fileCursors, result.changed.length ? "bulk_saved" : "bulk_unchanged"
+        );
       } else {
         const items = await this.#loadClassificationItems(hass, controller.signal);
         if (controller.signal.aborted) return;
@@ -1229,11 +1638,8 @@ class TrackAtlasPanel extends HTMLElement {
           : result?.error === "classification_unavailable" ? "classification_unavailable"
           : response.status === 404 ? "file_not_found" : "metadata_failed";
       } else if (update) {
-        file.name = update.name.trim();
-        file.revision = update.revision + 1;
         this.#metadataAbort = undefined;
-        this.#clearMetadata();
-        this.#fileActionStatus = "metadata_saved";
+        await this.#loadFiles(this.#fileCursors, "metadata_saved");
       } else {
         const items = await this.#loadClassificationItems(hass, controller.signal);
         if (controller.signal.aborted) return;
@@ -1362,12 +1768,34 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {typeof messages.en} text @param {string} language */
   #renderFiles(text, language) {
     this.#filesSection.hidden = this.#state !== "unlocked" || !this.#transportPermitted();
-    if (this.#filesSection.hidden) this.#clearFiles();
+    if (this.#filesSection.hidden) {
+      this.#filters = emptyFilters();
+      this.#clearFiles();
+    }
     this.#filesSection.lang = language;
     this.#filesHeading.textContent = text.savedFiles;
     this.#manageLabels.textContent = text.manageClassifications;
-    const editorOpen = Boolean(this.#labelAbort || this.#metadataAbort || this.#bulkAbort) ||
-      !this.#labelForm.hidden || !this.#metadataForm.hidden || !this.#bulkForm.hidden;
+    const deleting = !this.#deleteForm.hidden;
+    const filtering = !this.#filterForm.hidden || Boolean(this.#filterAbort);
+    const editorOpen = Boolean(this.#labelAbort || this.#metadataAbort || this.#bulkAbort || this.#filterAbort) ||
+      !this.#labelForm.hidden || !this.#metadataForm.hidden || !this.#bulkForm.hidden ||
+      filtering || deleting;
+    this.#filterButton.disabled = editorOpen;
+    this.#filterButton.textContent = text.filterActivities;
+    this.#clearFilterButton.disabled = editorOpen;
+    this.#clearFilterButton.textContent = text.clearFilters;
+    this.#clearFilterButton.hidden = !this.#hasFilters();
+    const start = this.#calendar?.start;
+    const end = this.#calendar?.end;
+    this.#calendarControls.hidden = !start;
+    this.#calendarLabel.textContent = start && end && start !== end
+      ? start + " – " + end : start ?? "";
+    this.#previousCalendar.hidden = !this.#calendar?.anchor;
+    this.#nextCalendar.hidden = !this.#calendar?.anchor;
+    this.#previousCalendar.textContent = text.previousPeriod;
+    this.#nextCalendar.textContent = text.nextPeriod;
+    this.#previousCalendar.disabled = editorOpen || !this.#calendar?.previous;
+    this.#nextCalendar.disabled = editorOpen || !this.#calendar?.next;
     this.#manageLabels.disabled = editorOpen;
     this.#bulkButton.textContent = text.bulkEdit;
     this.#bulkButton.hidden = !this.#files.length;
@@ -1384,7 +1812,7 @@ class TrackAtlasPanel extends HTMLElement {
       name.textContent = file.filename;
       const download = this.#button("export", text.exportOriginal);
       download.type = "button";
-      download.disabled = Boolean(this.#fileActionAbort);
+      download.disabled = Boolean(this.#fileActionAbort) || deleting;
       download.setAttribute("aria-label", `${text.exportOriginal} ${file.filename}`);
       download.setAttribute("aria-describedby", "gpx-export-warning");
       download.addEventListener("click", () => void this.#runFileAction(file, "export"));
@@ -1400,7 +1828,28 @@ class TrackAtlasPanel extends HTMLElement {
       edit.disabled = editorOpen;
       edit.setAttribute("aria-label", text.editMetadata + " " + file.filename);
       edit.addEventListener("click", () => void this.#editMetadata(file, text));
-      row.append(name, download, edit);
+      const remove = this.#button("delete", text.deleteActivity);
+      remove.type = "button";
+      remove.dataset.deleteId = file.id;
+      remove.disabled = editorOpen || Boolean(this.#fileActionAbort);
+      remove.setAttribute("aria-label", text.deleteActivity + " " + file.filename);
+      remove.addEventListener("click", () => this.#confirmActivityDelete(file, text));
+      row.append(name, download, edit, remove);
+      if (file.effective_date !== undefined) {
+        const summary = document.createElement("p");
+        summary.className = "activity-details";
+        const detail = [
+          file.effective_date ?? text.undated,
+          file.rating ? text.rating + " " + file.rating + "/5" : text.unrated,
+          file.favorite ? text.favorite : "",
+          ...classificationKinds.map((kind) => {
+            const labels = file.labels?.[kind] ?? [];
+            return labels.length ? text[kind] + ": " + labels.join(", ") : "";
+          }),
+        ];
+        summary.textContent = detail.filter(Boolean).join(" · ");
+        row.append(summary);
+      }
       if (file.metrics_ready) {
         const summary = document.createElement("small");
         summary.textContent = formatMetrics(file, text, language);
@@ -1408,7 +1857,7 @@ class TrackAtlasPanel extends HTMLElement {
       } else {
         const calculate = this.#button("metrics", text.calculateMetrics);
         calculate.type = "button";
-        calculate.disabled = Boolean(this.#fileActionAbort);
+        calculate.disabled = Boolean(this.#fileActionAbort) || deleting;
         calculate.setAttribute("aria-label", `${text.calculateMetrics} ${file.filename}`);
         calculate.addEventListener("click", () => void this.#runFileAction(file, "metrics"));
         row.append(calculate);
@@ -1417,7 +1866,7 @@ class TrackAtlasPanel extends HTMLElement {
     }));
     this.#previousFiles.textContent = text.previousFiles;
     this.#previousFiles.hidden = this.#fileCursors.length <= 1;
-    this.#previousFiles.disabled = !this.#bulkForm.hidden || Boolean(this.#bulkAbort);
+    this.#previousFiles.disabled = deleting || filtering || !this.#bulkForm.hidden || Boolean(this.#bulkAbort);
     this.#nextFiles.textContent = text.nextFiles;
     this.#nextFiles.hidden = !this.#nextFileCursor;
     this.#nextFiles.disabled = this.#previousFiles.disabled;

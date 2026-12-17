@@ -11,6 +11,7 @@ from aiohttp import web
 from homeassistant.components.http.const import KEY_HASS_USER
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
+from .activity_query import ActivityFilters
 from .classifications import (
     MAX_ACTIVITY_LINKS,
     MAX_BULK_ACTIVITIES,
@@ -669,8 +670,139 @@ class BulkActivityView(HomeAssistantView):
             return _response({"error": error.code}, error.status)
 
 
+def _optional_date(value: object) -> date | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value
+    ):
+        raise ValueError
+    return date.fromisoformat(value)
+
+
+def _parse_filters(data: dict[str, object]) -> ActivityFilters | None:
+    if data.keys() != {
+        "search",
+        "groups",
+        "missing",
+        "rating",
+        "favorite",
+        "period",
+        "anchor",
+        "start",
+        "end",
+    }:
+        return None
+    search, missing, rating, favorite, period = (
+        data["search"],
+        data["missing"],
+        data["rating"],
+        data["favorite"],
+        data["period"],
+    )
+    if (
+        not isinstance(search, str)
+        or not _editable_text(search, 255)
+        or not isinstance(missing, list)
+        or len(missing) > len(ClassificationKind)
+        or any(
+            not isinstance(kind, str) or kind not in tuple(ClassificationKind)
+            for kind in missing
+        )
+        or (
+            rating is not None
+            and rating != "unrated"
+            and (type(rating) is not int or not 1 <= rating <= 5)
+        )
+        or not isinstance(favorite, bool)
+        or not isinstance(period, str)
+        or period not in ("all", "undated", "day", "week", "month", "year", "custom")
+    ):
+        return None
+    links = _parse_activity_links(data["groups"])
+    if links is None:
+        return None
+    try:
+        anchor, start, end = (
+            _optional_date(data["anchor"]),
+            _optional_date(data["start"]),
+            _optional_date(data["end"]),
+        )
+    except ValueError:
+        return None
+    if period == "custom" and (start is None or end is None or start > end):
+        return None
+    return {
+        "search": search.strip(),
+        "groups": {ClassificationKind(kind): links[kind] for kind in links},
+        "missing": {ClassificationKind(kind) for kind in missing},
+        "rating": rating,
+        "favorite": favorite,
+        "period": period,
+        "anchor": anchor,
+        "start": start,
+        "end": end,
+    }
+
+
+def _parse_filter_cursor(value: object) -> tuple[int, int, int] | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not fullmatch(
+        r"[01]:-?[0-9]{1,18}:[0-9]{1,19}", value
+    ):
+        raise ValueError
+    dated, stamp, row_id = (int(part) for part in value.split(":"))
+    if not 0 < row_id <= MAX_SOURCE_ROWID:
+        raise ValueError
+    return dated, stamp, row_id
+
+
+class ActivityListView(HomeAssistantView):
+    """Filter activities through a small authenticated, non-cacheable request."""
+
+    url = "/api/trackatlas/activity-list"
+    name = "api:trackatlas:activity-list"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:
+        data = await _read_json(request, 12 * 1024)
+        if (
+            data is None
+            or data.keys() != {"filters", "before"}
+            or not isinstance(data["filters"], dict)
+        ):
+            return _response({"error": "filters_invalid"}, 400)
+        filters = _parse_filters(data["filters"])
+        try:
+            cursor = _parse_filter_cursor(data["before"])
+        except ValueError:
+            return _response({"error": "filters_invalid"}, 400)
+        if filters is None:
+            return _response({"error": "filters_invalid"}, 400)
+        task = request.app[KEY_HASS].async_create_task(
+            self._list(request, filters, cursor)
+        )
+        return await asyncio.shield(task)
+
+    async def _list(
+        self,
+        request: web.Request,
+        filters: ActivityFilters,
+        cursor: tuple[int, int, int] | None,
+    ) -> web.Response:
+        try:
+            vault = await _vault(request)
+            page = await vault.async_filter_activities(
+                request[KEY_HASS_USER].id, _classify_transport(request), filters, cursor
+            )
+            return _response(page)
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
+
+
 class GPXFilesView(HomeAssistantView):
-    """Return one page of filenames for the authenticated and unlocked owner."""
+    """List saved activities, calculate metrics, and delete confirmed activities."""
 
     url = "/api/trackatlas/files"
     name = "api:trackatlas:files"
@@ -699,6 +831,38 @@ class GPXFilesView(HomeAssistantView):
             self._calculate_metrics(request, activity_id)
         )
         return await asyncio.shield(task)
+
+    async def delete(self, request: web.Request) -> web.Response:
+        """Require confirmation and the revision reviewed by the owner."""
+        data = await _read_json(request, 256)
+        if (
+            data is None
+            or data.keys() != {"id", "revision", "confirm"}
+            or data["confirm"] is not True
+            or (activity_id := _activity_id(data["id"])) is None
+            or type(revision := data["revision"]) is not int
+            or not 1 <= revision < 2**53 - 1
+        ):
+            return _response({"error": "delete_invalid"}, 400)
+        task = request.app[KEY_HASS].async_create_task(
+            self._delete(request, activity_id, revision)
+        )
+        return await asyncio.shield(task)
+
+    async def _delete(
+        self, request: web.Request, activity_id: str, revision: int
+    ) -> web.Response:
+        try:
+            vault = await _vault(request)
+            await vault.async_delete_activity(
+                request[KEY_HASS_USER].id,
+                _classify_transport(request),
+                activity_id,
+                revision,
+            )
+            return _response({"result": "deleted"})
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
 
     async def _calculate_metrics(
         self, request: web.Request, activity_id: str

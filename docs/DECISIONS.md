@@ -402,3 +402,31 @@ Superseded for account eligibility and vault selection by ADR-017.
 - Reuse the vault lock and association validation, including the 50
   links per activity per collection bound. The panel selects activities
   from the current page and clears its draft when the vault locks.
+
+### ADR-028 — Cascade confirmed single-activity deletion
+
+- Require an explicit confirmation and the activity revision from the
+  reviewed list row. Hold the existing vault mutex through the SQLCipher
+  transaction. Delete the activity row so the existing foreign keys
+  remove its source, geometry, metrics, duplicate fingerprint and links.
+  Keep shared classification records. An injected failure in a child
+  deletion verifies transaction rollback in the integration test.
+- Reload the current filtered list after deletion and back up a page if
+  needed. The panel discloses old copies and physical erasure limits
+  before confirmation. The operation has no schema migration.
+
+### ADR-029 — Filter by effective date inside the unlocked vault
+
+- Use the explicit date override at Home Assistant local midnight, or
+  the recorded first point timestamp. Leave activities without either
+  undated. Use half-open local calendar intervals converted to UTC,
+  with Monday-start ISO weeks and an inclusive custom end date in the UI.
+  The test checks both sides of a daylight-saving boundary and a
+  previous import whose recorded date is available from its points.
+- Match alternatives within one classification dimension and combine
+  dimensions with AND. Use existence checks so multiple associations
+  do not duplicate results. Include archived labels and explicit
+  unassigned choices. Use dated status, effective start and row ID
+  for keyset paging. The filter request carries private search text
+  in its bounded body. The query and its classification information
+  remain scoped to the authenticated, unlocked vault.

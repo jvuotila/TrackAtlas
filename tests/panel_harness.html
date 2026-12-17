@@ -54,13 +54,52 @@
     panel.hass = {
       language: params.get("language") ?? "en",
       fetchWithAuth: (path, options) => new Promise((resolve) => {
+        if (path === "/api/trackatlas/activity-list") {
+          if (state !== "unlocked") {
+            resolve(Response.json({error: "vault_locked"}, {status: 409}));
+            return;
+          }
+          const {filters, before} = JSON.parse(options.body);
+          const term = filters.search.toLowerCase();
+          let files = Array.from(importedSources.values()).reverse().filter((row) => {
+            const metadata = metadataById.get(row.id);
+            return [row.name, row.filename, metadata?.notes].some((value) =>
+              value?.toLowerCase().includes(term));
+          });
+          let cursor = null;
+          if (params.has("deletePaging")) {
+            if (before) files = files.slice(1);
+            else if (files.length > 1) {
+              cursor = "page-two";
+              files = files.slice(0, 1);
+            }
+          }
+          const result = () => resolve(Response.json({files, next_cursor: cursor}));
+          if (params.has("delayFiles")) window.finishFiles = result;
+          else result();
+          return;
+        }
         if (path === "/api/trackatlas/files") {
           if (state !== "unlocked") {
             resolve(Response.json({error: "vault_locked"}, {status: 409}));
             return;
           }
           const files = Array.from(importedSources.values()).reverse();
-          if (options.method === "POST") {
+          if (options.method === "DELETE") {
+            const {id, revision, confirm} = JSON.parse(options.body);
+            const stored = Array.from(importedSources).find(([, candidate]) => candidate.id === id);
+            if (!stored) {
+              resolve(Response.json({error: "file_not_found"}, {status: 404}));
+            } else if (confirm !== true) {
+              resolve(Response.json({error: "delete_invalid"}, {status: 400}));
+            } else if (stored[1].revision !== revision) {
+              resolve(Response.json({error: "delete_stale"}, {status: 409}));
+            } else {
+              importedSources.delete(stored[0]);
+              metadataById.delete(id);
+              resolve(Response.json({result: "deleted"}));
+            }
+          } else if (options.method === "POST") {
             const id = JSON.parse(options.body).id;
             const file = files.find((candidate) => candidate.id === id);
             if (!file) {

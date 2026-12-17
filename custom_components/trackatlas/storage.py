@@ -428,6 +428,23 @@ def save_activity_metadata(
         return "missing"
 
 
+def delete_activity(
+    connection: Connection, activity_id: str, revision: int
+) -> Literal["deleted", "stale", "missing"]:
+    """Delete an activity and its dependent rows through foreign-key cascades."""
+    with connection:
+        if connection.execute(
+            "DELETE FROM activity WHERE id = ? AND revision = ?",
+            (activity_id, revision),
+        ).rowcount:
+            return "deleted"
+        if connection.execute(
+            "SELECT 1 FROM activity WHERE id = ?", (activity_id,)
+        ).fetchone():
+            return "stale"
+        return "missing"
+
+
 class GPXFile(TypedDict):
     """An opaque activity ID and the original filename."""
 
@@ -438,6 +455,10 @@ class GPXFile(TypedDict):
     elapsed_us: int | None
     metrics_ready: bool
     revision: int
+    effective_date: NotRequired[str | None]
+    rating: NotRequired[int | None]
+    favorite: NotRequired[bool]
+    labels: NotRequired[dict[str, list[str]]]
 
 
 class GPXFilePage(TypedDict):
