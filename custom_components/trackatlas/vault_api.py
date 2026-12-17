@@ -211,9 +211,11 @@ class VaultView(HomeAssistantView):
 
 
 class GPXImportView(HomeAssistantView):
-    """Accept a single raw GPX body on the authenticated Core HTTP transport."""
+    """Accept one bounded GPX body for a preview or an encrypted import."""
 
     url = "/api/trackatlas/import"
+    _preview_url = "/api/trackatlas/preview"
+    extra_urls = [_preview_url]
     name = "api:trackatlas:import"
     requires_auth = True
 
@@ -252,11 +254,11 @@ class GPXImportView(HomeAssistantView):
         # The HA-owned task keeps the DB operation and its lock alive if the
         # browser disconnects during the executor job.
         task = request.app[KEY_HASS].async_create_task(
-            self._import(request, filename, length)
+            self._upload(request, filename, length)
         )
         return await asyncio.shield(task)
 
-    async def _import(
+    async def _upload(
         self, request: web.Request, filename: str, length: int
     ) -> web.Response:
         async def read_body() -> bytes:
@@ -265,11 +267,12 @@ class GPXImportView(HomeAssistantView):
 
         try:
             vault = await _vault(request)
-            result = await vault.async_import_gpx(
+            result = await vault.async_upload_gpx(
                 request[KEY_HASS_USER].id,
                 _classify_transport(request),
                 filename,
                 read_body,
+                preview=request.path == self._preview_url,
             )
         except VaultError as error:
             return _response({"error": error.code}, error.status)
@@ -277,9 +280,11 @@ class GPXImportView(HomeAssistantView):
             return _response({"error": "import_interrupted"}, 400)
         finally:
             self._active_uploads -= 1
-        return _response(
-            {"result": result}, 201 if result == ImportResult.IMPORTED else 200
-        )
+        if isinstance(result, ImportResult):
+            return _response(
+                {"result": result}, 201 if result == ImportResult.IMPORTED else 200
+            )
+        return _response({"preview": result})
 
 
 async def _read_activity_id(request: web.Request) -> str | None:

@@ -69,6 +69,19 @@
           resolve(new Response(source[0], {headers: {"Content-Type": "application/octet-stream"}}));
           return;
         }
+        if (path === "/api/trackatlas/preview") {
+          void options.body.text().then((source) => {
+            if (!source.includes("<trk>")) {
+              resolve(Response.json({error: "invalid_gpx"}, {status: 400}));
+              return;
+            }
+            resolve(Response.json({preview: {
+              name: "Synthetic preview", tracks: 2, segments: 3, points: 4,
+              distance_m: 110.574, elapsed_us: null,
+            }}));
+          });
+          return;
+        }
         if (path === "/api/trackatlas/import") {
           void options.body.text().then((source) => {
             if (!source.includes("<trk>")) {

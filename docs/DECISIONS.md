@@ -335,3 +335,17 @@ Superseded for account eligibility and vault selection by ADR-017.
   upload whose check is incomplete. A confirmed match reports a distinct
   outcome and keeps the original import. Older duplicate records are
   retained if they already existed before the change.
+
+### ADR-024 — Preview GPX without staging an import
+
+- Reuse the authenticated raw upload handler, per-vault serialization,
+  upload bounds, parser and metric calculations for preview. The
+  preview calculation takes only GPX bytes and returns a bounded summary
+  without an encrypted database handle. The HA HTTP test verifies that
+  preview leaves the existing vault bytes and saved activity list
+  unchanged.
+- Keep valid file selections in browser memory until explicit
+  confirmation. A changed selection or loss of vault access clears
+  the preview. Confirmation submits the files to the usual import
+  endpoint, which validates again and makes the duplicate decision
+  against the current vault in the import transaction.

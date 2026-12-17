@@ -13,6 +13,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.event import async_call_later
 
+from .activity_metrics import GPXPreview, preview_gpx
 from .gpx import GPXError, GPXLimitError
 from .storage import (
     STORAGE_ERRORS,
@@ -80,7 +81,7 @@ class Vault:
         self._cancel_idle: Callable[[], None] | None = None
         self._generation = 0
         self._retry_after = 0.0
-        self._import_pending = False
+        self._upload_pending = False
 
     async def async_load(self) -> None:
         """Load the public owner binding. A damaged vault remains unavailable."""
@@ -270,22 +271,24 @@ class Vault:
             self._schedule_idle()
             return self._status()
 
-    async def async_import_gpx(
+    async def async_upload_gpx(
         self,
         user_id: str,
         transport: Transport,
         filename: str,
         read_body: Callable[[], Awaitable[bytes]],
-    ) -> ImportResult:
-        """Authorize before buffering and again before committing the upload."""
+        *,
+        preview: bool,
+    ) -> ImportResult | GPXPreview:
+        """Authorize before buffering and again before processing the upload."""
         async with self._mutex:
             await self._authorize(user_id)
             self._require_transport(transport)
             if self._database is None:
                 raise VaultError("vault_locked", 409)
-            if self._import_pending:
+            if self._upload_pending:
                 raise VaultError("import_busy", 429)
-            self._import_pending = True
+            self._upload_pending = True
             generation = self._generation
         try:
             content = await read_body()
@@ -295,9 +298,14 @@ class Vault:
                 if self._database is None or generation != self._generation:
                     raise VaultError("import_interrupted", 409)
                 try:
-                    imported = await self.hass.async_add_executor_job(
-                        import_gpx, self._database, filename, content
-                    )
+                    if preview:
+                        result: (
+                            ImportResult | GPXPreview
+                        ) = await self.hass.async_add_executor_job(preview_gpx, content)
+                    else:
+                        result = await self.hass.async_add_executor_job(
+                            import_gpx, self._database, filename, content
+                        )
                 except GPXLimitError:
                     raise VaultError("gpx_limits", 413) from None
                 except GPXError:
@@ -306,9 +314,9 @@ class Vault:
                     raise VaultError("import_failed", 503) from None
                 await self._authorize(user_id)
                 self._schedule_idle()
-                return imported
+                return result
         finally:
-            self._import_pending = False
+            self._upload_pending = False
 
     async def async_list_gpx_files(
         self, user_id: str, transport: Transport, before: int | None

@@ -1,11 +1,11 @@
 """Derive distance and elapsed duration from normalized GPX samples."""
 
 from collections.abc import Iterable
-from typing import NamedTuple
+from typing import NamedTuple, TypedDict
 
 from homeassistant.util.location import vincenty
 
-from .gpx import Point
+from .gpx import Point, parse_gpx
 
 ALGORITHM_VERSION = 1
 
@@ -58,3 +58,29 @@ def calculate_metrics(segments: Iterable[Iterable[Point]]) -> ActivityMetrics:
     if point_count >= 2 and forward and start is not None and end is not None:
         elapsed = end - start
     return ActivityMetrics(start, end, distance, elapsed)
+
+
+class GPXPreview(TypedDict):
+    """Short-lived summary of a GPX file that has not been imported."""
+
+    name: str | None
+    tracks: int
+    segments: int
+    points: int
+    distance_m: float | None
+    elapsed_us: int | None
+
+
+def preview_gpx(content: bytes) -> GPXPreview:
+    """Parse and summarize a selected file without opening a database."""
+    gpx = parse_gpx(content)
+    segments = [segment for track in gpx.tracks for segment in track]
+    metrics = calculate_metrics(segments)
+    return {
+        "name": gpx.name[:255] if gpx.name is not None else None,
+        "tracks": len(gpx.tracks),
+        "segments": len(segments),
+        "points": sum(len(segment) for segment in segments),
+        "distance_m": metrics.distance_m,
+        "elapsed_us": metrics.elapsed_us,
+    }

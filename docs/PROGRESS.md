@@ -528,3 +528,33 @@ requirements and decision records before starting work.
   `1648aad`. Normalized duplicate detection is local and uncommitted.
   Next, verify the v2-to-v3 upgrade and duplicate feedback on the
   disposable HA OS VM with synthetic data.
+
+### Session — 2026-12-17 / M04 GPX preview before import
+
+- The batch picker previews each synthetic GPX file before offering
+  **Import previewed files**. Valid rows show the track name when present,
+  track, segment and point counts, distance and elapsed duration. Invalid
+  rows show their own errors and are excluded from confirmation.
+- Preview requires an authenticated user and their unlocked vault over
+  an allowed transport. It shares the GPX parser, metrics and upload
+  limits with import, including 16 MiB and 150,000 points per file and
+  up to 20 files per batch. Preview responses are non-cacheable.
+  Preview does not modify the vault or stage a plaintext file.
+  Confirmation runs the usual validation, duplicate checks and atomic
+  encrypted write for each valid file.
+- 89 backend and packaging tests passed with synthetic data. The HA
+  HTTP tests verified counts and metrics, unchanged encrypted database
+  bytes and an empty saved list after preview, followed by a successful
+  import. They also checked anonymous, locked and disallowed transport
+  requests, invalid GPX and the upload size cap. Ruff, mypy, TypeScript,
+  JavaScript syntax, Hassfest and the synthetic journal and WAL probe
+  passed.
+- The in-app browser showed a valid preview and an invalid file error
+  together. The saved list stayed empty until confirmation, which
+  imported only the valid file. The two targeted Playwright tests could
+  not start Chromium in the macOS sandbox.
+- Normalized duplicate detection and its tests and docs were committed
+  locally as `cbe1a53`. Preview changes are local and uncommitted.
+  Next, verify preview and confirmation alongside the v2-to-v3 upgrade
+  and duplicate feedback on disposable HA OS with synthetic data.
+  Supervisor recovery during activity writes remains open.

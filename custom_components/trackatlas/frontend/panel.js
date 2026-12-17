@@ -4,6 +4,8 @@ const MAX_GPX_BYTES = 16 * 1024 * 1024;
 const MAX_BATCH_FILES = 20;
 /** @typedef {{id: string, filename: string, metrics_ready: boolean,
  * distance_m: number | null, elapsed_us: number | null}} GPXFile */
+/** @typedef {{name: string | null, tracks: number, segments: number, points: number,
+ * distance_m: number | null, elapsed_us: number | null}} GPXPreview */
 
 const messages = {
   en: {
@@ -13,7 +15,16 @@ const messages = {
     unlocked: "The TrackAtlas vault is unlocked.",
     gpxFile: "Synthetic GPX files",
     gpxHelp: "Use synthetic data only. Select up to 20 files, each up to 16 MiB and 150,000 points.",
-    importGPX: "Import GPX files",
+    previewGPX: "Preview GPX files",
+    confirmImport: "Import previewed files",
+    previewingGPX: "Checking GPX files…",
+    previewComplete: "Review the previews before importing.",
+    previewResults: "GPX preview results",
+    previewReady: "Ready to import",
+    previewFailed: "Could not preview this GPX.",
+    tracks: "Tracks",
+    segments: "Segments",
+    points: "Points",
     importingGPX: "Importing GPX files…",
     importComplete: "GPX import finished. Review the result for each file.",
     importResults: "GPX import results",
@@ -86,7 +97,16 @@ const messages = {
     unlocked: "TrackAtlasin holvi on avattu.",
     gpxFile: "Synteettiset GPX-tiedostot",
     gpxHelp: "Käytä vain synteettistä dataa. Valitse enintään 20 tiedostoa, joissa on kussakin enintään 16 MiB ja 150 000 pistettä.",
-    importGPX: "Tuo GPX-tiedostot",
+    previewGPX: "Esikatsele GPX-tiedostot",
+    confirmImport: "Tuo esikatsellut tiedostot",
+    previewingGPX: "Tarkistetaan GPX-tiedostoja…",
+    previewComplete: "Tarkista esikatselut ennen tuontia.",
+    previewResults: "GPX-esikatselun tulokset",
+    previewReady: "Valmis tuotavaksi",
+    previewFailed: "GPX-tiedostoa ei voitu esikatsella.",
+    tracks: "Reitit",
+    segments: "Reittiosuudet",
+    points: "Pisteet",
     importingGPX: "Tuodaan GPX-tiedostoja…",
     importComplete: "GPX-tuonti on päättynyt. Tarkista kunkin tiedoston tulos.",
     importResults: "GPX-tuonnin tulokset",
@@ -161,6 +181,20 @@ function formatDuration(microseconds) {
     .map((part) => String(part).padStart(2, "0")).join(":");
 }
 
+/** @param {{distance_m: number | null, elapsed_us: number | null}} values
+ * @param {typeof messages.en} text @param {string} language */
+function formatMetrics(values, text, language) {
+  const distance = values.distance_m === null
+    ? text.unknown
+    : new Intl.NumberFormat(language, {
+        style: "unit",
+        unit: values.distance_m >= 1000 ? "kilometer" : "meter",
+        maximumFractionDigits: 2,
+      }).format(values.distance_m >= 1000 ? values.distance_m / 1000 : values.distance_m);
+  const duration = values.elapsed_us === null ? text.unknown : formatDuration(values.elapsed_us);
+  return `${text.distance}: ${distance} · ${text.elapsedDuration}: ${duration}`;
+}
+
 class TrackAtlasPanel extends HTMLElement {
   /** @type {HomeAssistant | undefined} */
   #hass;
@@ -173,9 +207,14 @@ class TrackAtlasPanel extends HTMLElement {
   #setupLocalHttp = false;
   #request = 0;
   #pending = false;
-  /** @type {{name: string, outcome: keyof typeof messages.en}[]} */
+  /** @type {{name: string, outcome: keyof typeof messages.en, preview?: GPXPreview}[]} */
   #importResults = [];
+  /** @type {"preview" | "import" | undefined} */
+  #batchMode;
+  /** @type {File[]} */
+  #previewFiles = [];
   #importList;
+  #confirmImport;
   #filesSection;
   #filesHeading;
   #filesMessage;
@@ -246,7 +285,7 @@ class TrackAtlasPanel extends HTMLElement {
           border-radius: 6px; margin: 0 0 16px; padding: 12px; }
         #transport p { margin: 0; }
         #saved-files li > button { margin: 4px 0 4px 8px; }
-        #saved-files li > small { display: block; }
+        #saved-files li > small, #import-results li > small { display: block; }
         [hidden] { display: none; }
       </style>
       <header>
@@ -259,6 +298,7 @@ class TrackAtlasPanel extends HTMLElement {
         <fieldset id="transport" hidden></fieldset>
         <form hidden><fieldset></fieldset></form>
         <ul id="import-results" hidden></ul>
+        <button id="confirm-import" type="button" hidden></button>
         <section id="saved-files" aria-labelledby="saved-files-heading" hidden>
           <h2 id="saved-files-heading"></h2>
           <p aria-live="polite"></p>
@@ -275,6 +315,12 @@ class TrackAtlasPanel extends HTMLElement {
     this.#controls = /** @type {HTMLFieldSetElement} */ (this.#form.querySelector("fieldset"));
     this.#policy = /** @type {HTMLFieldSetElement} */ (root.querySelector("#transport"));
     this.#importList = /** @type {HTMLUListElement} */ (root.querySelector("#import-results"));
+    this.#confirmImport = /** @type {HTMLButtonElement} */ (root.querySelector("#confirm-import"));
+    this.#confirmImport.addEventListener("click", () => {
+      if (!this.#pending && this.#batchMode === "preview" && this.#previewFiles.length) {
+        void this.#processGPX(this.#previewFiles, "import");
+      }
+    });
     this.#filesSection = /** @type {HTMLElement} */ (root.querySelector("#saved-files"));
     this.#filesHeading = /** @type {HTMLHeadingElement} */ (this.#filesSection.querySelector("h2"));
     this.#filesMessage = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector("p[aria-live]"));
@@ -421,7 +467,7 @@ class TrackAtlasPanel extends HTMLElement {
             ...(this.#setupLocalHttp && { allow_local_http: true }) }
         : { action, passphrase };
       void this.#load(data);
-    } else if (action === "import_gpx") {
+    } else if (action === "preview_gpx") {
       const files = form.getAll("gpx")
         .filter((file) => file instanceof File)
         .filter((file) => file.name !== "");
@@ -429,7 +475,7 @@ class TrackAtlasPanel extends HTMLElement {
         this.#error = "import_batch_too_large";
         this.#render(false);
       } else if (files.length) {
-        void this.#import(files);
+        void this.#processGPX(files, "preview");
       }
     } else if (action === "set_idle") {
       void this.#load({ action, minutes: Number(form.get("idle")) });
@@ -442,14 +488,20 @@ class TrackAtlasPanel extends HTMLElement {
     this.#uploadAbort?.abort();
     this.#uploadAbort = undefined;
     this.#importResults = [];
+    this.#batchMode = undefined;
+    this.#previewFiles = [];
   }
 
-  /** @param {File[]} files */
-  async #import(files) {
+  /** @param {File[]} files @param {"preview" | "import"} mode */
+  async #processGPX(files, mode) {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" || this.#uploadAbort) return;
     const controller = new AbortController();
     this.#uploadAbort = controller;
+    this.#batchMode = mode;
+    this.#previewFiles = [];
+    const previewing = mode === "preview";
+    const failure = previewing ? "previewFailed" : "import_failed";
     this.#error = "";
     this.#importResults = files.map((file) => ({name: file.name, outcome: "importWaiting"}));
     this.#render();
@@ -465,7 +517,7 @@ class TrackAtlasPanel extends HTMLElement {
 
       let stop = false;
       try {
-        const response = await hass.fetchWithAuth("/api/trackatlas/import", {
+        const response = await hass.fetchWithAuth(`/api/trackatlas/${mode}`, {
           method: "POST",
           cache: "no-store",
           signal: controller.signal,
@@ -478,20 +530,24 @@ class TrackAtlasPanel extends HTMLElement {
         const result = await response.json().catch(() => undefined);
         if (controller.signal.aborted) return;
         const outcomeCode = result?.result;
-        if (response.ok && (outcomeCode === "imported" || outcomeCode === "duplicate" ||
+        if (response.ok && previewing && result?.preview) {
+          row.outcome = "previewReady";
+          row.preview = result.preview;
+          this.#previewFiles.push(file);
+        } else if (response.ok && !previewing && (outcomeCode === "imported" || outcomeCode === "duplicate" ||
             outcomeCode === "normalized_duplicate" || outcomeCode === "duplicate_check_pending")) {
           row.outcome = outcomeCode;
         } else {
           const outcome = result?.error;
           row.outcome = typeof outcome === "string" && Object.hasOwn(messages.en, outcome)
             ? /** @type {keyof typeof messages.en} */ (outcome)
-            : "import_failed";
+            : failure;
           stop = [401, 403, 409].includes(response.status)
             || ["secure_transport", "not_loaded", "vault_unavailable"].includes(row.outcome);
         }
       } catch {
         if (controller.signal.aborted) return;
-        row.outcome = "import_failed";
+        row.outcome = failure;
         stop = true;
       }
       this.#render(false);
@@ -504,7 +560,7 @@ class TrackAtlasPanel extends HTMLElement {
       if (result.outcome === "importWaiting") result.outcome = "importSkipped";
     }
     this.#render();
-    this.#refreshFilesPending = true;
+    this.#refreshFilesPending = !previewing;
     void this.#load();
   }
 
@@ -641,17 +697,7 @@ class TrackAtlasPanel extends HTMLElement {
       row.append(name, download);
       if (file.metrics_ready) {
         const summary = document.createElement("small");
-        const distance = file.distance_m === null
-          ? text.unknown
-          : new Intl.NumberFormat(language, {
-              style: "unit",
-              unit: file.distance_m >= 1000 ? "kilometer" : "meter",
-              maximumFractionDigits: 2,
-            }).format(file.distance_m >= 1000 ? file.distance_m / 1000 : file.distance_m);
-        const duration = file.elapsed_us === null
-          ? text.unknown
-          : formatDuration(file.elapsed_us);
-        summary.textContent = `${text.distance}: ${distance} · ${text.elapsedDuration}: ${duration}`;
+        summary.textContent = formatMetrics(file, text, language);
         row.append(summary);
       } else {
         const calculate = this.#button("metrics", text.calculateMetrics);
@@ -674,18 +720,34 @@ class TrackAtlasPanel extends HTMLElement {
     const text = messages[language];
     this.#renderFiles(text, language);
     this.#message.lang = language;
-    if (this.#state !== "unlocked") this.#clearImports();
+    if (this.#state !== "unlocked" || !this.#transportPermitted()) this.#clearImports();
+    const previewing = this.#batchMode === "preview";
     this.#message.textContent = this.#uploadAbort
-      ? text.importingGPX
-      : this.#importResults.length ? text.importComplete : text[this.#state];
+      ? (previewing ? text.previewingGPX : text.importingGPX)
+      : this.#importResults.length
+        ? (previewing ? text.previewComplete : text.importComplete)
+        : text[this.#state];
     this.#importList.lang = language;
     this.#importList.hidden = this.#importResults.length === 0;
-    this.#importList.setAttribute("aria-label", text.importResults);
-    this.#importList.replaceChildren(...this.#importResults.map(({name, outcome}) => {
+    this.#importList.setAttribute("aria-label", previewing ? text.previewResults : text.importResults);
+    this.#importList.replaceChildren(...this.#importResults.map(({name, outcome, preview}) => {
       const row = document.createElement("li");
       row.textContent = `${name} — ${text[outcome]}`;
+      if (preview) {
+        const summary = document.createElement("small");
+        const number = new Intl.NumberFormat(language);
+        const counts = `${text.tracks}: ${number.format(preview.tracks)} · ${text.segments}: ${number.format(preview.segments)} · ${text.points}: ${number.format(preview.points)}`;
+        const details = formatMetrics(preview, text, language);
+        summary.textContent = [preview.name, counts, details].filter(Boolean).join(" · ");
+        row.append(summary);
+      }
       return row;
     }));
+    this.#confirmImport.lang = language;
+    this.#confirmImport.textContent = text.confirmImport;
+    this.#confirmImport.hidden = !previewing || this.#previewFiles.length === 0 ||
+      Boolean(this.#uploadAbort) || !this.#transportPermitted();
+    this.#confirmImport.disabled = this.#pending;
     const error = this.#error;
     this.#errorMessage.lang = language;
     this.#errorMessage.hidden = !error;
@@ -743,12 +805,15 @@ class TrackAtlasPanel extends HTMLElement {
       const fileHelp = document.createElement("small");
       fileHelp.id = "gpx-help";
       fileHelp.textContent = text.gpxHelp;
-      const importButton = this.#button("import_gpx", text.importGPX);
-      importButton.disabled = true;
+      const previewButton = this.#button("preview_gpx", text.previewGPX);
+      previewButton.disabled = true;
       fileInput.addEventListener("change", () => {
-        importButton.disabled = !fileInput.files?.length;
+        this.#clearImports();
+        this.#error = "";
+        previewButton.disabled = !fileInput.files?.length;
+        this.#render(false);
       });
-      this.#controls.append(fileLabel, fileHelp, importButton);
+      this.#controls.append(fileLabel, fileHelp, previewButton);
       return;
     }
     const setup = this.#state === "uninitialized";

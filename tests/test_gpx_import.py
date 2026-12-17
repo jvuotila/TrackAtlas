@@ -12,6 +12,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 VAULT_URL = "/api/trackatlas/vault"
 IMPORT_URL = "/api/trackatlas/import"
+PREVIEW_URL = "/api/trackatlas/preview"
 FILES_URL = "/api/trackatlas/files"
 EXPORT_URL = "/api/trackatlas/export"
 PASSPHRASE = "synthetic M04 vault passphrase"
@@ -54,9 +55,9 @@ async def unlock(client):
     assert response.status == 200
 
 
-def upload(client, payload, **headers):
+def upload(client, payload, *, endpoint=IMPORT_URL, **headers):
     return client.post(
-        IMPORT_URL,
+        endpoint,
         data=payload,
         headers={
             "Content-Type": "application/octet-stream",
@@ -708,3 +709,66 @@ def test_legacy_comparisons_are_bounded_and_resume_on_retry(storage, tmp_path):
         assert db.execute(
             "SELECT COUNT(*) FROM activity_gpx_fingerprint"
         ).fetchone() == (10,)
+
+
+async def test_preview_reports_synthetic_summary_without_writing_to_the_vault(
+    hass,
+    entry,
+    hass_client,
+    hass_client_no_auth,
+    hass_admin_user,
+):
+    owner = await hass_client()
+    anonymous = await hass_client_no_auth()
+    source = FIXTURE.read_bytes()
+    assert (await upload(anonymous, source, endpoint=PREVIEW_URL)).status == 401
+    await initialize(owner)
+    assert (await upload(owner, source, endpoint=PREVIEW_URL)).status == 409
+    await unlock(owner)
+
+    database = Path(
+        hass.config.path(
+            ".storage", "trackatlas_vaults", hass_admin_user.id, "vault.db"
+        )
+    )
+    before = database.read_bytes()
+    response = await upload(owner, source, endpoint=PREVIEW_URL)
+    assert response.status == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert await response.json() == {
+        "preview": {
+            "name": "TRACKATLAS_SYNTHETIC_GPX_TRACK",
+            "tracks": 2,
+            "segments": 3,
+            "points": 4,
+            "distance_m": pytest.approx(110.574, abs=0.002),
+            "elapsed_us": None,
+        }
+    }
+    assert database.read_bytes() == before
+    assert await (await owner.get(FILES_URL)).json() == {
+        "files": [],
+        "next_cursor": None,
+    }
+    assert (await upload(owner, source)).status == 201
+
+
+async def test_preview_rejects_bad_transport_and_invalid_or_large_source(
+    entry, hass_client
+):
+    owner = await hass_client()
+    await initialize(owner)
+    await unlock(owner)
+    source = FIXTURE.read_bytes()
+    for payload, headers, expected in (
+        (source, {"Host": "trackatlas.example"}, 400),
+        (b"<gpx>", {}, 400),
+        (b"x" * (16 * 1024 * 1024 + 1), {}, 413),
+    ):
+        response = await upload(owner, payload, endpoint=PREVIEW_URL, **headers)
+        assert response.status == expected
+        assert "preview" not in await response.json()
+    assert await (await owner.get(FILES_URL)).json() == {
+        "files": [],
+        "next_cursor": None,
+    }
