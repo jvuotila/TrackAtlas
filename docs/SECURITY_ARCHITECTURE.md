@@ -133,10 +133,13 @@ The authenticated database contains its own owner binding and schema
 version. Opening an existing vault must verify both; errors never create
 a replacement. Unload and removal leave the vault and owner binding intact.
 
-M02 currently supports a closed-vault test snapshot of the complete
-directory. The database, public binding and any other vault artifacts must
-stay together. This does not certify Home Assistant's backup pipeline or a
-live-storage backup procedure. No real activity data, GPX import, or owner
+A synthetic recovery test used Home Assistant Core’s password-protected
+configuration backup and startup restore with a closed vault. The restore
+preserved the database ciphertext and both owner bindings. The original
+vault passphrase was still required. Use a closed vault for recovery testing,
+keep the database and owner binding together, and retain the vault
+passphrase separately from the backup. HA OS Supervisor backup and live-vault
+consistency remain unverified. No real activity data, GPX import, or owner
 transfer is supported. Loss of the passphrase has no recovery path in
 TrackAtlas. See [DECISIONS.md](DECISIONS.md) and [PROGRESS.md](PROGRESS.md)
 for the remaining gates.
