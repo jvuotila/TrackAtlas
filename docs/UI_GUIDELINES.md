@@ -25,6 +25,20 @@ Representative browser test sizes: 320x568, 390x844, 844x390, 768x1024, 1024x768
 - Support HA light/dark themes, English/Finnish and extensible localization; do not hardcode visible strings. Provide clear loading, empty, error, locked, success and offline states. Never cache private routes or metadata in persistent browser storage. Clear rendered data and transient frontend state on lock; do not show private map behind a lock dialog.
 - Keep frontend assets local and avoid external fonts/scripts. Use bounded map queries/rendering and avoid unnecessary re-renders. Respect reduced-motion preferences.
 
+## Final vault transport UI
+
+- Recommend HTTPS. For eligible direct private-LAN HTTP, show the full
+  transport warning when the vault owner first chooses to enable local HTTP,
+  before accepting a vault passphrase over that connection. Explain that
+  HTTP exposes the passphrase, session and data in transit.
+- Remember the owner's choice in the Home Assistant config entry. Once
+  enabled, show a short **Local HTTP enabled** status on HTTP and keep
+  **Require HTTPS again** available to the owner. Skip the full warning and
+  confirmation on later unlocks. Show the warning again if the owner revokes
+  the choice and later opts in again.
+- Apply these presentation requirements when building the final UI. The
+  M02 synthetic-test panel keeps its existing layout.
+
 ## Acceptance
 
 All core functions must be available on both mobile and desktop: setup/unlock, GPX import, map/heatmap, date and metadata filtering, activity details/editing, category/equipment/tag management, statistics, export/delete and settings. Test viewport sizes in CI as described in `TESTING.md`; document manual verification on real devices, HA Companion App and browsers, with unverified support clearly stated. No release with a core flow that requires switching to desktop mode or an inaccessible primary control.
