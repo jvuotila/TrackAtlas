@@ -17,6 +17,7 @@ from .storage import STORAGE_ERRORS, create_vault, open_vault, read_owner
 
 IDLE_MINUTES = (0, 5, 15, 30, 1440, 10080, 43200)
 RETRY_SECONDS = 5
+USER_OPTIONS = "vault_users"
 
 
 class Transport(StrEnum):
@@ -48,11 +49,17 @@ class Vault:
     """Serialize access to one vault and keep unlocking material in SQLCipher."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: ConfigEntry[Vault], directory: Path
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry[VaultRuntime],
+        directory: Path,
+        *,
+        user_id: str | None = None,
     ) -> None:
         self.hass = hass
         self.entry = entry
         self.directory = directory
+        self.user_id = user_id
         self.owner: str | None = None
         self.available = True
         self._active = True
@@ -68,21 +75,22 @@ class Vault:
             self.owner = await self.hass.async_add_executor_job(
                 read_owner, self.directory
             )
+            if self.user_id is not None and self.owner not in (None, self.user_id):
+                self.available = False
         except STORAGE_ERRORS:
             self.available = False
 
-    async def _is_admin(self, user_id: str) -> bool:
+    async def _is_eligible_user(self, user_id: str) -> bool:
         user = await self.hass.auth.async_get_user(user_id)
-        return bool(
-            user and user.is_active and user.is_admin and not user.system_generated
-        )
+        return bool(user and user.is_active and not user.system_generated)
 
     async def _authorize(self, user_id: str) -> None:
         if not self._active:
             raise VaultError("not_loaded", 503)
-        if self.owner is not None and self.owner != user_id:
+        expected_owner = self.user_id or self.owner
+        if expected_owner is not None and expected_owner != user_id:
             raise VaultError("forbidden", 403)
-        if not await self._is_admin(user_id):
+        if not await self._is_eligible_user(user_id):
             if self.owner == user_id:
                 await self._close()
             raise VaultError("forbidden", 403)
@@ -91,8 +99,27 @@ class Vault:
         if not self.available:
             raise VaultError("vault_unavailable", 503)
 
+    def _options(self) -> dict[str, object]:
+        if self.user_id is None:
+            return dict(self.entry.options)
+        return dict(self.entry.options.get(USER_OPTIONS, {}).get(self.user_id, {}))
+
+    def _store_options(self, options: dict[str, object]) -> None:
+        if self.user_id is not None:
+            per_user = dict(self.entry.options.get(USER_OPTIONS, {}))
+            if options:
+                per_user[self.user_id] = options
+            else:
+                per_user.pop(self.user_id, None)
+            options = dict(self.entry.options)
+            if per_user:
+                options[USER_OPTIONS] = per_user
+            else:
+                options.pop(USER_OPTIONS, None)
+        self.hass.config_entries.async_update_entry(self.entry, options=options)
+
     def _idle_minutes(self) -> int:
-        value = self.entry.options.get("idle_minutes")
+        value = self._options().get("idle_minutes")
         return value if type(value) is int and value in IDLE_MINUTES else 15
 
     def _status(self) -> VaultStatus:
@@ -110,8 +137,7 @@ class Vault:
 
     def _local_http_enabled(self) -> bool:
         return (
-            self.owner is not None
-            and self.entry.options.get("allow_local_http") is True
+            self.owner is not None and self._options().get("allow_local_http") is True
         )
 
     def _require_transport(
@@ -126,12 +152,12 @@ class Vault:
         raise VaultError("secure_transport", 400)
 
     def _store_transport(self, enabled: bool) -> None:
-        options = dict(self.entry.options)
+        options = self._options()
         if enabled:
             options["allow_local_http"] = True
         else:
             options.pop("allow_local_http", None)
-        self.hass.config_entries.async_update_entry(self.entry, options=options)
+        self._store_options(options)
 
     async def async_set_local_http(
         self, user_id: str, transport: Transport, enabled: bool
@@ -157,7 +183,7 @@ class Vault:
     async def async_initialize(
         self, user_id: str, passphrase: str, transport: Transport, *, local_http: bool
     ) -> VaultStatus:
-        """Bind a new vault to the explicitly consenting administrator."""
+        """Bind a new vault to the explicitly consenting user."""
         async with self._mutex:
             await self._authorize(user_id)
             if self.owner is not None:
@@ -227,9 +253,7 @@ class Vault:
             self._require_transport(transport)
             if self._database is None:
                 raise VaultError("vault_locked", 409)
-            self.hass.config_entries.async_update_entry(
-                self.entry, options={**self.entry.options, "idle_minutes": minutes}
-            )
+            self._store_options({**self._options(), "idle_minutes": minutes})
             self._schedule_idle()
             return self._status()
 
@@ -263,7 +287,7 @@ class Vault:
             if (
                 self.owner is not None
                 and self.owner == event.data.get("user_id")
-                and not await self._is_admin(self.owner)
+                and not await self._is_eligible_user(self.owner)
             ):
                 await self._close()
 
@@ -272,3 +296,55 @@ class Vault:
         self._active = False
         async with self._mutex:
             await self._close()
+
+
+class VaultRuntime:
+    """Resolve vaults by authenticated HA user ID for one integration entry."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry[VaultRuntime]) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.directory = Path(hass.config.path(".storage", "trackatlas_vaults"))
+        self.legacy = Vault(
+            hass, entry, Path(hass.config.path(".storage", "trackatlas_vault"))
+        )
+        self._vaults: dict[str, Vault] = {}
+        self._mutex = asyncio.Lock()
+        self._active = True
+
+    async def async_load(self) -> None:
+        """Read the legacy binding so the upgrade can preserve the original vault."""
+        await self.legacy.async_load()
+        if self.legacy.owner is not None:
+            self._vaults[self.legacy.owner] = self.legacy
+
+    async def async_vault(self, user_id: str) -> Vault:
+        """Get the caller's vault, loading it only on first access."""
+        if not (user_id.isascii() and user_id.isalnum() and len(user_id) <= 128):
+            raise VaultError("forbidden", 403)
+        async with self._mutex:
+            if not self._active:
+                raise VaultError("not_loaded", 503)
+            if not self.legacy.available:
+                # The original owner cannot be identified safely in this case.
+                raise VaultError("vault_unavailable", 503)
+            if user_id not in self._vaults:
+                vault = Vault(
+                    self.hass, self.entry, self.directory / user_id, user_id=user_id
+                )
+                await vault.async_load()
+                self._vaults[user_id] = vault
+            return self._vaults[user_id]
+
+    async def async_owner_changed(self, event: Event[dict[str, str]]) -> None:
+        """Lock the affected user's open vault on account revocation."""
+        if vault := self._vaults.get(event.data.get("user_id", "")):
+            await vault.async_owner_changed(event)
+
+    async def async_shutdown(self) -> None:
+        """Close all loaded vaults and prevent new vault requests."""
+        self._active = False
+        async with self._mutex:
+            await asyncio.gather(
+                *(vault.async_shutdown() for vault in self._vaults.values())
+            )

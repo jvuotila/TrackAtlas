@@ -273,3 +273,25 @@ requirements and decision records before starting work.
 - **Scope:** The exact HA OS, Core and Supervisor versions and wheel tag
   were not shown. Live-vault backup and release verification remain open.
   Keep testing synthetic only.
+
+### Session — 2026-12-17 / M02 per-user vaults
+
+- **Implemented:** One administrator installs TrackAtlas. Active Home
+  Assistant accounts can see its sidebar and create their own vault using
+  the existing panel. The server selects the vault from the authenticated
+  HA account. Each vault has a separate encrypted database, passphrase,
+  lock state, idle policy and local HTTP choice. No YAML or additional
+  dependencies are required.
+- **Upgrade:** An existing single-owner vault and its settings remain in
+  place. After upgrade, that vault opens only for its original owner. New
+  accounts use separate vault directories. See ADR-017 in
+  [DECISIONS.md](DECISIONS.md).
+- **Validation:** 32 backend and package tests passed on Core 2026.4.0
+  with synthetic data. Coverage includes non-admin sidebar visibility,
+  simultaneous setup, account isolation, lock and settings independence,
+  account deactivation, legacy compatibility, and Core backup and restore
+  of the new directory layout. Ruff, mypy, TypeScript, JavaScript syntax,
+  and the synthetic journal and WAL probe passed.
+- **Next:** Verify two users and an upgrade from a single-owner vault on
+  the disposable HA OS VM. The earlier Proxmox results cover the
+  single-owner build. This change has not been verified there.

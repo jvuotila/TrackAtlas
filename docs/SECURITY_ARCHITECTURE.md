@@ -19,7 +19,7 @@ Use authenticated HA transport; remote access requires a securely configured HA 
 
 ## 2. Vault and persistence boundary
 
-- One config entry, one local encrypted vault, one explicitly selected active HA administrator as owner in alpha. Store only non-sensitive installation settings, stable owner identity and necessary non-secret vault parameters outside the vault. Do not store activity-derived settings, filenames or location history outside it.
+- One admin-installed config entry. Each active, non-system-generated HA user may create a separate local encrypted vault and own it. Store only non-sensitive installation settings, stable owner identity and necessary non-secret vault parameters outside the vault. Do not store activity-derived settings, filenames or location history outside it.
 - All private data persisted by TrackAtlas must be encrypted: original GPX, normalized geometry, editable metadata, hashes/fingerprints, derived metrics, indexes, caches, temporary files, transaction journals/WAL, migration and backup artifacts. Avoid private disk staging entirely if possible. Verify actual library behavior rather than relying on documentation alone.
 - Candidate: SQLCipher or equivalent maintained, reviewed encrypted storage. Choose only after demonstrating real encrypted read/write and reopen, wrong-key rejection, integrity protection appropriate to the design, safe journaling, migrations and restore, and availability on declared HA versions and architectures. No ordinary SQLite fallback, ad hoc encryption, fake encrypted repository or temporary plaintext storage for private data.
 - Use supported cryptographic APIs and library-recommended authenticated/integrity-protected storage settings, secure randomness and parameterized queries. Record selected versions, configuration, threat properties and dependency/license constraints in DECISIONS.md. Do not invent cipher modes or key derivation algorithms.
@@ -27,7 +27,7 @@ Use authenticated HA transport; remote access requires a securely configured HA 
 
 ## 3. Passphrase and key lifecycle
 
-- First setup is restricted to the explicitly selected active admin owner; verify caller identity server-side. Require passphrase confirmation and at least 8 characters before initializing a vault. Recommend a longer, unique passphrase. Never replace or reset an existing vault implicitly, even on config flow retry or an incorrect passphrase.
+- First setup is for the authenticated active HA account's own vault. Resolve vaults server-side from the live HA identity. Require passphrase confirmation and at least 8 characters before initializing a vault. Recommend a longer, unique passphrase. Never replace or reset an existing vault implicitly, even on config flow retry or an incorrect passphrase.
 - Select a reviewed password-based key derivation mechanism (or the chosen storage library's documented passphrase interface). Validate work factor, salt/randomness, encoding and compatibility using actual supported hardware. Persist non-secret parameters only as required. Do not pre-hash or combine mechanisms without a reviewed reason.
 - No persisted passphrase, raw key, decryptable key wrapper with a locally persisted unlocking secret, or automatic unlocking in alpha. Do not let HA config flow data, tracing, error reporting or ordinary config entry storage capture secrets. Do not put credentials in URLs or include them in logs.
 - Unlock only after authenticated owner authorization and successful cryptographic verification. Bound and throttle failed attempts without making recovery impossible or leaking sensitive details. An invalid password, missing dependency, corrupt file or unsupported version must not result in plaintext fallback or vault recreation.
@@ -36,13 +36,13 @@ Use authenticated HA transport; remote access requires a securely configured HA 
 
 ## 4. Authorization and locked-state behavior
 
-Use supported HA authentication mechanisms and check the actual authenticated identity for every operation. Being authenticated or being a different HA administrator is not sufficient. The owner must remain an active administrator. Never rely on UI visibility, client-provided user IDs, guessed resource identifiers or cached authorization alone. No anonymous private endpoints.
+Use supported HA authentication mechanisms and check the actual authenticated identity for every operation. Each request selects only the authenticated caller's own vault. Access requires an active HA user account and a matching owner binding. Never rely on UI visibility, client-provided user IDs, guessed resource identifiers or cached authorization alone. No anonymous private endpoints.
 
 | Operation | Locked | Unlocked |
 | --- | --- | --- |
-| Owner-visible vault status, unlock, non-sensitive setup/help | Owner only (setup restricted to eligible admin) | Owner only |
+| Owner-visible vault status, unlock, non-sensitive setup/help | Owner only (each eligible user can create their own vault) | Owner only |
 | Lock | Owner only; idempotent | Owner only |
-| List/read/search/map/stats/import/edit/export/delete | Denied | Active admin owner only |
+| List/read/search/map/stats/import/edit/export/delete | Denied | Active owner only |
 | Any private operation by other user | Denied | Denied |
 
 A static panel shell or brand images may contain no private information. No private payload in panel registration, static assets or preloaded page state. Authentication/authorization failures must not disclose whether a guessed activity exists.
@@ -93,12 +93,11 @@ results do not satisfy the private-data gate. See ADR-012 in
 ## 9. M02 vault slice
 
 The TrackAtlas sidebar uses an authenticated Home Assistant HTTP endpoint for
-vault setup, status, lock and unlock. An active administrator explicitly
-claims ownership for their own HA user account and confirms a passphrase.
-The endpoint never accepts a caller-supplied owner ID. Later calls look up
-the live HA user and require the bound owner to remain an active
-administrator. HA user-removal and user-update events also trigger a lock
-when access is revoked. The original M01 config entry can remain in place.
+vault setup, status, lock and unlock. An active user explicitly creates a
+vault for their own HA account and confirms a passphrase. The endpoint
+never accepts a caller-supplied owner ID. Later calls look up the live HA
+user and require the bound owner to remain active. HA user-removal and
+user-update events also trigger a lock when access is revoked. The original M01 config entry can remain in place.
 
 Passphrases travel in a bounded JSON request body. HTTPS is the default,
 and direct loopback is allowed for development. The owner can explicitly
@@ -129,6 +128,12 @@ SQLCipher is keyed through its native library API with the version 4
 compatibility settings, HMAC enabled and zero plaintext header. Temporary
 storage is set to memory and checked. The public owner binding and the
 encrypted vault are published together in an atomic directory rename.
+New vaults use separate directories keyed by the authenticated HA user ID.
+An existing single-owner vault and its settings are retained in place and
+routed only to the same owner. If its public binding cannot be read safely,
+vault requests fail closed. Idle and local HTTP settings are separate for
+each vault.
+
 The authenticated database contains its own owner binding and schema
 version. Opening an existing vault must verify both; errors never create
 a replacement. Unload and removal leave the vault and owner binding intact.
