@@ -102,8 +102,7 @@ Never include real activity data, credentials or sensitive diagnostics in this l
   maintainer's Home Assistant OS 18.4 x86-64 instance (Core 2026.12.2, Python 3.14.10,
   `cp314-cp314-musllinux_1_2_x86_64`, SQLCipher 4.20.0 Community).
   Rollback journal and WAL cases both passed. The log confirms the native
-  wheel ran in Core. A clean dependency install and ARM64 HA OS runtime
-  remain unverified.
+  wheel ran in Core on that installation.
 - Ordinary SQLite is ruled out for private persistence. A separately managed
   encrypted storage service would add deployment and trust boundaries. Keep
   the in-process candidate open pending the remaining HA OS checks, encrypted backup
@@ -114,8 +113,13 @@ Never include real activity data, credentials or sensitive diagnostics in this l
   for automatic installation. The existing config flow remains unchanged.
   An opt-in test started with a clean Core 2026.4.0 environment on macOS ARM64
   and showed that opening TrackAtlas's UI flow installed 0.6.5, the entry
-  loaded, and the synthetic storage probe passed. This candidate is not
-  ready for release until the same installation path is verified on HA OS.
+  loaded, and the synthetic storage probe passed. In a separate clean Proxmox
+  HA OS VM, Core reported the package absent before TrackAtlas installation
+  and version 0.6.5 after UI setup. The maintainer then created, locked and
+  unlocked a synthetic vault through the panel, confirming installation and
+  basic runtime operation on that VM. ARM64 HA OS runtime and release
+  verification remain open. See [PROGRESS.md](PROGRESS.md) for deployment
+  evidence.
 
 ### ADR-013 — MapLibre feasibility and no default basemap
 
