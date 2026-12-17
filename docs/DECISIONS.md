@@ -315,3 +315,23 @@ Superseded for account eligibility and vault selection by ADR-017.
   explicit owner action calculates missing metrics from the indexed
   point rows. This preserves the source and user metadata and avoids
   running an unbounded calculation during vault unlock.
+
+### ADR-023 — Fingerprint fully timed normalized GPX tracks
+
+- After checking the original SHA-256, compare a separate versioned
+  SHA-256 fingerprint of ordered samples. The canonical binary
+  representation includes track, segment, and point positions, UTC
+  microseconds, coordinates, and the presence and value of elevation.
+  Signed zero is canonicalized. No coordinate rounding or similarity
+  threshold is applied. Require timestamps on every point, in
+  nondecreasing order with a positive time span.
+- Schema v3 stores the new digest only in the encrypted vault, with a
+  nullable record for files excluded from normalized matching. It
+  retains existing sources and metadata. A first-point index narrows
+  v2 candidates without rereading original XML or eagerly fingerprinting
+  every activity during unlock.
+- Process at most eight previously unindexed candidates in the import
+  transaction. Save comparison results for retry before accepting an
+  upload whose check is incomplete. A confirmed match reports a distinct
+  outcome and keeps the original import. Older duplicate records are
+  retained if they already existed before the change.

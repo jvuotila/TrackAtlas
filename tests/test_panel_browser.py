@@ -193,6 +193,11 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
                 "buffer": fixture,
             },
             {
+                "name": "normalized.gpx",
+                "mimeType": "application/gpx+xml",
+                "buffer": fixture + b"<!-- synthetic normalized match -->",
+            },
+            {
                 "name": "last.gpx",
                 "mimeType": "application/gpx+xml",
                 "buffer": fixture + b"\n",
@@ -208,6 +213,8 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
             "first.gpx — Synthetic GPX saved to the encrypted vault.",
             "invalid.gpx — Choose a supported GPX file with valid track points.",
             "duplicate.gpx — This GPX is already in your vault.",
+            "normalized.gpx — The same recorded track is already in your vault. "
+            "The original import was kept.",
             "last.gpx — Synthetic GPX saved to the encrypted vault.",
         ]
     )

@@ -40,6 +40,8 @@ const messages = {
     import_batch_too_large: "Select no more than 20 GPX files at a time.",
     imported: "Synthetic GPX saved to the encrypted vault.",
     duplicate: "This GPX is already in your vault.",
+    normalized_duplicate: "The same recorded track is already in your vault. The original import was kept.",
+    duplicate_check_pending: "Checking older imports. Retry this file to continue the check.",
     invalid_gpx: "Choose a supported GPX file with valid track points.",
     import_too_large: "The GPX file exceeds the 16 MiB limit.",
     gpx_limits: "The GPX exceeds the processing limits, including 150,000 points and 4,096 segments.",
@@ -111,6 +113,8 @@ const messages = {
     import_batch_too_large: "Valitse kerralla enintään 20 GPX-tiedostoa.",
     imported: "Synteettinen GPX-tiedosto tallennettiin salattuun holviin.",
     duplicate: "Tämä GPX-tiedosto on jo holvissasi.",
+    normalized_duplicate: "Sama tallennettu reitti on jo holvissasi. Alkuperäinen tuonti säilytettiin.",
+    duplicate_check_pending: "Tarkistetaan aiempia tuonteja. Jatka tarkistusta yrittämällä tuoda tiedosto uudelleen.",
     invalid_gpx: "Valitse tuettu GPX-tiedosto, jossa on kelvollisia reittipisteitä.",
     import_too_large: "GPX-tiedosto ylittää 16 MiB:n kokorajan.",
     gpx_limits: "GPX-tiedosto ylittää käsittelyrajat, kuten 150 000 pistettä ja 4 096 reittiosuutta.",
@@ -473,8 +477,10 @@ class TrackAtlasPanel extends HTMLElement {
         });
         const result = await response.json().catch(() => undefined);
         if (controller.signal.aborted) return;
-        if (response.ok && (result?.result === "imported" || result?.result === "duplicate")) {
-          row.outcome = result.result;
+        const outcomeCode = result?.result;
+        if (response.ok && (outcomeCode === "imported" || outcomeCode === "duplicate" ||
+            outcomeCode === "normalized_duplicate" || outcomeCode === "duplicate_check_pending")) {
+          row.outcome = outcomeCode;
         } else {
           const outcome = result?.error;
           row.outcome = typeof outcome === "string" && Object.hasOwn(messages.en, outcome)

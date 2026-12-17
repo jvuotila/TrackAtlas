@@ -11,7 +11,7 @@ from homeassistant.components.http.const import KEY_HASS_USER
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
 from .gpx import MAX_GPX_BYTES
-from .storage import MAX_SOURCE_ROWID
+from .storage import MAX_SOURCE_ROWID, ImportResult
 from .vault import IDLE_MINUTES, Transport, Vault, VaultError, VaultRuntime, VaultStatus
 
 MAX_REQUEST_BYTES = 4096
@@ -265,7 +265,7 @@ class GPXImportView(HomeAssistantView):
 
         try:
             vault = await _vault(request)
-            imported = await vault.async_import_gpx(
+            result = await vault.async_import_gpx(
                 request[KEY_HASS_USER].id,
                 _classify_transport(request),
                 filename,
@@ -278,8 +278,7 @@ class GPXImportView(HomeAssistantView):
         finally:
             self._active_uploads -= 1
         return _response(
-            {"result": "imported" if imported else "duplicate"},
-            201 if imported else 200,
+            {"result": result}, 201 if result == ImportResult.IMPORTED else 200
         )
 
 

@@ -75,6 +75,10 @@
               resolve(Response.json({error: "invalid_gpx"}, {status: 400}));
               return;
             }
+            if (source.includes("synthetic normalized match")) {
+              resolve(Response.json({result: "normalized_duplicate"}));
+              return;
+            }
             const duplicate = importedSources.has(source);
             if (!duplicate) {
               importedSources.set(source, {

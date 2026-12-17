@@ -17,6 +17,7 @@ from .gpx import GPXError, GPXLimitError
 from .storage import (
     STORAGE_ERRORS,
     GPXFilePage,
+    ImportResult,
     create_vault,
     ensure_gpx_metrics,
     import_gpx,
@@ -275,7 +276,7 @@ class Vault:
         transport: Transport,
         filename: str,
         read_body: Callable[[], Awaitable[bytes]],
-    ) -> bool:
+    ) -> ImportResult:
         """Authorize before buffering and again before committing the upload."""
         async with self._mutex:
             await self._authorize(user_id)

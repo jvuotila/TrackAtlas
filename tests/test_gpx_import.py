@@ -363,7 +363,7 @@ def test_sql_failure_rolls_back_original_geometry_and_metrics(storage, tmp_path,
             assert db.execute(f"SELECT count(*) FROM {name}").fetchone() == (0,)
         with db:
             db.execute("DROP TRIGGER synthetic_write_failure")
-        assert storage.import_gpx(db, FILENAME, FIXTURE.read_bytes())
+        assert storage.import_gpx(db, FILENAME, FIXTURE.read_bytes()) == "imported"
 
 
 async def test_saved_files_are_private_and_reappear_after_unlock(
@@ -536,3 +536,175 @@ async def test_existing_gpx_gets_metrics_without_reimport(
     assert file["elapsed_us"] == 7_200_000_000
     response = await owner.post(EXPORT_URL, json=request)
     assert await response.read() == source
+
+
+TIMED_POINT_A = (
+    b"<trkpt lat='0' lon='0'><ele>0</ele><time>2020-01-01T00:00:00Z</time></trkpt>"
+)
+TIMED_POINT_B = (
+    b"<trkpt lat='0.001' lon='0.002'><ele>3</ele>"
+    b"<time>2020-01-01T00:00:05Z</time></trkpt>"
+)
+
+
+def timed_gpx(points=TIMED_POINT_A + TIMED_POINT_B):
+    return GPX_START + b"<trk><trkseg>" + points + b"</trkseg></trk>" + GPX_END
+
+
+def equivalent_timed_gpx():
+    return (
+        timed_gpx()
+        .replace(b"<trk>", b"<trk><name>Reformatted synthetic track</name>\r\n")
+        .replace(b"lat='0' lon='0'", b"lon='-0.00' lat='0.000'")
+        .replace(b"<ele>0</ele>", b"<ele>-0.000</ele>")
+        .replace(b"2020-01-01T00:00:05Z", b"2020-01-01T02:00:05+02:00")
+    )
+
+
+async def test_normalized_duplicate_keeps_the_first_original_in_its_own_vault(
+    hass,
+    entry,
+    hass_client,
+    hass_read_only_access_token,
+):
+    owner = await hass_client()
+    other = await hass_client(hass_read_only_access_token)
+    for client in (owner, other):
+        await initialize(client)
+        await unlock(client)
+    original, variant = timed_gpx(), equivalent_timed_gpx()
+    assert original != variant
+    assert (await upload(owner, original)).status == 201
+    assert await (await upload(owner, original)).json() == {"result": "duplicate"}
+    response = await upload(
+        owner, variant, **{"X-TrackAtlas-Filename": "same-track.gpx"}
+    )
+    assert response.status == 200
+    assert await response.json() == {"result": "normalized_duplicate"}
+    assert (await upload(other, variant)).status == 201
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await unlock(owner)
+    assert await (await upload(owner, variant)).json() == {
+        "result": "normalized_duplicate"
+    }
+    page = await (await owner.get(FILES_URL)).json()
+    (file,) = page["files"]
+    assert file["filename"] == FILENAME
+    response = await owner.post(EXPORT_URL, json={"id": file["id"]})
+    assert await response.read() == original
+
+
+@pytest.mark.parametrize(
+    "different",
+    [
+        timed_gpx().replace(b"0.001", b"0.001001"),
+        timed_gpx().replace(b"<ele>3</ele>", b""),
+        timed_gpx().replace(b"00:00:05Z", b"00:00:06Z"),
+        timed_gpx().replace(b"</trkpt><trkpt", b"</trkpt></trkseg><trkseg><trkpt"),
+        timed_gpx().replace(
+            b"</trkpt><trkpt", b"</trkpt></trkseg></trk><trk><trkseg><trkpt"
+        ),
+        timed_gpx(TIMED_POINT_B + TIMED_POINT_A),
+    ],
+    ids=["coordinate", "elevation", "timestamp", "segment", "track", "point-order"],
+)
+def test_distinct_normalized_tracks_are_not_skipped(storage, tmp_path, different):
+    directory = tmp_path / "synthetic"
+    storage.create_vault(directory, "testowner", PASSPHRASE)
+    with closing(storage.open_vault(directory, "testowner", PASSPHRASE)) as db:
+        assert storage.import_gpx(db, FILENAME, timed_gpx()) == "imported"
+        assert storage.import_gpx(db, "different.gpx", different) == "imported"
+        assert db.execute("SELECT COUNT(*) FROM activity_source").fetchone() == (2,)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        timed_gpx().replace(b"<time>2020-01-01T00:00:05Z</time>", b""),
+        timed_gpx()
+        .replace(b"<time>2020-01-01T00:00:05Z</time>", b"")
+        .replace(b"<time>2020-01-01T00:00:00Z</time>", b""),
+        timed_gpx().replace(b"00:00:05Z", b"00:00:00Z"),
+        timed_gpx(TIMED_POINT_B + TIMED_POINT_A),
+    ],
+    ids=["one-missing", "both-missing", "same-instant", "backwards"],
+)
+def test_unreliably_timed_tracks_use_only_exact_byte_duplicates(
+    storage, tmp_path, source
+):
+    directory = tmp_path / "synthetic"
+    storage.create_vault(directory, "testowner", PASSPHRASE)
+    with closing(storage.open_vault(directory, "testowner", PASSPHRASE)) as db:
+        assert storage.import_gpx(db, FILENAME, source) == "imported"
+        assert storage.import_gpx(db, "copy.gpx", source) == "duplicate"
+        assert storage.import_gpx(db, "reformatted.gpx", source + b"\n") == "imported"
+        assert db.execute("SELECT digest FROM activity_gpx_fingerprint").fetchall() == [
+            (None,),
+            (None,),
+        ]
+
+
+async def test_v2_upgrade_finds_legacy_match_without_replacing_source(
+    hass,
+    entry,
+    storage,
+    hass_client,
+    hass_admin_user,
+):
+    owner = await hass_client()
+    await initialize(owner)
+    await unlock(owner)
+    original = timed_gpx()
+    assert (await upload(owner, original)).status == 201
+    assert (await owner.post(VAULT_URL, json={"action": "lock"})).status == 200
+
+    def simulate_v2():
+        directory = Path(
+            hass.config.path(".storage", "trackatlas_vaults", hass_admin_user.id)
+        )
+        with (
+            closing(
+                storage.open_vault(directory, hass_admin_user.id, PASSPHRASE)
+            ) as db,
+            db,
+        ):
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DROP TABLE activity_gpx_fingerprint")
+            db.execute("DROP INDEX activity_gpx_first_point")
+            db.execute("PRAGMA user_version = 2")
+
+    await hass.async_add_executor_job(simulate_v2)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await unlock(owner)
+    response = await upload(owner, equivalent_timed_gpx())
+    assert response.status == 200
+    assert await response.json() == {"result": "normalized_duplicate"}
+    page = await (await owner.get(FILES_URL)).json()
+    (file,) = page["files"]
+    response = await owner.post(EXPORT_URL, json={"id": file["id"]})
+    assert await response.read() == original
+
+
+def test_legacy_comparisons_are_bounded_and_resume_on_retry(storage, tmp_path):
+    directory = tmp_path / "synthetic"
+    storage.create_vault(directory, "testowner", PASSPHRASE)
+    with closing(storage.open_vault(directory, "testowner", PASSPHRASE)) as db:
+        for index in range(1, 10):
+            variant = timed_gpx().replace(b"0.002", f"0.00{index}".encode())
+            assert storage.import_gpx(db, f"older-{index}.gpx", variant) == "imported"
+
+        with db:
+            db.execute("DELETE FROM activity_gpx_fingerprint")
+        distinct = timed_gpx().replace(b"0.002", b"0.02")
+        assert storage.import_gpx(db, FILENAME, distinct) == "duplicate_check_pending"
+        assert db.execute(
+            "SELECT COUNT(*) FROM activity_gpx_fingerprint"
+        ).fetchone() == (8,)
+        assert db.execute("SELECT COUNT(*) FROM activity_source").fetchone() == (9,)
+
+        assert storage.import_gpx(db, FILENAME, distinct) == "imported"
+        assert db.execute("SELECT COUNT(*) FROM activity_source").fetchone() == (10,)
+        assert db.execute(
+            "SELECT COUNT(*) FROM activity_gpx_fingerprint"
+        ).fetchone() == (10,)

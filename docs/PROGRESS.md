@@ -12,7 +12,7 @@ requirements and decision records before starting work.
 | M01 | Project foundation, minimal HA integration/panel, CI and feasibility spikes | Merged ([PR #1](https://github.com/jvuotila/TrackAtlas/pull/1)); maintainer verified the sidebar |
 | M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
 | M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
-| M04 | GPX parsing/import, duplicates, metrics and original export | Batch import and saved list merged; large-file import and saved list verified on HA OS; original export and metrics local |
+| M04 | GPX parsing/import, duplicates, metrics and original export | Batch import and saved list merged; export, metrics and normalized duplicate detection local |
 | M05 | Activity metadata and classifications, edit/delete, filters | Not started |
 | M06 | Responsive frontend, activity workflows and localization | Not started |
 | M07 | Maps, heatmaps and shared filter state | Not started |
@@ -500,3 +500,31 @@ requirements and decision records before starting work.
 - The export code and its verification docs were committed locally as
   `261c6ea`. Metric changes are local and uncommitted. Next, verify
   the new metrics and export on disposable HA OS with synthetic data.
+
+### Session — 2026-12-17 / M04 normalized GPX duplicates
+
+- The panel now distinguishes exact-byte duplicates from matching
+  normalized tracks. A normalized match keeps the first import and
+  its original GPX bytes. The comparison uses ordered coordinates,
+  elevations, UTC timestamps, and track and segment boundaries.
+  Filenames, GPX descriptions, and XML formatting do not affect it.
+  Files with missing, decreasing, or zero-span timestamps use only
+  the exact-byte duplicate check.
+- Vault schema v3 adds the encrypted fingerprint table and lookup
+  indexes. The first owner unlock upgrades v1 and v2 transactionally.
+  Older imports are checked on demand using their first recorded sample.
+  The importer examines up to eight unindexed candidates per attempt,
+  saves their results, and asks the user to retry if more candidates
+  remain. It does not insert the new file while the check is incomplete.
+- 87 backend and packaging tests passed with synthetic data. Coverage
+  includes alternate XML and UTC offsets, similar-but-distinct tracks,
+  preserved original bytes, account isolation, reload, legacy lookup,
+  and migration rollback. Ruff, mypy, TypeScript, JavaScript syntax,
+  Hassfest, and the synthetic journal and WAL probe passed. The in-app
+  browser displayed the normalized-match result and retained original
+  in the saved list. Local Playwright could not launch Chromium in the
+  macOS sandbox.
+- Metrics and their verification docs were committed locally as
+  `1648aad`. Normalized duplicate detection is local and uncommitted.
+  Next, verify the v2-to-v3 upgrade and duplicate feedback on the
+  disposable HA OS VM with synthetic data.

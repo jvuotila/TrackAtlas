@@ -45,7 +45,7 @@ def legacy_vault(tmp_path):
     return directory
 
 
-def test_v1_migrates_in_place_and_reopens_as_v2(storage, legacy_vault):
+def test_v1_migrates_in_place_and_reopens_as_v3(storage, legacy_vault):
     database = legacy_vault / "vault.db"
     original_inode = database.stat().st_ino
     with pytest.raises(sqlcipher.DatabaseError):
@@ -54,11 +54,11 @@ def test_v1_migrates_in_place_and_reopens_as_v2(storage, legacy_vault):
         assert db.execute("PRAGMA user_version").fetchone() == (1,)
 
     with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        assert db.execute("PRAGMA user_version").fetchone() == (3,)
         assert db.execute("SELECT owner FROM vault").fetchone() == (OWNER,)
         assert db.execute("SELECT count(*) FROM activity").fetchone() == (0,)
     with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        assert db.execute("PRAGMA user_version").fetchone() == (3,)
     assert database.stat().st_ino == original_inode
 
 
@@ -85,11 +85,36 @@ def test_failed_migration_rolls_back_schema_and_version(storage, legacy_vault):
             db.execute("DROP TABLE activity_segment")
 
     with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        assert db.execute("PRAGMA user_version").fetchone() == (3,)
         assert db.execute("SELECT owner FROM vault").fetchone() == (OWNER,)
 
 
-@pytest.mark.parametrize("version", [0, 3])
+def test_failed_fingerprint_migration_leaves_v2_schema_intact(storage, legacy_vault):
+    schema = import_module("custom_components.trackatlas.activity_schema")
+    with keyed_connection(legacy_vault) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        schema.create_activity_schema(db)
+        db.execute("INSERT INTO activity (id, name) VALUES ('old', 'Synthetic v2')")
+        db.execute("CREATE INDEX activity_gpx_first_point ON vault(owner)")
+
+    with pytest.raises(sqlcipher.OperationalError, match="activity_gpx_first_point"):
+        storage.open_vault(legacy_vault, OWNER, PASSPHRASE)
+
+    with keyed_connection(legacy_vault) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        assert db.execute("SELECT id, name FROM activity").fetchone() == (
+            "old",
+            "Synthetic v2",
+        )
+        assert (
+            db.execute(
+                "SELECT name FROM sqlite_schema WHERE name = 'activity_gpx_fingerprint'"
+            ).fetchone()
+            is None
+        )
+
+
+@pytest.mark.parametrize("version", [0, 4])
 def test_unsupported_version_leaves_encrypted_database_intact(
     storage, legacy_vault, version
 ):
@@ -120,7 +145,7 @@ def test_activity_schema_preserves_original_and_enforces_relationships(
     directory = tmp_path / "vault"
     storage.create_vault(directory, OWNER, PASSPHRASE)
     with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (2,)
+        assert db.execute("PRAGMA user_version").fetchone() == (3,)
         with db:
             db.execute("INSERT INTO activity (id, name) VALUES ('a', 'Synthetic')")
             db.execute(
