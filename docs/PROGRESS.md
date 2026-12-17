@@ -441,6 +441,10 @@ requirements and decision records before starting work.
   showed a synthetic filename after import and again after lock/unlock,
   when the batch result was gone. Local Playwright could not launch
   Chromium in the macOS sandbox.
-- **Scope:** This introduces a read-only filename list with no database
-  migration. HA OS verification, original export and the activity map
-  remain open. Keep all test imports synthetic.
+- **Maintainer verification:** On the Proxmox HA OS test VM after the
+  saved-list update ([PR #18](https://github.com/jvuotila/TrackAtlas/pull/18)),
+  previously imported synthetic GPX files appeared without reimporting.
+  The list disappeared on lock and returned after unlock.
+- **Scope:** The read-only list needed no database migration. Original
+  export and the activity map remain open. Keep all test imports
+  synthetic.
