@@ -21,6 +21,7 @@ from .storage import (
     import_gpx,
     list_gpx_files,
     open_vault,
+    read_original_gpx,
     read_owner,
 )
 
@@ -324,6 +325,31 @@ class Vault:
                 raise VaultError("list_failed", 503) from None
             await self._authorize(user_id)
             return page
+
+    async def async_export_gpx(
+        self,
+        user_id: str,
+        transport: Transport,
+        activity_id: str,
+        send: Callable[[bytes], Awaitable[None]],
+    ) -> None:
+        """Keep the vault serialized through the bounded original file transfer."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            try:
+                content = await self.hass.async_add_executor_job(
+                    read_original_gpx, self._database, activity_id
+                )
+            except STORAGE_ERRORS:
+                raise VaultError("export_failed", 503) from None
+            await self._authorize(user_id)
+            if content is None:
+                raise VaultError("file_not_found", 404)
+            await send(content)
+            self._schedule_idle()
 
     def _schedule_idle(self) -> None:
         if self._cancel_idle:

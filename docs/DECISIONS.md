@@ -287,3 +287,16 @@ Superseded for account eligibility and vault selection by ADR-017.
   uploads. The real Core and SQLCipher test stored two concurrent
   synthetic files at both caps. See [PROGRESS.md](PROGRESS.md) for the
   measured test environment and remaining HA OS validation.
+
+### ADR-021 — Stream explicitly requested original GPX bytes
+
+- Select a file using an opaque activity ID in the POST body. Resolve
+  that ID in the caller's unlocked vault and return the stored bytes
+  as a non-cacheable attachment. The browser uses the original filename
+  from the saved list. The request creates no plaintext server file.
+- Bound the source read to the GPX import cap and allow up to two
+  concurrent exports. The server holds vault serialization through the
+  transfer, which has a 10-second network timeout so an already
+  authorized stream cannot continue after a lock completes. The
+  plaintext copy intentionally downloaded by the owner is outside the
+  vault's encryption boundary.

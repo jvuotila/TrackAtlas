@@ -213,7 +213,15 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
     )
     expect(button).to_be_disabled()
     saved = page.get_by_role("list", name="Imported GPX files")
-    expect(saved.get_by_role("listitem")).to_have_text(["last.gpx", "first.gpx"])
+    expect(saved.locator("li span")).to_have_text(["last.gpx", "first.gpx"])
+    expect(
+        page.get_by_text("GPX downloads are plaintext.", exact=False)
+    ).to_be_visible()
+    with page.expect_download() as downloading:
+        saved.get_by_role("button", name="Download original first.gpx").click()
+    download = downloading.value
+    assert download.suggested_filename == "first.gpx"
+    assert download.path().read_bytes() == fixture
 
     page.get_by_role("button", name="Lock vault").click()
     expect(status).to_have_text("The TrackAtlas vault is locked.")
@@ -243,5 +251,5 @@ def test_saved_filenames_return_on_unlock_and_ignore_late_response(chromium):
     page.get_by_role("button", name="Unlock vault").click()
     page.wait_for_function("() => typeof window.finishFiles === 'function'")
     page.evaluate("window.finishFiles()")
-    expect(saved.get_by_role("listitem")).to_have_text(["previously-imported.gpx"])
+    expect(saved.locator("li span")).to_have_text(["previously-imported.gpx"])
     assert not unexpected

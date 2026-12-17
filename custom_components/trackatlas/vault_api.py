@@ -3,6 +3,7 @@
 import asyncio
 import json
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
+from re import fullmatch
 from urllib.parse import unquote
 
 from aiohttp import web
@@ -312,3 +313,85 @@ class GPXFilesView(HomeAssistantView):
             return _response(page)
         except VaultError as error:
             return _response({"error": error.code}, error.status)
+
+
+class GPXExportView(HomeAssistantView):
+    """Stream an explicitly requested original source as a plaintext download."""
+
+    url = "/api/trackatlas/export"
+    name = "api:trackatlas:export"
+    requires_auth = True
+
+    def __init__(self) -> None:
+        self._active_exports = 0
+
+    async def post(self, request: web.Request) -> web.StreamResponse:
+        """Accept only a small opaque identifier in the request body."""
+        length = request.content_length
+        if (
+            length is None
+            or not 0 < length <= 128
+            or request.content_type != "application/json"
+            or "Content-Encoding" in request.headers
+        ):
+            return _response({"error": "invalid_request"}, 400)
+        try:
+            async with asyncio.timeout(5):
+                data = json.loads(await request.content.readexactly(length))
+        except ValueError, asyncio.IncompleteReadError, TimeoutError:
+            return _response({"error": "invalid_request"}, 400)
+        if not isinstance(data, dict) or data.keys() != {"id"}:
+            return _response({"error": "invalid_request"}, 400)
+        activity_id = data["id"]
+        if not isinstance(activity_id, str) or not fullmatch(
+            r"[a-f0-9]{32}", activity_id
+        ):
+            return _response({"error": "invalid_request"}, 400)
+
+        if self._active_exports >= 2:
+            return _response({"error": "export_busy"}, 429)
+        self._active_exports += 1
+        # The task must own the connection mutex even if the request is cancelled.
+        task = request.app[KEY_HASS].async_create_task(
+            self._export(request, activity_id)
+        )
+        return await asyncio.shield(task)
+
+    async def _export(
+        self, request: web.Request, activity_id: str
+    ) -> web.StreamResponse:
+        stream = web.StreamResponse(
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Type": "application/octet-stream",
+                "Content-Disposition": "attachment",
+                "X-Content-Type-Options": "nosniff",
+            }
+        )
+
+        async def send(content: bytes) -> None:
+            stream.content_length = len(content)
+            async with asyncio.timeout(10):
+                await stream.prepare(request)
+                for offset in range(0, len(content), 64 * 1024):
+                    await stream.write(content[offset : offset + 64 * 1024])
+                await stream.write_eof()
+
+        try:
+            vault = await _vault(request)
+            await vault.async_export_gpx(
+                request[KEY_HASS_USER].id,
+                _classify_transport(request),
+                activity_id,
+                send,
+            )
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
+        except ConnectionError, TimeoutError:
+            if not stream.prepared:
+                return _response({"error": "export_failed"}, 503)
+            if request.transport is not None:
+                request.transport.close()
+        finally:
+            self._active_exports -= 1
+        return stream

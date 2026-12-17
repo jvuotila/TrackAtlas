@@ -12,7 +12,7 @@ from uuid import uuid4
 from sqlcipher3 import dbapi2 as sqlcipher
 
 from .activity_schema import ACTIVITY_SCHEMA_VERSION, create_activity_schema
-from .gpx import parse_gpx
+from .gpx import MAX_GPX_BYTES, parse_gpx
 
 DATABASE = "vault.db"
 OWNER = "owner"
@@ -198,10 +198,17 @@ def import_gpx(connection: Connection, filename: str, content: bytes) -> bool:
     return True
 
 
-class GPXFilePage(TypedDict):
-    """Filenames and a cursor for older files within the same vault."""
+class GPXFile(TypedDict):
+    """An opaque activity ID and the original filename."""
 
-    files: list[str]
+    id: str
+    filename: str
+
+
+class GPXFilePage(TypedDict):
+    """Files and a cursor for older imports in the same vault."""
+
+    files: list[GPXFile]
     next_cursor: str | None
 
 
@@ -214,7 +221,7 @@ def list_gpx_files(connection: Connection, before: int | None) -> GPXFilePage:
     upper_bound = MAX_SOURCE_ROWID if before is None else before - 1
     rows = connection.execute(
         """
-        SELECT rowid, filename FROM activity_source
+        SELECT rowid, activity_id, filename FROM activity_source
         WHERE format = 'gpx' AND rowid <= ?
         ORDER BY rowid DESC
         LIMIT ?
@@ -223,6 +230,21 @@ def list_gpx_files(connection: Connection, before: int | None) -> GPXFilePage:
     ).fetchall()
     page = rows[:GPX_PAGE_SIZE]
     return {
-        "files": [filename for _, filename in page],
+        "files": [
+            {"id": activity_id, "filename": filename}
+            for _, activity_id, filename in page
+        ],
         "next_cursor": str(page[-1][0]) if len(rows) > GPX_PAGE_SIZE else None,
     }
+
+
+def read_original_gpx(connection: Connection, activity_id: str) -> bytes | None:
+    """Read the original source bytes within the current import size limit."""
+    row = connection.execute(
+        """
+        SELECT content FROM activity_source
+        WHERE activity_id = ? AND format = 'gpx' AND length(content) <= ?
+        """,
+        (activity_id, MAX_GPX_BYTES),
+    ).fetchone()
+    return None if row is None else cast(bytes, row[0])

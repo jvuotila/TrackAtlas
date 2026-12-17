@@ -27,7 +27,7 @@
     const transport = params.get("transport") ?? "secure";
     window.vaultRequests = [];
     const importedSources = new Map();
-    if (params.has("delayFiles")) importedSources.set("seeded", "previously-imported.gpx");
+    if (params.has("delayFiles")) importedSources.set("seeded", {id: "seeded", filename: "previously-imported.gpx"});
     let idleMinutes = 15;
     panel.hass = {
       language: params.get("language") ?? "en",
@@ -37,12 +37,22 @@
             resolve(Response.json({error: "vault_locked"}, {status: 409}));
             return;
           }
-          const names = Array.from(importedSources.values()).reverse();
+          const files = Array.from(importedSources.values()).reverse();
           if (params.has("delayFiles")) {
-            window.finishFiles = () => resolve(Response.json({files: names, next_cursor: null}));
+            window.finishFiles = () => resolve(Response.json({files, next_cursor: null}));
           } else {
-            resolve(Response.json({files: names, next_cursor: null}));
+            resolve(Response.json({files, next_cursor: null}));
           }
+          return;
+        }
+        if (path === "/api/trackatlas/export") {
+          const id = JSON.parse(options.body).id;
+          const source = Array.from(importedSources).find(([, file]) => file.id === id);
+          if (state !== "unlocked" || !source) {
+            resolve(Response.json({error: "vault_locked"}, {status: 409}));
+            return;
+          }
+          resolve(new Response(source[0], {headers: {"Content-Type": "application/octet-stream"}}));
           return;
         }
         if (path === "/api/trackatlas/import") {
@@ -53,7 +63,10 @@
             }
             const duplicate = importedSources.has(source);
             if (!duplicate) {
-              importedSources.set(source, decodeURIComponent(options.headers["X-TrackAtlas-Filename"]));
+              importedSources.set(source, {
+                id: String(importedSources.size + 1),
+                filename: decodeURIComponent(options.headers["X-TrackAtlas-Filename"]),
+              });
             }
             resolve(Response.json({result: duplicate ? "duplicate" : "imported"},
               {status: duplicate ? 200 : 201}));

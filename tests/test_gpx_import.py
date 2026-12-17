@@ -13,6 +13,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 VAULT_URL = "/api/trackatlas/vault"
 IMPORT_URL = "/api/trackatlas/import"
 FILES_URL = "/api/trackatlas/files"
+EXPORT_URL = "/api/trackatlas/export"
 PASSPHRASE = "synthetic M04 vault passphrase"
 FILENAME = "synthetic café.gpx"
 FIXTURE = Path(__file__).with_name("fixtures") / "synthetic.gpx"
@@ -264,6 +265,11 @@ async def test_large_imports_at_both_limits_in_two_vaults(
         (201, {"result": "imported"}),
     ]
 
+    page = await (await first.get(FILES_URL)).json()
+    response = await first.post(EXPORT_URL, json={"id": page["files"][0]["id"]})
+    assert response.status == 200
+    assert await response.read() == payload
+
     for client in (first, second):
         assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
 
@@ -362,7 +368,11 @@ async def test_saved_files_are_private_and_reappear_after_unlock(
     response = await owner.get(FILES_URL)
     assert response.status == 200
     assert response.headers["Cache-Control"] == "no-store"
-    assert await response.json() == {"files": [FILENAME], "next_cursor": None}
+    page = await response.json()
+    assert page["next_cursor"] is None
+    (saved,) = page["files"]
+    assert saved["filename"] == FILENAME
+    assert len(saved["id"]) == 32
     assert (await (await other.get(FILES_URL)).json()) == {
         "files": [],
         "next_cursor": None,
@@ -377,7 +387,7 @@ async def test_saved_files_are_private_and_reappear_after_unlock(
     assert await hass.config_entries.async_reload(entry.entry_id)
     await unlock(owner)
     assert (await (await owner.get(FILES_URL)).json()) == {
-        "files": [FILENAME],
+        "files": [saved],
         "next_cursor": None,
     }
 
@@ -396,9 +406,56 @@ async def test_saved_file_pages_are_bounded_and_newest_first(entry, hass_client)
         assert response.status == 201
 
     page = await (await owner.get(FILES_URL)).json()
-    assert page["files"] == [f"synthetic-{index}.gpx" for index in range(50, 0, -1)]
+    assert [file["filename"] for file in page["files"]] == [
+        f"synthetic-{index}.gpx" for index in range(50, 0, -1)
+    ]
     assert page["next_cursor"]
     response = await owner.get(FILES_URL, params={"before": page["next_cursor"]})
-    assert await response.json() == {"files": ["synthetic-0.gpx"], "next_cursor": None}
+    last_page = await response.json()
+    assert [file["filename"] for file in last_page["files"]] == ["synthetic-0.gpx"]
+    assert last_page["next_cursor"] is None
     for cursor in ("-1", "9223372036854775808", "invalid"):
         assert (await owner.get(FILES_URL, params={"before": cursor})).status == 400
+
+
+async def test_original_export_preserves_bytes_and_checks_owner_lock_and_transport(
+    entry,
+    hass_client,
+    hass_client_no_auth,
+    hass_read_only_access_token,
+):
+    owner = await hass_client()
+    other = await hass_client(hass_read_only_access_token)
+    anonymous = await hass_client_no_auth()
+    for client in (owner, other):
+        await initialize(client)
+        await unlock(client)
+    source = FIXTURE.read_bytes().replace(b"\n", b"\r\n")
+    assert (await upload(owner, source)).status == 201
+    page = await (await owner.get(FILES_URL)).json()
+    request = {"id": page["files"][0]["id"]}
+
+    assert (await anonymous.post(EXPORT_URL, json=request)).status == 401
+    denied = await other.post(EXPORT_URL, json=request)
+    assert denied.status == 404
+    assert await denied.json() == {"error": "file_not_found"}
+    assert (await owner.post(EXPORT_URL, json={"id": "../synthetic.gpx"})).status == 400
+    assert (
+        await owner.post(
+            EXPORT_URL, json=request, headers={"Host": "trackatlas.example"}
+        )
+    ).status == 400
+
+    response = await owner.post(EXPORT_URL, json=request)
+    assert response.status == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Content-Disposition"] == "attachment"
+    assert response.headers["X-Content-Type-Options"] == "nosniff"
+    assert response.content_type == "application/octet-stream"
+    assert await response.read() == source
+
+    assert (await owner.post(VAULT_URL, json={"action": "lock"})).status == 200
+    response = await owner.post(EXPORT_URL, json=request)
+    assert response.status == 409
+    assert await response.json() == {"error": "vault_locked"}
+    assert "Content-Disposition" not in response.headers

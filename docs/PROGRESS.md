@@ -12,7 +12,7 @@ requirements and decision records before starting work.
 | M01 | Project foundation, minimal HA integration/panel, CI and feasibility spikes | Merged ([PR #1](https://github.com/jvuotila/TrackAtlas/pull/1)); maintainer verified the sidebar |
 | M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
 | M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
-| M04 | GPX parsing/import, duplicates, metrics and original export | Batch import merged ([PR #17](https://github.com/jvuotila/TrackAtlas/pull/17)); large synthetic import verified on HA OS |
+| M04 | GPX parsing/import, duplicates, metrics and original export | Batch import and saved list merged; large-file import and saved list verified on HA OS; original GPX export implemented locally |
 | M05 | Activity metadata and classifications, edit/delete, filters | Not started |
 | M06 | Responsive frontend, activity workflows and localization | Not started |
 | M07 | Maps, heatmaps and shared filter state | Not started |
@@ -448,3 +448,28 @@ requirements and decision records before starting work.
 - **Scope:** The read-only list needed no database migration. Original
   export and the activity map remain open. Keep all test imports
   synthetic.
+
+### Session — 2026-12-17 / M04 original GPX export
+
+- **Implemented:** The unlocked saved-file list now offers
+  **Download original** for each GPX. The panel warns that downloads
+  are plaintext and keeps export an explicit user action. The list
+  provides opaque activity IDs for selection. It still loads without
+  reading original file contents.
+- **Access and storage:** The export uses the authenticated owner,
+  the vault lock and the existing transport policy. Its response is
+  an attachment with `Cache-Control: no-store`. The server reads one
+  bounded BLOB and streams it without writing a plaintext file.
+  A vault lock waits for an in-flight authorized export to finish or
+  time out. The panel cancels the download request on local lock or
+  account change.
+- **Validation:** 63 backend and packaging tests, Ruff, mypy,
+  TypeScript, JavaScript syntax, and Hassfest passed. The HA HTTP
+  tests exported byte-exact synthetic sources, including a 16 MiB
+  source, and denied anonymous, other-account, locked and disallowed
+  transport requests. The in-app browser downloaded a synthetic
+  original and its bytes matched the fixture. Local Playwright
+  could not launch Chromium in the macOS sandbox.
+- **Next:** Verify export on disposable HA OS with synthetic data.
+  Metrics, normalized duplicate detection, preview and Supervisor
+  recovery while activity writes are in progress remain open.
