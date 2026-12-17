@@ -2,7 +2,7 @@
 /** @typedef {"loading" | "uninitialized" | "locked" | "unlocked" | "unavailable"} State */
 const MAX_GPX_BYTES = 16 * 1024 * 1024;
 const MAX_BATCH_FILES = 20;
-/** @typedef {{id: string, filename: string, name?: string, metrics_ready: boolean,
+/** @typedef {{id: string, filename: string, name?: string, revision: number, metrics_ready: boolean,
  * distance_m: number | null, elapsed_us: number | null}} GPXFile */
 /** @typedef {{name: string | null, tracks: number, segments: number, points: number,
  * distance_m: number | null, elapsed_us: number | null}} GPXPreview */
@@ -14,6 +14,9 @@ const MAX_BATCH_FILES = 20;
 /** @typedef {{kind: ClassificationKind, id: string | null, name: string,
  * archived: boolean, description: string | null, icon: string | null,
  * color: string | null, type_label: string | null}} Classification */
+/** @typedef {"add" | "remove" | "replace"} BulkOperation */
+/** @typedef {{activities: Record<string, number>, kind: ClassificationKind,
+ * operation: BulkOperation, labels: string[], confirm: boolean}} BulkEdit */
 const classificationKinds = /** @type {const} */ (["category", "equipment", "tag"]);
 
 const messages = {
@@ -49,6 +52,23 @@ const messages = {
     cancelMetadata: "Cancel",
     metadata_loading: "Loading activity…",
     manageClassifications: "Manage classifications",
+    bulkEdit: "Bulk edit classifications",
+    bulkActivities: "Activities on this page",
+    bulkLabels: "Classifications",
+    bulkOperation: "Change",
+    add: "Add selected labels",
+    remove: "Remove selected labels",
+    replace: "Replace existing labels",
+    bulkReplaceHelp: "Replace removes other labels in this collection. Leave the label selection empty to clear this collection.",
+    bulkConfirm: "Confirm removing or replacing links on the selected activities",
+    bulkApply: "Apply to selected activities",
+    bulk_saving: "Saving classification changes…",
+    bulk_saved: "Classification changes saved.",
+    bulk_unchanged: "The selected activities already match this change.",
+    bulk_invalid: "Select activities and check the requested change.",
+    bulk_stale: "An activity changed or was removed. Cancel to refresh the list and try again.",
+    bulk_failed: "Could not apply the classification changes.",
+    association_limit: "An activity can have up to 50 labels in each collection.",
     category: "Categories",
     equipment: "Equipment",
     tag: "Tags",
@@ -174,6 +194,23 @@ const messages = {
     cancelMetadata: "Peruuta",
     metadata_loading: "Ladataan aktiviteettia…",
     manageClassifications: "Hallitse luokituksia",
+    bulkEdit: "Muokkaa usean aktiviteetin luokituksia",
+    bulkActivities: "Tämän sivun aktiviteetit",
+    bulkLabels: "Luokitukset",
+    bulkOperation: "Muutos",
+    add: "Lisää valitut luokitukset",
+    remove: "Poista valitut luokitukset",
+    replace: "Korvaa nykyiset luokitukset",
+    bulkReplaceHelp: "Korvaaminen poistaa ryhmän muut luokitukset. Tyhjennä ryhmä jättämällä kaikki luokitukset valitsematta.",
+    bulkConfirm: "Vahvista valittujen aktiviteettien liitosten poistaminen tai korvaaminen",
+    bulkApply: "Tee muutos valituille aktiviteeteille",
+    bulk_saving: "Tallennetaan luokitusmuutoksia…",
+    bulk_saved: "Luokitusmuutokset tallennettu.",
+    bulk_unchanged: "Valittujen aktiviteettien luokitukset vastaavat jo muutosta.",
+    bulk_invalid: "Valitse aktiviteetit ja tarkista muutos.",
+    bulk_stale: "Aktiviteetti muuttui tai poistettiin. Päivitä lista peruuttamalla ja yritä uudelleen.",
+    bulk_failed: "Luokitusmuutoksia ei voitu tehdä.",
+    association_limit: "Aktiviteetilla voi olla enintään 50 luokitusta kussakin ryhmässä.",
     category: "Kategoriat",
     equipment: "Varusteet",
     tag: "Tunnisteet",
@@ -336,6 +373,10 @@ class TrackAtlasPanel extends HTMLElement {
   #fileActionMessage;
   #metadataForm;
   #manageLabels;
+  #bulkButton;
+  #bulkForm;
+  /** @type {AbortController | undefined} */
+  #bulkAbort;
   #labelForm;
   /** @type {AbortController | undefined} */
   #labelAbort;
@@ -403,9 +444,9 @@ class TrackAtlasPanel extends HTMLElement {
         #transport { border: 1px solid var(--divider-color, ButtonBorder);
           border-radius: 6px; margin: 0 0 16px; padding: 12px; }
         #transport p { margin: 0; }
-        #activity-editor, #classification-editor { margin-block: 16px; }
+        #activity-editor, #classification-editor, #bulk-editor { margin-block: 16px; }
         .association-options { max-block-size: 15rem; overflow: auto; }
-        #activity-editor legend, #classification-editor legend { font-weight: bold; margin-bottom: 8px; }
+        #activity-editor legend, #classification-editor legend, #bulk-editor legend { font-weight: bold; margin-bottom: 8px; }
         .activity-name { display: block; }
         #saved-files li > button { margin: 4px 0 4px 8px; }
         #saved-files li > small, #import-results li > small { display: block; }
@@ -428,6 +469,8 @@ class TrackAtlasPanel extends HTMLElement {
           <p class="export-warning" id="gpx-export-warning" hidden></p>
           <p class="file-action-message" aria-live="polite" hidden></p>
           <button type="button" class="manage-classifications"></button>
+          <button type="button" class="bulk-classifications"></button>
+          <form id="bulk-editor" autocomplete="off" hidden></form>
           <form id="classification-editor" autocomplete="off" hidden></form>
           <form id="activity-editor" autocomplete="off" hidden></form>
           <ul aria-labelledby="saved-files-heading"></ul>
@@ -450,6 +493,9 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesSection = /** @type {HTMLElement} */ (root.querySelector("#saved-files"));
     this.#filesHeading = /** @type {HTMLHeadingElement} */ (this.#filesSection.querySelector("h2"));
     this.#filesMessage = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector("p[aria-live]"));
+    this.#bulkButton = /** @type {HTMLButtonElement} */ (root.querySelector(".bulk-classifications"));
+    this.#bulkForm = /** @type {HTMLFormElement} */ (root.querySelector("#bulk-editor"));
+    this.#bulkButton.addEventListener("click", () => void this.#bulkEdit());
     this.#manageLabels = /** @type {HTMLButtonElement} */ (root.querySelector(".manage-classifications"));
     this.#labelForm = /** @type {HTMLFormElement} */ (root.querySelector("#classification-editor"));
     this.#manageLabels.addEventListener("click", () => void this.#manageClassifications());
@@ -700,6 +746,7 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #clearFiles() {
+    this.#clearBulkEdit();
     this.#clearMetadata();
     this.#closeClassifications();
     this.#fileActionAbort?.abort();
@@ -802,6 +849,166 @@ class TrackAtlasPanel extends HTMLElement {
         this.#render(false);
       }
     }
+  }
+
+  #clearBulkEdit() {
+    this.#bulkAbort?.abort();
+    this.#bulkAbort = undefined;
+    this.#bulkForm.onsubmit = null;
+    this.#bulkForm.replaceChildren();
+    this.#bulkForm.hidden = true;
+  }
+
+  /** @param {BulkEdit} [update] */
+  async #bulkEdit(update) {
+    const hass = this.#hass;
+    if (!hass || !this.isConnected || this.#state !== "unlocked" ||
+        !this.#transportPermitted() || this.#bulkAbort ||
+        !this.#metadataForm.hidden || !this.#labelForm.hidden) return;
+    const controller = new AbortController();
+    this.#bulkAbort = controller;
+    const fields = this.#bulkForm.querySelector("fieldset");
+    if (fields) fields.disabled = true;
+    const text = messages[hass.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en"];
+    this.#fileActionStatus = update ? "bulk_saving" : "classification_loading";
+    this.#render(false);
+    try {
+      if (update) {
+        const response = await hass.fetchWithAuth("/api/trackatlas/bulk-classifications", {
+          method: "POST",
+          cache: "no-store",
+          signal: controller.signal,
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify(update),
+        });
+        const result = await response.json();
+        if (controller.signal.aborted) return;
+        this.#requireClassificationResponse(response, result);
+        for (const file of this.#files) {
+          if (result.changed.includes(file.id)) file.revision += 1;
+        }
+        this.#bulkAbort = undefined;
+        this.#clearBulkEdit();
+        this.#fileActionStatus = result.changed.length ? "bulk_saved" : "bulk_unchanged";
+      } else {
+        const items = await this.#loadClassificationItems(hass, controller.signal);
+        if (controller.signal.aborted) return;
+        this.#fileActionStatus = "";
+        this.#showBulkForm(text, items);
+      }
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      const code = error instanceof Error ? error.message : "";
+      if (["bulk_stale", "bulk_invalid", "bulk_failed", "association_limit"].includes(code)) {
+        this.#fileActionStatus = /** @type {keyof typeof messages.en} */ (code);
+      } else {
+        this.#showClassificationError(error, controller.signal);
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        this.#bulkAbort = undefined;
+        if (fields) fields.disabled = false;
+        this.#render(false);
+        if (update && this.#bulkForm.hidden) this.#bulkButton.focus();
+      }
+    }
+  }
+
+  /** @param {typeof messages.en} text @param {Classification[]} items */
+  #showBulkForm(text, items) {
+    const fields = document.createElement("fieldset");
+    const legend = document.createElement("legend");
+    legend.textContent = text.bulkEdit;
+    fields.append(legend);
+
+    const targets = document.createElement("fieldset");
+    targets.className = "association-options";
+    const targetLegend = document.createElement("legend");
+    targetLegend.textContent = text.bulkActivities;
+    targets.append(targetLegend);
+    const activities = this.#files.map((file) => {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      const title = file.name && file.name !== file.filename
+        ? file.name + " (" + file.filename + ")" : file.filename;
+      addField(targets, title, box);
+      return {id: file.id, revision: file.revision, box};
+    });
+    fields.append(targets);
+    const kind = document.createElement("select");
+    for (const value of classificationKinds) kind.add(new Option(text[value], value));
+    addField(fields, text.labelKind, kind);
+    const operation = document.createElement("select");
+    for (const value of /** @type {const} */ (["add", "remove", "replace"])) {
+      operation.add(new Option(text[value], value));
+    }
+    addField(fields, text.bulkOperation, operation);
+
+    const labels = document.createElement("fieldset");
+    labels.className = "association-options";
+    const labelLegend = document.createElement("legend");
+    labelLegend.textContent = text.bulkLabels;
+    const replaceHelp = document.createElement("p");
+    replaceHelp.textContent = text.bulkReplaceHelp;
+    const confirm = document.createElement("input");
+    confirm.type = "checkbox";
+    const confirmation = document.createElement("div");
+    addField(confirmation, text.bulkConfirm, confirm);
+    const apply = this.#button("apply", text.bulkApply);
+    const cancel = this.#button("cancel", text.cancelMetadata);
+    cancel.type = "button";
+    fields.append(labels, replaceHelp, confirmation, apply, cancel);
+
+    const chosenLabels = () => [...labels.querySelectorAll("input:checked")]
+      .filter((box) => box instanceof HTMLInputElement).map((box) => box.value);
+    const refreshApply = () => {
+      apply.disabled = !activities.some(({box}) => box.checked) ||
+        (operation.value !== "replace" && !chosenLabels().length) ||
+        (operation.value !== "add" && !confirm.checked);
+    };
+    const refreshLabels = () => {
+      labels.replaceChildren(labelLegend);
+      for (const item of items) {
+        if (item.kind !== kind.value || !item.id || (item.archived && operation.value !== "remove")) continue;
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.value = item.id;
+        addField(labels, classificationName(item, text), box);
+      }
+      replaceHelp.hidden = operation.value !== "replace";
+      confirmation.hidden = operation.value === "add";
+    };
+    fields.addEventListener("change", (event) => {
+      if (event.target !== confirm) confirm.checked = false;
+      if (event.target === kind || event.target === operation) refreshLabels();
+      refreshApply();
+    });
+    cancel.addEventListener("click", () => {
+      const refresh = this.#fileActionStatus === "bulk_stale" ||
+        this.#fileActionStatus === "classification_unavailable";
+      this.#clearBulkEdit();
+      this.#fileActionStatus = "";
+      if (refresh) void this.#loadFiles(this.#fileCursors);
+      else this.#render(false);
+      this.#bulkButton.focus();
+    });
+    this.#bulkForm.replaceChildren(fields);
+    this.#bulkForm.hidden = false;
+    this.#bulkForm.onsubmit = (event) => {
+      event.preventDefault();
+      if (apply.disabled) return;
+      void this.#bulkEdit({
+        activities: Object.fromEntries(activities.filter(({box}) => box.checked)
+          .map(({id, revision}) => [id, revision])),
+        kind: /** @type {ClassificationKind} */ (kind.value),
+        operation: /** @type {BulkOperation} */ (operation.value),
+        labels: chosenLabels(),
+        confirm: confirm.checked,
+      });
+    };
+    refreshLabels();
+    refreshApply();
+    activities[0]?.box.focus();
   }
 
   #closeClassifications() {
@@ -1023,6 +1230,7 @@ class TrackAtlasPanel extends HTMLElement {
           : response.status === 404 ? "file_not_found" : "metadata_failed";
       } else if (update) {
         file.name = update.name.trim();
+        file.revision = update.revision + 1;
         this.#metadataAbort = undefined;
         this.#clearMetadata();
         this.#fileActionStatus = "metadata_saved";
@@ -1158,8 +1366,12 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesSection.lang = language;
     this.#filesHeading.textContent = text.savedFiles;
     this.#manageLabels.textContent = text.manageClassifications;
-    this.#manageLabels.disabled = Boolean(this.#labelAbort || this.#metadataAbort) ||
-      !this.#labelForm.hidden || !this.#metadataForm.hidden;
+    const editorOpen = Boolean(this.#labelAbort || this.#metadataAbort || this.#bulkAbort) ||
+      !this.#labelForm.hidden || !this.#metadataForm.hidden || !this.#bulkForm.hidden;
+    this.#manageLabels.disabled = editorOpen;
+    this.#bulkButton.textContent = text.bulkEdit;
+    this.#bulkButton.hidden = !this.#files.length;
+    this.#bulkButton.disabled = editorOpen;
     this.#filesMessage.textContent = this.#filesStatus ? text[this.#filesStatus] : "";
     this.#filesMessage.hidden = !this.#filesStatus;
     this.#exportWarning.textContent = text.exportWarning;
@@ -1185,7 +1397,7 @@ class TrackAtlasPanel extends HTMLElement {
       const edit = this.#button("edit", text.editMetadata);
       edit.type = "button";
       edit.dataset.editId = file.id;
-      edit.disabled = this.#manageLabels.disabled;
+      edit.disabled = editorOpen;
       edit.setAttribute("aria-label", text.editMetadata + " " + file.filename);
       edit.addEventListener("click", () => void this.#editMetadata(file, text));
       row.append(name, download, edit);
@@ -1205,8 +1417,10 @@ class TrackAtlasPanel extends HTMLElement {
     }));
     this.#previousFiles.textContent = text.previousFiles;
     this.#previousFiles.hidden = this.#fileCursors.length <= 1;
+    this.#previousFiles.disabled = !this.#bulkForm.hidden || Boolean(this.#bulkAbort);
     this.#nextFiles.textContent = text.nextFiles;
     this.#nextFiles.hidden = !this.#nextFileCursor;
+    this.#nextFiles.disabled = this.#previousFiles.disabled;
   }
 
   #render(rebuild = true) {

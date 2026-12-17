@@ -437,6 +437,7 @@ class GPXFile(TypedDict):
     distance_m: float | None
     elapsed_us: int | None
     metrics_ready: bool
+    revision: int
 
 
 class GPXFilePage(TypedDict):
@@ -456,7 +457,7 @@ def list_gpx_files(connection: Connection, before: int | None) -> GPXFilePage:
     rows = connection.execute(
         """
         SELECT source.rowid, source.activity_id, source.filename, activity.name,
-               metrics.distance_m,
+               activity.revision, metrics.distance_m,
                metrics.elapsed_us, metrics.algorithm_version
         FROM activity_source AS source
         JOIN activity ON activity.id = source.activity_id
@@ -475,11 +476,21 @@ def list_gpx_files(connection: Connection, before: int | None) -> GPXFilePage:
                 "id": activity_id,
                 "filename": filename,
                 "name": name,
+                "revision": revision,
                 "distance_m": distance,
                 "elapsed_us": elapsed,
                 "metrics_ready": version is not None,
             }
-            for _, activity_id, filename, name, distance, elapsed, version in page
+            for (
+                _,
+                activity_id,
+                filename,
+                name,
+                revision,
+                distance,
+                elapsed,
+                version,
+            ) in page
         ],
         "next_cursor": str(page[-1][0]) if len(rows) > GPX_PAGE_SIZE else None,
     }

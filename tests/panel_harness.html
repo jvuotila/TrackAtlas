@@ -27,19 +27,29 @@
     const transport = params.get("transport") ?? "secure";
     window.vaultRequests = [];
     const importedSources = new Map();
-    if (params.has("delayFiles") || params.has("legacyMetrics") || params.has("metadata")) {
+    if (params.has("delayFiles") || params.has("legacyMetrics") || params.has("metadata") || params.has("bulk")) {
       importedSources.set("seeded", {
-        id: "seeded", filename: "previously-imported.gpx", metrics_ready: false,
+        id: "seeded", filename: "previously-imported.gpx", metrics_ready: false, revision: 1,
         distance_m: null, elapsed_us: null,
       });
     }
-    let metadata = {
+    const defaultMetadata = () => ({
       name: "Synthetic original name", notes: null, rating: null,
       favorite: false, date_override: null, revision: 1,
       associations: {category: [], equipment: [], tag: []},
-    };
+    });
+    const metadataById = new Map();
     let nextClassification = 0;
     const classifications = new Map();
+    if (params.has("bulk")) {
+      importedSources.set("other", {
+        id: "other", filename: "another-synthetic.gpx", metrics_ready: true,
+        distance_m: 1200, elapsed_us: 65000000, revision: 1,
+      });
+      classifications.set("hills", {kind: "category", id: "hills", name: "Synthetic hills"});
+      classifications.set("bike", {kind: "equipment", id: "bike", name: "Synthetic bicycle"});
+      classifications.set("weekend", {kind: "tag", id: "weekend", name: "Synthetic weekend"});
+    }
     let idleMinutes = 15;
     panel.hass = {
       language: params.get("language") ?? "en",
@@ -78,7 +88,7 @@
           const update = JSON.parse(options.body);
           const id = update.id ?? String(++nextClassification);
           if (options.method === "DELETE") {
-            if (metadata.associations[update.kind]?.includes(id)) {
+            if (Array.from(metadataById.values()).some((item) => item.associations[update.kind]?.includes(id))) {
               resolve(Response.json({error: "classification_in_use"}, {status: 409}));
             } else {
               classifications.delete(id);
@@ -96,6 +106,7 @@
             return;
           }
           const {id, ...update} = JSON.parse(options.body);
+          const metadata = metadataById.get(id) ?? defaultMetadata();
           const file = Array.from(importedSources.values()).find((row) => row.id === id);
           if (!file) {
             resolve(Response.json({error: "file_not_found"}, {status: 404}));
@@ -104,12 +115,44 @@
               resolve(Response.json({error: "metadata_stale"}, {status: 409}));
               return;
             }
-            metadata = {...update, revision: metadata.revision + 1};
-            file.name = metadata.name;
+            metadataById.set(id, {...metadata, ...update, revision: metadata.revision + 1});
+            Object.assign(file, {name: update.name, revision: metadata.revision + 1});
             resolve(Response.json({result: "saved"}));
           } else {
             resolve(Response.json(metadata));
           }
+          return;
+        }
+        if (path === "/api/trackatlas/bulk-classifications") {
+          if (state !== "unlocked") {
+            resolve(Response.json({error: "vault_locked"}, {status: 409}));
+            return;
+          }
+          const {activities, kind, operation, labels, confirm} = JSON.parse(options.body);
+          const files = Array.from(importedSources.values()).filter((row) => row.id in activities);
+          if (files.length !== Object.keys(activities).length ||
+              files.some((row) => row.revision !== activities[row.id])) {
+            resolve(Response.json({error: "bulk_stale"}, {status: 409}));
+            return;
+          }
+          if (operation !== "add" && confirm !== true) {
+            resolve(Response.json({error: "bulk_invalid"}, {status: 400}));
+            return;
+          }
+          const changed = [];
+          for (const file of files) {
+            const metadata = metadataById.get(file.id) ?? defaultMetadata();
+            const previous = metadata.associations[kind];
+            const next = operation === "add" ? [...new Set([...previous, ...labels])]
+              : operation === "remove" ? previous.filter((id) => !labels.includes(id)) : labels;
+            if (next.length === previous.length && next.every((id) => previous.includes(id))) continue;
+            metadata.associations[kind] = next;
+            metadata.revision += 1;
+            file.revision = metadata.revision;
+            metadataById.set(file.id, metadata);
+            changed.push(file.id);
+          }
+          resolve(Response.json({changed}));
           return;
         }
         if (path === "/api/trackatlas/export") {
@@ -149,6 +192,7 @@
             if (!duplicate) {
               importedSources.set(source, {
                 id: String(importedSources.size + 1),
+                revision: 1,
                 filename: decodeURIComponent(options.headers["X-TrackAtlas-Filename"]),
                 metrics_ready: true,
                 distance_m: 110.574,

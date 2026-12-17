@@ -15,10 +15,12 @@ from homeassistant.helpers.event import async_call_later
 
 from .activity_metrics import GPXPreview, preview_gpx
 from .classifications import (
+    BulkClassificationEdit,
     Classification,
     ClassificationError,
     ClassificationFields,
     ClassificationKind,
+    bulk_edit_activity_links,
     delete_classification,
     list_classifications,
     save_classification,
@@ -444,6 +446,27 @@ class Vault:
             await self._authorize(user_id)
             self._schedule_idle()
             return result
+
+    async def async_bulk_activity_links(
+        self, user_id: str, transport: Transport, edit: BulkClassificationEdit
+    ) -> list[str]:
+        """Keep the owner's selected activities serialized through a bulk save."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            try:
+                changed = await self.hass.async_add_executor_job(
+                    bulk_edit_activity_links, self._database, edit
+                )
+            except ClassificationError as error:
+                raise VaultError(str(error), 409) from None
+            except STORAGE_ERRORS:
+                raise VaultError("bulk_failed", 503) from None
+            await self._authorize(user_id)
+            self._schedule_idle()
+            return changed
 
     async def async_export_gpx(
         self,

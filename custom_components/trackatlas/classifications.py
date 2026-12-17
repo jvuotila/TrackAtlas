@@ -8,6 +8,7 @@ from uuid import uuid4
 
 MAX_CLASSIFICATIONS = 200
 MAX_ACTIVITY_LINKS = 50
+MAX_BULK_ACTIVITIES = 50
 
 
 class ClassificationKind(StrEnum):
@@ -127,41 +128,114 @@ def delete_classification(
             raise ClassificationError("classification_missing")
 
 
+def _links_for_kind(
+    connection: Connection, activity_id: str, kind: ClassificationKind
+) -> list[str]:
+    return [
+        item_id
+        for (item_id,) in connection.execute(
+            f"SELECT {kind}_id FROM activity_{kind} WHERE activity_id = ? "
+            f"ORDER BY {kind}_id",
+            (activity_id,),
+        )
+    ]
+
+
 def activity_links(connection: Connection, activity_id: str) -> dict[str, list[str]]:
     """Read selected IDs from the three activity link tables."""
     return {
-        kind.value: [
-            item_id
-            for (item_id,) in connection.execute(
-                f"SELECT {kind}_id FROM activity_{kind} WHERE activity_id = ? "
-                f"ORDER BY {kind}_id",
-                (activity_id,),
-            )
-        ]
+        kind.value: _links_for_kind(connection, activity_id, kind)
         for kind in ClassificationKind
     }
+
+
+def _write_links(
+    connection: Connection,
+    activity_id: str,
+    kind: ClassificationKind,
+    existing: set[str],
+    target: set[str],
+) -> None:
+    if len(target) > MAX_ACTIVITY_LINKS:
+        raise ClassificationError("association_limit")
+    added = target - existing
+    available = " AND archived = 0" if kind != ClassificationKind.TAG else ""
+    for item_id in sorted(added):
+        if not connection.execute(
+            f"SELECT 1 FROM {kind} WHERE id = ?{available}", (item_id,)
+        ).fetchone():
+            raise ClassificationError("classification_unavailable")
+    connection.executemany(
+        f"DELETE FROM activity_{kind} WHERE activity_id = ? AND {kind}_id = ?",
+        ((activity_id, item_id) for item_id in sorted(existing - target)),
+    )
+    connection.executemany(
+        f"INSERT INTO activity_{kind} (activity_id, {kind}_id) VALUES (?, ?)",
+        ((activity_id, item_id) for item_id in sorted(added)),
+    )
 
 
 def replace_activity_links(
     connection: Connection, activity_id: str, links: dict[str, list[str]]
 ) -> None:
     """Replace links within the caller's metadata transaction."""
-    previous = activity_links(connection, activity_id)
     for kind in ClassificationKind:
-        existing = set(previous[kind])
-        target = set(links[kind])
-        added = target - existing
-        available = " AND archived = 0" if kind != ClassificationKind.TAG else ""
-        for item_id in sorted(added):
+        existing = set(_links_for_kind(connection, activity_id, kind))
+        _write_links(connection, activity_id, kind, existing, set(links[kind]))
+
+
+class BulkOperation(StrEnum):
+    """How the selected IDs affect each activity's current links."""
+
+    ADD = "add"
+    REMOVE = "remove"
+    REPLACE = "replace"
+
+
+class BulkClassificationEdit(TypedDict):
+    """A bounded selection with the revisions the owner reviewed."""
+
+    activities: dict[str, int]
+    kind: ClassificationKind
+    operation: BulkOperation
+    labels: set[str]
+
+
+def bulk_edit_activity_links(
+    connection: Connection, edit: BulkClassificationEdit
+) -> list[str]:
+    """Apply one collection change atomically across the selected activities."""
+    kind = edit["kind"]
+    labels = edit["labels"]
+    changed: list[str] = []
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        for activity_id, revision in edit["activities"].items():
             if not connection.execute(
-                f"SELECT 1 FROM {kind} WHERE id = ?{available}", (item_id,)
+                "SELECT 1 FROM activity WHERE id = ? AND revision = ?",
+                (activity_id, revision),
+            ).fetchone():
+                raise ClassificationError("bulk_stale")
+        for item_id in labels:
+            if not connection.execute(
+                f"SELECT 1 FROM {kind} WHERE id = ?", (item_id,)
             ).fetchone():
                 raise ClassificationError("classification_unavailable")
-        connection.executemany(
-            f"DELETE FROM activity_{kind} WHERE activity_id = ? AND {kind}_id = ?",
-            ((activity_id, item_id) for item_id in sorted(existing - target)),
-        )
-        connection.executemany(
-            f"INSERT INTO activity_{kind} (activity_id, {kind}_id) VALUES (?, ?)",
-            ((activity_id, item_id) for item_id in sorted(added)),
-        )
+        for activity_id in edit["activities"]:
+            existing = set(_links_for_kind(connection, activity_id, kind))
+            match edit["operation"]:
+                case BulkOperation.ADD:
+                    target = existing | labels
+                case BulkOperation.REMOVE:
+                    target = existing - labels
+                case BulkOperation.REPLACE:
+                    target = labels
+            if target == existing:
+                continue
+            _write_links(connection, activity_id, kind, existing, target)
+            connection.execute(
+                "UPDATE activity SET revision = revision + 1 WHERE id = ?",
+                (activity_id,),
+            )
+            changed.append(activity_id)
+    return changed

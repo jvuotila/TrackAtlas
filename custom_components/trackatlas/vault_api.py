@@ -13,6 +13,9 @@ from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
 from .classifications import (
     MAX_ACTIVITY_LINKS,
+    MAX_BULK_ACTIVITIES,
+    BulkClassificationEdit,
+    BulkOperation,
     ClassificationFields,
     ClassificationKind,
 )
@@ -588,6 +591,80 @@ class ClassificationsView(HomeAssistantView):
             return _response(
                 {"id": result} if result is not None else {"result": "deleted"}
             )
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
+
+
+def _parse_bulk_edit(data: dict[str, object]) -> BulkClassificationEdit | None:
+    if data.keys() != {"activities", "kind", "operation", "labels", "confirm"}:
+        return None
+    kind = data["kind"]
+    operation = data["operation"]
+    confirm = data["confirm"]
+    activities = data["activities"]
+    labels = data["labels"]
+    if (
+        not isinstance(kind, str)
+        or kind not in tuple(ClassificationKind)
+        or not isinstance(operation, str)
+        or operation not in tuple(BulkOperation)
+        or type(confirm) is not bool
+        or (operation != BulkOperation.ADD and not confirm)
+        or not isinstance(activities, dict)
+        or not 1 <= len(activities) <= MAX_BULK_ACTIVITIES
+        or not isinstance(labels, list)
+        or len(labels) > MAX_ACTIVITY_LINKS
+        or (not labels and operation != BulkOperation.REPLACE)
+    ):
+        return None
+    revisions: dict[str, int] = {}
+    for value, revision in activities.items():
+        activity_id = _activity_id(value)
+        if (
+            activity_id is None
+            or type(revision) is not int
+            or not 1 <= revision < 2**53 - 1
+        ):
+            return None
+        revisions[activity_id] = revision
+    label_ids: set[str] = set()
+    for value in labels:
+        label_id = _activity_id(value)
+        if label_id is None or label_id in label_ids:
+            return None
+        label_ids.add(label_id)
+    return {
+        "activities": revisions,
+        "kind": ClassificationKind(kind),
+        "operation": BulkOperation(operation),
+        "labels": label_ids,
+    }
+
+
+class BulkActivityView(HomeAssistantView):
+    """Apply one classification change to a reviewed set of vault activities."""
+
+    url = "/api/trackatlas/bulk-classifications"
+    name = "api:trackatlas:bulk-classifications"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:
+        data = await _read_json(request, 8 * 1024)
+        edit = _parse_bulk_edit(data) if data is not None else None
+        if edit is None:
+            return _response({"error": "bulk_invalid"}, 400)
+        task = request.app[KEY_HASS].async_create_task(self._apply(request, edit))
+        return await asyncio.shield(task)
+
+    async def _apply(
+        self, request: web.Request, edit: BulkClassificationEdit
+    ) -> web.Response:
+        try:
+            vault = await _vault(request)
+            changed = await vault.async_bulk_activity_links(
+                request[KEY_HASS_USER].id, _classify_transport(request), edit
+            )
+            return _response({"changed": changed})
         except VaultError as error:
             return _response({"error": error.code}, error.status)
 

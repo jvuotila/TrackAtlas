@@ -421,3 +421,56 @@ def test_manage_classifications_and_assign_multiple_labels(chromium):
         0
     )
     assert not unexpected
+
+
+def test_bulk_edit_confirmation_and_reopened_associations(chromium):
+    page = chromium.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX bulk edit test")
+    page.get_by_role("button", name="Unlock vault").click()
+    start_bulk = page.get_by_role("button", name="Bulk edit classifications")
+    apply = page.get_by_role("button", name="Apply to selected activities")
+    first = page.get_by_role("checkbox", name="previously-imported.gpx", exact=True)
+    second = page.get_by_role("checkbox", name="another-synthetic.gpx", exact=True)
+
+    start_bulk.click()
+    expect(apply).to_be_disabled()
+    first.check()
+    second.check()
+    page.get_by_role("checkbox", name="Synthetic hills").check()
+    apply.click()
+    expect(page.get_by_text("Classification changes saved.")).to_be_visible()
+
+    start_bulk.click()
+    first.check()
+    second.check()
+    page.get_by_role("combobox", name="Change", exact=True).select_option("replace")
+    confirmation = page.get_by_role(
+        "checkbox",
+        name="Confirm removing or replacing links on the selected activities",
+    )
+    expect(apply).to_be_disabled()
+    confirmation.check()
+    second.uncheck()
+    expect(confirmation).not_to_be_checked()
+    expect(apply).to_be_disabled()
+    confirmation.check()
+    apply.click()
+    expect(page.get_by_text("Classification changes saved.")).to_be_visible()
+
+    page.get_by_role("button", name="Edit activity previously-imported.gpx").click()
+    expect(page.get_by_role("checkbox", name="Synthetic hills")).not_to_be_checked()
+    page.get_by_role("button", name="Cancel", exact=True).click()
+    page.get_by_role("button", name="Edit activity another-synthetic.gpx").click()
+    expect(page.get_by_role("checkbox", name="Synthetic hills")).to_be_checked()
+    page.get_by_role("button", name="Cancel", exact=True).click()
+
+    start_bulk.click()
+    first.check()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    page.get_by_role("button", name="Lock vault").click()
+    expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
+    expect(apply).to_have_count(0)
+    expect(first).to_have_count(0)
+    assert not unexpected

@@ -16,6 +16,7 @@ PREVIEW_URL = "/api/trackatlas/preview"
 FILES_URL = "/api/trackatlas/files"
 METADATA_URL = "/api/trackatlas/metadata"
 CLASSIFICATIONS_URL = "/api/trackatlas/classifications"
+BULK_URL = "/api/trackatlas/bulk-classifications"
 EXPORT_URL = "/api/trackatlas/export"
 PASSPHRASE = "synthetic M04 vault passphrase"
 FILENAME = "synthetic café.gpx"
@@ -1072,3 +1073,187 @@ async def test_association_rollback_and_classification_vault_isolation(
     assert (await owner.post(VAULT_URL, json={"action": "lock"})).status == 200
     assert (await owner.get(CLASSIFICATIONS_URL)).status == 409
     assert (await owner.post(CLASSIFICATIONS_URL, json=tag)).status == 409
+
+
+async def saved_activities(client):
+    return (await (await client.get(FILES_URL)).json())["files"]
+
+
+def bulk_edit(activities, kind, operation, labels, *, confirm=False):
+    return {
+        "activities": {row["id"]: row["revision"] for row in activities},
+        "kind": kind,
+        "operation": operation,
+        "labels": labels,
+        "confirm": confirm,
+    }
+
+
+async def test_bulk_add_remove_replace_preserves_other_links_and_original_gpx(
+    hass, entry, hass_client
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    sources = {}
+    for index in range(3):
+        filename = f"synthetic-{index}.gpx"
+        content = FIXTURE.read_bytes() + f"<!-- synthetic {index} -->".encode()
+        sources[filename] = content
+        assert (
+            await upload(
+                client, content, Host="127.0.0.1", **{"X-TrackAtlas-Filename": filename}
+            )
+        ).status == 201
+    baseline = await saved_activities(client)
+    selected = baseline[:2]
+    selected_ids = {row["id"] for row in selected}
+    category = (await create_classification(client, "category", "Synthetic category"))[
+        "id"
+    ]
+    equipment = (await create_classification(client, "equipment", "Synthetic bicycle"))[
+        "id"
+    ]
+    tag = (await create_classification(client, "tag", "Synthetic tag"))["id"]
+    second_tag = (await create_classification(client, "tag", "Synthetic replacement"))[
+        "id"
+    ]
+
+    for kind, label in (("category", category), ("equipment", equipment), ("tag", tag)):
+        payload = bulk_edit(selected, kind, "add", [label])
+        response = await client.post(BULK_URL, json=payload)
+        assert (
+            response.status == 200 and response.headers["Cache-Control"] == "no-store"
+        )
+        assert set((await response.json())["changed"]) == selected_ids
+        selected = (await saved_activities(client))[:2]
+
+    no_change = await client.post(
+        BULK_URL, json=bulk_edit(selected, "tag", "add", [tag])
+    )
+    assert await no_change.json() == {"changed": []}
+    assert (await saved_activities(client))[:2] == selected
+
+    for kind, operation, labels in (
+        ("category", "remove", [category]),
+        ("tag", "replace", [second_tag]),
+        ("equipment", "replace", []),
+    ):
+        payload = bulk_edit(selected, kind, operation, labels)
+        assert (await client.post(BULK_URL, json=payload)).status == 400
+        response = await client.post(BULK_URL, json=payload | {"confirm": True})
+        assert response.status == 200
+        assert set((await response.json())["changed"]) == selected_ids
+        selected = (await saved_activities(client))[:2]
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await unlock(client)
+    for row in await saved_activities(client):
+        selection = {"id": row["id"]}
+        metadata = await (await client.post(METADATA_URL, json=selection)).json()
+        expected_tags = [second_tag] if row["id"] in selected_ids else []
+        assert metadata["associations"] == {
+            "category": [],
+            "equipment": [],
+            "tag": expected_tags,
+        }
+        assert metadata["revision"] == (7 if expected_tags else 1)
+        assert (
+            await (await client.post(EXPORT_URL, json=selection)).read()
+        ) == sources[row["filename"]]
+
+
+async def test_bulk_save_rolls_back_after_archived_link_failure_and_rejects_stale(
+    entry, hass_client
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    for suffix in (b"", b"<!-- second synthetic track -->"):
+        assert (await upload(client, FIXTURE.read_bytes() + suffix)).status == 201
+    first, second = await saved_activities(client)
+    archived = await create_classification(client, "category", "Synthetic to archive")
+    keep = await create_classification(client, "category", "Synthetic other")
+    label_ids = [archived["id"], keep["id"]]
+    response = await client.post(
+        BULK_URL, json=bulk_edit([first], "category", "add", label_ids)
+    )
+    assert response.status == 200
+    assert (
+        await client.post(CLASSIFICATIONS_URL, json=archived | {"archived": True})
+    ).status == 200
+    current = await saved_activities(client)
+    # The first edit would remove a link. The second cannot add an archived link.
+    refused = await client.post(
+        BULK_URL,
+        json=bulk_edit(current, "category", "replace", [archived["id"]], confirm=True),
+    )
+    assert refused.status == 409
+    assert await refused.json() == {"error": "classification_unavailable"}
+    assert await saved_activities(client) == current
+    for row, expected in zip(current, (sorted(label_ids), []), strict=True):
+        view = await client.post(METADATA_URL, json={"id": row["id"]})
+        assert (await view.json())["associations"]["category"] == expected
+
+    stale = await client.post(
+        BULK_URL,
+        json=bulk_edit(
+            [second, first], "category", "remove", [archived["id"]], confirm=True
+        ),
+    )
+    assert stale.status == 409
+    assert await stale.json() == {"error": "bulk_stale"}
+    assert await saved_activities(client) == current
+
+    old = await (await client.post(METADATA_URL, json={"id": first["id"]})).json()
+    response = await client.post(
+        BULK_URL,
+        json=bulk_edit(current, "category", "remove", [archived["id"]], confirm=True),
+    )
+    assert (await response.json())["changed"] == [first["id"]]
+    response = await client.put(METADATA_URL, json={"id": first["id"]} | old)
+    assert response.status == 409 and await response.json() == {
+        "error": "metadata_stale"
+    }
+
+
+async def test_bulk_request_bounds_and_cross_vault_isolation(
+    entry, hass_client, hass_client_no_auth, hass_read_only_access_token
+):
+    client = await hass_client()
+    other = await hass_client(hass_read_only_access_token)
+    for owner in (client, other):
+        await initialize(owner)
+        await unlock(owner)
+        assert (await upload(owner, FIXTURE.read_bytes())).status == 201
+    label = (await create_classification(client, "tag", "Synthetic private tag"))["id"]
+    selected = await saved_activities(client)
+    other_activities = await saved_activities(other)
+    payload = bulk_edit(selected, "tag", "add", [label])
+    anonymous = await hass_client_no_auth()
+    assert (await anonymous.post(BULK_URL, json=payload)).status == 401
+    assert (await other.post(BULK_URL, json=payload)).status == 409
+    foreign_label = await other.post(
+        BULK_URL, json=bulk_edit(other_activities, "tag", "add", [label])
+    )
+    assert foreign_label.status == 409
+    assert await foreign_label.json() == {"error": "classification_unavailable"}
+    for invalid in (
+        {"activities": {}},
+        {"activities": {f"{index:032x}": 1 for index in range(51)}},
+        {"activities": {selected[0]["id"]: True}},
+        {"labels": [label, label]},
+        {"labels": [f"{index:032x}" for index in range(51)]},
+        {"labels": []},
+        {"kind": "activity"},
+        {"operation": "delete"},
+        {"operation": "remove", "confirm": "yes"},
+    ):
+        response = await client.post(BULK_URL, json=payload | invalid)
+        assert response.status == 400
+        assert await response.json() == {"error": "bulk_invalid"}
+    assert await saved_activities(client) == selected
+    assert await saved_activities(other) == other_activities
+    assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
+    response = await client.post(BULK_URL, json=payload)
+    assert response.status == 409 and await response.json() == {"error": "vault_locked"}

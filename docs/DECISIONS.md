@@ -385,3 +385,20 @@ Superseded for account eligibility and vault selection by ADR-017.
   Bound each collection to 200 labels and each activity to 50 links
   per collection. The synthetic integration tests exercise the
   transaction and access checks against real SQLCipher.
+
+### ADR-027 — Apply bulk classification edits in one transaction
+
+- Apply a single operation to one collection across up to 50 selected
+  activities. Add takes the union with existing links, remove subtracts
+  the chosen links, and replace sets the links to the chosen selection.
+  An empty replacement clears the collection. Confirm remove and
+  replace in both the panel and request validation.
+- Carry each activity's current revision from the activity list. Check
+  every revision inside the encrypted transaction before editing and
+  increment revisions only for changed activities. This prevents a bulk
+  edit from overwriting unseen changes and invalidates earlier individual
+  editors. Tests verify that a late archived-link failure rolls back
+  prior writes in the same batch.
+- Reuse the vault lock and association validation, including the 50
+  links per activity per collection bound. The panel selects activities
+  from the current page and clears its draft when the vault locks.

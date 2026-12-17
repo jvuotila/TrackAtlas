@@ -13,7 +13,7 @@ requirements and decision records before starting work.
 | M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
 | M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
 | M04 | GPX parsing/import, duplicates, metrics and original export | [PR #19](https://github.com/jvuotila/TrackAtlas/pull/19) merged. Maintainer verified the v2-to-v3 upgrade, GPX preview, normalized duplicates and a Supervisor restore smoke test on Proxmox |
-| M05 | Activity metadata and classifications, edit/delete, filters | Basic editing, classifications and activity associations implemented locally. HA OS verification and remaining M05 workflows are open |
+| M05 | Activity metadata and classifications, edit/delete, filters | Basic editing, classifications, associations and bulk editing implemented locally. HA OS verification, activity deletion and filters are open |
 | M06 | Responsive frontend, activity workflows and localization | Not started |
 | M07 | Maps, heatmaps and shared filter state | Not started |
 | M08 | Statistics and equipment/category summaries | Not started |
@@ -652,3 +652,32 @@ requirements and decision records before starting work.
   disposable HA OS VM with synthetic data. Bulk edit, confirmed activity
   deletion and filters remain open in M05. Equipment summaries sit
   with the statistics work.
+
+### Session — 2026-12-17 / M05 bulk classification editing
+
+- Classification management, associations, tests and docs were committed
+  locally as `187cf51`. The English and Finnish panel now offers
+  **Bulk edit classifications**. Select up to 50 activities on the
+  current list page, choose categories, equipment or tags, then add,
+  remove or replace links in that collection. Removing or replacing
+  requires confirmation. Changing the selection clears confirmation.
+- The backend verifies each selected revision and updates the batch in
+  one SQLCipher transaction. A stale selection, missing or unavailable
+  label, or resulting link count over the limit rejects the batch.
+  Original GPX, recorded samples, other collections and unselected
+  activities are preserved. No schema migration or new dependency was
+  required. See ADR-027 in [DECISIONS.md](DECISIONS.md).
+- **Validation:** 97 backend and packaging tests passed with synthetic
+  data. Coverage includes add, remove, replace, clearing a collection,
+  no-op revisions, stale editor and bulk revisions, rollback after an
+  archived-link failure, owner isolation, request bounds, vault lock
+  and byte-identical GPX export. Ruff, mypy, TypeScript, JavaScript
+  syntax, Hassfest and the synthetic SQLCipher journal and WAL probe
+  passed.
+- The in-app harness verified selecting two activities, requiring fresh
+  confirmation after narrowing the selection, and reopening activities
+  to check the resulting links. The panel fit 390 px without horizontal
+  overflow and cleared the bulk form on lock. The automated Playwright
+  case could not launch Chromium in the local macOS sandbox.
+- **Next:** Verify the bulk editor on disposable HA OS with synthetic
+  data. Confirmed activity deletion and filters remain open in M05.
