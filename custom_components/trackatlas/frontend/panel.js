@@ -3,15 +3,26 @@
 const messages = {
   en: {
     loading: "Connecting to TrackAtlas…",
-    uninitialized: "Create an encrypted vault for synthetic testing. Activity import is unavailable.",
+    uninitialized: "Create an encrypted vault for synthetic testing.",
     locked: "The TrackAtlas vault is locked.",
-    unlocked: "The TrackAtlas vault is unlocked. Activity import is unavailable.",
+    unlocked: "The TrackAtlas vault is unlocked.",
+    gpxFile: "Synthetic GPX file",
+    gpxHelp: "Use synthetic data only. Maximum file size is 4 MiB.",
+    importGPX: "Import GPX",
+    importingGPX: "Importing GPX…",
+    imported: "Synthetic GPX saved to the encrypted vault.",
+    duplicate: "This GPX is already in your vault.",
+    invalid_gpx: "Choose a supported GPX file with valid track points.",
+    import_too_large: "The GPX file exceeds the 4 MiB limit.",
+    import_busy: "An import is already running. Try again shortly.",
+    import_interrupted: "Import was interrupted. Check the vault and try again.",
+    import_failed: "The GPX could not be saved to the vault.",
     unavailable: "TrackAtlas is unavailable. Reopen the panel to try again.",
     forbidden: "Only the configured TrackAtlas vault owner can access it.",
     vault_unavailable: "The vault could not be opened safely.",
     unlock_failed: "Could not unlock the vault. Check the passphrase and try again.",
     try_later: "Wait a few seconds before trying again.",
-    vault_locked: "The vault is locked. Unlock it to change the idle policy.",
+    vault_locked: "The vault is locked. Unlock it to continue.",
     secure_transport: "Open Home Assistant over HTTPS to enter a vault passphrase.",
     localHttpWarning: "On local HTTP, someone on your network can intercept your vault passphrase, Home Assistant session, or vault data. The database stays encrypted on disk. Enable this only on a trusted local network.",
     allowLocalHttp: "I understand the risk. Allow vault access over local HTTP",
@@ -39,15 +50,26 @@ const messages = {
   },
   fi: {
     loading: "Yhdistetään TrackAtlasiin…",
-    uninitialized: "Luo salattu holvi synteettistä testausta varten. Aktiviteettien tuonti ei ole käytettävissä.",
+    uninitialized: "Luo salattu holvi synteettistä testausta varten.",
     locked: "TrackAtlasin holvi on lukittu.",
-    unlocked: "TrackAtlasin holvi on avattu. Aktiviteettien tuonti ei ole käytettävissä.",
+    unlocked: "TrackAtlasin holvi on avattu.",
+    gpxFile: "Synteettinen GPX-tiedosto",
+    gpxHelp: "Käytä vain synteettistä dataa. Tiedoston enimmäiskoko on 4 Mt.",
+    importGPX: "Tuo GPX",
+    importingGPX: "Tuodaan GPX-tiedostoa…",
+    imported: "Synteettinen GPX-tiedosto tallennettiin salattuun holviin.",
+    duplicate: "Tämä GPX-tiedosto on jo holvissasi.",
+    invalid_gpx: "Valitse tuettu GPX-tiedosto, jossa on kelvollisia reittipisteitä.",
+    import_too_large: "GPX-tiedosto ylittää 4 Mt:n kokorajan.",
+    import_busy: "Tuonti on jo käynnissä. Yritä hetken päästä uudelleen.",
+    import_interrupted: "Tuonti keskeytyi. Tarkista holvi ja yritä uudelleen.",
+    import_failed: "GPX-tiedostoa ei voitu tallentaa holviin.",
     unavailable: "TrackAtlas ei ole käytettävissä. Yritä uudelleen avaamalla paneeli.",
     forbidden: "Vain TrackAtlasin holvin omistaja voi käyttää sitä.",
     vault_unavailable: "Holvia ei voitu avata turvallisesti.",
     unlock_failed: "Holvin lukitusta ei voitu avata. Tarkista tunnuslause ja yritä uudelleen.",
     try_later: "Odota muutama sekunti ennen uutta yritystä.",
-    vault_locked: "Holvi on lukittu. Avaa lukitus muuttaaksesi automaattista lukitusta.",
+    vault_locked: "Holvi on lukittu. Avaa lukitus jatkaaksesi.",
     secure_transport: "Avaa Home Assistant HTTPS-yhteydellä, jotta voit syöttää tunnuslauseen.",
     localHttpWarning: "Paikallisessa HTTP-yhteydessä joku verkossasi voi kaapata holvin tunnuslauseen, Home Assistant -istunnon tai holvin tietoja. Tietokanta säilyy salattuna levyllä. Ota käyttöön vain luotetussa lähiverkossa.",
     allowLocalHttp: "Ymmärrän riskin. Salli holvin käyttö paikallisella HTTP-yhteydellä",
@@ -87,6 +109,10 @@ class TrackAtlasPanel extends HTMLElement {
   #setupLocalHttp = false;
   #request = 0;
   #pending = false;
+  /** @type {"" | "importingGPX" | "imported" | "duplicate"} */
+  #importResult = "";
+  /** @type {AbortController | undefined} */
+  #uploadAbort;
   #timer = 0;
   #message;
   #controls;
@@ -178,6 +204,8 @@ class TrackAtlasPanel extends HTMLElement {
 
   disconnectedCallback() {
     this.#request++;
+    this.#uploadAbort?.abort();
+    this.#importResult = "";
     clearTimeout(this.#timer);
     this.#state = "loading";
     this.#setupLocalHttp = false;
@@ -198,6 +226,7 @@ class TrackAtlasPanel extends HTMLElement {
     const previousLocalHttp = this.#localHttpEnabled;
     this.#pending = true;
     if (body) {
+      this.#importResult = "";
       this.#controls.disabled = true;
       this.#policy.disabled = true;
     }
@@ -257,6 +286,12 @@ class TrackAtlasPanel extends HTMLElement {
             ...(this.#setupLocalHttp && { allow_local_http: true }) }
         : { action, passphrase };
       void this.#load(data);
+    } else if (action === "import_gpx") {
+      const file = form.get("gpx");
+      if (file instanceof File && file.size > 0) {
+        this.#form.reset();
+        void this.#import(file);
+      }
     } else if (action === "set_idle") {
       void this.#load({ action, minutes: Number(form.get("idle")) });
     } else if (action === "lock") {
@@ -264,11 +299,66 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
+  /** @param {File} file */
+  async #import(file) {
+    const hass = this.#hass;
+    if (!hass || !this.isConnected || this.#state !== "unlocked" || this.#pending) return;
+    if (file.size > 4 * 1024 * 1024) {
+      this.#importResult = "";
+      this.#error = "import_too_large";
+      this.#render(false);
+      return;
+    }
+    const request = ++this.#request;
+    const controller = new AbortController();
+    this.#uploadAbort = controller;
+    clearTimeout(this.#timer);
+    this.#pending = true;
+    this.#error = "";
+    this.#importResult = "importingGPX";
+    this.#render(false);
+    try {
+      const response = await hass.fetchWithAuth("/api/trackatlas/import", {
+        method: "POST",
+        cache: "no-store",
+        signal: controller.signal,
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-TrackAtlas-Filename": encodeURIComponent(file.name),
+        },
+        body: file,
+      });
+      const result = await response.json();
+      if (request !== this.#request) return;
+      if (response.ok && (result.result === "imported" || result.result === "duplicate")) {
+        this.#importResult = result.result;
+      } else {
+        this.#importResult = "";
+        this.#error = result.error || "import_failed";
+        if (result.error === "vault_locked") this.#state = "locked";
+      }
+    } catch {
+      if (request !== this.#request) return;
+      this.#importResult = "";
+      this.#error = "import_failed";
+    } finally {
+      if (request === this.#request) {
+        this.#pending = false;
+        this.#uploadAbort = undefined;
+        this.#render();
+        if (this.#state === "unlocked") {
+          this.#timer = window.setTimeout(() => void this.#load(), 30000);
+        }
+      }
+    }
+  }
+
   #render(rebuild = true) {
     const language = this.#hass?.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en";
     const text = messages[language];
     this.#message.lang = language;
-    this.#message.textContent = text[this.#state];
+    if (this.#state !== "unlocked") this.#importResult = "";
+    this.#message.textContent = text[this.#importResult || this.#state];
     const error = this.#error;
     this.#errorMessage.lang = language;
     this.#errorMessage.hidden = !error;
@@ -313,6 +403,24 @@ class TrackAtlasPanel extends HTMLElement {
       label.append(select);
       // The lock button comes first and remains available while editing idle policy.
       this.#controls.append(this.#button("lock", text.lock), label, hint, this.#button("set_idle", text.save));
+
+      const fileLabel = document.createElement("label");
+      fileLabel.textContent = text.gpxFile;
+      const fileInput = document.createElement("input");
+      fileInput.type = "file";
+      fileInput.name = "gpx";
+      fileInput.accept = ".gpx";
+      fileInput.setAttribute("aria-describedby", "gpx-help");
+      fileLabel.append(fileInput);
+      const fileHelp = document.createElement("small");
+      fileHelp.id = "gpx-help";
+      fileHelp.textContent = text.gpxHelp;
+      const importButton = this.#button("import_gpx", text.importGPX);
+      importButton.disabled = true;
+      fileInput.addEventListener("change", () => {
+        importButton.disabled = !fileInput.files?.[0]?.size;
+      });
+      this.#controls.append(fileLabel, fileHelp, importButton);
       return;
     }
     const setup = this.#state === "uninitialized";

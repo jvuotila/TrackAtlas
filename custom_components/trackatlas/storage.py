@@ -2,14 +2,17 @@
 
 import os
 from contextlib import closing
+from hashlib import sha256
 from pathlib import Path
 from sqlite3 import Connection
 from tempfile import TemporaryDirectory
 from typing import cast
+from uuid import uuid4
 
 from sqlcipher3 import dbapi2 as sqlcipher
 
 from .activity_schema import ACTIVITY_SCHEMA_VERSION, create_activity_schema
+from .gpx import parse_gpx
 
 DATABASE = "vault.db"
 OWNER = "owner"
@@ -139,3 +142,57 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
 
 
 STORAGE_ERRORS = (OSError, UnicodeError, sqlcipher.DatabaseError, VaultFormatError)
+
+
+def import_gpx(connection: Connection, filename: str, content: bytes) -> bool:
+    """Store one validated GPX atomically. Return false for identical source bytes."""
+    track = parse_gpx(content)
+    digest = sha256(content).digest()
+    activity_id = uuid4().hex
+    name = (track.name or filename)[:255]
+
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if connection.execute(
+            "SELECT 1 FROM activity_source WHERE sha256 = ?", (digest,)
+        ).fetchone():
+            return False
+        connection.execute(
+            "INSERT INTO activity (id, name) VALUES (?, ?)", (activity_id, name)
+        )
+        connection.execute(
+            """
+            INSERT INTO activity_source (activity_id, format, filename, content, sha256)
+            VALUES (?, 'gpx', ?, ?, ?)
+            """,
+            (activity_id, filename, content, digest),
+        )
+        for track_index, segments in enumerate(track.tracks):
+            connection.execute(
+                "INSERT INTO activity_track VALUES (?, ?)", (activity_id, track_index)
+            )
+            for segment_index, points in enumerate(segments):
+                segment = (activity_id, track_index, segment_index)
+                connection.execute(
+                    "INSERT INTO activity_segment VALUES (?, ?, ?)", segment
+                )
+                connection.executemany(
+                    """
+                    INSERT INTO activity_point (
+                        activity_id, track_index, segment_index, point_index,
+                        latitude, longitude, elevation_m, recorded_at_us
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        (
+                            *segment,
+                            index,
+                            point.latitude,
+                            point.longitude,
+                            point.elevation_m,
+                            point.recorded_at_us,
+                        )
+                        for index, point in enumerate(points)
+                    ),
+                )
+    return True

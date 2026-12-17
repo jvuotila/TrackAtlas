@@ -26,10 +26,20 @@
     let localHttpEnabled = false;
     const transport = params.get("transport") ?? "secure";
     window.vaultRequests = [];
+    let lastImport;
     let idleMinutes = 15;
     panel.hass = {
       language: params.get("language") ?? "en",
       fetchWithAuth: (path, options) => new Promise((resolve) => {
+        if (path === "/api/trackatlas/import") {
+          void options.body.text().then((source) => {
+            const duplicate = source === lastImport;
+            lastImport = source;
+            resolve(Response.json({result: duplicate ? "duplicate" : "imported"},
+              {status: duplicate ? 200 : 201}));
+          });
+          return;
+        }
         if (path !== "/api/trackatlas/vault") {
           resolve(Response.json({error: "not_loaded"}, {status: 404}));
           return;

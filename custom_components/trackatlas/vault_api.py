@@ -3,11 +3,13 @@
 import asyncio
 import json
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
+from urllib.parse import unquote
 
 from aiohttp import web
 from homeassistant.components.http.const import KEY_HASS_USER
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
+from .gpx import MAX_GPX_BYTES
 from .vault import IDLE_MINUTES, Transport, Vault, VaultError, VaultRuntime, VaultStatus
 
 MAX_REQUEST_BYTES = 4096
@@ -83,6 +85,18 @@ def _valid_passphrase(value: object) -> bool:
         return False
 
 
+async def _vault(request: web.Request) -> Vault:
+    entries = request.app[KEY_HASS].config_entries.async_loaded_entries("trackatlas")
+    if not entries:
+        raise VaultError("not_loaded", 503)
+    runtime: VaultRuntime = entries[0].runtime_data
+    return await runtime.async_vault(request[KEY_HASS_USER].id)
+
+
+def _response(data: object, status: int = 200) -> web.Response:
+    return web.json_response(data, status=status, headers={"Cache-Control": "no-store"})
+
+
 class VaultView(HomeAssistantView):
     """Expose only setup and lock operations through Home Assistant auth."""
 
@@ -90,30 +104,16 @@ class VaultView(HomeAssistantView):
     name = "api:trackatlas:vault"
     requires_auth = True
 
-    async def _vault(self, request: web.Request) -> Vault:
-        entries = request.app[KEY_HASS].config_entries.async_loaded_entries(
-            "trackatlas"
-        )
-        if not entries:
-            raise VaultError("not_loaded", 503)
-        runtime: VaultRuntime = entries[0].runtime_data
-        return await runtime.async_vault(request[KEY_HASS_USER].id)
-
-    def _response(self, data: object, status: int = 200) -> web.Response:
-        return web.json_response(
-            data, status=status, headers={"Cache-Control": "no-store"}
-        )
-
     def _status(self, status: VaultStatus, transport: Transport) -> web.Response:
-        return self._response({**status, "transport": transport})
+        return _response({**status, "transport": transport})
 
     async def get(self, request: web.Request) -> web.Response:
         """Return the vault state to its active owner."""
         try:
-            vault = await self._vault(request)
+            vault = await _vault(request)
             status = await vault.async_status(request[KEY_HASS_USER].id)
         except VaultError as error:
-            return self._response({"error": error.code}, error.status)
+            return _response({"error": error.code}, error.status)
         return self._status(status, _classify_transport(request))
 
     async def post(self, request: web.Request) -> web.Response:
@@ -125,14 +125,14 @@ class VaultView(HomeAssistantView):
             or request.content_type != "application/json"
             or "Content-Encoding" in request.headers
         ):
-            return self._response({"error": "invalid_request"}, 400)
+            return _response({"error": "invalid_request"}, 400)
         try:
             async with asyncio.timeout(5):
                 data = json.loads(await request.content.readexactly(length))
         except ValueError, RecursionError, asyncio.IncompleteReadError, TimeoutError:
-            return self._response({"error": "invalid_request"}, 400)
+            return _response({"error": "invalid_request"}, 400)
         if not isinstance(data, dict):
-            return self._response({"error": "invalid_request"}, 400)
+            return _response({"error": "invalid_request"}, 400)
         # Keep the executor operation owned by HA even if the browser disconnects.
         task = request.app[KEY_HASS].async_create_task(self._apply(request, data))
         return await asyncio.shield(task)
@@ -141,7 +141,7 @@ class VaultView(HomeAssistantView):
         self, request: web.Request, data: dict[str, object]
     ) -> web.Response:
         try:
-            vault = await self._vault(request)
+            vault = await _vault(request)
             user_id = request[KEY_HASS_USER].id
             action = data.get("action")
             transport = _classify_transport(request)
@@ -172,7 +172,7 @@ class VaultView(HomeAssistantView):
             if action in ("initialize", "unlock"):
                 passphrase = data.get("passphrase")
                 if not isinstance(passphrase, str) or not _valid_passphrase(passphrase):
-                    return self._response({"error": "invalid_passphrase"}, 400)
+                    return _response({"error": "invalid_passphrase"}, 400)
                 if action == "unlock" and data.keys() == {"action", "passphrase"}:
                     return self._status(
                         await vault.async_unlock(user_id, passphrase, transport),
@@ -203,5 +203,78 @@ class VaultView(HomeAssistantView):
                             transport,
                         )
         except VaultError as error:
-            return self._response({"error": error.code}, error.status)
-        return self._response({"error": "invalid_request"}, 400)
+            return _response({"error": error.code}, error.status)
+        return _response({"error": "invalid_request"}, 400)
+
+
+class GPXImportView(HomeAssistantView):
+    """Accept a single raw GPX body on the authenticated Core HTTP transport."""
+
+    url = "/api/trackatlas/import"
+    name = "api:trackatlas:import"
+    requires_auth = True
+
+    def __init__(self) -> None:
+        self._active_uploads = 0
+
+    async def post(self, request: web.Request) -> web.Response:
+        """Read at most one declared body into memory without form/file spooling."""
+        length = request.content_length
+        if (
+            length is None
+            or length <= 0
+            or request.content_type != "application/octet-stream"
+            or "Content-Encoding" in request.headers
+        ):
+            return _response({"error": "invalid_gpx"}, 400)
+        if length > MAX_GPX_BYTES:
+            return _response({"error": "import_too_large"}, 413)
+        try:
+            filename = unquote(
+                request.headers.get("X-TrackAtlas-Filename", ""), errors="strict"
+            )
+        except UnicodeError:
+            return _response({"error": "invalid_gpx"}, 400)
+        if (
+            not filename.strip()
+            or len(filename) > 255
+            or not filename.isprintable()
+            or "/" in filename
+            or "\\" in filename
+        ):
+            return _response({"error": "invalid_gpx"}, 400)
+        if self._active_uploads >= 4:
+            return _response({"error": "import_busy"}, 429)
+        self._active_uploads += 1
+        # The HA-owned task keeps the DB operation and its lock alive if the
+        # browser disconnects during the executor job.
+        task = request.app[KEY_HASS].async_create_task(
+            self._import(request, filename, length)
+        )
+        return await asyncio.shield(task)
+
+    async def _import(
+        self, request: web.Request, filename: str, length: int
+    ) -> web.Response:
+        async def read_body() -> bytes:
+            async with asyncio.timeout(15):
+                return await request.content.readexactly(length)
+
+        try:
+            vault = await _vault(request)
+            imported = await vault.async_import_gpx(
+                request[KEY_HASS_USER].id,
+                _classify_transport(request),
+                filename,
+                read_body,
+            )
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
+        except asyncio.IncompleteReadError, ConnectionError, TimeoutError:
+            return _response({"error": "import_interrupted"}, 400)
+        finally:
+            self._active_uploads -= 1
+        return _response(
+            {"result": "imported" if imported else "duplicate"},
+            201 if imported else 200,
+        )

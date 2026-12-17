@@ -250,3 +250,26 @@ Superseded for account eligibility and vault selection by ADR-017.
   rollback journal and restored activity rows through Core's backup
   pipeline. See [PROGRESS.md](PROGRESS.md) for the runtime and evidence
   limits.
+
+### ADR-019 — Receive one raw GPX file and commit it atomically
+
+- Send the file as a raw same-origin binary HTTP body with a declared
+  length. TrackAtlas reads only that bounded body and never calls
+  aiohttp's multipart/form reader, which can create temporary files.
+  Filenames are encrypted database values and are never filesystem paths.
+  The endpoint rejects content encodings. HA's HTTP parser and any
+  deployment proxy remain outside TrackAtlas's application limits.
+- Use Python's ElementTree with a tree builder that rejects every DTD
+  and caps nesting and the number of XML elements. Parse only GPX 1.0
+  and 1.1 track points in their corresponding namespaces. Unrecognized
+  extensions are excluded from normalized records. Timestamps require
+  an explicit offset and support up to microsecond precision.
+- Use SHA-256 of the original bytes with the existing encrypted unique
+  constraint. Keep the duplicate check inside the same transaction as
+  the activity, source, and geometry inserts. Different bytes are kept
+  distinct in this slice.
+- The vault mutex protects the executor write from a concurrent lock
+  and the vault generation prevents an upload submitted before a lock
+  from writing after re-unlock. HTTP responses contain only the outcome
+  or a sanitized error. See [PROGRESS.md](PROGRESS.md) for test results
+  and deployment checks still open.

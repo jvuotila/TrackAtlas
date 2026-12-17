@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from enum import StrEnum
 from pathlib import Path
 from sqlite3 import Connection
@@ -13,7 +13,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.event import async_call_later
 
-from .storage import STORAGE_ERRORS, create_vault, open_vault, read_owner
+from .gpx import GPXError
+from .storage import STORAGE_ERRORS, create_vault, import_gpx, open_vault, read_owner
 
 IDLE_MINUTES = (0, 5, 15, 30, 1440, 10080, 43200)
 RETRY_SECONDS = 5
@@ -68,6 +69,7 @@ class Vault:
         self._cancel_idle: Callable[[], None] | None = None
         self._generation = 0
         self._retry_after = 0.0
+        self._import_pending = False
 
     async def async_load(self) -> None:
         """Load the public owner binding. A damaged vault remains unavailable."""
@@ -256,6 +258,44 @@ class Vault:
             self._store_options({**self._options(), "idle_minutes": minutes})
             self._schedule_idle()
             return self._status()
+
+    async def async_import_gpx(
+        self,
+        user_id: str,
+        transport: Transport,
+        filename: str,
+        read_body: Callable[[], Awaitable[bytes]],
+    ) -> bool:
+        """Authorize before buffering and again before committing the upload."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            if self._import_pending:
+                raise VaultError("import_busy", 429)
+            self._import_pending = True
+            generation = self._generation
+        try:
+            content = await read_body()
+            async with self._mutex:
+                await self._authorize(user_id)
+                self._require_transport(transport)
+                if self._database is None or generation != self._generation:
+                    raise VaultError("import_interrupted", 409)
+                try:
+                    imported = await self.hass.async_add_executor_job(
+                        import_gpx, self._database, filename, content
+                    )
+                except GPXError:
+                    raise VaultError("invalid_gpx", 400) from None
+                except STORAGE_ERRORS:
+                    raise VaultError("import_failed", 503) from None
+                await self._authorize(user_id)
+                self._schedule_idle()
+                return imported
+        finally:
+            self._import_pending = False
 
     def _schedule_idle(self) -> None:
         if self._cancel_idle:

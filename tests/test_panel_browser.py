@@ -39,10 +39,7 @@ def test_panel_fits_viewport_without_external_requests(chromium, width, height):
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?language=fi-FI&dark")
     status = page.get_by_role("status")
-    expect(status).to_have_text(
-        "Luo salattu holvi synteettistä testausta varten. "
-        "Aktiviteettien tuonti ei ole käytettävissä."
-    )
+    expect(status).to_have_text("Luo salattu holvi synteettistä testausta varten.")
     expect(status).to_have_css("color", "rgb(238, 238, 238)")
     page.add_style_tag(content="html { font-size: 200%; }")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
@@ -168,4 +165,30 @@ def test_nonlocal_http_offers_no_override(chromium):
     )
     expect(page.get_by_role("checkbox")).to_have_count(0)
     expect(page.get_by_label("Vault passphrase")).to_have_count(0)
+    assert not unexpected
+
+
+def test_synthetic_import_reports_duplicate_and_clears_on_lock(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX test passphrase")
+    page.get_by_role("button", name="Unlock vault").click()
+
+    picker = page.get_by_label("Synthetic GPX file")
+    button = page.get_by_role("button", name="Import GPX")
+    expect(button).to_be_disabled()
+    fixture = HARNESS.parent / "fixtures" / "synthetic.gpx"
+    picker.set_input_files(fixture)
+    button.click()
+    status = page.get_by_role("status")
+    expect(status).to_have_text("Synthetic GPX saved to the encrypted vault.")
+    expect(button).to_be_disabled()
+    picker.set_input_files(fixture)
+    button.click()
+    expect(status).to_have_text("This GPX is already in your vault.")
+
+    page.get_by_role("button", name="Lock vault").click()
+    expect(status).to_have_text("The TrackAtlas vault is locked.")
+    expect(picker).to_have_count(0)
     assert not unexpected
