@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from datetime import UTC
 from enum import StrEnum
 from pathlib import Path
 from sqlite3 import Connection
@@ -12,20 +13,37 @@ from typing import TypedDict
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.event import async_call_later
+from homeassistant.util import dt as dt_util
 
 from .activity_metrics import GPXPreview, preview_gpx
+from .activity_query import ActivityFilters, list_activities
+from .classifications import (
+    BulkClassificationEdit,
+    Classification,
+    ClassificationError,
+    ClassificationFields,
+    ClassificationKind,
+    bulk_edit_activity_links,
+    delete_classification,
+    list_classifications,
+    save_classification,
+)
 from .gpx import GPXError, GPXLimitError
 from .storage import (
     STORAGE_ERRORS,
+    ActivityMetadata,
     GPXFilePage,
     ImportResult,
     create_vault,
+    delete_activity,
     ensure_gpx_metrics,
     import_gpx,
     list_gpx_files,
     open_vault,
+    read_activity_metadata,
     read_original_gpx,
     read_owner,
+    save_activity_metadata,
 )
 
 IDLE_MINUTES = (0, 5, 15, 30, 1440, 10080, 43200)
@@ -336,6 +354,34 @@ class Vault:
             await self._authorize(user_id)
             return page
 
+    async def async_filter_activities(
+        self,
+        user_id: str,
+        transport: Transport,
+        filters: ActivityFilters,
+        cursor: tuple[int, int, int] | None,
+    ) -> dict[str, object]:
+        """Run the calendar and classification query inside the unlocked vault."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            zone = await dt_util.async_get_time_zone(self.hass.config.time_zone) or UTC
+            try:
+                page = await self.hass.async_add_executor_job(
+                    list_activities,
+                    self._database,
+                    filters,
+                    cursor,
+                    zone,
+                    dt_util.now(zone).date(),
+                )
+            except STORAGE_ERRORS:
+                raise VaultError("list_failed", 503) from None
+            await self._authorize(user_id)
+            return page
+
     async def async_calculate_gpx_metrics(
         self, user_id: str, transport: Transport, activity_id: str
     ) -> None:
@@ -356,6 +402,126 @@ class Vault:
                 raise VaultError("file_not_found", 404)
             self._schedule_idle()
 
+    async def async_activity_metadata(
+        self,
+        user_id: str,
+        transport: Transport,
+        activity_id: str,
+        update: ActivityMetadata | None,
+    ) -> ActivityMetadata | None:
+        """Read or edit metadata while holding the owner's unlocked vault."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            result = None
+            try:
+                if update is None:
+                    result = await self.hass.async_add_executor_job(
+                        read_activity_metadata, self._database, activity_id
+                    )
+                    outcome = "read" if result is not None else "missing"
+                else:
+                    outcome = await self.hass.async_add_executor_job(
+                        save_activity_metadata, self._database, activity_id, update
+                    )
+            except ClassificationError as error:
+                raise VaultError(str(error), 409) from None
+            except STORAGE_ERRORS:
+                raise VaultError("metadata_failed", 503) from None
+            await self._authorize(user_id)
+            if outcome == "missing":
+                raise VaultError("file_not_found", 404)
+            if outcome == "stale":
+                raise VaultError("metadata_stale", 409)
+            self._schedule_idle()
+            return result
+
+    async def async_classifications(
+        self,
+        user_id: str,
+        transport: Transport,
+        kind: ClassificationKind | None,
+        item_id: str | None,
+        fields: ClassificationFields | None,
+    ) -> list[Classification] | str | None:
+        """List or change labels only within the caller's unlocked vault."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            result: list[Classification] | str | None
+            try:
+                if kind is None:
+                    result = await self.hass.async_add_executor_job(
+                        list_classifications, self._database
+                    )
+                elif fields is not None:
+                    result = await self.hass.async_add_executor_job(
+                        save_classification, self._database, kind, item_id, fields
+                    )
+                else:
+                    assert item_id is not None
+                    await self.hass.async_add_executor_job(
+                        delete_classification, self._database, kind, item_id
+                    )
+                    result = None
+            except ClassificationError as error:
+                code = str(error)
+                raise VaultError(
+                    code, 404 if code == "classification_missing" else 409
+                ) from None
+            except STORAGE_ERRORS:
+                raise VaultError("classification_failed", 503) from None
+            await self._authorize(user_id)
+            self._schedule_idle()
+            return result
+
+    async def async_bulk_activity_links(
+        self, user_id: str, transport: Transport, edit: BulkClassificationEdit
+    ) -> list[str]:
+        """Keep the owner's selected activities serialized through a bulk save."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            try:
+                changed = await self.hass.async_add_executor_job(
+                    bulk_edit_activity_links, self._database, edit
+                )
+            except ClassificationError as error:
+                raise VaultError(str(error), 409) from None
+            except STORAGE_ERRORS:
+                raise VaultError("bulk_failed", 503) from None
+            await self._authorize(user_id)
+            self._schedule_idle()
+            return changed
+
+    async def async_delete_activity(
+        self, user_id: str, transport: Transport, activity_id: str, revision: int
+    ) -> None:
+        """Serialize a confirmed deletion against import, export, and lock."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            try:
+                outcome = await self.hass.async_add_executor_job(
+                    delete_activity, self._database, activity_id, revision
+                )
+            except STORAGE_ERRORS:
+                raise VaultError("delete_failed", 503) from None
+            await self._authorize(user_id)
+            if outcome == "missing":
+                raise VaultError("file_not_found", 404)
+            if outcome == "stale":
+                raise VaultError("delete_stale", 409)
+            self._schedule_idle()
+
     async def async_export_gpx(
         self,
         user_id: str,
@@ -371,7 +537,9 @@ class Vault:
                 raise VaultError("vault_locked", 409)
             try:
                 content = await self.hass.async_add_executor_job(
-                    read_original_gpx, self._database, activity_id
+                    read_original_gpx,
+                    self._database,
+                    activity_id,
                 )
             except STORAGE_ERRORS:
                 raise VaultError("export_failed", 503) from None

@@ -5,9 +5,9 @@ import json
 import sqlite3
 from contextlib import closing
 from datetime import timedelta
-from hashlib import sha256
 from importlib import import_module
 from pathlib import Path
+from threading import Event
 
 import pytest
 from homeassistant.auth import GROUP_ID_ADMIN
@@ -319,64 +319,100 @@ async def test_missing_database_does_not_allow_implicit_recreation(
     assert not (directory / "vault.db").exists()
 
 
-async def test_core_backup_restores_closed_encrypted_vault(
-    hass, entry, hass_client, vault_path
+@pytest.mark.parametrize(
+    "during_import", [False, True], ids=["closed", "during-import"]
+)
+async def test_core_backup_restores_committed_gpx(
+    hass, entry, hass_client, vault_path, monkeypatch, during_import
 ):
-    """Core's config backup and startup restore preserve the closed vault."""
+    """Core restore recovers the committed GPX even with a hot journal."""
     client = await hass_client()
     assert (await initialize(client)).status == 200
-    await get_state(client, "locked")
+    assert (await client.post(URL, json=unlock_body())).status == 200
     assert await async_setup_component(hass, "backup", {})
     await hass.async_block_till_done()
 
-    directory = vault_path
+    storage = import_module("custom_components.trackatlas.storage")
+    source = (Path(__file__).with_name("fixtures") / "synthetic.gpx").read_bytes()
+    database = vault_path / "vault.db"
+    journal = vault_path / "vault.db-journal"
     backup_password = "synthetic-only Core backup password"
 
-    def write_synthetic_record():
-        storage = import_module("custom_components.trackatlas.storage")
-        owner = storage.read_owner(directory)
-        with closing(storage.open_vault(directory, owner, PASSPHRASE)) as db, db:
-            db.execute(
-                "INSERT INTO activity (id, name) VALUES ('recovery', ?)", (MARKER,)
-            )
-            content = MARKER.encode()
-            db.execute(
-                "INSERT INTO activity_source VALUES (?, ?, ?, ?, ?)",
-                ("recovery", "gpx", "synthetic.gpx", content, sha256(content).digest()),
-            )
-            db.execute("INSERT INTO activity_track VALUES ('recovery', 0)")
-            db.execute("INSERT INTO activity_segment VALUES ('recovery', 0, 0)")
-            db.execute(
-                """
-                INSERT INTO activity_point (
-                    activity_id, track_index, segment_index, point_index,
-                    latitude, longitude
-                ) VALUES ('recovery', 0, 0, 0, 0, 0)
-                """
-            )
+    async def upload(filename, content):
+        return await client.post(
+            "/api/trackatlas/import",
+            data=content,
+            headers={
+                "Content-Type": "application/octet-stream",
+                "X-TrackAtlas-Filename": filename,
+            },
+        )
 
-    await hass.async_add_executor_job(write_synthetic_record)
+    assert (await upload("committed.gpx", source)).status == 201
+    committed_bytes = database.read_bytes()
+    pending_source = source + b"<!--" + MARKER.encode() * 4096 + b"-->"
+    pending = None
+    release = Event()
+    paused = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    if during_import:
+        vault = import_module("custom_components.trackatlas.vault")
+        import_gpx = vault.import_gpx
+        insert_metrics = storage._insert_metrics
 
-    writer = CoreBackupReaderWriter(hass)
-    _, task = await writer.async_create_backup(
-        agent_ids=[],
-        backup_name="TrackAtlas synthetic recovery",
-        extra_metadata={},
-        include_addons=None,
-        include_all_addons=False,
-        include_database=False,
-        include_folders=None,
-        include_homeassistant=True,
-        on_progress=lambda _: None,
-        password=backup_password,
-    )
-    backup = await task
-    assert backup.backup.protected
+        def import_with_small_cache(connection, filename, content):
+            # Force writes to disk before commit so the archive needs the journal.
+            connection.execute("PRAGMA cache_size = 3")
+            return import_gpx(connection, filename, content)
+
+        def pause_before_commit(connection, activity_id, metrics):
+            insert_metrics(connection, activity_id, metrics)
+            loop.call_soon_threadsafe(paused.set)
+            assert release.wait(20), "backup did not finish during the paused import"
+
+        monkeypatch.setattr(vault, "import_gpx", import_with_small_cache)
+        monkeypatch.setattr(storage, "_insert_metrics", pause_before_commit)
+        pending = asyncio.create_task(upload("pending.gpx", pending_source))
+    else:
+        assert (await client.post(URL, json={"action": "lock"})).status == 200
+
+    try:
+        archived_files = {database.name: committed_bytes}
+        if pending is not None:
+            await asyncio.wait_for(paused.wait(), timeout=10)
+            assert not pending.done()
+            archived_files = {
+                database.name: database.read_bytes(),
+                journal.name: journal.read_bytes(),
+            }
+            assert archived_files[database.name] != committed_bytes
+            assert len(archived_files[journal.name]) > 512
+
+        writer = CoreBackupReaderWriter(hass)
+        _, task = await writer.async_create_backup(
+            agent_ids=[],
+            backup_name="TrackAtlas synthetic recovery",
+            extra_metadata={},
+            include_addons=None,
+            include_all_addons=False,
+            include_database=False,
+            include_folders=None,
+            include_homeassistant=True,
+            on_progress=lambda _: None,
+            password=backup_password,
+        )
+        backup = await task
+        if pending is not None:
+            assert not pending.done()
+    finally:
+        release.set()
+        if pending is not None:
+            assert (await pending).status == 201
+
     archive = Path(hass.config.path("tmp_backups", f"{backup.backup.backup_id}.tar"))
     target = Path(hass.config.path("synthetic-restored-config"))
 
     def check_restored_vault():
-        storage = import_module("custom_components.trackatlas.storage")
         target.mkdir()
         (target / RESTORE_BACKUP_FILE).write_text(
             json.dumps(
@@ -393,30 +429,38 @@ async def test_core_backup_restores_closed_encrypted_vault(
         assert restore_backup(str(target))
         assert not (target / RESTORE_BACKUP_FILE).exists()
         restored = target / ".storage" / "trackatlas_vaults" / vault_path.name
-        owner = storage.read_owner(directory)
+        owner = storage.read_owner(vault_path)
         assert storage.read_owner(restored) == owner
-        assert (restored / "vault.db").read_bytes() == (
-            directory / "vault.db"
-        ).read_bytes()
+        for filename, original_bytes in archived_files.items():
+            assert (restored / filename).read_bytes() == original_bytes
         for artifact in restored.iterdir():
             data = artifact.read_bytes()
             assert MARKER.encode() not in data
+            assert b"TRACKATLAS_SYNTHETIC_GPX_TRACK" not in data
             assert PASSPHRASE.encode() not in data
 
         with pytest.raises(sqlcipher.DatabaseError):
             storage.open_vault(restored, owner, backup_password)
         with closing(storage.open_vault(restored, owner, PASSPHRASE)) as db:
-            assert db.execute("SELECT name FROM activity").fetchone() == (MARKER,)
-            assert db.execute("SELECT content FROM activity_source").fetchone() == (
-                MARKER.encode(),
-            )
-            assert db.execute("SELECT point_index FROM activity_point").fetchall() == [
-                (0,),
-            ]
+            assert db.execute(
+                "SELECT filename, content FROM activity_source"
+            ).fetchall() == [("committed.gpx", source)]
+            for table, rows in (
+                ("activity", 1),
+                ("activity_track", 2),
+                ("activity_segment", 3),
+                ("activity_point", 4),
+                ("activity_metrics", 1),
+                ("activity_gpx_fingerprint", 1),
+            ):
+                assert db.execute(f"SELECT count(*) FROM {table}").fetchone() == (rows,)
+            assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
             assert db.execute("PRAGMA cipher_integrity_check").fetchall() == []
+        assert not (restored / journal.name).exists()
 
     try:
+        assert backup.backup.protected
         await hass.async_add_executor_job(check_restored_vault)
     finally:
         await backup.release_stream()

@@ -349,3 +349,84 @@ Superseded for account eligibility and vault selection by ADR-017.
   the preview. Confirmation submits the files to the usual import
   endpoint, which validates again and makes the duplicate decision
   against the current vault in the import transaction.
+
+### ADR-025 — Edit activity metadata with a revision check
+
+- Reuse the existing encrypted activity fields and revision. Save
+  all editable fields in one update conditioned on the revision
+  read when the editor opened. Reject stale updates and let the
+  user reopen the current values. Original source, recorded points,
+  metrics and fingerprints stay in their existing tables. The
+  authenticated integration test compares these rows before and
+  after editing and verifies byte-identical GPX export.
+- Treat the date override as a calendar date, with an empty value
+  clearing it. Preserve all recorded instants. Read notes only when
+  opening an individual activity. The paginated list needs only
+  the display name in addition to its existing summary.
+- Bound metadata requests to 32 KiB and accept a name of at most
+  255 characters and plain-text notes of at most 2,000 characters.
+  Use the vault's existing authorization, transport and locking
+  policy for both metadata reads and writes.
+
+### ADR-026 — Keep classifications and activity links in each vault
+
+- Use the existing encrypted classification and association tables.
+  Normalize display whitespace and use an NFKC, case-folded,
+  whitespace-normalized name key. Uniqueness is scoped to the vault
+  and collection. Use stable IDs so renames preserve links.
+- Hide archived categories and equipment from new assignments. Keep
+  links already in place and let users remove them from an activity.
+  Reject permanent deletion of any referenced label. Deleting a label
+  never deletes an activity or unlinks it implicitly.
+- Save links and basic fields in the same revision-checked transaction.
+  When a supplied ID is missing, belongs to another vault, or would
+  create a new archived link, roll back the entire save. An older
+  metadata request that omits associations preserves existing links.
+  Bound each collection to 200 labels and each activity to 50 links
+  per collection. The synthetic integration tests exercise the
+  transaction and access checks against real SQLCipher.
+
+### ADR-027 — Apply bulk classification edits in one transaction
+
+- Apply a single operation to one collection across up to 50 selected
+  activities. Add takes the union with existing links, remove subtracts
+  the chosen links, and replace sets the links to the chosen selection.
+  An empty replacement clears the collection. Confirm remove and
+  replace in both the panel and request validation.
+- Carry each activity's current revision from the activity list. Check
+  every revision inside the encrypted transaction before editing and
+  increment revisions only for changed activities. This prevents a bulk
+  edit from overwriting unseen changes and invalidates earlier individual
+  editors. Tests verify that a late archived-link failure rolls back
+  prior writes in the same batch.
+- Reuse the vault lock and association validation, including the 50
+  links per activity per collection bound. The panel selects activities
+  from the current page and clears its draft when the vault locks.
+
+### ADR-028 — Cascade confirmed single-activity deletion
+
+- Require an explicit confirmation and the activity revision from the
+  reviewed list row. Hold the existing vault mutex through the SQLCipher
+  transaction. Delete the activity row so the existing foreign keys
+  remove its source, geometry, metrics, duplicate fingerprint and links.
+  Keep shared classification records. An injected failure in a child
+  deletion verifies transaction rollback in the integration test.
+- Reload the current filtered list after deletion and back up a page if
+  needed. The panel discloses old copies and physical erasure limits
+  before confirmation. The operation has no schema migration.
+
+### ADR-029 — Filter by effective date inside the unlocked vault
+
+- Use the explicit date override at Home Assistant local midnight, or
+  the recorded first point timestamp. Leave activities without either
+  undated. Use half-open local calendar intervals converted to UTC,
+  with Monday-start ISO weeks and an inclusive custom end date in the UI.
+  The test checks both sides of a daylight-saving boundary and a
+  previous import whose recorded date is available from its points.
+- Match alternatives within one classification dimension and combine
+  dimensions with AND. Use existence checks so multiple associations
+  do not duplicate results. Include archived labels and explicit
+  unassigned choices. Use dated status, effective start and row ID
+  for keyset paging. The filter request carries private search text
+  in its bounded body. The query and its classification information
+  remain scoped to the authenticated, unlocked vault.

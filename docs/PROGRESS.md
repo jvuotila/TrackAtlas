@@ -2,7 +2,7 @@
 
 **Target:** `v0.1.0-alpha.1`
 **Last updated:** 2026-12-17
-**Current milestone:** M04 synthetic GPX batch import.
+**Current milestone:** M05 activity metadata, synthetic data only.
 
 This file is the handover between development sessions. Read the relevant
 requirements and decision records before starting work.
@@ -12,8 +12,8 @@ requirements and decision records before starting work.
 | M01 | Project foundation, minimal HA integration/panel, CI and feasibility spikes | Merged ([PR #1](https://github.com/jvuotila/TrackAtlas/pull/1)); maintainer verified the sidebar |
 | M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
 | M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
-| M04 | GPX parsing/import, duplicates, metrics and original export | Batch import and saved list merged; export, metrics and normalized duplicate detection local |
-| M05 | Activity metadata and classifications, edit/delete, filters | Not started |
+| M04 | GPX parsing/import, duplicates, metrics and original export | [PR #19](https://github.com/jvuotila/TrackAtlas/pull/19) merged. Maintainer verified the v2-to-v3 upgrade, GPX preview, normalized duplicates and a Supervisor restore smoke test on Proxmox |
+| M05 | Activity metadata and classifications, edit/delete, filters | Implementation complete locally. Synthetic HA OS verification pending for metadata, classifications, bulk editing, deletion and filters |
 | M06 | Responsive frontend, activity workflows and localization | Not started |
 | M07 | Maps, heatmaps and shared filter state | Not started |
 | M08 | Statistics and equipment/category summaries | Not started |
@@ -553,8 +553,170 @@ requirements and decision records before starting work.
   together. The saved list stayed empty until confirmation, which
   imported only the valid file. The two targeted Playwright tests could
   not start Chromium in the macOS sandbox.
-- Normalized duplicate detection and its tests and docs were committed
-  locally as `cbe1a53`. Preview changes are local and uncommitted.
-  Next, verify preview and confirmation alongside the v2-to-v3 upgrade
-  and duplicate feedback on disposable HA OS with synthetic data.
-  Supervisor recovery during activity writes remains open.
+- [PR #19](https://github.com/jvuotila/TrackAtlas/pull/19) merged into
+  `main` as `d8cc8ef`. GitHub Actions passed the validation job, including
+  the browser suite, and Hassfest.
+- **Maintainer verification:** On 2026-12-17, the maintainer reported
+  that an existing vault upgraded from schema v2 to v3 and that GPX
+  preview and normalized duplicate detection worked on their Proxmox
+  HA OS VM. The test used synthetic data only.
+- **Next:** Verify Supervisor backup and restore while a synthetic
+  activity write is in progress on the disposable HA OS VM.
+
+### Session — 2026-12-17 / M04 backup during synthetic GPX import
+
+- Extended the password-protected Home Assistant Core backup and
+  startup-restore test to cover both a closed vault and an authenticated
+  GPX import paused immediately before commit. The test reduces the
+  SQLCipher page cache to force dirty pages to disk, then confirms the
+  archive restored the matching database and rollback journal.
+- The active-write restore kept the previous synthetic GPX byte for
+  byte and rolled back the in-flight activity, including its source,
+  geometry, metrics and fingerprint rows. The restored vault required
+  its original passphrase. Cipher, SQLite and foreign-key integrity
+  checks passed. The restored vault files did not contain the tested
+  synthetic markers or passphrase.
+- **Validation:** Core 2026.4.0, Python 3.14.2, macOS ARM64, SQLCipher
+  4.20.0 Community. Both Core recovery cases passed. The backend and
+  packaging suite passed all 90 tests. Ruff, mypy and the synthetic
+  SQLCipher journal and WAL probe passed.
+- **Maintainer verification:** On 2026-12-17, the maintainer passed a
+  Supervisor backup and restore smoke test on their Proxmox HA OS VM
+  using synthetic GPX only. The backup and import progress indicators
+  overlapped. The restored vault opened and retained the previously
+  imported GPX.
+- **Open check:** The Core test covers one fixed pre-commit capture.
+  The Supervisor UI shows overlapping operations, but the timing of the
+  vault file copy relative to the import commit and the presence of a
+  rollback journal in the archive were not confirmed. Keep a
+  closed-vault backup as the recovery reference. The synthetic VM
+  procedure is in
+  [TESTING.md](TESTING.md#ha-os-supervisor-recovery-during-gpx-import).
+  No runtime or storage format changes were made.
+
+### Session — 2026-12-17 / M05 basic activity metadata
+
+- **Implemented:** The unlocked saved GPX list offers **Edit activity**
+  with English and Finnish labels. Owners can save or cancel changes
+  to the display name, plain-text notes, optional 1–5 rating, favorite
+  and optional calendar-date override. The saved list shows the display
+  name and keeps the original filename available for export.
+- **Storage and access:** Saves update only editable fields in SQLCipher
+  under the vault mutex. The existing activity revision prevents stale
+  saves. The metadata endpoint uses bounded, non-cacheable JSON and
+  the existing owner, unlocked vault and transport checks. Locking
+  clears the editor and its draft. No migration or dependency was
+  required. See ADR-025 in [DECISIONS.md](DECISIONS.md).
+- **Validation:** 92 backend and packaging tests passed using synthetic
+  data. The tests verified exact original export, unchanged source,
+  geometry, recorded timestamps, metrics and fingerprint rows, saved
+  values after reload, stale-save rejection, validation, cross-vault
+  isolation and lock/transport checks. Ruff, mypy, TypeScript, JS
+  syntax, Hassfest and the synthetic SQLCipher journal and WAL probe
+  passed on the local setup.
+- **Browser validation:** The in-app harness verified save, cancel,
+  reopened values, plain-text rendering and lock cleanup in English.
+  The Finnish dark-theme editor saved at 320 px without horizontal
+  overflow. The automated 320 and 1440 px Playwright tests could not
+  start Chromium in the local macOS sandbox.
+- **Next:** Verify the editor and original export on disposable HA OS
+  with synthetic data. Continue M05 with user-managed classifications
+  and associations. Bulk edit, confirmed delete and filters remain open.
+
+### Session — 2026-12-17 / M05 classifications and activity associations
+
+- Basic metadata editing, tests and docs were committed locally as
+  `72c9bb1`. The unlocked panel now has **Manage classifications** in
+  English and Finnish. Owners can create and rename categories, equipment
+  and tags, edit category and equipment details, and archive and restore
+  categories and equipment. Referenced labels must be unlinked before
+  permanent deletion. The panel asks for confirmation before deleting.
+- **Edit activity** can assign multiple labels in every collection.
+  Existing links to archived labels remain visible and removable. The
+  API saves links and basic fields in one revision-checked SQLCipher
+  transaction. Labels and links stay scoped to the caller's unlocked
+  vault. This uses the existing schema and introduces no dependencies.
+  See ADR-026 in [DECISIONS.md](DECISIONS.md).
+- **Validation:** 94 backend and packaging tests passed with synthetic
+  data. Coverage includes normalized-name collisions, stable links after
+  renaming and archiving, deletion rules, multiple links per collection,
+  cross-vault and locked requests, rollback of metadata and links when
+  an association is invalid, and byte-identical GPX export. Ruff, mypy,
+  TypeScript, JavaScript syntax, Hassfest and the synthetic SQLCipher
+  journal and WAL probe passed.
+- The in-app harness verified creating and linking labels at 390 px,
+  archiving a linked category, reopening the saved links, and clearing
+  the editor on lock. The new Playwright case and the metadata cases
+  could not launch Chromium in the local macOS sandbox.
+- **Next:** Verify classification and association editing on the
+  disposable HA OS VM with synthetic data. Bulk edit, confirmed activity
+  deletion and filters remain open in M05. Equipment summaries sit
+  with the statistics work.
+
+### Session — 2026-12-17 / M05 bulk classification editing
+
+- Classification management, associations, tests and docs were committed
+  locally as `187cf51`. The English and Finnish panel now offers
+  **Bulk edit classifications**. Select up to 50 activities on the
+  current list page, choose categories, equipment or tags, then add,
+  remove or replace links in that collection. Removing or replacing
+  requires confirmation. Changing the selection clears confirmation.
+- The backend verifies each selected revision and updates the batch in
+  one SQLCipher transaction. A stale selection, missing or unavailable
+  label, or resulting link count over the limit rejects the batch.
+  Original GPX, recorded samples, other collections and unselected
+  activities are preserved. No schema migration or new dependency was
+  required. See ADR-027 in [DECISIONS.md](DECISIONS.md).
+- **Validation:** 97 backend and packaging tests passed with synthetic
+  data. Coverage includes add, remove, replace, clearing a collection,
+  no-op revisions, stale editor and bulk revisions, rollback after an
+  archived-link failure, owner isolation, request bounds, vault lock
+  and byte-identical GPX export. Ruff, mypy, TypeScript, JavaScript
+  syntax, Hassfest and the synthetic SQLCipher journal and WAL probe
+  passed.
+- The in-app harness verified selecting two activities, requiring fresh
+  confirmation after narrowing the selection, and reopening activities
+  to check the resulting links. The panel fit 390 px without horizontal
+  overflow and cleared the bulk form on lock. The automated Playwright
+  case could not launch Chromium in the local macOS sandbox.
+- **Next:** Verify the bulk editor on disposable HA OS with synthetic
+  data. Confirmed activity deletion and filters remain open in M05.
+
+### Session — 2026-12-17 / M05 confirmed deletion and activity filters
+
+- Bulk editing, tests and docs were committed locally as `47b0faf`.
+  The unlocked activity list now supports confirmed single-activity
+  deletion and combined filters. This completes the local M05
+  implementation. HA OS testing remains open.
+- **Deletion:** The panel identifies the selected activity and asks for
+  confirmation. A revision-checked SQLCipher delete cascades through
+  the original source, recorded geometry and timestamps, metrics,
+  fingerprint and classification links. Shared labels and other
+  activities are retained. The list reloads after deletion and falls
+  back a page if the current page becomes empty. The panel explains
+  that older backups and downloads are unaffected and forensic erasure
+  is not guaranteed.
+- **Activity list:** The panel defaults to newest effective date first
+  and displays undated activities last. Filters support day, ISO week,
+  month, year, all time, custom and undated periods; category, equipment
+  and tags with unassigned choices; minimum rating or unrated;
+  favorites; and name/notes search. Archived labels stay selectable.
+  The date override affects the displayed date and query without
+  changing recorded timestamps. Filter parameters are sent in the
+  authenticated request body, and the panel clears them on lock.
+- **Validation:** 102 backend and packaging tests passed with synthetic
+  data. Coverage includes deletion cascades and rollback, stale and
+  missing targets, preserved shared labels and original export,
+  post-delete reimport, timezone and daylight-saving boundaries,
+  legacy dates, filter composition, pagination and owner isolation.
+  Ruff, mypy, TypeScript, JavaScript syntax, Hassfest and the
+  synthetic SQLCipher journal and WAL probe passed.
+- The in-app browser verified cancellation and confirmation, pagination
+  after deletion, search and clearing, and filter draft cleanup on lock.
+  The filter form fit 320 px without horizontal overflow. The automated
+  deletion and filter Playwright cases could not launch Chromium in
+  the local macOS sandbox.
+- **Next:** Verify the complete M05 workflow on the disposable Proxmox
+  HA OS VM with synthetic data. Shared map and statistics filter
+  consumers belong to later milestones. See ADR-028 and ADR-029 in
+  [DECISIONS.md](DECISIONS.md).

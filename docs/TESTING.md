@@ -35,6 +35,38 @@ Use pytest for Python, HA-compatible test helpers for lifecycle tests, a suitabl
 | Recovery | Restore encrypted backup with correct passphrase; reject wrong passphrase; migrate representative previous schemas once they exist; interrupted migration/transaction preserves recoverable data. No plaintext fallback. |
 | UI | Import, edit, filter, map mode switch, classification CRUD, export, delete, lock/unlock, empty/loading/error states across supported viewport sizes. Verify keyboard and touch interactions, portrait/landscape, themes and translations. |
 
+## HA OS Supervisor recovery during GPX import
+
+Use a disposable Proxmox VM with a synthetic TrackAtlas vault. Keep a
+known-good backup taken with the vault locked and keep the vault passphrase
+separate from the backup. Use the existing Home Assistant UI for this check.
+
+1. Import a baseline synthetic GPX. Record its filename and a checksum of
+   its downloaded original.
+2. Open **Settings → System → Backups** in one tab and preview a batch of
+   distinct synthetic GPX files in another. Start a protected backup
+   containing Home Assistant configuration and confirm the GPX import
+   while the backup is running. Download the completed backup.
+3. Restore that backup to the disposable VM from a clean snapshot or to
+   another isolated VM. Before unlocking, optionally inspect the restored
+   vault directory for `vault.db-journal` if you have read-only file
+   access. Record whether the archive captured a rollback journal.
+4. Verify that the vault starts locked, opens with the original passphrase,
+   and retains the baseline GPX with a matching export checksum. Check
+   that any restored batch entries export byte-for-byte, and that absent
+   entries can be imported again. The backup may contain only part of
+   the batch because each file commits separately.
+5. Record the Core, Supervisor and OS versions and the restored results.
+   If the only overlap evidence is the two UI progress messages, record
+   the result as a restore smoke test. They do not establish that the
+   vault files were copied during an open transaction.
+
+The automated Core test holds a real GPX write before commit and checks that
+the restored archive contains the matching database and rollback journal.
+This verifies that capture point. A changing database and journal can
+produce an inconsistent file copy, so keep the closed-vault backup as the
+recovery reference. See [SQLite's backup consistency notes](https://www.sqlite.org/howtocorrupt.html#_backup_or_restore_while_a_transaction_is_active).
+
 ## Responsive and accessibility checks
 
 Use the viewport and interaction matrix in `UI_GUIDELINES.md`. Automated browser tests must cover core journeys on a narrow phone and desktop at minimum; include tablet and wide desktop layout checks. Test touch emulation and keyboard use; supplement with actual Android/iOS device and HA Companion App checks before claiming support. Browser emulation is not a substitute for real-device verification. Test light/dark themes, Finnish/English, long labels and system/browser text scaling. Check horizontal document overflow, hidden/overlapping controls, scroll traps, map resize and modal action visibility. Automated accessibility scans plus manual keyboard/focus review; do not claim formal conformance from automated checks alone.

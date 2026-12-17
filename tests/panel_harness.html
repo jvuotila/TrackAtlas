@@ -27,23 +27,79 @@
     const transport = params.get("transport") ?? "secure";
     window.vaultRequests = [];
     const importedSources = new Map();
-    if (params.has("delayFiles") || params.has("legacyMetrics")) {
+    if (params.has("delayFiles") || params.has("legacyMetrics") || params.has("metadata") || params.has("bulk")) {
       importedSources.set("seeded", {
-        id: "seeded", filename: "previously-imported.gpx", metrics_ready: false,
+        id: "seeded", filename: "previously-imported.gpx", metrics_ready: false, revision: 1,
         distance_m: null, elapsed_us: null,
       });
+    }
+    const defaultMetadata = () => ({
+      name: "Synthetic original name", notes: null, rating: null,
+      favorite: false, date_override: null, revision: 1,
+      associations: {category: [], equipment: [], tag: []},
+    });
+    const metadataById = new Map();
+    let nextClassification = 0;
+    const classifications = new Map();
+    if (params.has("bulk")) {
+      importedSources.set("other", {
+        id: "other", filename: "another-synthetic.gpx", metrics_ready: true,
+        distance_m: 1200, elapsed_us: 65000000, revision: 1,
+      });
+      classifications.set("hills", {kind: "category", id: "hills", name: "Synthetic hills"});
+      classifications.set("bike", {kind: "equipment", id: "bike", name: "Synthetic bicycle"});
+      classifications.set("weekend", {kind: "tag", id: "weekend", name: "Synthetic weekend"});
     }
     let idleMinutes = 15;
     panel.hass = {
       language: params.get("language") ?? "en",
       fetchWithAuth: (path, options) => new Promise((resolve) => {
+        if (path === "/api/trackatlas/activity-list") {
+          if (state !== "unlocked") {
+            resolve(Response.json({error: "vault_locked"}, {status: 409}));
+            return;
+          }
+          const {filters, before} = JSON.parse(options.body);
+          const term = filters.search.toLowerCase();
+          let files = Array.from(importedSources.values()).reverse().filter((row) => {
+            const metadata = metadataById.get(row.id);
+            return [row.name, row.filename, metadata?.notes].some((value) =>
+              value?.toLowerCase().includes(term));
+          });
+          let cursor = null;
+          if (params.has("deletePaging")) {
+            if (before) files = files.slice(1);
+            else if (files.length > 1) {
+              cursor = "page-two";
+              files = files.slice(0, 1);
+            }
+          }
+          const result = () => resolve(Response.json({files, next_cursor: cursor}));
+          if (params.has("delayFiles")) window.finishFiles = result;
+          else result();
+          return;
+        }
         if (path === "/api/trackatlas/files") {
           if (state !== "unlocked") {
             resolve(Response.json({error: "vault_locked"}, {status: 409}));
             return;
           }
           const files = Array.from(importedSources.values()).reverse();
-          if (options.method === "POST") {
+          if (options.method === "DELETE") {
+            const {id, revision, confirm} = JSON.parse(options.body);
+            const stored = Array.from(importedSources).find(([, candidate]) => candidate.id === id);
+            if (!stored) {
+              resolve(Response.json({error: "file_not_found"}, {status: 404}));
+            } else if (confirm !== true) {
+              resolve(Response.json({error: "delete_invalid"}, {status: 400}));
+            } else if (stored[1].revision !== revision) {
+              resolve(Response.json({error: "delete_stale"}, {status: 409}));
+            } else {
+              importedSources.delete(stored[0]);
+              metadataById.delete(id);
+              resolve(Response.json({result: "deleted"}));
+            }
+          } else if (options.method === "POST") {
             const id = JSON.parse(options.body).id;
             const file = files.find((candidate) => candidate.id === id);
             if (!file) {
@@ -57,6 +113,85 @@
           } else {
             resolve(Response.json({files, next_cursor: null}));
           }
+          return;
+        }
+        if (path === "/api/trackatlas/classifications") {
+          if (state !== "unlocked") {
+            resolve(Response.json({error: "vault_locked"}, {status: 409}));
+            return;
+          }
+          if (!options.method) {
+            resolve(Response.json({items: [...classifications.values()]}));
+            return;
+          }
+          const update = JSON.parse(options.body);
+          const id = update.id ?? String(++nextClassification);
+          if (options.method === "DELETE") {
+            if (Array.from(metadataById.values()).some((item) => item.associations[update.kind]?.includes(id))) {
+              resolve(Response.json({error: "classification_in_use"}, {status: 409}));
+            } else {
+              classifications.delete(id);
+              resolve(Response.json({result: "deleted"}));
+            }
+          } else {
+            classifications.set(id, {...update, id});
+            resolve(Response.json({id}));
+          }
+          return;
+        }
+        if (path === "/api/trackatlas/metadata") {
+          if (state !== "unlocked") {
+            resolve(Response.json({error: "vault_locked"}, {status: 409}));
+            return;
+          }
+          const {id, ...update} = JSON.parse(options.body);
+          const metadata = metadataById.get(id) ?? defaultMetadata();
+          const file = Array.from(importedSources.values()).find((row) => row.id === id);
+          if (!file) {
+            resolve(Response.json({error: "file_not_found"}, {status: 404}));
+          } else if (options.method === "PUT") {
+            if (update.revision !== metadata.revision) {
+              resolve(Response.json({error: "metadata_stale"}, {status: 409}));
+              return;
+            }
+            metadataById.set(id, {...metadata, ...update, revision: metadata.revision + 1});
+            Object.assign(file, {name: update.name, revision: metadata.revision + 1});
+            resolve(Response.json({result: "saved"}));
+          } else {
+            resolve(Response.json(metadata));
+          }
+          return;
+        }
+        if (path === "/api/trackatlas/bulk-classifications") {
+          if (state !== "unlocked") {
+            resolve(Response.json({error: "vault_locked"}, {status: 409}));
+            return;
+          }
+          const {activities, kind, operation, labels, confirm} = JSON.parse(options.body);
+          const files = Array.from(importedSources.values()).filter((row) => row.id in activities);
+          if (files.length !== Object.keys(activities).length ||
+              files.some((row) => row.revision !== activities[row.id])) {
+            resolve(Response.json({error: "bulk_stale"}, {status: 409}));
+            return;
+          }
+          if (operation !== "add" && confirm !== true) {
+            resolve(Response.json({error: "bulk_invalid"}, {status: 400}));
+            return;
+          }
+          const changed = [];
+          for (const file of files) {
+            const metadata = metadataById.get(file.id) ?? defaultMetadata();
+            const previous = metadata.associations[kind];
+            const next = operation === "add" ? [...new Set([...previous, ...labels])]
+              : operation === "remove" ? previous.filter((id) => !labels.includes(id)) : labels;
+            if (next.length === previous.length && next.every((id) => previous.includes(id))) continue;
+            metadata.associations[kind] = next;
+            metadata.revision += 1;
+            file.revision = metadata.revision;
+            metadataById.set(file.id, metadata);
+            changed.push(file.id);
+          }
+          resolve(Response.json({changed}));
           return;
         }
         if (path === "/api/trackatlas/export") {
@@ -96,6 +231,7 @@
             if (!duplicate) {
               importedSources.set(source, {
                 id: String(importedSources.size + 1),
+                revision: 1,
                 filename: decodeURIComponent(options.headers["X-TrackAtlas-Filename"]),
                 metrics_ready: true,
                 distance_m: 110.574,
