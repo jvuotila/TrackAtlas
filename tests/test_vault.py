@@ -1,14 +1,18 @@
 """TrackAtlas vault checks through Home Assistant's authenticated HTTP server."""
 
 import asyncio
+import json
 import sqlite3
 from contextlib import closing
 from datetime import timedelta
+from importlib import import_module
 from pathlib import Path
-from shutil import copytree
 
 import pytest
 from homeassistant.auth import GROUP_ID_ADMIN
+from homeassistant.backup_restore import RESTORE_BACKUP_FILE, restore_backup
+from homeassistant.components.backup.manager import CoreBackupReaderWriter
+from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -243,28 +247,82 @@ async def test_missing_database_does_not_allow_implicit_recreation(
     assert not (directory / "vault.db").exists()
 
 
-async def test_closed_vault_snapshot_preserves_synthetic_data(hass, entry, tmp_path):
-    """A closed test copy remains encrypted and can be reopened correctly."""
-    from importlib import import_module
+async def test_core_backup_restores_closed_encrypted_vault(hass, entry, hass_client):
+    """Core's config backup and startup restore preserve the closed vault."""
+    client = await hass_client()
+    assert (await initialize(client)).status == 200
+    await get_state(client, "locked")
+    assert await async_setup_component(hass, "backup", {})
+    await hass.async_block_till_done()
 
-    def check_closed_copy():
+    directory = Path(hass.config.path(".storage", "trackatlas_vault"))
+    backup_password = "synthetic-only Core backup password"
+
+    def write_synthetic_record():
         storage = import_module("custom_components.trackatlas.storage")
-        directory = tmp_path / "source"
-        storage.create_vault(directory, "syntheticowner", PASSPHRASE)
-        with closing(storage.open_vault(directory, "syntheticowner", PASSPHRASE)) as db:
-            with db:
-                db.execute("CREATE TABLE synthetic (payload TEXT)")
-                db.execute("INSERT INTO synthetic VALUES (?)", (MARKER,))
+        owner = storage.read_owner(directory)
+        with closing(storage.open_vault(directory, owner, PASSPHRASE)) as db, db:
+            db.execute("CREATE TABLE synthetic (payload TEXT)")
+            db.execute("INSERT INTO synthetic VALUES (?)", (MARKER,))
 
-        restored = copytree(directory, tmp_path / "restored")
-        assert MARKER.encode() not in (restored / "vault.db").read_bytes()
+    await hass.async_add_executor_job(write_synthetic_record)
+
+    writer = CoreBackupReaderWriter(hass)
+    _, task = await writer.async_create_backup(
+        agent_ids=[],
+        backup_name="TrackAtlas synthetic recovery",
+        extra_metadata={},
+        include_addons=None,
+        include_all_addons=False,
+        include_database=False,
+        include_folders=None,
+        include_homeassistant=True,
+        on_progress=lambda _: None,
+        password=backup_password,
+    )
+    backup = await task
+    assert backup.backup.protected
+    archive = Path(hass.config.path("tmp_backups", f"{backup.backup.backup_id}.tar"))
+    target = Path(hass.config.path("synthetic-restored-config"))
+
+    def check_restored_vault():
+        storage = import_module("custom_components.trackatlas.storage")
+        target.mkdir()
+        (target / RESTORE_BACKUP_FILE).write_text(
+            json.dumps(
+                {
+                    "path": str(archive),
+                    "password": backup_password,
+                    "remove_after_restore": False,
+                    "restore_database": False,
+                    "restore_homeassistant": True,
+                }
+            ),
+            encoding="utf-8",
+        )
+        assert restore_backup(str(target))
+        assert not (target / RESTORE_BACKUP_FILE).exists()
+        restored = target / ".storage" / "trackatlas_vault"
+        owner = storage.read_owner(directory)
+        assert storage.read_owner(restored) == owner
+        assert (restored / "vault.db").read_bytes() == (
+            directory / "vault.db"
+        ).read_bytes()
+        for artifact in restored.iterdir():
+            data = artifact.read_bytes()
+            assert MARKER.encode() not in data
+            assert PASSPHRASE.encode() not in data
+
         with pytest.raises(sqlcipher.DatabaseError):
-            storage.open_vault(restored, "syntheticowner", "wrong synthetic passphrase")
-        with closing(storage.open_vault(restored, "syntheticowner", PASSPHRASE)) as db:
+            storage.open_vault(restored, owner, backup_password)
+        with closing(storage.open_vault(restored, owner, PASSPHRASE)) as db:
             assert db.execute("SELECT payload FROM synthetic").fetchone() == (MARKER,)
             assert db.execute("PRAGMA cipher_integrity_check").fetchall() == []
 
-    await hass.async_add_executor_job(check_closed_copy)
+    try:
+        await hass.async_add_executor_job(check_restored_vault)
+    finally:
+        await backup.release_stream()
 
 
 @pytest.mark.parametrize(

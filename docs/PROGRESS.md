@@ -10,7 +10,7 @@ requirements and decision records before starting work.
 | ID | Scope | Status |
 | --- | --- | --- |
 | M01 | Project foundation, minimal HA integration/panel, CI and feasibility spikes | Merged ([PR #1](https://github.com/jvuotila/TrackAtlas/pull/1)); maintainer verified the sidebar |
-| M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault slice implemented locally; synthetic checks and deployment evidence below |
+| M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; HACS update verified on the maintainer’s installation; HA OS recovery checks remain open |
 | M03 | Domain model, encrypted schema, transactions and migration | Not started |
 | M04 | GPX parsing/import, duplicates, metrics and original export | Not started |
 | M05 | Activity metadata and classifications, edit/delete, filters | Not started |
@@ -184,3 +184,30 @@ requirements and decision records before starting work.
   boundary. Ruff, mypy, TypeScript and JavaScript syntax checks passed.
   The browser harness accepted an eight-character synthetic passphrase for
   creation and unlock, and saved the 30-day and no-idle-lock options.
+
+### Session — 2026-12-17 / M02 HACS verification and Core backup recovery
+
+- **Maintainer verification:** The maintainer updated TrackAtlas through
+  HACS after [PR #6](https://github.com/jvuotila/TrackAtlas/pull/6) and
+  confirmed that the new idle-lock options worked in Home Assistant.
+  This verifies the update and settings on that installation.
+- **Synthetic recovery:** Replaced the directory-copy check with a test that
+  generates a password-protected Home Assistant Core configuration backup
+  of a closed TrackAtlas vault and restores it through Core’s startup
+  restore routine into a temporary configuration directory. The owner
+  binding and encrypted database survived. The restored database matched
+  the original bytes, rejected the HA backup password as a vault
+  passphrase, and passed SQLCipher integrity and synthetic-record checks
+  with the original vault passphrase. The synthetic record and vault
+  passphrase were absent from the raw restored vault files.
+- **Validation:** Core 2026.4.0, Python 3.14.2, macOS ARM64, securetar
+  2026.2.0 and SQLCipher 4.20.0. All 29 backend and packaging tests, Ruff,
+  mypy, TypeScript, JavaScript syntax and the synthetic SQLCipher journal
+  and WAL probe passed. The local browser suite stopped before assertions
+  because the macOS sandbox blocked Chromium. The browser suite passed in
+  GitHub Actions for PR #6.
+- **Next:** Verify backup and restore through the HA OS Supervisor on a
+  disposable synthetic installation, and verify a clean HACS dependency
+  install with SQLCipher initially absent. The local Core check covers a
+  closed vault. Supervisor backup, live-vault consistency, and the
+  real-data and release gates remain open.

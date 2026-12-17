@@ -176,9 +176,12 @@ Never include real activity data, credentials or sensitive diagnostics in this l
   so unload can wait for it and close the connection. Unlock attempts are
   spaced after failures. Status reads cannot extend the idle deadline.
 - Synthetic tests exercised wrong credentials, admin and non-owner denial,
-  revocation, lifecycle locks, incomplete vaults and restore of a closed
-  directory copy. HA-managed backup/restore, production-device verification,
-  and future private operations still require separate evidence.
+  revocation, lifecycle locks, and incomplete vaults. Core 2026.4.0’s
+  configuration backup and startup restore preserved a closed encrypted
+  vault and its owner binding without an integration-specific backup hook.
+  The restored vault still required its own passphrase. HA OS Supervisor
+  backup and restore, live-vault consistency, and future private operations
+  require separate evidence.
 
 ### ADR-016 — Explicit local HTTP option for LAN-only setups
 
