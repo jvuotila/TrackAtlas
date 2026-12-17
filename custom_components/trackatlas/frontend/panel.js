@@ -13,6 +13,10 @@ const messages = {
     try_later: "Wait a few seconds before trying again.",
     vault_locked: "The vault is locked. Unlock it to change the idle policy.",
     secure_transport: "Open Home Assistant over HTTPS to enter a vault passphrase.",
+    localHttpWarning: "On local HTTP, someone on your network can intercept your vault passphrase, Home Assistant session, or vault data. The database stays encrypted on disk. Enable this only on a trusted local network.",
+    allowLocalHttp: "I understand the risk. Allow vault access over local HTTP",
+    enableLocalHttp: "Enable local HTTP access",
+    disableLocalHttp: "Require HTTPS again",
     invalid_passphrase: "Use a strong passphrase of at least 16 characters, up to 256 UTF-8 bytes.",
     invalid_request: "Check the passphrase confirmation and confirm ownership.",
     passphrase: "Vault passphrase",
@@ -40,6 +44,10 @@ const messages = {
     try_later: "Odota muutama sekunti ennen uutta yritystä.",
     vault_locked: "Holvi on lukittu. Avaa lukitus muuttaaksesi automaattista lukitusta.",
     secure_transport: "Avaa Home Assistant HTTPS-yhteydellä, jotta voit syöttää tunnuslauseen.",
+    localHttpWarning: "Paikallisessa HTTP-yhteydessä joku verkossasi voi kaapata holvin tunnuslauseen, Home Assistant -istunnon tai holvin tietoja. Tietokanta säilyy salattuna levyllä. Ota käyttöön vain luotetussa lähiverkossa.",
+    allowLocalHttp: "Ymmärrän riskin. Salli holvin käyttö paikallisella HTTP-yhteydellä",
+    enableLocalHttp: "Salli paikallinen HTTP-yhteys",
+    disableLocalHttp: "Vaadi jälleen HTTPS-yhteys",
     invalid_passphrase: "Käytä vahvaa tunnuslausetta, jossa on vähintään 16 merkkiä ja enintään 256 UTF-8-tavua.",
     invalid_request: "Tarkista tunnuslauseen vahvistus ja vahvista omistajuus.",
     passphrase: "Holvin tunnuslause",
@@ -64,6 +72,9 @@ class TrackAtlasPanel extends HTMLElement {
   #state = "loading";
   #error = "";
   #idleMinutes = 15;
+  #transport = "other_http";
+  #localHttpEnabled = false;
+  #setupLocalHttp = false;
   #request = 0;
   #pending = false;
   #timer = 0;
@@ -71,6 +82,7 @@ class TrackAtlasPanel extends HTMLElement {
   #controls;
   #errorMessage;
   #form;
+  #policy;
 
   constructor() {
     super();
@@ -105,6 +117,9 @@ class TrackAtlasPanel extends HTMLElement {
           box-sizing: border-box; max-inline-size: 100%; min-inline-size: 0;
         }
         :focus-visible { outline: 2px solid var(--primary-color, Highlight); }
+        #transport { border: 1px solid var(--divider-color, ButtonBorder);
+          border-radius: 6px; margin: 0 0 16px; padding: 12px; }
+        #transport p { margin: 0; }
         [hidden] { display: none; }
       </style>
       <header>
@@ -114,12 +129,14 @@ class TrackAtlasPanel extends HTMLElement {
       <main>
         <p role="status"></p>
         <p role="alert" hidden></p>
+        <fieldset id="transport" hidden></fieldset>
         <form hidden><fieldset></fieldset></form>
       </main>`;
     this.#message = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="status"]'));
     this.#errorMessage = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="alert"]'));
     this.#form = /** @type {HTMLFormElement} */ (root.querySelector("form"));
-    this.#controls = /** @type {HTMLFieldSetElement} */ (root.querySelector("fieldset"));
+    this.#controls = /** @type {HTMLFieldSetElement} */ (this.#form.querySelector("fieldset"));
+    this.#policy = /** @type {HTMLFieldSetElement} */ (root.querySelector("#transport"));
     this.#form.addEventListener("submit", (event) => {
       event.preventDefault();
       if (event.submitter instanceof HTMLButtonElement) {
@@ -153,6 +170,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#request++;
     clearTimeout(this.#timer);
     this.#state = "loading";
+    this.#setupLocalHttp = false;
     this.#pending = false;
     this.#error = "";
     this.#render();
@@ -166,8 +184,13 @@ class TrackAtlasPanel extends HTMLElement {
     clearTimeout(this.#timer);
     const previousState = this.#state;
     const previousIdle = this.#idleMinutes;
+    const previousTransport = this.#transport;
+    const previousLocalHttp = this.#localHttpEnabled;
     this.#pending = true;
-    if (body) this.#controls.disabled = true;
+    if (body) {
+      this.#controls.disabled = true;
+      this.#policy.disabled = true;
+    }
     this.#error = "";
     this.#errorMessage.hidden = true;
     try {
@@ -184,6 +207,9 @@ class TrackAtlasPanel extends HTMLElement {
       if (response.ok && ["uninitialized", "locked", "unlocked"].includes(result.state)) {
         this.#state = result.state;
         this.#idleMinutes = result.idle_minutes;
+        this.#transport = result.transport;
+        this.#localHttpEnabled = result.local_http_enabled === true;
+        if (result.state !== "uninitialized") this.#setupLocalHttp = false;
       } else {
         this.#error = result.error || "unavailable";
         if (!body || ["vault_locked", "not_loaded", "forbidden", "vault_unavailable"].includes(this.#error)) {
@@ -196,7 +222,10 @@ class TrackAtlasPanel extends HTMLElement {
     } finally {
       if (request === this.#request) {
         this.#pending = false;
-        this.#render(Boolean(body) || this.#state !== previousState || this.#idleMinutes !== previousIdle);
+        this.#render(
+          Boolean(body) || this.#state !== previousState || this.#idleMinutes !== previousIdle ||
+          this.#transport !== previousTransport || this.#localHttpEnabled !== previousLocalHttp
+        );
         if (this.#state === "unlocked") {
           this.#timer = window.setTimeout(() => void this.#load(), 30000);
         }
@@ -214,7 +243,8 @@ class TrackAtlasPanel extends HTMLElement {
       /** @type {Record<string, string | boolean | number>} */
       const data = action === "initialize"
         ? { action, passphrase, confirm: String(form.get("confirmation") ?? ""),
-            own_vault: form.has("ownership") }
+            own_vault: form.has("ownership"),
+            ...(this.#setupLocalHttp && { allow_local_http: true }) }
         : { action, passphrase };
       void this.#load(data);
     } else if (action === "set_idle") {
@@ -237,10 +267,22 @@ class TrackAtlasPanel extends HTMLElement {
       : text.unavailable;
     this.#form.lang = language;
     this.#controls.disabled = this.#pending;
+    this.#policy.disabled = this.#pending;
     if (!rebuild) return;
     this.#controls.replaceChildren();
-    this.#form.hidden = this.#state === "loading" || this.#state === "unavailable";
-    if (this.#form.hidden) return;
+    this.#policy.lang = language;
+    const available = this.#state !== "loading" && this.#state !== "unavailable";
+    this.#renderTransport(text, available);
+    const permitted = (this.#transport === "secure" && window.isSecureContext)
+      || (this.#transport === "local_http" && (this.#localHttpEnabled || this.#setupLocalHttp));
+    this.#form.hidden = !available || !permitted;
+    if (this.#form.hidden) {
+      if (available && this.#policy.hidden) {
+        this.#errorMessage.hidden = false;
+        this.#errorMessage.textContent = text.secure_transport;
+      }
+      return;
+    }
     if (this.#state === "unlocked") {
       const label = document.createElement("label");
       label.textContent = text.idle;
@@ -253,12 +295,6 @@ class TrackAtlasPanel extends HTMLElement {
       label.append(select);
       // The lock button comes first and remains available while editing idle policy.
       this.#controls.append(this.#button("lock", text.lock), label, this.#button("set_idle", text.save));
-      return;
-    }
-    if (!window.isSecureContext) {
-      this.#errorMessage.hidden = false;
-      this.#errorMessage.textContent = text.secure_transport;
-      this.#form.hidden = true;
       return;
     }
     const setup = this.#state === "uninitialized";
@@ -274,6 +310,53 @@ class TrackAtlasPanel extends HTMLElement {
       this.#controls.append(this.#passphrase("confirmation", text.confirmation, true), consent);
     }
     this.#controls.append(setup ? this.#button("initialize", text.create) : this.#button("unlock", text.unlock));
+  }
+
+  /** @param {typeof messages.en} text @param {boolean} available */
+  #renderTransport(text, available) {
+    this.#policy.replaceChildren();
+    const local = this.#transport === "local_http";
+    this.#policy.hidden = !available || (!local && !this.#localHttpEnabled);
+    if (this.#policy.hidden) return;
+
+    const warning = document.createElement("p");
+    warning.textContent = text.localHttpWarning;
+    this.#policy.append(warning);
+
+    if (this.#localHttpEnabled) {
+      const disable = this.#button("disable_local_http", text.disableLocalHttp);
+      disable.addEventListener("click", () => {
+        void this.#load({ action: "set_local_http", allow_local_http: false });
+      });
+      this.#policy.append(disable);
+      return;
+    }
+
+    const consent = document.createElement("label");
+    consent.className = "consent";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    consent.append(checkbox, text.allowLocalHttp);
+    this.#policy.append(consent);
+
+    if (this.#state === "uninitialized") {
+      checkbox.checked = this.#setupLocalHttp;
+      checkbox.addEventListener("change", () => {
+        this.#setupLocalHttp = checkbox.checked;
+        this.#render();
+        this.#policy.querySelector("input")?.focus();
+      });
+    } else {
+      const enable = this.#button("enable_local_http", text.enableLocalHttp);
+      enable.disabled = true;
+      checkbox.addEventListener("change", () => { enable.disabled = !checkbox.checked; });
+      enable.addEventListener("click", () => {
+        if (checkbox.checked) {
+          void this.#load({ action: "set_local_http", allow_local_http: true });
+        }
+      });
+      this.#policy.append(enable);
+    }
   }
 
   /** @param {string} name @param {string} text @param {boolean} setup */

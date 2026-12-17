@@ -224,9 +224,15 @@ Restart Home Assistant. As an administrator, go to **Settings → Devices &
 services → Add integration → TrackAtlas**, confirm the setup, and open
 **TrackAtlas** in the sidebar. TrackAtlas requires no YAML configuration.
 
-In an M02 test build, open the panel via HTTPS, choose a strong test
-passphrase, confirm it, and select **Create encrypted vault** while signed
-in as the intended owner. Unlock explicitly with the passphrase. The
+In an M02 test build, open the panel, choose a strong test passphrase,
+confirm it, and select **Create encrypted vault** while signed in as the
+intended owner. HTTPS is the default. On a direct private-LAN HTTP
+connection, the panel offers **Allow vault access over local HTTP** with a
+warning. Confirming it lets you enter the passphrase. Anyone who can
+intercept or alter that HTTP connection can capture your vault passphrase
+or Home Assistant session. SQLCipher still encrypts the database on disk.
+Avoid enabling this on a network you do not trust. The owner can select
+**Require HTTPS again** to disable local HTTP and lock the vault. Unlock explicitly with the passphrase. The
 vault locks after restart or according to its idle policy. The owner
 binding and vault persist if the integration is removed. Copying or
 retaining a passphrase is the owner's responsibility; TrackAtlas has no

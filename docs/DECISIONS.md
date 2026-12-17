@@ -179,3 +179,23 @@ Never include real activity data, credentials or sensitive diagnostics in this l
   revocation, lifecycle locks, incomplete vaults and restore of a closed
   directory copy. HA-managed backup/restore, production-device verification,
   and future private operations still require separate evidence.
+
+### ADR-016 — Explicit local HTTP option for LAN-only setups
+
+- Status: Implemented for synthetic testing (2026-12-17).
+- HTTPS stays the default. A direct private-LAN session can request an
+  explicit, reversible HTTP exception from the TrackAtlas panel. The UI
+  explains that HTTP exposes the vault passphrase, Home Assistant session
+  and data in transit. Encryption at rest and owner-only authorization
+  remain unchanged.
+- The backend checks the effective client address and socket peer, plus
+  the target hostname. It rejects plain HTTP on other connections,
+  including requests using forwarding headers. Private addressing is an
+  eligibility check, not a way to prove a network safe.
+- During creation the opt-in travels with the owner's explicit consent.
+  Existing vault settings can change only through the owner's authenticated
+  session. The config entry stores a non-secret flag; the vault closes when
+  the flag changes. Transport checks and policy changes share the vault
+  mutex to prevent a queued HTTP unlock after the opt-in is revoked.
+- See [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#9-m02-vault-slice)
+  for limitations and [PROGRESS.md](PROGRESS.md) for validation.

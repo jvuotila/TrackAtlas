@@ -22,7 +22,10 @@
     document.body.classList.toggle("dark", params.has("dark"));
     const panel = document.querySelector("trackatlas-panel");
     panel.narrow = innerWidth < 768;
-    let state = "uninitialized";
+    let state = params.has("locked") ? "locked" : "uninitialized";
+    let localHttpEnabled = false;
+    const transport = params.get("transport") ?? "secure";
+    window.vaultRequests = [];
     let idleMinutes = 15;
     panel.hass = {
       language: params.get("language") ?? "en",
@@ -32,11 +35,21 @@
           return;
         }
         const body = JSON.parse(options.body ?? "{}");
+        window.vaultRequests.push({
+          action: body.action, localHttp: body.allow_local_http,
+        });
         const actions = {
-          initialize: () => { state = "locked"; },
+          initialize: () => {
+            state = "locked";
+            localHttpEnabled = body.allow_local_http === true;
+          },
           unlock: () => { state = "unlocked"; },
           lock: () => { state = "locked"; },
           set_idle: () => { idleMinutes = body.minutes; },
+          set_local_http: () => {
+            state = "locked";
+            localHttpEnabled = body.allow_local_http === true;
+          },
         };
         window.finishStatus = () => {
           if (params.has("deny")) {
@@ -44,7 +57,9 @@
             return;
           }
           actions[body.action]?.();
-          resolve(Response.json({state, idle_minutes: idleMinutes}));
+          resolve(Response.json({
+            state, idle_minutes: idleMinutes, transport, local_http_enabled: localHttpEnabled,
+          }));
         };
         if (!params.has("wait")) window.finishStatus();
       }),

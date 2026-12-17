@@ -100,11 +100,28 @@ the live HA user and require the bound owner to remain an active
 administrator. HA user-removal and user-update events also trigger a lock
 when access is revoked. The original M01 config entry can remain in place.
 
-Passphrases travel only in a bounded JSON request body over HTTPS or direct
-loopback. They are excluded from HA config flow data, config entries, logs
-from TrackAtlas, query strings, and browser persistence. Use the existing
-secure HTTPS entry point for network access. The browser clears its
-password fields on submit. Runtime sessions close on explicit lock, idle
+Passphrases travel in a bounded JSON request body. HTTPS is the default,
+and direct loopback is allowed for development. The owner can explicitly
+opt into HTTP on a direct private-LAN connection after reading the UI
+warning. This is a transport exception only. It leaves SQLCipher and the
+owner checks in place. HTTP exposes the passphrase, session token and
+anything sent over the connection to someone who can observe or alter
+that traffic. A private IP does not establish that the network is trusted.
+
+TrackAtlas requires the effective HA client address to match the socket
+peer, with an RFC 1918 IPv4 or IPv6 unique-local address, and a private
+IP literal or a `.local` or `.home.arpa` hostname. It rejects HTTP proxy
+headers and cannot detect a proxy that conceals the source and strips
+the headers. Do not expose this mode through port forwarding or a
+plain HTTP proxy. Any future private data endpoint must apply the same
+transport policy under the vault lock.
+
+The opt-in is off for new and existing config entries until explicitly
+selected. During first setup it is saved only with successful vault
+creation. After initialization only the active owner can alter it,
+and a policy change closes the vault. Passphrases are excluded from HA
+config flow data, config entries, TrackAtlas logs, query strings, and
+browser persistence. The browser clears its password fields on submit. Runtime sessions close on explicit lock, idle
 lock, unload, shutdown or detected revocation. No Python or browser memory
 erasure is promised.
 

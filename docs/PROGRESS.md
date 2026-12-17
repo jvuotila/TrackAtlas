@@ -2,7 +2,7 @@
 
 **Target:** `v0.1.0-alpha.1`
 **Last updated:** 2026-12-17
-**Current milestone:** M02 UI vault setup, SQLCipher storage, and owner-only access implemented for synthetic testing.
+**Current milestone:** M02 synthetic vault and opt-in local HTTP mode.
 
 This file is the handover between development sessions. Read the relevant
 requirements and decision records before starting work.
@@ -151,3 +151,21 @@ requirements and decision records before starting work.
   restore on disposable HA OS with synthetic data, including permission
   changes and interrupted startup. Verify clean dependency installation
   and run the automated browser suite before enabling any private data.
+
+### Session — 2026-12-17 / M02 local HTTP opt-in
+
+- **Implemented:** HTTPS remains the default. The TrackAtlas panel offers an
+  explicit, warned opt-in on a direct private-LAN HTTP connection. For a new
+  vault, consent is saved only as part of successful creation. For an
+  existing vault, only the active owner can enable or revoke it. Switching
+  the policy locks the vault. No YAML, ownership, or encryption changes.
+- **Validation:** Twenty-four backend and package checks passed with
+  synthetic data, including direct private/public transport classification,
+  opt-in persistence, wrong-user denial, encrypted storage, and revocation.
+  Ruff, mypy, TypeScript, JavaScript syntax, and Hassfest passed. The app
+  browser exercised the warning, synthetic create/unlock, revocation and
+  nonlocal HTTP denial using the controlled UI. Playwright collected 13
+  tests; the local Chromium launch restriction prevented running them.
+- **Next:** Verify the direct LAN IP path and the default HTTPS path on
+  HA OS with synthetic data. The HA OS backup and real-data gates remain
+  open. See ADR-016 in [DECISIONS.md](DECISIONS.md).

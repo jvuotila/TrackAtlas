@@ -108,3 +108,48 @@ def test_owner_can_create_unlock_and_lock_in_ui(chromium):
     page.get_by_role("button", name="Lock vault").click()
     expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
     assert not unexpected
+
+
+def test_local_http_setup_needs_explicit_warning_acknowledgment(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto("http://trackatlas.test/?transport=local_http")
+    expect(page.get_by_text("On local HTTP,", exact=False)).to_be_visible()
+    expect(page.get_by_label("Vault passphrase")).to_have_count(0)
+    consent = page.get_by_role(
+        "checkbox", name="I understand the risk. Allow vault access over local HTTP"
+    )
+    consent.check()
+    expect(page.get_by_label("Vault passphrase")).to_be_visible()
+    consent.uncheck()
+    expect(page.get_by_label("Vault passphrase")).to_have_count(0)
+    consent.check()
+    passphrase = "synthetic-only local HTTP test"
+    page.get_by_label("Vault passphrase").fill(passphrase)
+    page.get_by_label("Confirm passphrase").fill(passphrase)
+    page.get_by_role(
+        "checkbox", name="Make my Home Assistant account the vault owner"
+    ).check()
+    page.get_by_role("button", name="Create encrypted vault").click()
+    expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
+    assert page.evaluate("window.vaultRequests.at(-1)") == {
+        "action": "initialize",
+        "localHttp": True,
+    }
+
+    page.get_by_role("button", name="Require HTTPS again").click()
+    expect(page.get_by_label("Vault passphrase")).to_have_count(0)
+    expect(page.get_by_role("button", name="Enable local HTTP access")).to_be_disabled()
+    assert not unexpected
+
+
+def test_nonlocal_http_offers_no_override(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto("http://trackatlas.test/?transport=other_http")
+    expect(page.get_by_role("alert")).to_have_text(
+        "Open Home Assistant over HTTPS to enter a vault passphrase."
+    )
+    expect(page.get_by_role("checkbox")).to_have_count(0)
+    expect(page.get_by_label("Vault passphrase")).to_have_count(0)
+    assert not unexpected
