@@ -12,7 +12,7 @@ requirements and decision records before starting work.
 | M01 | Project foundation, minimal HA integration/panel, CI and feasibility spikes | Merged ([PR #1](https://github.com/jvuotila/TrackAtlas/pull/1)); maintainer verified the sidebar |
 | M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
 | M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
-| M04 | GPX parsing/import, duplicates, metrics and original export | [PR #19](https://github.com/jvuotila/TrackAtlas/pull/19) merged. Maintainer verified the v2-to-v3 upgrade, GPX preview and normalized duplicates on Proxmox |
+| M04 | GPX parsing/import, duplicates, metrics and original export | [PR #19](https://github.com/jvuotila/TrackAtlas/pull/19) merged. Maintainer verified the v2-to-v3 upgrade, GPX preview, normalized duplicates and a Supervisor restore smoke test on Proxmox |
 | M05 | Activity metadata and classifications, edit/delete, filters | Not started |
 | M06 | Responsive frontend, activity workflows and localization | Not started |
 | M07 | Maps, heatmaps and shared filter state | Not started |
@@ -580,9 +580,16 @@ requirements and decision records before starting work.
   4.20.0 Community. Both Core recovery cases passed. The backend and
   packaging suite passed all 90 tests. Ruff, mypy and the synthetic
   SQLCipher journal and WAL probe passed.
-- **Open check:** The Core test covers one fixed pre-commit capture. It
-  does not verify a backup whose archive reads race with a commit, or
-  the HA OS Supervisor path. The synthetic VM procedure is in
+- **Maintainer verification:** On 2026-12-17, the maintainer passed a
+  Supervisor backup and restore smoke test on their Proxmox HA OS VM
+  using synthetic GPX only. The backup and import progress indicators
+  overlapped. The restored vault opened and retained the previously
+  imported GPX.
+- **Open check:** The Core test covers one fixed pre-commit capture.
+  The Supervisor UI shows overlapping operations, but the timing of the
+  vault file copy relative to the import commit and the presence of a
+  rollback journal in the archive were not confirmed. Keep a
+  closed-vault backup as the recovery reference. The synthetic VM
+  procedure is in
   [TESTING.md](TESTING.md#ha-os-supervisor-recovery-during-gpx-import).
-  Keep a closed-vault backup as the recovery reference. No runtime or
-  storage format changes were made.
+  No runtime or storage format changes were made.
