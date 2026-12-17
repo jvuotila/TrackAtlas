@@ -8,7 +8,6 @@ from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.components.websocket_api.decorators import (
-    require_admin,
     websocket_command,
 )
 from homeassistant.config_entries import ConfigEntry
@@ -17,7 +16,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .vault import Vault
+from .vault import VaultRuntime
 from .vault_api import VaultView
 
 DOMAIN = "trackatlas"
@@ -41,9 +40,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[Vault]) -> bool:
+async def async_setup_entry(
+    hass: HomeAssistant, entry: ConfigEntry[VaultRuntime]
+) -> bool:
     """Add the panel while the single config entry is loaded."""
-    vault = Vault(hass, entry, Path(hass.config.path(".storage", "trackatlas_vault")))
+    vault = VaultRuntime(hass, entry)
     await vault.async_load()
     entry.runtime_data = vault
     await panel_custom.async_register_panel(
@@ -53,7 +54,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[Vault]) -> b
         sidebar_title="TrackAtlas",
         sidebar_icon="mdi:map-marker-path",
         module_url=PANEL_MODULE_URL,
-        require_admin=True,
+        require_admin=False,
     )
     for event_type in (EVENT_USER_UPDATED, EVENT_USER_REMOVED):
         entry.async_on_unload(
@@ -67,7 +68,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry[Vault]) -> b
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry[Vault]) -> bool:
+async def async_unload_entry(
+    hass: HomeAssistant, entry: ConfigEntry[VaultRuntime]
+) -> bool:
     """Remove the sidebar panel on unload, reload, or removal."""
     await entry.runtime_data.async_shutdown()
     frontend.async_remove_panel(hass, DOMAIN)
@@ -75,12 +78,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry[Vault]) -> 
 
 
 @callback
-@require_admin
 @websocket_command({"type": "trackatlas/foundation_status"})
 def websocket_foundation_status(
     hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Confirm that the authenticated admin reached a loaded foundation panel."""
+    """Confirm that the authenticated user reached a loaded foundation panel."""
     if not hass.config_entries.async_loaded_entries(DOMAIN):
         connection.send_error(msg["id"], "not_loaded", "TrackAtlas is not loaded")
         return

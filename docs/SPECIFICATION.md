@@ -9,7 +9,7 @@ Product identity: TrackAtlas; domain `trackatlas`; target `0.1.0-alpha.1`. Engli
 ## MVP requirements
 
 ### F01 — Installation and first run
-- UI-based configuration; no YAML required. One config entry/vault and one explicitly configured HA user owner in alpha. Only that authenticated active admin owner can access private data. No sharing or owner transfer UI in alpha; document recovery limitations.
+- UI-based configuration; no YAML required. One admin-installed config entry with one private vault per active HA user. The TrackAtlas sidebar is available to regular users. Only the authenticated owner can access their vault through TrackAtlas. No sharing or owner transfer UI in alpha; document recovery limitations.
 - First run sets a strong passphrase with confirmation and initializes a verified encrypted vault. Existing vault must never be replaced implicitly. On restart, show locked state and require manual unlock.
 - Register TrackAtlas as a sidebar panel; use normal HA navigation and theme variables. Setup/unload/reload must not register duplicates or leave jobs/connections behind.
 - HACS-compatible layout, packaged frontend, manifest, translations, documentation and manual custom_components installation. Public HACS listing is not required in alpha.

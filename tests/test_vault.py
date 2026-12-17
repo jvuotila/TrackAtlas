@@ -57,8 +57,13 @@ def unlock_body(passphrase=PASSPHRASE):
     return {"action": "unlock", "passphrase": passphrase}
 
 
+@pytest.fixture
+def vault_path(hass, hass_admin_user):
+    return Path(hass.config.path(".storage", "trackatlas_vaults", hass_admin_user.id))
+
+
 async def test_owner_setup_and_reload_leave_existing_vault_locked(
-    hass, entry, hass_client, caplog
+    hass, entry, hass_client, caplog, vault_path
 ):
     """Existing empty entries can bootstrap a vault without storing credentials."""
     client = await hass_client()
@@ -68,7 +73,7 @@ async def test_owner_setup_and_reload_leave_existing_vault_locked(
     assert (await initialize(client)).status == 200
     assert not entry.data and not entry.options
 
-    database = Path(hass.config.path(".storage", "trackatlas_vault", "vault.db"))
+    database = vault_path / "vault.db"
     assert not database.read_bytes().startswith(b"SQLite format 3")
     with closing(sqlite3.connect(database)) as plaintext:
         with pytest.raises(sqlite3.DatabaseError):
@@ -111,11 +116,11 @@ async def test_vault_accepts_eight_character_passphrase(entry, hass_client):
 
 
 async def test_wrong_passphrase_throttles_and_never_replaces_vault(
-    hass, entry, hass_client
+    hass, entry, hass_client, vault_path
 ):
     client = await hass_client()
     assert (await initialize(client)).status == 200
-    database = Path(hass.config.path(".storage", "trackatlas_vault", "vault.db"))
+    database = vault_path / "vault.db"
     original = database.read_bytes()
     response = await client.post(URL, json=unlock_body("wrong synthetic passphrase"))
     assert response.status == 403
@@ -138,53 +143,102 @@ async def alternate_admin(hass, hass_client):
     return await hass_client(hass.auth.async_create_access_token(refresh))
 
 
-async def test_simultaneous_claims_bind_one_owner(entry, hass_client, alternate_admin):
+async def test_simultaneous_setup_for_one_user_creates_only_one_vault(
+    entry, hass_client
+):
     first = await hass_client()
-    clients = (first, alternate_admin)
-    results = await asyncio.gather(*(initialize(client) for client in clients))
-    assert sorted(result.status for result in results) == [200, 403]
-    for client, result in zip(clients, results, strict=True):
-        status = await client.get(URL)
-        assert status.status == result.status
+    second = await hass_client()
+    results = await asyncio.gather(initialize(first), initialize(second))
+    assert sorted(result.status for result in results) == [200, 409]
+    await get_state(first, "locked")
     assert not entry.data and not entry.options
 
 
-async def test_authentication_and_owner_permissions_even_for_other_admins(
+async def test_accounts_have_isolated_vaults(
+    hass,
     entry,
     hass_client,
     hass_client_no_auth,
     hass_read_only_access_token,
     alternate_admin,
+    hass_admin_user,
 ):
     owner = await hass_client()
-    other = alternate_admin
-    readonly = await hass_client(hass_read_only_access_token)
+    regular = await hass_client(hass_read_only_access_token)
     anonymous = await hass_client_no_auth()
+    other_passphrase = "different synthetic passphrase"
 
     assert (await initialize(anonymous)).status == 401
-    assert (await initialize(readonly)).status == 403
-    assert (await initialize(owner)).status == 200
-    for denied in (other, readonly):
-        assert (await denied.get(URL)).status == 403
-        assert (await denied.post(URL, json=unlock_body())).status == 403
-        assert (await denied.post(URL, json={"action": "lock"})).status == 403
-        assert (await initialize(denied)).status == 403
+    results = await asyncio.gather(
+        initialize(owner),
+        initialize(regular, passphrase=other_passphrase, confirm=other_passphrase),
+    )
+    assert [result.status for result in results] == [200, 200]
+    await get_state(alternate_admin, "uninitialized")
+    assert (await alternate_admin.post(URL, json=unlock_body())).status == 409
+    assert (await regular.post(URL, json=unlock_body())).status == 403
     assert (await owner.post(URL, json=unlock_body())).status == 200
-    assert (await other.get(URL)).status == 403
+    await get_state(regular, "locked")
+
+    assert (
+        await regular.post(URL, json={"action": "lock", "user_id": hass_admin_user.id})
+    ).status == 400
+    assert (await regular.post(URL, json={"action": "lock"})).status == 200
+    await get_state(owner, "unlocked")
+    assert (
+        await owner.post(URL, json={"action": "set_idle", "minutes": 1440})
+    ).status == 200
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await get_state(owner, "locked")
+    await get_state(regular, "locked")
+    assert (await (await owner.get(URL)).json())["idle_minutes"] == 1440
+    assert (await (await regular.get(URL)).json())["idle_minutes"] == 15
+    assert (await regular.post(URL, json=unlock_body(other_passphrase))).status == 200
+    await get_state(owner, "locked")
 
 
-async def test_revoked_owner_is_locked_even_if_admin_access_is_restored(
+async def test_upgrade_preserves_legacy_vault(
+    hass, entry, hass_client, hass_admin_user, hass_read_only_access_token
+):
+    directory = Path(hass.config.path(".storage", "trackatlas_vault"))
+    storage = import_module("custom_components.trackatlas.storage")
+    await hass.async_add_executor_job(
+        storage.create_vault, directory, hass_admin_user.id, PASSPHRASE
+    )
+    hass.config_entries.async_update_entry(
+        entry, options={"idle_minutes": 30, "allow_local_http": True}
+    )
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    owner = await hass_client()
+    regular = await hass_client(hass_read_only_access_token)
+    status = await (await owner.get(URL)).json()
+    assert status["state"] == "locked"
+    assert status["idle_minutes"] == 30
+    assert status["local_http_enabled"] is True
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    await get_state(regular, "uninitialized")
+    assert (await initialize(regular)).status == 200
+    assert (await (await regular.get(URL)).json())["local_http_enabled"] is False
+    assert (directory / "vault.db").is_file()
+
+
+async def test_deactivated_owner_is_locked_after_reactivation(
     hass, entry, hass_client, hass_admin_user
 ):
     owner = await hass_client()
     assert (await initialize(owner)).status == 200
     assert (await owner.post(URL, json=unlock_body())).status == 200
-    await hass.auth.async_update_user(hass_admin_user, group_ids=[])
+    await hass.auth.async_update_user(hass_admin_user, is_active=False)
     await hass.async_block_till_done()
-    assert (await owner.get(URL)).status == 403
-    await hass.auth.async_update_user(hass_admin_user, group_ids=[GROUP_ID_ADMIN])
+    assert (await owner.get(URL)).status in (401, 403)
+    await hass.auth.async_update_user(hass_admin_user, is_active=True)
     await hass.async_block_till_done()
-    await get_state(owner, "locked")
+    refresh = await hass.auth.async_create_refresh_token(
+        hass_admin_user, "http://localhost/"
+    )
+    reauthenticated = await hass_client(hass.auth.async_create_access_token(refresh))
+    await get_state(reauthenticated, "locked")
 
 
 @pytest.mark.parametrize("minutes", [5, 1440, 10080, 43200])
@@ -235,11 +289,11 @@ async def test_remote_plain_http_cannot_submit_vault_credentials(entry, hass_cli
 
 
 async def test_missing_database_does_not_allow_implicit_recreation(
-    hass, entry, hass_client
+    hass, entry, hass_client, vault_path
 ):
     owner = await hass_client()
     assert (await initialize(owner)).status == 200
-    directory = Path(hass.config.path(".storage", "trackatlas_vault"))
+    directory = vault_path
     (directory / "vault.db").rename(directory / "saved-vault.db")
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert (await owner.get(URL)).status == 503
@@ -247,7 +301,9 @@ async def test_missing_database_does_not_allow_implicit_recreation(
     assert not (directory / "vault.db").exists()
 
 
-async def test_core_backup_restores_closed_encrypted_vault(hass, entry, hass_client):
+async def test_core_backup_restores_closed_encrypted_vault(
+    hass, entry, hass_client, vault_path
+):
     """Core's config backup and startup restore preserve the closed vault."""
     client = await hass_client()
     assert (await initialize(client)).status == 200
@@ -255,7 +311,7 @@ async def test_core_backup_restores_closed_encrypted_vault(hass, entry, hass_cli
     assert await async_setup_component(hass, "backup", {})
     await hass.async_block_till_done()
 
-    directory = Path(hass.config.path(".storage", "trackatlas_vault"))
+    directory = vault_path
     backup_password = "synthetic-only Core backup password"
 
     def write_synthetic_record():
@@ -302,7 +358,7 @@ async def test_core_backup_restores_closed_encrypted_vault(hass, entry, hass_cli
         )
         assert restore_backup(str(target))
         assert not (target / RESTORE_BACKUP_FILE).exists()
-        restored = target / ".storage" / "trackatlas_vault"
+        restored = target / ".storage" / "trackatlas_vaults" / vault_path.name
         owner = storage.read_owner(directory)
         assert storage.read_owner(restored) == owner
         assert (restored / "vault.db").read_bytes() == (
@@ -389,11 +445,11 @@ def connection_policy(entry, monkeypatch):
     "published", [False, True], ids=["before-rename", "after-rename"]
 )
 async def test_vault_setup_io_failure_recovers_on_reload(
-    hass, entry, hass_client, connection_policy, monkeypatch, published
+    hass, entry, hass_client, connection_policy, monkeypatch, published, vault_path
 ):
     """A failed publication leaves either no vault or a complete locked vault."""
     owner = await hass_client()
-    directory = Path(hass.config.path(".storage", "trackatlas_vault"))
+    directory = vault_path
     storage = import_module("custom_components.trackatlas.storage")
     sync_directory = storage._sync_directory
 
@@ -440,7 +496,7 @@ async def test_vault_setup_io_failure_recovers_on_reload(
 
 
 async def test_lan_setup_requires_opt_in_and_policy_survives_reload(
-    hass, entry, hass_client, connection_policy
+    hass, entry, hass_client, connection_policy, vault_path
 ):
     owner = await hass_client()
     response = await initialize(owner)
@@ -451,9 +507,9 @@ async def test_lan_setup_requires_opt_in_and_policy_survives_reload(
     response = await initialize(owner, allow_local_http=True)
     assert response.status == 200
     assert (await response.json())["local_http_enabled"] is True
-    assert entry.options["allow_local_http"] is True
+    assert entry.options["vault_users"][vault_path.name]["allow_local_http"] is True
     assert PASSPHRASE not in repr(entry.options)
-    database = Path(hass.config.path(".storage", "trackatlas_vault", "vault.db"))
+    database = vault_path / "vault.db"
     assert not database.read_bytes().startswith(b"SQLite format 3")
     with closing(sqlite3.connect(database)) as plaintext:
         with pytest.raises(sqlite3.DatabaseError):
@@ -471,7 +527,7 @@ async def test_lan_setup_requires_opt_in_and_policy_survives_reload(
     assert (await owner.post(URL, json=unlock_body())).status == 200
 
 
-async def test_only_owner_can_enable_lan_and_disable_locks_vault(
+async def test_lan_policy_is_per_user_and_disabling_locks_vault(
     entry, hass_client, alternate_admin, connection_policy
 ):
     owner = await hass_client()
@@ -483,19 +539,19 @@ async def test_only_owner_can_enable_lan_and_disable_locks_vault(
     connection_policy("other_http")
     assert (await owner.post(URL, json=enable)).status == 400
     connection_policy("local_http")
-    assert (await alternate_admin.post(URL, json=enable)).status == 403
+    assert (await alternate_admin.post(URL, json=enable)).status == 409
     assert (await owner.post(URL, json=unlock_body())).status == 400
     assert (await owner.post(URL, json=enable)).status == 200
-    assert (await alternate_admin.post(URL, json=unlock_body())).status == 403
+    assert (await alternate_admin.post(URL, json=unlock_body())).status == 400
     assert (await owner.post(URL, json=unlock_body())).status == 200
 
-    assert (await alternate_admin.post(URL, json=disable)).status == 403
+    assert (await alternate_admin.post(URL, json=disable)).status == 409
     response = await owner.post(URL, json=disable)
     assert response.status == 200
     status = await response.json()
     assert status["state"] == "locked"
     assert status["local_http_enabled"] is False
-    assert "allow_local_http" not in entry.options
+    assert not entry.options
     assert (await owner.post(URL, json=unlock_body())).status == 400
     connection_policy("secure")
     assert (await owner.post(URL, json=unlock_body())).status == 200

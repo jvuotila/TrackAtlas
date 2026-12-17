@@ -8,7 +8,7 @@ from aiohttp import web
 from homeassistant.components.http.const import KEY_HASS_USER
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
-from .vault import IDLE_MINUTES, Transport, Vault, VaultError, VaultStatus
+from .vault import IDLE_MINUTES, Transport, Vault, VaultError, VaultRuntime, VaultStatus
 
 MAX_REQUEST_BYTES = 4096
 MAX_PASSPHRASE_BYTES = 256
@@ -90,14 +90,14 @@ class VaultView(HomeAssistantView):
     name = "api:trackatlas:vault"
     requires_auth = True
 
-    def _runtime(self, request: web.Request) -> Vault:
+    async def _vault(self, request: web.Request) -> Vault:
         entries = request.app[KEY_HASS].config_entries.async_loaded_entries(
             "trackatlas"
         )
         if not entries:
             raise VaultError("not_loaded", 503)
-        vault: Vault = entries[0].runtime_data
-        return vault
+        runtime: VaultRuntime = entries[0].runtime_data
+        return await runtime.async_vault(request[KEY_HASS_USER].id)
 
     def _response(self, data: object, status: int = 200) -> web.Response:
         return web.json_response(
@@ -110,9 +110,8 @@ class VaultView(HomeAssistantView):
     async def get(self, request: web.Request) -> web.Response:
         """Return the vault state to its active owner."""
         try:
-            status = await self._runtime(request).async_status(
-                request[KEY_HASS_USER].id
-            )
+            vault = await self._vault(request)
+            status = await vault.async_status(request[KEY_HASS_USER].id)
         except VaultError as error:
             return self._response({"error": error.code}, error.status)
         return self._status(status, _classify_transport(request))
@@ -142,7 +141,7 @@ class VaultView(HomeAssistantView):
         self, request: web.Request, data: dict[str, object]
     ) -> web.Response:
         try:
-            vault = self._runtime(request)
+            vault = await self._vault(request)
             user_id = request[KEY_HASS_USER].id
             action = data.get("action")
             transport = _classify_transport(request)

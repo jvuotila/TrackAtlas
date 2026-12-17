@@ -83,7 +83,7 @@ async def test_first_ui_setup_and_lifecycle(
     assert (await websocket.receive_json())["error"]["code"] == "not_loaded"
 
 
-async def test_sidebar_metadata_and_status_require_admin(
+async def test_sidebar_metadata_and_status_allow_authenticated_non_admins(
     hass, hass_ws_client, hass_client_no_auth, hass_read_only_access_token
 ):
     """Verify permission checks at the transport, independently of panel visibility."""
@@ -92,10 +92,9 @@ async def test_sidebar_metadata_and_status_require_admin(
     assert await hass.config_entries.async_setup(entry.entry_id)
     websocket = await hass_ws_client(access_token=hass_read_only_access_token)
     await websocket.send_json_auto_id({"type": "get_panels"})
-    assert DOMAIN not in (await websocket.receive_json())["result"]
+    assert DOMAIN in (await websocket.receive_json())["result"]
     await websocket.send_json_auto_id({"type": STATUS_COMMAND})
-    denied = await websocket.receive_json()
-    assert denied["error"]["code"] == "unauthorized"
+    assert (await websocket.receive_json())["success"]
 
     client = await hass_client_no_auth()
     async with client.ws_connect("/api/websocket") as anonymous:

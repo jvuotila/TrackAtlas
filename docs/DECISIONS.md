@@ -154,6 +154,8 @@ Never include real activity data, credentials or sensitive diagnostics in this l
 
 ### ADR-015 — Bind the encrypted vault to the active HA administrator
 
+Superseded for account eligibility and vault selection by ADR-017.
+
 - Status: Implemented for synthetic M02 testing (2026-12-17); release
   verification remains open.
 - The admin selecting **Create encrypted vault** explicitly opts into owning
@@ -208,3 +210,17 @@ Never include real activity data, credentials or sensitive diagnostics in this l
   mutex to prevent a queued HTTP unlock after the opt-in is revoked.
 - See [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md#9-m02-vault-slice)
   for limitations and [PROGRESS.md](PROGRESS.md) for validation.
+
+### ADR-017 — Give each Home Assistant account its own vault
+
+- One administrator installs TrackAtlas. Active HA users can see the sidebar
+  and create a vault for their own accounts. System-generated users cannot use
+  the vault. The HTTP API chooses the vault from HA's authenticated user ID.
+- Each vault has a separate encrypted database, owner binding, unlock state,
+  idle timer, retry window and local HTTP choice. HA account deactivation or
+  removal locks that user's vault. HA admins and privileged host processes
+  remain part of the trust model.
+- Legacy vaults retain their original location, owner and settings. The
+  original owner can unlock with the same passphrase. No ciphertext rewrite,
+  ownership transfer or version bump is needed. The backup test covers the
+  new directory layout on Home Assistant Core.
