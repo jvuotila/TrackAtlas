@@ -17,19 +17,24 @@ const messages = {
     allowLocalHttp: "I understand the risk. Allow vault access over local HTTP",
     enableLocalHttp: "Enable local HTTP access",
     disableLocalHttp: "Require HTTPS again",
-    invalid_passphrase: "Use a strong passphrase of at least 16 characters, up to 256 UTF-8 bytes.",
+    invalid_passphrase: "Use at least 8 characters, up to 256 UTF-8 bytes. A longer, unique passphrase is safer.",
     invalid_request: "Check the passphrase confirmation and confirm ownership.",
     passphrase: "Vault passphrase",
     confirmation: "Confirm passphrase",
+    passphraseHelp: "Use at least 8 characters. A longer, unique passphrase is safer.",
     ownership: "Make my Home Assistant account the vault owner",
     create: "Create encrypted vault",
     unlock: "Unlock vault",
     lock: "Lock vault",
     idle: "Lock after inactivity",
-    never: "Manual lock only",
+    never: "Never lock on inactivity",
+    idleHelp: "The vault still locks when you lock it manually or Home Assistant restarts.",
     five: "5 minutes",
     fifteen: "15 minutes",
     thirty: "30 minutes",
+    day: "1 day",
+    week: "1 week",
+    month: "1 month (30 days)",
     save: "Save idle policy",
   },
   fi: {
@@ -48,19 +53,24 @@ const messages = {
     allowLocalHttp: "Ymmärrän riskin. Salli holvin käyttö paikallisella HTTP-yhteydellä",
     enableLocalHttp: "Salli paikallinen HTTP-yhteys",
     disableLocalHttp: "Vaadi jälleen HTTPS-yhteys",
-    invalid_passphrase: "Käytä vahvaa tunnuslausetta, jossa on vähintään 16 merkkiä ja enintään 256 UTF-8-tavua.",
+    invalid_passphrase: "Käytä vähintään 8 merkkiä ja enintään 256 UTF-8-tavua. Pidempi ja yksilöllinen tunnuslause on turvallisempi.",
     invalid_request: "Tarkista tunnuslauseen vahvistus ja vahvista omistajuus.",
     passphrase: "Holvin tunnuslause",
     confirmation: "Vahvista tunnuslause",
+    passphraseHelp: "Käytä vähintään 8 merkkiä. Pidempi ja yksilöllinen tunnuslause on turvallisempi.",
     ownership: "Määritä Home Assistant -tilini holvin omistajaksi",
     create: "Luo salattu holvi",
     unlock: "Avaa holvin lukitus",
     lock: "Lukitse holvi",
     idle: "Lukitse käyttämättömänä",
-    never: "Vain manuaalinen lukitus",
+    never: "Älä lukitse käyttämättömänä",
+    idleHelp: "Holvi lukittuu edelleen, kun lukitset sen itse tai Home Assistant käynnistyy uudelleen.",
     five: "5 minuuttia",
     fifteen: "15 minuuttia",
     thirty: "30 minuuttia",
+    day: "1 päivä",
+    week: "1 viikko",
+    month: "1 kuukausi (30 päivää)",
     save: "Tallenna lukitusasetus",
   },
 };
@@ -288,13 +298,21 @@ class TrackAtlasPanel extends HTMLElement {
       label.textContent = text.idle;
       const select = document.createElement("select");
       select.name = "idle";
-      for (const [minutes, name] of [[0, text.never], [5, text.five], [15, text.fifteen], [30, text.thirty]]) {
+      const choices = [
+        [5, text.five], [15, text.fifteen], [30, text.thirty],
+        [1440, text.day], [10080, text.week], [43200, text.month], [0, text.never],
+      ];
+      for (const [minutes, name] of choices) {
         const selected = minutes === this.#idleMinutes;
         select.add(new Option(String(name), String(minutes), selected, selected));
       }
+      const hint = document.createElement("small");
+      hint.id = "idle-policy-help";
+      hint.textContent = text.idleHelp;
+      select.setAttribute("aria-describedby", hint.id);
       label.append(select);
       // The lock button comes first and remains available while editing idle policy.
-      this.#controls.append(this.#button("lock", text.lock), label, this.#button("set_idle", text.save));
+      this.#controls.append(this.#button("lock", text.lock), label, hint, this.#button("set_idle", text.save));
       return;
     }
     const setup = this.#state === "uninitialized";
@@ -307,7 +325,13 @@ class TrackAtlasPanel extends HTMLElement {
       ownership.name = "ownership";
       ownership.required = true;
       consent.append(ownership, text.ownership);
-      this.#controls.append(this.#passphrase("confirmation", text.confirmation, true), consent);
+      const hint = document.createElement("small");
+      hint.id = "passphrase-help";
+      hint.textContent = text.passphraseHelp;
+      this.#controls.querySelector('input[name="passphrase"]')?.setAttribute(
+        "aria-describedby", hint.id
+      );
+      this.#controls.append(hint, this.#passphrase("confirmation", text.confirmation, true), consent);
     }
     this.#controls.append(setup ? this.#button("initialize", text.create) : this.#button("unlock", text.unlock));
   }
@@ -368,7 +392,7 @@ class TrackAtlasPanel extends HTMLElement {
     input.name = name;
     input.autocomplete = setup ? "new-password" : "current-password";
     input.required = true;
-    input.minLength = 16;
+    input.minLength = 8;
     input.maxLength = 256;
     label.append(input);
     return label;

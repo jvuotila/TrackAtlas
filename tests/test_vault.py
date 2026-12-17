@@ -92,6 +92,20 @@ async def test_owner_setup_and_reload_leave_existing_vault_locked(
     await get_state(client, "locked")
 
 
+async def test_vault_accepts_eight_character_passphrase(entry, hass_client):
+    owner = await hass_client()
+    short = "abc123!"
+    minimum = "abc123!?"
+    response = await initialize(owner, passphrase=short, confirm=short)
+    assert response.status == 400
+    assert (await response.json())["error"] == "invalid_passphrase"
+    await get_state(owner, "uninitialized")
+
+    assert (await initialize(owner, passphrase=minimum, confirm=minimum)).status == 200
+    assert (await owner.post(URL, json=unlock_body(minimum))).status == 200
+    await get_state(owner, "unlocked")
+
+
 async def test_wrong_passphrase_throttles_and_never_replaces_vault(
     hass, entry, hass_client
 ):
@@ -169,19 +183,41 @@ async def test_revoked_owner_is_locked_even_if_admin_access_is_restored(
     await get_state(owner, "locked")
 
 
-async def test_idle_deadline_is_independent_of_status_reads(hass, entry, hass_client):
+@pytest.mark.parametrize("minutes", [5, 1440, 10080, 43200])
+async def test_idle_deadline_is_independent_of_status_reads(
+    hass, entry, hass_client, minutes
+):
     owner = await hass_client()
     assert (await initialize(owner)).status == 200
     assert (await owner.post(URL, json=unlock_body())).status == 200
-    response = await owner.post(URL, json={"action": "set_idle", "minutes": 5})
-    assert (await response.json())["idle_minutes"] == 5
+    response = await owner.post(URL, json={"action": "set_idle", "minutes": minutes})
+    assert response.status == 200
+    assert (await response.json())["idle_minutes"] == minutes
     started = dt_util.utcnow()
 
-    async_fire_time_changed(hass, started + timedelta(minutes=4))
+    async_fire_time_changed(hass, started + timedelta(minutes=minutes - 1))
     await get_state(owner, "unlocked")
-    async_fire_time_changed(hass, started + timedelta(minutes=6))
+    async_fire_time_changed(hass, started + timedelta(minutes=minutes + 1))
     await hass.async_block_till_done()
     await get_state(owner, "locked")
+
+
+async def test_never_lock_on_inactivity_does_not_skip_reload_lock(
+    hass, entry, hass_client
+):
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    response = await owner.post(URL, json={"action": "set_idle", "minutes": 0})
+    assert response.status == 200
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(days=31))
+    await hass.async_block_till_done()
+    await get_state(owner, "unlocked")
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    status = await (await owner.get(URL)).json()
+    assert status["state"] == "locked"
+    assert status["idle_minutes"] == 0
 
 
 async def test_remote_plain_http_cannot_submit_vault_credentials(entry, hass_client):

@@ -169,3 +169,18 @@ requirements and decision records before starting work.
 - **Next:** Verify the direct LAN IP path and the default HTTPS path on
   HA OS with synthetic data. The HA OS backup and real-data gates remain
   open. See ADR-016 in [DECISIONS.md](DECISIONS.md).
+
+### Session — 2026-12-17 / M02 idle policy and passphrase minimum
+
+- The maintainer showed successful vault creation, lock and unlock over
+  opted-in LAN HTTP on their HA OS installation.
+- Added idle lock choices of one day, one week, and 30 days, and clarified
+  that the no-idle-lock option still allows manual locking and locks on HA
+  reload or restart. The default is 15 minutes.
+- Set an eight-character minimum for new passphrases in the UI and backend.
+  The setup form recommends a longer, unique passphrase.
+- Twenty-nine backend and package tests passed with synthetic data,
+  including idle expiry, reload locking and the seven/eight-character
+  boundary. Ruff, mypy, TypeScript and JavaScript syntax checks passed.
+  The browser harness accepted an eight-character synthetic passphrase for
+  creation and unlock, and saved the 30-day and no-idle-lock options.

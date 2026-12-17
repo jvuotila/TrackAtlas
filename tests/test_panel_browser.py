@@ -88,7 +88,8 @@ def test_owner_can_create_unlock_and_lock_in_ui(chromium):
     page = chromium.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
     unexpected = serve_panel(page)
     page.goto(ORIGIN)
-    passphrase = "synthetic-only UI passphrase"
+    passphrase = "test8!ab"
+    expect(page.get_by_label("Vault passphrase")).to_have_attribute("minlength", "8")
     page.get_by_label("Vault passphrase").fill(passphrase)
     page.get_by_label("Confirm passphrase").fill(passphrase)
     page.get_by_role("checkbox").check()
@@ -102,9 +103,24 @@ def test_owner_can_create_unlock_and_lock_in_ui(chromium):
         "The TrackAtlas vault is unlocked."
     )
     expect(page.get_by_label("Vault passphrase")).to_have_count(0)
-    page.get_by_label("Lock after inactivity").select_option("5")
+    idle_choice = page.get_by_label("Lock after inactivity")
+    expect(idle_choice.locator("option")).to_have_text(
+        [
+            "5 minutes",
+            "15 minutes",
+            "30 minutes",
+            "1 day",
+            "1 week",
+            "1 month (30 days)",
+            "Never lock on inactivity",
+        ]
+    )
+    idle_choice.select_option("43200")
     page.get_by_role("button", name="Save idle policy").click()
-    expect(page.get_by_label("Lock after inactivity")).to_have_value("5")
+    expect(idle_choice).to_have_value("43200")
+    idle_choice.select_option("0")
+    page.get_by_role("button", name="Save idle policy").click()
+    expect(idle_choice).to_have_value("0")
     page.get_by_role("button", name="Lock vault").click()
     expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
     assert not unexpected

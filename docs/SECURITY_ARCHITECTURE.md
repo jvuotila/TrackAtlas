@@ -27,11 +27,11 @@ Use authenticated HA transport; remote access requires a securely configured HA 
 
 ## 3. Passphrase and key lifecycle
 
-- First setup is restricted to the explicitly selected active admin owner; verify caller identity server-side. Require a strong passphrase and confirmation before initializing a new vault. Never replace or reset an existing vault implicitly, even on config flow retry or an incorrect passphrase.
+- First setup is restricted to the explicitly selected active admin owner; verify caller identity server-side. Require passphrase confirmation and at least 8 characters before initializing a vault. Recommend a longer, unique passphrase. Never replace or reset an existing vault implicitly, even on config flow retry or an incorrect passphrase.
 - Select a reviewed password-based key derivation mechanism (or the chosen storage library's documented passphrase interface). Validate work factor, salt/randomness, encoding and compatibility using actual supported hardware. Persist non-secret parameters only as required. Do not pre-hash or combine mechanisms without a reviewed reason.
 - No persisted passphrase, raw key, decryptable key wrapper with a locally persisted unlocking secret, or automatic unlocking in alpha. Do not let HA config flow data, tracing, error reporting or ordinary config entry storage capture secrets. Do not put credentials in URLs or include them in logs.
 - Unlock only after authenticated owner authorization and successful cryptographic verification. Bound and throttle failed attempts without making recovery impossible or leaking sensitive details. An invalid password, missing dependency, corrupt file or unsupported version must not result in plaintext fallback or vault recreation.
-- Default idle lock 15 minutes; allowed settings 5, 15, 30 minutes or manual-only idle policy. Count deliberate owner interactions with private operations, not status polling or background refresh. Explicit lock and restart/unload locking remain mandatory regardless of idle setting.
+- Default idle lock 15 minutes; allowed settings are 5, 15 or 30 minutes, 1 day, 1 week, 30 days, or no idle lock. Count deliberate owner interactions with private operations, not status polling or background refresh. Explicit lock and restart/unload locking remain mandatory regardless of idle setting.
 - Keep usable keys and decrypted data only as long as needed. Clear application references and close connections on lock; Python/JS cannot promise forensic memory erasure. No password reset, recovery key, auto-unlock or owner-transfer UI in alpha. Loss of the passphrase means the data cannot be recovered through TrackAtlas.
 
 ## 4. Authorization and locked-state behavior
