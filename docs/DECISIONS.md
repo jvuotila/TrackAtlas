@@ -367,3 +367,21 @@ Superseded for account eligibility and vault selection by ADR-017.
   255 characters and plain-text notes of at most 2,000 characters.
   Use the vault's existing authorization, transport and locking
   policy for both metadata reads and writes.
+
+### ADR-026 — Keep classifications and activity links in each vault
+
+- Use the existing encrypted classification and association tables.
+  Normalize display whitespace and use an NFKC, case-folded,
+  whitespace-normalized name key. Uniqueness is scoped to the vault
+  and collection. Use stable IDs so renames preserve links.
+- Hide archived categories and equipment from new assignments. Keep
+  links already in place and let users remove them from an activity.
+  Reject permanent deletion of any referenced label. Deleting a label
+  never deletes an activity or unlinks it implicitly.
+- Save links and basic fields in the same revision-checked transaction.
+  When a supplied ID is missing, belongs to another vault, or would
+  create a new archived link, roll back the entire save. An older
+  metadata request that omits associations preserves existing links.
+  Bound each collection to 200 labels and each activity to 50 links
+  per collection. The synthetic integration tests exercise the
+  transaction and access checks against real SQLCipher.

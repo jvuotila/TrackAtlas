@@ -14,6 +14,15 @@ from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.event import async_call_later
 
 from .activity_metrics import GPXPreview, preview_gpx
+from .classifications import (
+    Classification,
+    ClassificationError,
+    ClassificationFields,
+    ClassificationKind,
+    delete_classification,
+    list_classifications,
+    save_classification,
+)
 from .gpx import GPXError, GPXLimitError
 from .storage import (
     STORAGE_ERRORS,
@@ -383,6 +392,8 @@ class Vault:
                     outcome = await self.hass.async_add_executor_job(
                         save_activity_metadata, self._database, activity_id, update
                     )
+            except ClassificationError as error:
+                raise VaultError(str(error), 409) from None
             except STORAGE_ERRORS:
                 raise VaultError("metadata_failed", 503) from None
             await self._authorize(user_id)
@@ -390,6 +401,47 @@ class Vault:
                 raise VaultError("file_not_found", 404)
             if outcome == "stale":
                 raise VaultError("metadata_stale", 409)
+            self._schedule_idle()
+            return result
+
+    async def async_classifications(
+        self,
+        user_id: str,
+        transport: Transport,
+        kind: ClassificationKind | None,
+        item_id: str | None,
+        fields: ClassificationFields | None,
+    ) -> list[Classification] | str | None:
+        """List or change labels only within the caller's unlocked vault."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            result: list[Classification] | str | None
+            try:
+                if kind is None:
+                    result = await self.hass.async_add_executor_job(
+                        list_classifications, self._database
+                    )
+                elif fields is not None:
+                    result = await self.hass.async_add_executor_job(
+                        save_classification, self._database, kind, item_id, fields
+                    )
+                else:
+                    assert item_id is not None
+                    await self.hass.async_add_executor_job(
+                        delete_classification, self._database, kind, item_id
+                    )
+                    result = None
+            except ClassificationError as error:
+                code = str(error)
+                raise VaultError(
+                    code, 404 if code == "classification_missing" else 409
+                ) from None
+            except STORAGE_ERRORS:
+                raise VaultError("classification_failed", 503) from None
+            await self._authorize(user_id)
             self._schedule_idle()
             return result
 

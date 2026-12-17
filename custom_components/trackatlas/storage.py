@@ -9,7 +9,7 @@ from itertools import groupby
 from pathlib import Path
 from sqlite3 import Connection
 from tempfile import TemporaryDirectory
-from typing import Literal, TypedDict, cast
+from typing import Literal, NotRequired, TypedDict, cast
 from uuid import uuid4
 
 from sqlcipher3 import dbapi2 as sqlcipher
@@ -20,6 +20,7 @@ from .activity_schema import (
     create_activity_schema,
     create_gpx_fingerprint_schema,
 )
+from .classifications import activity_links, replace_activity_links
 from .gpx import MAX_GPX_BYTES, Point, parse_gpx
 from .gpx_fingerprint import FINGERPRINT_VERSION, IndexedPoint, fingerprint_gpx
 
@@ -365,6 +366,7 @@ class ActivityMetadata(TypedDict):
     favorite: bool
     date_override: str | None
     revision: int
+    associations: NotRequired[dict[str, list[str]]]
 
 
 def read_activity_metadata(
@@ -388,6 +390,7 @@ def read_activity_metadata(
         "favorite": bool(favorite),
         "date_override": date_override,
         "revision": revision,
+        "associations": activity_links(connection, activity_id),
     }
 
 
@@ -413,6 +416,10 @@ def save_activity_metadata(
             ),
         ).rowcount
         if changed:
+            if "associations" in metadata:
+                replace_activity_links(
+                    connection, activity_id, metadata["associations"]
+                )
             return "saved"
         if connection.execute(
             "SELECT 1 FROM activity WHERE id = ?", (activity_id,)

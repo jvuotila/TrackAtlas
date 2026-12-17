@@ -11,6 +11,11 @@ from aiohttp import web
 from homeassistant.components.http.const import KEY_HASS_USER
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
+from .classifications import (
+    MAX_ACTIVITY_LINKS,
+    ClassificationFields,
+    ClassificationKind,
+)
 from .gpx import MAX_GPX_BYTES
 from .storage import MAX_SOURCE_ROWID, ActivityMetadata, ImportResult
 from .vault import IDLE_MINUTES, Transport, Vault, VaultError, VaultRuntime, VaultStatus
@@ -318,7 +323,7 @@ def _editable_text(value: object, limit: int) -> bool:
 
 
 def _parse_metadata(data: dict[str, object]) -> ActivityMetadata | None:
-    if data.keys() != {
+    if data.keys() - {"associations"} != {
         "id",
         "name",
         "notes",
@@ -357,7 +362,7 @@ def _parse_metadata(data: dict[str, object]) -> ActivityMetadata | None:
             date.fromisoformat(date_override)
         except ValueError:
             return None
-    return {
+    metadata: ActivityMetadata = {
         "name": name.strip(),
         "notes": notes or None,
         "rating": rating,
@@ -365,6 +370,33 @@ def _parse_metadata(data: dict[str, object]) -> ActivityMetadata | None:
         "date_override": date_override,
         "revision": revision,
     }
+
+    if "associations" in data:
+        links = _parse_activity_links(data["associations"])
+        if links is None:
+            return None
+        metadata["associations"] = links
+    return metadata
+
+
+def _parse_activity_links(raw: object) -> dict[str, list[str]] | None:
+    if not isinstance(raw, dict) or raw.keys() != set(ClassificationKind):
+        return None
+    links: dict[str, list[str]] = {}
+    for kind in ClassificationKind:
+        values = raw[kind]
+        if not isinstance(values, list) or len(values) > MAX_ACTIVITY_LINKS:
+            return None
+        ids: list[str] = []
+        for value in values:
+            item_id = _activity_id(value)
+            if item_id is None:
+                return None
+            ids.append(item_id)
+        if len(set(ids)) != len(ids):
+            return None
+        links[kind.value] = ids
+    return links
 
 
 class ActivityMetadataView(HomeAssistantView):
@@ -410,6 +442,152 @@ class ActivityMetadataView(HomeAssistantView):
                 update,
             )
             return _response(metadata if metadata is not None else {"result": "saved"})
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
+
+
+def _parse_classification(
+    data: dict[str, object], kind: ClassificationKind
+) -> ClassificationFields | None:
+    if data.keys() != {
+        "id",
+        "kind",
+        "name",
+        "description",
+        "icon",
+        "color",
+        "type_label",
+        "archived",
+    }:
+        return None
+    name = data["name"]
+    description = data["description"]
+    icon = data["icon"]
+    color = data["color"]
+    type_label = data["type_label"]
+    archived = data["archived"]
+    if (
+        not isinstance(name, str)
+        or not name.strip()
+        or not _editable_text(name, 100)
+        or (
+            description is not None
+            and (
+                not isinstance(description, str)
+                or not _editable_text(description, 1000)
+            )
+        )
+        or (
+            icon is not None
+            and (
+                not isinstance(icon, str) or not fullmatch(r"mdi:[a-z0-9-]{1,60}", icon)
+            )
+        )
+        or (
+            color is not None
+            and (
+                kind != ClassificationKind.CATEGORY
+                or not isinstance(color, str)
+                or not fullmatch(r"#[a-fA-F0-9]{6}", color)
+            )
+        )
+        or (
+            type_label is not None
+            and (
+                kind != ClassificationKind.EQUIPMENT
+                or not isinstance(type_label, str)
+                or not _editable_text(type_label, 100)
+            )
+        )
+        or not isinstance(archived, bool)
+        or (
+            kind == ClassificationKind.TAG
+            and (archived or description is not None or icon is not None)
+        )
+    ):
+        return None
+    return {
+        "name": name,
+        "description": description,
+        "icon": icon,
+        "color": color,
+        "type_label": type_label,
+        "archived": archived,
+    }
+
+
+class ClassificationsView(HomeAssistantView):
+    """Manage labels inside the authenticated user's encrypted vault."""
+
+    url = "/api/trackatlas/classifications"
+    name = "api:trackatlas:classifications"
+    requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:
+        return await self._process(request, None, None, None)
+
+    async def post(self, request: web.Request) -> web.Response:
+        return await self._change(request, delete=False)
+
+    async def delete(self, request: web.Request) -> web.Response:
+        return await self._change(request, delete=True)
+
+    async def _change(self, request: web.Request, *, delete: bool) -> web.Response:
+        data = await _read_json(request, 16 * 1024)
+        raw_kind = data.get("kind") if data is not None else None
+        if (
+            data is None
+            or not isinstance(raw_kind, str)
+            or raw_kind not in tuple(ClassificationKind)
+        ):
+            return _response({"error": "classification_invalid"}, 400)
+        kind = ClassificationKind(raw_kind)
+        raw_id = data.get("id")
+        item_id = _activity_id(raw_id)
+        if raw_id is not None and item_id is None:
+            return _response({"error": "classification_invalid"}, 400)
+        if delete:
+            if data.keys() != {"kind", "id"} or item_id is None:
+                return _response({"error": "classification_invalid"}, 400)
+            return await self._process(request, kind, item_id, None)
+        fields = _parse_classification(data, kind)
+        if fields is None:
+            return _response({"error": "classification_invalid"}, 400)
+        return await self._process(request, kind, item_id, fields)
+
+    async def _process(
+        self,
+        request: web.Request,
+        kind: ClassificationKind | None,
+        item_id: str | None,
+        fields: ClassificationFields | None,
+    ) -> web.Response:
+        task = request.app[KEY_HASS].async_create_task(
+            self._apply(request, kind, item_id, fields)
+        )
+        return await asyncio.shield(task)
+
+    async def _apply(
+        self,
+        request: web.Request,
+        kind: ClassificationKind | None,
+        item_id: str | None,
+        fields: ClassificationFields | None,
+    ) -> web.Response:
+        try:
+            vault = await _vault(request)
+            result = await vault.async_classifications(
+                request[KEY_HASS_USER].id,
+                _classify_transport(request),
+                kind,
+                item_id,
+                fields,
+            )
+            if isinstance(result, list):
+                return _response({"items": result})
+            return _response(
+                {"id": result} if result is not None else {"result": "deleted"}
+            )
         except VaultError as error:
             return _response({"error": error.code}, error.status)
 

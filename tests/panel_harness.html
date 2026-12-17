@@ -36,7 +36,10 @@
     let metadata = {
       name: "Synthetic original name", notes: null, rating: null,
       favorite: false, date_override: null, revision: 1,
+      associations: {category: [], equipment: [], tag: []},
     };
+    let nextClassification = 0;
+    const classifications = new Map();
     let idleMinutes = 15;
     panel.hass = {
       language: params.get("language") ?? "en",
@@ -60,6 +63,30 @@
             window.finishFiles = () => resolve(Response.json({files, next_cursor: null}));
           } else {
             resolve(Response.json({files, next_cursor: null}));
+          }
+          return;
+        }
+        if (path === "/api/trackatlas/classifications") {
+          if (state !== "unlocked") {
+            resolve(Response.json({error: "vault_locked"}, {status: 409}));
+            return;
+          }
+          if (!options.method) {
+            resolve(Response.json({items: [...classifications.values()]}));
+            return;
+          }
+          const update = JSON.parse(options.body);
+          const id = update.id ?? String(++nextClassification);
+          if (options.method === "DELETE") {
+            if (metadata.associations[update.kind]?.includes(id)) {
+              resolve(Response.json({error: "classification_in_use"}, {status: 409}));
+            } else {
+              classifications.delete(id);
+              resolve(Response.json({result: "deleted"}));
+            }
+          } else {
+            classifications.set(id, {...update, id});
+            resolve(Response.json({id}));
           }
           return;
         }

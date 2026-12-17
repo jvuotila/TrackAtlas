@@ -340,7 +340,7 @@ def test_edit_activity_metadata_save_cancel_and_lock(chromium, width):
 
     name.fill("<b>Synthetic display name</b>")
     page.get_by_label("Notes").fill("Synthetic notes")
-    page.get_by_label("Rating").select_option("5")
+    page.get_by_role("combobox", name="Rating", exact=True).select_option("5")
     page.get_by_label("Favorite").check()
     page.get_by_label("Activity date override").fill("2024-02-29")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
@@ -352,7 +352,7 @@ def test_edit_activity_metadata_save_cancel_and_lock(chromium, width):
     expect(name).to_have_count(0)
     edit.click()
     expect(page.get_by_label("Notes")).to_have_value("Synthetic notes")
-    expect(page.get_by_label("Rating")).to_have_value("5")
+    expect(page.get_by_role("combobox", name="Rating", exact=True)).to_have_value("5")
     expect(page.get_by_label("Favorite")).to_be_checked()
     expect(page.get_by_label("Activity date override")).to_have_value("2024-02-29")
 
@@ -360,6 +360,64 @@ def test_edit_activity_metadata_save_cancel_and_lock(chromium, width):
     expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
     expect(name).to_have_count(0)
     expect(page.get_by_text("<b>Synthetic display name</b>", exact=True)).to_have_count(
+        0
+    )
+    assert not unexpected
+
+
+def test_manage_classifications_and_assign_multiple_labels(chromium):
+    page = chromium.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&metadata")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX classification test")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Manage classifications").click()
+    name = page.get_by_role("textbox", name="Name", exact=True)
+    kind = page.get_by_role("combobox", name="Collection", exact=True)
+    selection = page.get_by_role("combobox", name="Classification", exact=True)
+    save = page.get_by_role("button", name="Save classification")
+    for collection, label in (
+        ("category", "Synthetic outings"),
+        ("category", "Synthetic hills"),
+        ("equipment", "Synthetic bicycle"),
+        ("tag", "<b>Synthetic label</b>"),
+    ):
+        kind.select_option(collection)
+        selection.select_option("")
+        name.fill(label)
+        save.click()
+        expect(page.get_by_text("Classification saved.", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Close classifications").click()
+
+    edit = page.get_by_role("button", name="Edit activity previously-imported.gpx")
+    edit.click()
+    for label in (
+        "Synthetic outings",
+        "Synthetic hills",
+        "Synthetic bicycle",
+        "<b>Synthetic label</b>",
+    ):
+        page.get_by_role("checkbox", name=label, exact=True).check()
+    page.get_by_role("button", name="Save activity").click()
+    expect(page.get_by_text("Activity saved.", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Manage classifications").click()
+    selection.select_option(label="Synthetic outings")
+    page.get_by_label("Archived").check()
+    save.click()
+    expect(page.get_by_text("Classification saved.", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Close classifications").click()
+    edit.click()
+    expect(
+        page.get_by_role("checkbox", name="Synthetic outings (Archived)")
+    ).to_be_checked()
+    expect(page.get_by_role("checkbox", name="Synthetic hills")).to_be_checked()
+    expect(page.get_by_role("checkbox", name="Synthetic bicycle")).to_be_checked()
+    expect(page.get_by_role("checkbox", name="<b>Synthetic label</b>")).to_be_checked()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+    page.get_by_role("button", name="Lock vault").click()
+    expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
+    expect(page.get_by_text("Synthetic outings (Archived)", exact=True)).to_have_count(
         0
     )
     assert not unexpected

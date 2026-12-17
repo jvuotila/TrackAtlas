@@ -13,7 +13,7 @@ requirements and decision records before starting work.
 | M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
 | M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
 | M04 | GPX parsing/import, duplicates, metrics and original export | [PR #19](https://github.com/jvuotila/TrackAtlas/pull/19) merged. Maintainer verified the v2-to-v3 upgrade, GPX preview, normalized duplicates and a Supervisor restore smoke test on Proxmox |
-| M05 | Activity metadata and classifications, edit/delete, filters | Basic activity editing implemented locally. HA OS verification and remaining M05 workflows are open |
+| M05 | Activity metadata and classifications, edit/delete, filters | Basic editing, classifications and activity associations implemented locally. HA OS verification and remaining M05 workflows are open |
 | M06 | Responsive frontend, activity workflows and localization | Not started |
 | M07 | Maps, heatmaps and shared filter state | Not started |
 | M08 | Statistics and equipment/category summaries | Not started |
@@ -622,3 +622,33 @@ requirements and decision records before starting work.
 - **Next:** Verify the editor and original export on disposable HA OS
   with synthetic data. Continue M05 with user-managed classifications
   and associations. Bulk edit, confirmed delete and filters remain open.
+
+### Session — 2026-12-17 / M05 classifications and activity associations
+
+- Basic metadata editing, tests and docs were committed locally as
+  `72c9bb1`. The unlocked panel now has **Manage classifications** in
+  English and Finnish. Owners can create and rename categories, equipment
+  and tags, edit category and equipment details, and archive and restore
+  categories and equipment. Referenced labels must be unlinked before
+  permanent deletion. The panel asks for confirmation before deleting.
+- **Edit activity** can assign multiple labels in every collection.
+  Existing links to archived labels remain visible and removable. The
+  API saves links and basic fields in one revision-checked SQLCipher
+  transaction. Labels and links stay scoped to the caller's unlocked
+  vault. This uses the existing schema and introduces no dependencies.
+  See ADR-026 in [DECISIONS.md](DECISIONS.md).
+- **Validation:** 94 backend and packaging tests passed with synthetic
+  data. Coverage includes normalized-name collisions, stable links after
+  renaming and archiving, deletion rules, multiple links per collection,
+  cross-vault and locked requests, rollback of metadata and links when
+  an association is invalid, and byte-identical GPX export. Ruff, mypy,
+  TypeScript, JavaScript syntax, Hassfest and the synthetic SQLCipher
+  journal and WAL probe passed.
+- The in-app harness verified creating and linking labels at 390 px,
+  archiving a linked category, reopening the saved links, and clearing
+  the editor on lock. The new Playwright case and the metadata cases
+  could not launch Chromium in the local macOS sandbox.
+- **Next:** Verify classification and association editing on the
+  disposable HA OS VM with synthetic data. Bulk edit, confirmed activity
+  deletion and filters remain open in M05. Equipment summaries sit
+  with the statistics work.

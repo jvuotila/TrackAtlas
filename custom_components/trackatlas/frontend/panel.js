@@ -8,7 +8,13 @@ const MAX_BATCH_FILES = 20;
  * distance_m: number | null, elapsed_us: number | null}} GPXPreview */
 
 /** @typedef {{name: string, notes: string | null, rating: number | null,
- * favorite: boolean, date_override: string | null, revision: number}} ActivityMetadata */
+ * favorite: boolean, date_override: string | null, revision: number,
+ * associations?: Record<ClassificationKind, string[]>}} ActivityMetadata */
+/** @typedef {"category" | "equipment" | "tag"} ClassificationKind */
+/** @typedef {{kind: ClassificationKind, id: string | null, name: string,
+ * archived: boolean, description: string | null, icon: string | null,
+ * color: string | null, type_label: string | null}} Classification */
+const classificationKinds = /** @type {const} */ (["category", "equipment", "tag"]);
 
 const messages = {
   en: {
@@ -42,6 +48,34 @@ const messages = {
     saveMetadata: "Save activity",
     cancelMetadata: "Cancel",
     metadata_loading: "Loading activity…",
+    manageClassifications: "Manage classifications",
+    category: "Categories",
+    equipment: "Equipment",
+    tag: "Tags",
+    labelKind: "Collection",
+    labelSelection: "Classification",
+    newLabel: "New classification",
+    labelName: "Name",
+    labelDescription: "Description",
+    labelIcon: "Icon (mdi:name)",
+    labelColor: "Color (#RRGGBB)",
+    equipmentType: "Equipment type",
+    archived: "Archived",
+    saveClassification: "Save classification",
+    deleteClassification: "Delete classification",
+    confirmClassificationDelete: "Permanently delete this classification?",
+    closeClassifications: "Close classifications",
+    associationLimit: "Choose up to 50 per collection.",
+    classification_loading: "Loading classifications…",
+    classification_saved: "Classification saved.",
+    classification_deleted: "Classification deleted.",
+    classification_failed: "Could not load or change classifications.",
+    classification_invalid: "Check the name and optional fields.",
+    classification_duplicate: "A classification with that name already exists in this collection.",
+    classification_in_use: "Remove this classification from its activities before deleting it. Categories and equipment can be archived.",
+    classification_missing: "This classification is no longer available.",
+    classification_limit: "This collection already has 200 classifications.",
+    classification_unavailable: "An association is no longer available. Cancel and reopen the editor to refresh the choices.",
     metadata_saving: "Saving activity…",
     metadata_saved: "Activity saved.",
     metadata_failed: "Could not read or save this activity.",
@@ -139,6 +173,34 @@ const messages = {
     saveMetadata: "Tallenna aktiviteetti",
     cancelMetadata: "Peruuta",
     metadata_loading: "Ladataan aktiviteettia…",
+    manageClassifications: "Hallitse luokituksia",
+    category: "Kategoriat",
+    equipment: "Varusteet",
+    tag: "Tunnisteet",
+    labelKind: "Luokitustyyppi",
+    labelSelection: "Luokitus",
+    newLabel: "Uusi luokitus",
+    labelName: "Nimi",
+    labelDescription: "Kuvaus",
+    labelIcon: "Kuvake (mdi:nimi)",
+    labelColor: "Väri (#RRGGBB)",
+    equipmentType: "Varustetyyppi",
+    archived: "Arkistoitu",
+    saveClassification: "Tallenna luokitus",
+    deleteClassification: "Poista luokitus",
+    confirmClassificationDelete: "Poistetaanko tämä luokitus pysyvästi?",
+    closeClassifications: "Sulje luokitukset",
+    associationLimit: "Valitse kustakin ryhmästä enintään 50.",
+    classification_loading: "Ladataan luokituksia…",
+    classification_saved: "Luokitus tallennettu.",
+    classification_deleted: "Luokitus poistettu.",
+    classification_failed: "Luokituksia ei voitu ladata tai muuttaa.",
+    classification_invalid: "Tarkista nimi ja valinnaiset kentät.",
+    classification_duplicate: "Samanniminen luokitus on jo tässä ryhmässä.",
+    classification_in_use: "Poista luokitus sen aktiviteeteista ennen poistamista. Kategoriat ja varusteet voi arkistoida.",
+    classification_missing: "Luokitus ei ole enää käytettävissä.",
+    classification_limit: "Ryhmässä on jo 200 luokitusta.",
+    classification_unavailable: "Liitos ei ole enää käytettävissä. Päivitä valinnat peruuttamalla ja avaamalla muokkaus uudelleen.",
     metadata_saving: "Tallennetaan aktiviteettia…",
     metadata_saved: "Aktiviteetti tallennettu.",
     metadata_failed: "Aktiviteettia ei voitu lukea tai tallentaa.",
@@ -228,6 +290,24 @@ function formatMetrics(values, text, language) {
   return `${text.distance}: ${distance} · ${text.elapsedDuration}: ${duration}`;
 }
 
+/** @param {HTMLElement} parent @param {string} title
+ * @param {HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement} control */
+function addField(parent, title, control) {
+  const label = document.createElement("label");
+  if (control instanceof HTMLInputElement && control.type === "checkbox") {
+    label.className = "consent";
+  }
+  const caption = document.createElement("span");
+  caption.textContent = title;
+  label.append(caption, control);
+  parent.append(label);
+}
+
+/** @param {Classification} item @param {typeof messages.en} text */
+function classificationName(item, text) {
+  return item.archived ? item.name + " (" + text.archived + ")" : item.name;
+}
+
 class TrackAtlasPanel extends HTMLElement {
   /** @type {HomeAssistant | undefined} */
   #hass;
@@ -255,13 +335,15 @@ class TrackAtlasPanel extends HTMLElement {
   #exportWarning;
   #fileActionMessage;
   #metadataForm;
+  #manageLabels;
+  #labelForm;
+  /** @type {AbortController | undefined} */
+  #labelAbort;
   /** @type {AbortController | undefined} */
   #metadataAbort;
   /** @type {AbortController | undefined} */
   #fileActionAbort;
-  /** @type {"" | "exporting" | "export_failed" | "export_busy" | "file_not_found"
-   * | "calculating_metrics" | "metrics_failed" | "metadata_loading" | "metadata_saved"
-   * | "metadata_failed" | "metadata_invalid" | "metadata_stale" | "metadata_saving"} */
+  /** @type {"" | keyof typeof messages.en} */
   #fileActionStatus = "";
   #previousFiles;
   #nextFiles;
@@ -321,8 +403,9 @@ class TrackAtlasPanel extends HTMLElement {
         #transport { border: 1px solid var(--divider-color, ButtonBorder);
           border-radius: 6px; margin: 0 0 16px; padding: 12px; }
         #transport p { margin: 0; }
-        #activity-editor { margin-block: 16px; }
-        #activity-editor legend { font-weight: bold; margin-bottom: 8px; }
+        #activity-editor, #classification-editor { margin-block: 16px; }
+        .association-options { max-block-size: 15rem; overflow: auto; }
+        #activity-editor legend, #classification-editor legend { font-weight: bold; margin-bottom: 8px; }
         .activity-name { display: block; }
         #saved-files li > button { margin: 4px 0 4px 8px; }
         #saved-files li > small, #import-results li > small { display: block; }
@@ -344,6 +427,8 @@ class TrackAtlasPanel extends HTMLElement {
           <p aria-live="polite"></p>
           <p class="export-warning" id="gpx-export-warning" hidden></p>
           <p class="file-action-message" aria-live="polite" hidden></p>
+          <button type="button" class="manage-classifications"></button>
+          <form id="classification-editor" autocomplete="off" hidden></form>
           <form id="activity-editor" autocomplete="off" hidden></form>
           <ul aria-labelledby="saved-files-heading"></ul>
           <button type="button" class="previous"></button>
@@ -365,6 +450,9 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesSection = /** @type {HTMLElement} */ (root.querySelector("#saved-files"));
     this.#filesHeading = /** @type {HTMLHeadingElement} */ (this.#filesSection.querySelector("h2"));
     this.#filesMessage = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector("p[aria-live]"));
+    this.#manageLabels = /** @type {HTMLButtonElement} */ (root.querySelector(".manage-classifications"));
+    this.#labelForm = /** @type {HTMLFormElement} */ (root.querySelector("#classification-editor"));
+    this.#manageLabels.addEventListener("click", () => void this.#manageClassifications());
     this.#metadataForm = /** @type {HTMLFormElement} */ (root.querySelector("#activity-editor"));
     this.#fileList = /** @type {HTMLUListElement} */ (this.#filesSection.querySelector("ul"));
     this.#exportWarning = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector(".export-warning"));
@@ -613,6 +701,7 @@ class TrackAtlasPanel extends HTMLElement {
 
   #clearFiles() {
     this.#clearMetadata();
+    this.#closeClassifications();
     this.#fileActionAbort?.abort();
     this.#fileActionAbort = undefined;
     this.#fileActionStatus = "";
@@ -715,6 +804,184 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
+  #closeClassifications() {
+    this.#labelAbort?.abort();
+    this.#labelAbort = undefined;
+    this.#labelForm.onsubmit = null;
+    this.#labelForm.replaceChildren();
+    this.#labelForm.hidden = true;
+  }
+
+  /** @param {ClassificationKind} [kind] @param {string} selected
+   * @param {Classification | {kind: ClassificationKind, id: string}} [change]
+   * @param {boolean} [remove] */
+  async #manageClassifications(kind = "category", selected = "", change, remove = false) {
+    const hass = this.#hass;
+    if (!hass || !this.isConnected || this.#state !== "unlocked" ||
+        !this.#transportPermitted() || this.#labelAbort || this.#metadataAbort || !this.#metadataForm.hidden) return;
+    const controller = new AbortController();
+    this.#labelAbort = controller;
+    const fields = this.#labelForm.querySelector("fieldset");
+    if (fields) fields.disabled = true;
+    const text = messages[hass.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en"];
+    this.#fileActionStatus = "classification_loading";
+    this.#render(false);
+    try {
+      if (change) {
+        const response = await hass.fetchWithAuth("/api/trackatlas/classifications", {
+          method: remove ? "DELETE" : "POST",
+          cache: "no-store",
+          signal: controller.signal,
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify(change),
+        });
+        const result = await response.json();
+        if (controller.signal.aborted) return;
+        this.#requireClassificationResponse(response, result);
+        selected = remove ? "" : result.id;
+      }
+      const items = await this.#loadClassificationItems(hass, controller.signal);
+      if (controller.signal.aborted) return;
+      this.#fileActionStatus = change
+        ? (remove ? "classification_deleted" : "classification_saved") : "";
+      this.#showClassifications(items, text, kind, selected);
+    } catch (error) {
+      this.#showClassificationError(error, controller.signal);
+    } finally {
+      if (!controller.signal.aborted) {
+        if (fields) fields.disabled = false;
+        this.#labelAbort = undefined;
+        this.#render(false);
+      }
+    }
+  }
+
+  /** @param {HomeAssistant} hass @param {AbortSignal} signal @returns {Promise<Classification[]>} */
+  async #loadClassificationItems(hass, signal) {
+    const response = await hass.fetchWithAuth("/api/trackatlas/classifications", {
+      cache: "no-store", signal,
+    });
+    const data = await response.json();
+    this.#requireClassificationResponse(response, data);
+    return data.items;
+  }
+
+  /** @param {Response} response @param {{error?: string}} data */
+  #requireClassificationResponse(response, data) {
+    if (response.ok) return;
+    if ([401, 403].includes(response.status)) throw new Error("vault_locked");
+    throw new Error(data?.error);
+  }
+
+  /** @param {unknown} error @param {AbortSignal} signal */
+  #showClassificationError(error, signal) {
+    if (signal.aborted) return;
+    const code = error instanceof Error ? error.message : "";
+    if (["vault_locked", "secure_transport", "not_loaded", "vault_unavailable"].includes(code)) {
+      this.#resetSession();
+      void this.#load();
+    } else {
+      this.#fileActionStatus = code.startsWith("classification_") && Object.hasOwn(messages.en, code)
+        ? /** @type {keyof typeof messages.en} */ (code) : "classification_failed";
+    }
+  }
+
+  /** @param {Classification[]} items @param {typeof messages.en} text
+   * @param {ClassificationKind} kind @param {string} selected */
+  #showClassifications(items, text, kind, selected) {
+    const fields = document.createElement("fieldset");
+    const legend = document.createElement("legend");
+    legend.textContent = text.manageClassifications;
+    fields.append(legend);
+
+    const kinds = document.createElement("select");
+    for (const value of classificationKinds) kinds.add(new Option(text[value], value));
+    kinds.value = kind;
+    addField(fields, text.labelKind, kinds);
+    const selection = document.createElement("select");
+    selection.add(new Option(text.newLabel, ""));
+    for (const item of items.filter((row) => row.kind === kind)) {
+      selection.add(new Option(classificationName(item, text), item.id ?? ""));
+    }
+    const current = items.find((item) => item.kind === kind && item.id === selected);
+    selection.value = current?.id ?? "";
+    addField(fields, text.labelSelection, selection);
+    const show = () => {
+      this.#fileActionStatus = "";
+      this.#showClassifications(items, text,
+        /** @type {ClassificationKind} */ (kinds.value),
+        kinds.value === kind ? selection.value : "");
+      this.#render(false);
+    };
+    kinds.addEventListener("change", show);
+    selection.addEventListener("change", show);
+
+    const name = document.createElement("input");
+    name.required = true;
+    name.maxLength = 100;
+    name.value = current?.name ?? "";
+    addField(fields, text.labelName, name);
+    const description = document.createElement("textarea");
+    description.maxLength = 1000;
+    description.rows = 2;
+    description.value = current?.description ?? "";
+    const icon = document.createElement("input");
+    icon.pattern = "mdi:[a-z0-9\\-]{1,60}";
+    icon.value = current?.icon ?? "";
+    const extra = document.createElement("input");
+    extra.maxLength = kind === "category" ? 7 : 100;
+    if (kind === "category") extra.pattern = "#[a-fA-F0-9]{6}";
+    extra.value = (kind === "category" ? current?.color : current?.type_label) ?? "";
+    const archived = document.createElement("input");
+    archived.type = "checkbox";
+    archived.checked = current?.archived ?? false;
+    if (kind !== "tag") {
+      addField(fields, text.labelDescription, description);
+      addField(fields, text.labelIcon, icon);
+      addField(fields, kind === "category" ? text.labelColor : text.equipmentType, extra);
+      addField(fields, text.archived, archived);
+    }
+    fields.append(this.#button("save", text.saveClassification));
+    if (current?.id) {
+      const itemId = current.id;
+      const confirm = document.createElement("input");
+      confirm.type = "checkbox";
+      addField(fields, text.confirmClassificationDelete, confirm);
+      const remove = this.#button("delete", text.deleteClassification);
+      remove.type = "button";
+      remove.disabled = true;
+      confirm.addEventListener("change", () => { remove.disabled = !confirm.checked; });
+      remove.addEventListener("click", () => {
+        if (confirm.checked) void this.#manageClassifications(kind, itemId, {kind, id: itemId}, true);
+      });
+      fields.append(remove);
+    }
+    const close = this.#button("close", text.closeClassifications);
+    close.type = "button";
+    close.addEventListener("click", () => {
+      this.#closeClassifications();
+      this.#fileActionStatus = "";
+      this.#render(false);
+      this.#manageLabels.focus();
+    });
+    fields.append(close);
+    this.#labelForm.replaceChildren(fields);
+    this.#labelForm.hidden = false;
+    this.#labelForm.onsubmit = (event) => {
+      event.preventDefault();
+      void this.#manageClassifications(kind, selection.value, {
+        kind, id: current?.id ?? null,
+        name: name.value,
+        description: description.value || null,
+        icon: icon.value || null,
+        color: kind === "category" ? extra.value || null : null,
+        type_label: kind === "equipment" ? extra.value || null : null,
+        archived: archived.checked,
+      });
+    };
+    name.focus();
+  }
+
   #clearMetadata() {
     this.#metadataAbort?.abort();
     this.#metadataAbort = undefined;
@@ -728,7 +995,7 @@ class TrackAtlasPanel extends HTMLElement {
   async #editMetadata(file, text, update) {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" ||
-        !this.#transportPermitted() || this.#metadataAbort) return;
+        !this.#transportPermitted() || this.#metadataAbort || this.#labelAbort || !this.#labelForm.hidden) return;
 
     const controller = new AbortController();
     this.#metadataAbort = controller;
@@ -752,6 +1019,7 @@ class TrackAtlasPanel extends HTMLElement {
       } else if (!response.ok || !result) {
         this.#fileActionStatus = result?.error === "metadata_stale" ? "metadata_stale"
           : result?.error === "metadata_invalid" ? "metadata_invalid"
+          : result?.error === "classification_unavailable" ? "classification_unavailable"
           : response.status === 404 ? "file_not_found" : "metadata_failed";
       } else if (update) {
         file.name = update.name.trim();
@@ -759,11 +1027,17 @@ class TrackAtlasPanel extends HTMLElement {
         this.#clearMetadata();
         this.#fileActionStatus = "metadata_saved";
       } else {
+        const items = await this.#loadClassificationItems(hass, controller.signal);
+        if (controller.signal.aborted) return;
         this.#fileActionStatus = "";
-        this.#showMetadataForm(file, text, result);
+        this.#showMetadataForm(file, text, result, items);
       }
-    } catch {
-      if (!controller.signal.aborted) this.#fileActionStatus = "metadata_failed";
+    } catch (error) {
+      if (error instanceof Error && error.message === "vault_locked") {
+        this.#showClassificationError(error, controller.signal);
+      } else if (!controller.signal.aborted) {
+        this.#fileActionStatus = "metadata_failed";
+      }
     } finally {
       if (!controller.signal.aborted) {
         this.#metadataAbort = undefined;
@@ -780,50 +1054,66 @@ class TrackAtlasPanel extends HTMLElement {
     if (edit instanceof HTMLButtonElement) edit.focus();
   }
 
-  /** @param {GPXFile} file @param {typeof messages.en} text @param {ActivityMetadata} metadata */
-  #showMetadataForm(file, text, metadata) {
+  /** @param {GPXFile} file @param {typeof messages.en} text @param {ActivityMetadata} metadata
+   * @param {Classification[]} items */
+  #showMetadataForm(file, text, metadata, items) {
     const fields = document.createElement("fieldset");
     const legend = document.createElement("legend");
     legend.textContent = text.editMetadata;
     fields.append(legend);
 
-    /** @param {string} title @param {string} key
-     * @param {HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement} control */
-    const addField = (title, key, control) => {
-      const label = document.createElement("label");
-      if (control instanceof HTMLInputElement && control.type === "checkbox") {
-        label.className = "consent";
-      }
-      control.name = key;
-      label.append(title, control);
-      fields.append(label);
-    };
-
     const name = document.createElement("input");
     name.required = true;
     name.maxLength = 255;
     name.value = metadata.name;
-    addField(text.activityName, "name", name);
+    addField(fields, text.activityName, name);
     const notes = document.createElement("textarea");
     notes.rows = 3;
     notes.maxLength = 2000;
     notes.value = metadata.notes ?? "";
-    addField(text.notes, "notes", notes);
+    addField(fields, text.notes, notes);
     const rating = document.createElement("select");
     rating.add(new Option(text.unrated, ""));
     for (const value of ["1", "2", "3", "4", "5"]) rating.add(new Option(value, value));
     rating.value = String(metadata.rating ?? "");
-    addField(text.rating, "rating", rating);
+    addField(fields, text.rating, rating);
     const favorite = document.createElement("input");
     favorite.type = "checkbox";
     favorite.checked = metadata.favorite;
-    addField(text.favorite, "favorite", favorite);
+    addField(fields, text.favorite, favorite);
     const date = document.createElement("input");
     date.type = "date";
     date.max = "9999-12-31";
     date.value = metadata.date_override ?? "";
-    addField(text.dateOverride, "date_override", date);
+    addField(fields, text.dateOverride, date);
 
+    /** @type {Map<ClassificationKind, HTMLInputElement[]>} */
+    const choices = new Map();
+    for (const kind of classificationKinds) {
+      const group = document.createElement("fieldset");
+      group.className = "association-options";
+      const title = document.createElement("legend");
+      title.textContent = text[kind];
+      group.append(title);
+      const linked = metadata.associations?.[kind] ?? [];
+      const boxes = [];
+      for (const item of items) {
+        if (item.kind !== kind || !item.id || (item.archived && !linked.includes(item.id))) continue;
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.value = item.id;
+        checkbox.checked = linked.includes(item.id);
+        addField(group, classificationName(item, text), checkbox);
+        boxes.push(checkbox);
+      }
+      choices.set(kind, boxes);
+      if (boxes.length) fields.append(group);
+    }
+    if (items.length) {
+      const hint = document.createElement("small");
+      hint.textContent = text.associationLimit;
+      fields.append(hint);
+    }
     const save = this.#button("save", text.saveMetadata);
     const cancel = this.#button("cancel", text.cancelMetadata);
     cancel.type = "button";
@@ -838,6 +1128,16 @@ class TrackAtlasPanel extends HTMLElement {
     this.#metadataForm.hidden = false;
     this.#metadataForm.onsubmit = (event) => {
       event.preventDefault();
+      const selected = (/** @type {ClassificationKind} */ kind) =>
+        (choices.get(kind) ?? []).filter((box) => box.checked).map((box) => box.value);
+      const associations = {
+        category: selected("category"), equipment: selected("equipment"), tag: selected("tag"),
+      };
+      if (Object.values(associations).some((ids) => ids.length > 50)) {
+        this.#fileActionStatus = "associationLimit";
+        this.#render(false);
+        return;
+      }
       void this.#editMetadata(file, text, {
         name: name.value,
         notes: notes.value || null,
@@ -845,6 +1145,7 @@ class TrackAtlasPanel extends HTMLElement {
         favorite: favorite.checked,
         date_override: date.value || null,
         revision: metadata.revision,
+        associations,
       });
     };
     name.focus();
@@ -856,6 +1157,9 @@ class TrackAtlasPanel extends HTMLElement {
     if (this.#filesSection.hidden) this.#clearFiles();
     this.#filesSection.lang = language;
     this.#filesHeading.textContent = text.savedFiles;
+    this.#manageLabels.textContent = text.manageClassifications;
+    this.#manageLabels.disabled = Boolean(this.#labelAbort || this.#metadataAbort) ||
+      !this.#labelForm.hidden || !this.#metadataForm.hidden;
     this.#filesMessage.textContent = this.#filesStatus ? text[this.#filesStatus] : "";
     this.#filesMessage.hidden = !this.#filesStatus;
     this.#exportWarning.textContent = text.exportWarning;
@@ -881,7 +1185,7 @@ class TrackAtlasPanel extends HTMLElement {
       const edit = this.#button("edit", text.editMetadata);
       edit.type = "button";
       edit.dataset.editId = file.id;
-      edit.disabled = Boolean(this.#metadataAbort) || !this.#metadataForm.hidden;
+      edit.disabled = this.#manageLabels.disabled;
       edit.setAttribute("aria-label", text.editMetadata + " " + file.filename);
       edit.addEventListener("click", () => void this.#editMetadata(file, text));
       row.append(name, download, edit);

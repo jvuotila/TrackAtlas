@@ -15,6 +15,7 @@ IMPORT_URL = "/api/trackatlas/import"
 PREVIEW_URL = "/api/trackatlas/preview"
 FILES_URL = "/api/trackatlas/files"
 METADATA_URL = "/api/trackatlas/metadata"
+CLASSIFICATIONS_URL = "/api/trackatlas/classifications"
 EXPORT_URL = "/api/trackatlas/export"
 PASSPHRASE = "synthetic M04 vault passphrase"
 FILENAME = "synthetic café.gpx"
@@ -821,7 +822,7 @@ async def test_edit_activity_metadata_preserves_original_and_recorded_data(
     }
     response = await client.put(METADATA_URL, json=selection | changed)
     assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
-    saved = changed | {"name": changed["name"].strip(), "revision": 2}
+    saved = original | changed | {"name": changed["name"].strip(), "revision": 2}
     assert (await (await client.post(METADATA_URL, json=selection)).json()) == saved
 
     stale = await client.put(METADATA_URL, json=selection | original)
@@ -910,3 +911,164 @@ async def test_activity_metadata_rejects_bad_fields_and_access(
     assert (await owner.post(VAULT_URL, json={"action": "lock"})).status == 200
     assert (await owner.post(METADATA_URL, json=selection)).status == 409
     assert (await owner.put(METADATA_URL, json=update)).status == 409
+
+
+def classification(kind, name, **overrides):
+    return {
+        "kind": kind,
+        "id": None,
+        "name": name,
+        "description": None,
+        "icon": None,
+        "color": None,
+        "type_label": None,
+        "archived": False,
+    } | overrides
+
+
+async def create_classification(client, kind, name, **options):
+    body = classification(kind, name, **options)
+    response = await client.post(CLASSIFICATIONS_URL, json=body)
+    assert response.status == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    return body | await response.json()
+
+
+async def test_classification_rename_archive_and_delete_preserve_activities(
+    hass, entry, hass_client
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    source = FIXTURE.read_bytes()
+    assert (await upload(client, source)).status == 201
+    activity_id = (await (await client.get(FILES_URL)).json())["files"][0]["id"]
+    payload = {"id": activity_id}
+    metadata = await (await client.post(METADATA_URL, json=payload)).json()
+    category = await create_classification(
+        client, "category", "  Synthetic   Route ", color="#ABCDEF", icon="mdi:map"
+    )
+    second_category = await create_classification(client, "category", "Synthetic other")
+    equipment = await create_classification(
+        client, "equipment", "Synthetic Route", type_label="Synthetic bike"
+    )
+    second_equipment = await create_classification(client, "equipment", "Synthetic kit")
+    tag = await create_classification(client, "tag", "Synthetic label")
+    second_tag = await create_classification(client, "tag", "Synthetic weekend")
+    duplicate = await client.post(
+        CLASSIFICATIONS_URL, json=classification("category", "Ｓｙｎｔｈｅｔｉｃ route")
+    )
+    assert duplicate.status == 409
+    assert await duplicate.json() == {"error": "classification_duplicate"}
+    expected_links = {
+        "category": sorted([category["id"], second_category["id"]]),
+        "equipment": sorted([equipment["id"], second_equipment["id"]]),
+        "tag": sorted([tag["id"], second_tag["id"]]),
+    }
+    assert (
+        await client.put(
+            METADATA_URL, json=payload | metadata | {"associations": expected_links}
+        )
+    ).status == 200
+
+    updated = category | {"name": "Synthetic renamed route", "archived": True}
+    assert (await client.post(CLASSIFICATIONS_URL, json=updated)).status == 200
+    for label in (updated, equipment, tag):
+        denied = await client.delete(
+            CLASSIFICATIONS_URL, json={"kind": label["kind"], "id": label["id"]}
+        )
+        assert denied.status == 409
+        assert await denied.json() == {"error": "classification_in_use"}
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await unlock(client)
+    response = await client.get(CLASSIFICATIONS_URL)
+    assert response.status == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    catalog = {item["id"]: item for item in (await response.json())["items"]}
+    assert catalog[category["id"]] == updated
+    assert catalog[equipment["id"]] == equipment
+    assert catalog[tag["id"]] == tag
+    metadata = await (await client.post(METADATA_URL, json=payload)).json()
+    assert metadata["associations"] == expected_links
+    assert metadata["revision"] == 2
+
+    stripped = metadata | {"associations": expected_links | {"tag": [second_tag["id"]]}}
+    assert (await client.put(METADATA_URL, json=payload | stripped)).status == 200
+    assert (
+        await client.delete(CLASSIFICATIONS_URL, json={"kind": "tag", "id": tag["id"]})
+    ).status == 200
+    assert (
+        await client.delete(
+            CLASSIFICATIONS_URL,
+            json={"kind": "tag", "id": tag["id"]},
+        )
+    ).status == 404
+    assert (await (await client.post(EXPORT_URL, json=payload)).read()) == source
+    final = await (await client.post(METADATA_URL, json=payload)).json()
+    assert final["associations"] == stripped["associations"]
+    assert final["revision"] == 3
+
+
+async def test_association_rollback_and_classification_vault_isolation(
+    entry, hass_client, hass_client_no_auth, hass_read_only_access_token
+):
+    owner = await hass_client()
+    other = await hass_client(hass_read_only_access_token)
+    anonymous = await hass_client_no_auth()
+    for client in (owner, other):
+        await initialize(client)
+        await unlock(client)
+        assert (await upload(client, FIXTURE.read_bytes())).status == 201
+    category = await create_classification(owner, "category", "Synthetic category")
+    tag = await create_classification(owner, "tag", "Synthetic private tag")
+    hidden = await create_classification(
+        owner, "equipment", "Synthetic archived", archived=True
+    )
+    other_tag = await create_classification(other, "tag", "Synthetic private tag")
+    assert (await anonymous.get(CLASSIFICATIONS_URL)).status == 401
+    assert (await anonymous.post(CLASSIFICATIONS_URL, json=tag)).status == 401
+    assert (await (await other.get(CLASSIFICATIONS_URL)).json()) == {
+        "items": [other_tag]
+    }
+    assert (
+        await other.post(
+            CLASSIFICATIONS_URL, json=tag | {"name": "Synthetic foreign rename"}
+        )
+    ).status == 404
+    assert (
+        await other.delete(CLASSIFICATIONS_URL, json={"kind": "tag", "id": tag["id"]})
+    ).status == 404
+    payload = {"id": (await (await owner.get(FILES_URL)).json())["files"][0]["id"]}
+    current = await (await owner.post(METADATA_URL, json=payload)).json()
+    for links in (
+        {"category": [category["id"]], "equipment": [hidden["id"]], "tag": []},
+        {"category": [category["id"]], "equipment": [], "tag": [other_tag["id"]]},
+    ):
+        result = await owner.put(
+            METADATA_URL,
+            json=payload
+            | current
+            | {"name": "Synthetic failed edit", "associations": links},
+        )
+        assert result.status == 409
+        assert await result.json() == {"error": "classification_unavailable"}
+        assert (await (await owner.post(METADATA_URL, json=payload)).json()) == current
+    for links in (
+        {"category": [category["id"], category["id"]], "equipment": [], "tag": []},
+        {"category": [], "equipment": [], "tag": ["invalid"]},
+        {"category": [], "equipment": []},
+    ):
+        assert (
+            await owner.put(
+                METADATA_URL, json=payload | current | {"associations": links}
+            )
+        ).status == 400
+    assert (
+        await owner.post(
+            CLASSIFICATIONS_URL, json=classification("tag", "Synthetic", archived=True)
+        )
+    ).status == 400
+    assert (await owner.post(VAULT_URL, json={"action": "lock"})).status == 200
+    assert (await owner.get(CLASSIFICATIONS_URL)).status == 409
+    assert (await owner.post(CLASSIFICATIONS_URL, json=tag)).status == 409
