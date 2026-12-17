@@ -1,0 +1,137 @@
+"""Relational activity schema stored inside each SQLCipher vault."""
+
+from sqlite3 import Connection
+
+ACTIVITY_SCHEMA_VERSION = 2
+
+_STATEMENTS = (
+    """
+    CREATE TABLE activity (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        notes TEXT,
+        rating INTEGER CHECK (rating BETWEEN 1 AND 5),
+        favorite INTEGER NOT NULL DEFAULT 0 CHECK (favorite IN (0, 1)),
+        date_override TEXT,
+        revision INTEGER NOT NULL DEFAULT 1 CHECK (revision > 0)
+    ) STRICT
+    """,
+    """
+    CREATE TABLE activity_source (
+        activity_id TEXT PRIMARY KEY NOT NULL
+            REFERENCES activity(id) ON DELETE CASCADE,
+        format TEXT NOT NULL CHECK (length(format) > 0),
+        filename TEXT NOT NULL,
+        content BLOB NOT NULL CHECK (length(content) > 0),
+        sha256 BLOB NOT NULL UNIQUE CHECK (length(sha256) = 32)
+    ) STRICT
+    """,
+    """
+    CREATE TRIGGER activity_source_immutable
+    BEFORE UPDATE ON activity_source
+    BEGIN
+        SELECT RAISE(ABORT, 'The original activity source is immutable');
+    END
+    """,
+    """
+    CREATE TABLE activity_track (
+        activity_id TEXT NOT NULL REFERENCES activity(id) ON DELETE CASCADE,
+        track_index INTEGER NOT NULL CHECK (track_index >= 0),
+        PRIMARY KEY (activity_id, track_index)
+    ) STRICT
+    """,
+    """
+    CREATE TABLE activity_segment (
+        activity_id TEXT NOT NULL,
+        track_index INTEGER NOT NULL,
+        segment_index INTEGER NOT NULL CHECK (segment_index >= 0),
+        PRIMARY KEY (activity_id, track_index, segment_index),
+        FOREIGN KEY (activity_id, track_index)
+            REFERENCES activity_track(activity_id, track_index) ON DELETE CASCADE
+    ) STRICT
+    """,
+    """
+    CREATE TABLE activity_point (
+        activity_id TEXT NOT NULL,
+        track_index INTEGER NOT NULL,
+        segment_index INTEGER NOT NULL,
+        point_index INTEGER NOT NULL CHECK (point_index >= 0),
+        latitude REAL NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+        longitude REAL NOT NULL CHECK (longitude BETWEEN -180 AND 180),
+        elevation_m REAL,
+        recorded_at_us INTEGER,
+        PRIMARY KEY (activity_id, track_index, segment_index, point_index),
+        FOREIGN KEY (activity_id, track_index, segment_index)
+            REFERENCES activity_segment(activity_id, track_index, segment_index)
+            ON DELETE CASCADE
+    ) STRICT
+    """,
+    """
+    CREATE TABLE activity_metrics (
+        activity_id TEXT PRIMARY KEY NOT NULL
+            REFERENCES activity(id) ON DELETE CASCADE,
+        recorded_start_us INTEGER,
+        recorded_end_us INTEGER,
+        distance_m REAL CHECK (distance_m >= 0),
+        elapsed_us INTEGER CHECK (elapsed_us >= 0),
+        algorithm_version INTEGER NOT NULL CHECK (algorithm_version > 0)
+    ) STRICT
+    """,
+    """
+    CREATE TABLE category (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        name_key TEXT NOT NULL UNIQUE CHECK (length(name_key) > 0),
+        description TEXT,
+        icon TEXT,
+        color TEXT,
+        archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
+    ) STRICT
+    """,
+    """
+    CREATE TABLE equipment (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        name_key TEXT NOT NULL UNIQUE CHECK (length(name_key) > 0),
+        description TEXT,
+        icon TEXT,
+        type_label TEXT,
+        archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1))
+    ) STRICT
+    """,
+    """
+    CREATE TABLE tag (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        name_key TEXT NOT NULL UNIQUE CHECK (length(name_key) > 0)
+    ) STRICT
+    """,
+    """
+    CREATE TABLE activity_category (
+        activity_id TEXT NOT NULL REFERENCES activity(id) ON DELETE CASCADE,
+        category_id TEXT NOT NULL REFERENCES category(id) ON DELETE RESTRICT,
+        PRIMARY KEY (activity_id, category_id)
+    ) STRICT
+    """,
+    """
+    CREATE TABLE activity_equipment (
+        activity_id TEXT NOT NULL REFERENCES activity(id) ON DELETE CASCADE,
+        equipment_id TEXT NOT NULL REFERENCES equipment(id) ON DELETE RESTRICT,
+        PRIMARY KEY (activity_id, equipment_id)
+    ) STRICT
+    """,
+    """
+    CREATE TABLE activity_tag (
+        activity_id TEXT NOT NULL REFERENCES activity(id) ON DELETE CASCADE,
+        tag_id TEXT NOT NULL REFERENCES tag(id) ON DELETE RESTRICT,
+        PRIMARY KEY (activity_id, tag_id)
+    ) STRICT
+    """,
+)
+
+
+def create_activity_schema(connection: Connection) -> None:
+    """Create the activity schema inside the caller's migration transaction."""
+    for statement in _STATEMENTS:
+        connection.execute(statement)
+    connection.execute(f"PRAGMA user_version = {ACTIVITY_SCHEMA_VERSION}")

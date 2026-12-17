@@ -226,3 +226,27 @@ Superseded for account eligibility and vault selection by ADR-017.
   new directory layout on Home Assistant Core. On HA OS, the maintainer
   successfully restored a Supervisor backup taken while both synthetic
   vaults were unlocked. See [PROGRESS.md](PROGRESS.md) for the scope.
+
+### ADR-018 — Keep activity data and schema migrations inside the vault
+
+- Schema v2 adds the activity tables to each existing SQLCipher database.
+  Private records, source digests and indexes share the same encryption
+  and owner boundary. Stable text IDs identify activities and labels.
+  Ordered composite keys retain track, segment and point boundaries.
+  Recorded instants use UTC Unix microseconds, date overrides are local
+  ISO calendar dates, and unavailable measurements are SQL NULL.
+- The encrypted source is a byte-for-byte BLOB. A per-vault unique
+  SHA-256 digest supports exact duplicate detection. A trigger rejects
+  in-place source updates, while foreign keys cascade activity deletion
+  to dependent rows without deleting shared classifications. The schema
+  includes unique name keys for classifications. Normalization, import
+  and editing operations belong to subsequent milestones.
+- V1 stores only the encrypted owner binding. The upgrade authenticates
+  that binding before changing the file. DDL and `PRAGMA user_version`
+  run in one explicit transaction, so an error leaves v1 intact. Versions
+  outside the supported range fail closed. Keep an encrypted v1 backup
+  before upgrading if you need to return to a v1-only build.
+- The synthetic tests recovered after a writer process exited with a hot
+  rollback journal and restored activity rows through Core's backup
+  pipeline. See [PROGRESS.md](PROGRESS.md) for the runtime and evidence
+  limits.

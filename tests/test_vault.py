@@ -5,6 +5,7 @@ import json
 import sqlite3
 from contextlib import closing
 from datetime import timedelta
+from hashlib import sha256
 from importlib import import_module
 from pathlib import Path
 
@@ -202,10 +203,19 @@ async def test_upgrade_preserves_legacy_vault(
     hass, entry, hass_client, hass_admin_user, hass_read_only_access_token
 ):
     directory = Path(hass.config.path(".storage", "trackatlas_vault"))
-    storage = import_module("custom_components.trackatlas.storage")
-    await hass.async_add_executor_job(
-        storage.create_vault, directory, hass_admin_user.id, PASSPHRASE
-    )
+
+    def write_v1_vault():
+        directory.mkdir(parents=True)
+        (directory / "owner").write_text(hass_admin_user.id, encoding="ascii")
+        with closing(sqlcipher.connect(directory / "vault.db")) as db, db:
+            db.set_key(PASSPHRASE)
+            db.execute("PRAGMA cipher_compatibility = 4")
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("CREATE TABLE vault (owner TEXT NOT NULL)")
+            db.execute("INSERT INTO vault VALUES (?)", (hass_admin_user.id,))
+            db.execute("PRAGMA user_version = 1")
+
+    await hass.async_add_executor_job(write_v1_vault)
     hass.config_entries.async_update_entry(
         entry, options={"idle_minutes": 30, "allow_local_http": True}
     )
@@ -217,6 +227,14 @@ async def test_upgrade_preserves_legacy_vault(
     assert status["idle_minutes"] == 30
     assert status["local_http_enabled"] is True
     assert (await owner.post(URL, json=unlock_body())).status == 200
+
+    def check_schema_version():
+        with closing(sqlcipher.connect(directory / "vault.db")) as db:
+            db.set_key(PASSPHRASE)
+            db.execute("PRAGMA cipher_compatibility = 4")
+            return db.execute("PRAGMA user_version").fetchone()
+
+    assert await hass.async_add_executor_job(check_schema_version) == (2,)
     await get_state(regular, "uninitialized")
     assert (await initialize(regular)).status == 200
     assert (await (await regular.get(URL)).json())["local_http_enabled"] is False
@@ -318,8 +336,24 @@ async def test_core_backup_restores_closed_encrypted_vault(
         storage = import_module("custom_components.trackatlas.storage")
         owner = storage.read_owner(directory)
         with closing(storage.open_vault(directory, owner, PASSPHRASE)) as db, db:
-            db.execute("CREATE TABLE synthetic (payload TEXT)")
-            db.execute("INSERT INTO synthetic VALUES (?)", (MARKER,))
+            db.execute(
+                "INSERT INTO activity (id, name) VALUES ('recovery', ?)", (MARKER,)
+            )
+            content = MARKER.encode()
+            db.execute(
+                "INSERT INTO activity_source VALUES (?, ?, ?, ?, ?)",
+                ("recovery", "gpx", "synthetic.gpx", content, sha256(content).digest()),
+            )
+            db.execute("INSERT INTO activity_track VALUES ('recovery', 0)")
+            db.execute("INSERT INTO activity_segment VALUES ('recovery', 0, 0)")
+            db.execute(
+                """
+                INSERT INTO activity_point (
+                    activity_id, track_index, segment_index, point_index,
+                    latitude, longitude
+                ) VALUES ('recovery', 0, 0, 0, 0, 0)
+                """
+            )
 
     await hass.async_add_executor_job(write_synthetic_record)
 
@@ -372,7 +406,14 @@ async def test_core_backup_restores_closed_encrypted_vault(
         with pytest.raises(sqlcipher.DatabaseError):
             storage.open_vault(restored, owner, backup_password)
         with closing(storage.open_vault(restored, owner, PASSPHRASE)) as db:
-            assert db.execute("SELECT payload FROM synthetic").fetchone() == (MARKER,)
+            assert db.execute("SELECT name FROM activity").fetchone() == (MARKER,)
+            assert db.execute("SELECT content FROM activity_source").fetchone() == (
+                MARKER.encode(),
+            )
+            assert db.execute("SELECT point_index FROM activity_point").fetchall() == [
+                (0,),
+            ]
+            assert db.execute("PRAGMA foreign_key_check").fetchall() == []
             assert db.execute("PRAGMA cipher_integrity_check").fetchall() == []
 
     try:
