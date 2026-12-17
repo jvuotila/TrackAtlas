@@ -385,6 +385,60 @@ def connection_policy(entry, monkeypatch):
     return change_peer
 
 
+@pytest.mark.parametrize(
+    "published", [False, True], ids=["before-rename", "after-rename"]
+)
+async def test_vault_setup_io_failure_recovers_on_reload(
+    hass, entry, hass_client, connection_policy, monkeypatch, published
+):
+    """A failed publication leaves either no vault or a complete locked vault."""
+    owner = await hass_client()
+    directory = Path(hass.config.path(".storage", "trackatlas_vault"))
+    storage = import_module("custom_components.trackatlas.storage")
+    sync_directory = storage._sync_directory
+
+    def fail_directory_sync(path):
+        failed_sync = (
+            path == directory.parent
+            if published
+            else path.name.startswith(".trackatlas-init-")
+        )
+        if failed_sync:
+            raise OSError("synthetic setup I/O failure")
+        sync_directory(path)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(storage, "_sync_directory", fail_directory_sync)
+        response = await initialize(owner, allow_local_http=True)
+
+    assert response.status == 503
+    assert (await response.json())["error"] == "vault_unavailable"
+    assert directory.exists() is published
+    assert not list(directory.parent.glob(".trackatlas-init-*"))
+    assert not entry.options
+    assert (await owner.get(URL)).status == 503
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    response = await owner.get(URL)
+    assert response.status == 200
+    status = await response.json()
+    assert status["local_http_enabled"] is False
+    if not published:
+        assert status["state"] == "uninitialized"
+        assert (await initialize(owner, allow_local_http=True)).status == 200
+        await get_state(owner, "locked")
+        return
+
+    assert status["state"] == "locked"
+    ciphertext = (directory / "vault.db").read_bytes()
+    assert PASSPHRASE.encode() not in ciphertext
+    assert (await owner.post(URL, json=unlock_body())).status == 400
+    connection_policy("secure")
+    assert (await initialize(owner)).status == 409
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    assert (directory / "vault.db").read_bytes() == ciphertext
+
+
 async def test_lan_setup_requires_opt_in_and_policy_survives_reload(
     hass, entry, hass_client, connection_policy
 ):

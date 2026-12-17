@@ -211,3 +211,23 @@ requirements and decision records before starting work.
   install with SQLCipher initially absent. The local Core check covers a
   closed vault. Supervisor backup, live-vault consistency, and the
   real-data and release gates remain open.
+
+### Session — 2026-12-17 / M02 setup failure recovery and final UI requirement
+
+- **Synthetic failure checks:** Injected directory-sync errors immediately
+  before and after the encrypted vault directory was published. Both
+  requests failed closed and neither saved the LAN HTTP opt-in. After
+  reload, the pre-publication case allowed a clean retry. In the
+  post-publication case, the original owner could unlock over secure
+  transport with the original passphrase, and a repeat setup could not
+  replace the encrypted database.
+- **Final UI:** The maintainer requested a one-time warning when the owner
+  enables local HTTP, with the choice remembered on later visits. The
+  [UI guidelines](UI_GUIDELINES.md#final-vault-transport-ui) record this
+  requirement. The synthetic-test panel stays as it is.
+- **Validation:** 31 backend and packaging tests passed. Ruff, mypy,
+  TypeScript, JavaScript syntax, the synthetic SQLCipher journal and WAL
+  probe, and the diff check passed. The injected I/O errors cover software
+  recovery on reload. Physical power loss and Supervisor backup/restore
+  remain unverified. Next, run the clean HACS install and Supervisor
+  recovery checks on disposable HA OS with synthetic data.
