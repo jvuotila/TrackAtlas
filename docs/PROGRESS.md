@@ -11,7 +11,7 @@ requirements and decision records before starting work.
 | --- | --- | --- |
 | M01 | Project foundation, minimal HA integration/panel, CI and feasibility spikes | Merged ([PR #1](https://github.com/jvuotila/TrackAtlas/pull/1)); maintainer verified the sidebar |
 | M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
-| M03 | Domain model, encrypted schema, transactions and migration | Schema v2 implemented locally and validated with synthetic data |
+| M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
 | M04 | GPX parsing/import, duplicates, metrics and original export | Not started |
 | M05 | Activity metadata and classifications, edit/delete, filters | Not started |
 | M06 | Responsive frontend, activity workflows and localization | Not started |
@@ -341,8 +341,13 @@ requirements and decision records before starting work.
   Ruff, mypy, TypeScript, JavaScript syntax, Core 2026.4.0 Hassfest,
   the synthetic rollback journal and WAL probe, and diff checks passed.
   The browser suite was not rerun for this backend-only change.
-- **Next:** Verify the v1-to-v2 upgrade on disposable HA OS before using
-  the new build there. Test Supervisor recovery during activity writes
-  once import is available. The process-exit check does not simulate
-  physical power loss. Keep all data synthetic. See ADR-018 in
+- **Maintainer verification:** On the disposable Proxmox HA OS VM,
+  HACS Redownload successfully installed the schema update. The existing
+  synthetic v1 vault opened with its original passphrase and retained its
+  saved settings. It opened again after an explicit lock. This verifies
+  the v1-to-v2 upgrade and subsequent reopen through the panel. Automated
+  migration tests separately checked the on-disk schema version.
+- **Next:** Test Supervisor recovery during activity writes once import
+  is available. The process-exit check does not simulate physical power
+  loss. Keep all data synthetic. See ADR-018 in
   [DECISIONS.md](DECISIONS.md).
