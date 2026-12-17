@@ -292,6 +292,15 @@ requirements and decision records before starting work.
   account deactivation, legacy compatibility, and Core backup and restore
   of the new directory layout. Ruff, mypy, TypeScript, JavaScript syntax,
   and the synthetic journal and WAL probe passed.
-- **Next:** Verify two users and an upgrade from a single-owner vault on
-  the disposable HA OS VM. The earlier Proxmox results cover the
-  single-owner build. This change has not been verified there.
+- **Maintainer verification:** Per-user synthetic vault creation worked
+  on the disposable Proxmox HA OS VM after the per-user update
+  ([PR #11](https://github.com/jvuotila/TrackAtlas/pull/11)). The maintainer
+  confirmed that a Home Assistant account without administrator rights
+  could create its own vault, and that locking one account's vault left
+  the other account's vault unlocked.
+- **Upgrade verification:** After updating the VM to the per-user build,
+  the maintainer confirmed that the original single-owner vault opened
+  with its existing passphrase and retained its saved settings.
+- **Result:** The synthetic two-account and upgrade smoke checks passed
+  on the disposable Proxmox HA OS VM. Live-vault backup consistency
+  and release verification remain open.
