@@ -2,7 +2,7 @@
 
 **Target:** `v0.1.0-alpha.1`
 **Last updated:** 2026-12-17
-**Current milestone:** M03 encrypted activity schema and synthetic recovery.
+**Current milestone:** M04 bounded synthetic GPX import.
 
 This file is the handover between development sessions. Read the relevant
 requirements and decision records before starting work.
@@ -12,7 +12,7 @@ requirements and decision records before starting work.
 | M01 | Project foundation, minimal HA integration/panel, CI and feasibility spikes | Merged ([PR #1](https://github.com/jvuotila/TrackAtlas/pull/1)); maintainer verified the sidebar |
 | M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified clean SQLCipher installation, synthetic vault operation, and HA OS backup and restore on Proxmox |
 | M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
-| M04 | GPX parsing/import, duplicates, metrics and original export | Not started |
+| M04 | GPX parsing/import, duplicates, metrics and original export | Single-file synthetic import and exact duplicates implemented locally; HA OS verification pending |
 | M05 | Activity metadata and classifications, edit/delete, filters | Not started |
 | M06 | Responsive frontend, activity workflows and localization | Not started |
 | M07 | Maps, heatmaps and shared filter state | Not started |
@@ -351,3 +351,32 @@ requirements and decision records before starting work.
   is available. The process-exit check does not simulate physical power
   loss. Keep all data synthetic. See ADR-018 in
   [DECISIONS.md](DECISIONS.md).
+
+### Session — 2026-12-17 / M04 bounded synthetic GPX import
+
+- **Implemented:** The unlocked TrackAtlas panel accepts one synthetic GPX
+  file at a time. The authenticated endpoint reads a raw, declared body
+  into memory. It applies the vault's transport policy and checks the
+  owner and unlock session before reading and again before writing.
+  Limits are 4 MiB, 25,000 points, 150,000 XML elements, 32 levels of
+  nesting, a 15-second read timeout, one active upload per vault and four
+  per integration. No YAML or new dependency is required.
+- **Storage:** GPX 1.0 and 1.1 track and segment order, coordinates, optional
+  elevation and recorded instants are preserved. Original bytes, filename,
+  metadata, geometry, and SHA-256 digest are stored in the user's SQLCipher
+  vault. One transaction commits the file. Exact duplicates are reported
+  per vault, even after a rename or reload.
+- **Validation:** 57 backend and packaging tests passed on macOS ARM64
+  with Core 2026.4.0, Python 3.14.2 and SQLCipher 4.20.0. Tests covered
+  segment boundaries, byte preservation, GPX 1.0 and 1.1, invalid and
+  oversized inputs, DTD rejection, independent vaults, a lock/reunlock
+  during upload, and rollback after an injected SQL write failure.
+  Ruff, mypy, TypeScript, JavaScript syntax, Hassfest and the synthetic
+  SQLCipher journal and WAL probe passed. The in-app browser harness
+  verified import, duplicate feedback and locking. The local Playwright
+  suite stopped before browser assertions because macOS blocked Chromium
+  startup.
+- **Next:** Verify the single-file path and Supervisor recovery during
+  activity writes on disposable HA OS. Batch/preview, normalized track
+  duplicate detection, metrics and original export remain open. Keep all
+  data synthetic. See ADR-019 in [DECISIONS.md](DECISIONS.md).
