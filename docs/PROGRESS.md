@@ -10,7 +10,7 @@ requirements and decision records before starting work.
 | ID | Scope | Status |
 | --- | --- | --- |
 | M01 | Project foundation, minimal HA integration/panel, CI and feasibility spikes | Merged ([PR #1](https://github.com/jvuotila/TrackAtlas/pull/1)); maintainer verified the sidebar |
-| M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; HACS update verified on the maintainer’s installation; HA OS recovery checks remain open |
+| M02 | Verified encrypted storage, key lifecycle and owner authorization | Vault merged; maintainer verified a HACS update and synthetic HA OS backup and restore on Proxmox |
 | M03 | Domain model, encrypted schema, transactions and migration | Not started |
 | M04 | GPX parsing/import, duplicates, metrics and original export | Not started |
 | M05 | Activity metadata and classifications, edit/delete, filters | Not started |
@@ -231,3 +231,23 @@ requirements and decision records before starting work.
   recovery on reload. Physical power loss and Supervisor backup/restore
   remain unverified. Next, run the clean HACS install and Supervisor
   recovery checks on disposable HA OS with synthetic data.
+
+### Session — 2026-12-17 / M02 HA OS Supervisor restore on Proxmox
+
+- **Maintainer verification:** On a fresh HA OS VM on Proxmox, the
+  maintainer installed TrackAtlas, created a synthetic vault, made a
+  Home Assistant backup and downloaded it off the VM. They reverted
+  the VM to a clean snapshot and restored from the downloaded backup.
+  TrackAtlas worked after restore and the saved setting matched its
+  pre-backup value.
+- **Scope:** This is a hands-on HA OS Supervisor recovery result for
+  one installation. The VM's HA OS, Core and Supervisor versions and
+  CPU architecture were not reported. Vault lock state when the backup
+  was taken, post-restore credential checks and archive contents were
+  not separately reported. The earlier Core test provides independent
+  evidence for a closed vault, ciphertext preservation and passphrase
+  enforcement.
+- **Next:** Capture version details and verify automatic dependency
+  installation with SQLCipher confirmed absent before TrackAtlas setup.
+  Preserve the synthetic-only scope while authorization, live-vault
+  backup and release validation remain open.

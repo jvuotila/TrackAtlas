@@ -138,8 +138,9 @@ configuration backup and startup restore with a closed vault. The restore
 preserved the database ciphertext and both owner bindings. The original
 vault passphrase was still required. Use a closed vault for recovery testing,
 keep the database and owner binding together, and retain the vault
-passphrase separately from the backup. HA OS Supervisor backup and live-vault
-consistency remain unverified. No real activity data, GPX import, or owner
-transfer is supported. Loss of the passphrase has no recovery path in
+passphrase separately from the backup. The maintainer verified that TrackAtlas
+worked and retained its saved setting after a synthetic HA OS Supervisor restore
+on Proxmox. Live-vault consistency and archive contents on HA OS remain
+unverified. No real activity data, GPX import, or owner transfer is supported. Loss of the passphrase has no recovery path in
 TrackAtlas. See [DECISIONS.md](DECISIONS.md) and [PROGRESS.md](PROGRESS.md)
 for the remaining gates.

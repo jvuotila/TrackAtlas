@@ -179,9 +179,11 @@ Never include real activity data, credentials or sensitive diagnostics in this l
   revocation, lifecycle locks, and incomplete vaults. Core 2026.4.0’s
   configuration backup and startup restore preserved a closed encrypted
   vault and its owner binding without an integration-specific backup hook.
-  The restored vault still required its own passphrase. HA OS Supervisor
-  backup and restore, live-vault consistency, and future private operations
-  require separate evidence.
+  The restored vault still required its own passphrase. A maintainer also
+  reported a successful HA OS Supervisor restore on a clean Proxmox VM
+  snapshot, with TrackAtlas operational and the saved setting preserved.
+  See [PROGRESS.md](PROGRESS.md) for the scope of that check. Live-vault
+  consistency and future private operations require separate evidence.
 
 ### ADR-016 — Explicit local HTTP option for LAN-only setups
 
