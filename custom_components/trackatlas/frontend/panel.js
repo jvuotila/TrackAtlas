@@ -900,23 +900,31 @@ class TrackAtlasPanel extends HTMLElement {
         .map-ribbon svg { width: 16px; height: 16px; flex: none; }
         .map-filters .map-chevron { width: 12px; height: 12px; }
         .map-filter-popover {
-          box-sizing: border-box; position: absolute; top: calc(100% + 8px);
+          box-sizing: border-box; position: absolute; z-index: 2;
           width: min(340px, 100%); max-height: min(55dvh, 360px); overflow: auto;
-          padding: 12px; pointer-events: auto;
+          padding: 10px 12px; pointer-events: auto;
           background: var(--card-background-color, Canvas);
           border: 1px solid var(--divider-color, ButtonBorder); border-radius: 12px;
           box-shadow: var(--ha-card-box-shadow, 0 4px 16px rgb(0 0 0 / 18%));
+          align-items: start; gap: 8px;
         }
-        .map-filter-popover header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-        .map-filter-popover h2 { font-size: 1rem; margin: 0; }
+        .map-filter-popover:not([hidden]) { display: flex; }
+        .map-filter-popover > div { flex: 1; min-width: 0; }
         .map-filter-clear { width: 40px; min-height: 40px; padding: 0; display: grid; place-items: center; }
         .map-filter-clear svg { width: 18px; height: 18px; }
-        .map-filter-badges { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 10px; }
+        .map-filter-badges { display: flex; flex-wrap: wrap; gap: 6px; align-self: center; }
         .map-filter-badges button { border-radius: 20px; min-height: 36px; overflow-wrap: anywhere; }
-        .map-filter-badges button[aria-pressed="true"], .map-filters button[data-active] {
+        .map-filter-badges button[aria-pressed="true"], .map-filters button[data-active],
+        .map-filters button[aria-expanded="true"] {
           background: color-mix(in srgb, var(--primary-color, Highlight) 18%, transparent);
         }
-        .map-filter-range { display: grid; justify-items: center; gap: 5px; margin-block-start: 10px; }
+        .map-filters button[aria-expanded="true"] { position: relative; z-index: 3; }
+        .map-filters button[aria-expanded="true"]::after {
+          content: ""; position: absolute; bottom: -7px; left: calc(50% - 7px);
+          width: 14px; height: 7px; background: var(--card-background-color, Canvas);
+          border-inline: 1px solid var(--divider-color, ButtonBorder);
+        }
+        .map-filter-range { display: grid; justify-items: center; gap: 5px; }
         .map-range-track {
           --range-accent: var(--primary-color, #467bf5);
           --range-start: 0%; --range-end: 100%; --thumb-radius: 10px;
@@ -1298,7 +1306,7 @@ class TrackAtlasPanel extends HTMLElement {
                 </svg>
               </button>
             </div>
-            <section id="map-filter-popover" class="map-filter-popover" aria-labelledby="map-filter-heading" hidden></section>
+            <section id="map-filter-popover" class="map-filter-popover" tabindex="-1" hidden></section>
           </div>
           <div class="map-summary">
             <div class="map-summary-home">
@@ -1944,6 +1952,8 @@ class TrackAtlasPanel extends HTMLElement {
     if (!this.#filterAnchor) return;
     const toolbar = this.#mapToolbar.getBoundingClientRect();
     const anchor = this.#filterAnchor.getBoundingClientRect();
+    const ribbon = this.#filterAnchor.parentElement?.getBoundingClientRect();
+    this.#filterPopover.style.top = `${(ribbon?.bottom ?? anchor.bottom) - toolbar.top - 1}px`;
     const left = Math.min(anchor.left - toolbar.left, toolbar.width - this.#filterPopover.offsetWidth);
     this.#filterPopover.style.left = `${Math.max(0, left)}px`;
   }
@@ -1961,14 +1971,10 @@ class TrackAtlasPanel extends HTMLElement {
     return true;
   }
 
-  /** @param {string} title @param {typeof messages.en} text @param {() => void} [clear] */
-  #filterContent(title, text, clear) {
-    const header = document.createElement("header");
-    const heading = document.createElement("h2");
-    heading.id = "map-filter-heading";
-    heading.tabIndex = -1;
-    heading.textContent = title;
-    header.append(heading);
+  /** @param {typeof messages.en} text @param {() => void} [clear] */
+  #filterContent(text, clear) {
+    const body = document.createElement("div");
+    this.#filterPopover.replaceChildren(body);
     if (clear) {
       const button = this.#button("clear", "");
       button.type = "button";
@@ -1979,10 +1985,8 @@ class TrackAtlasPanel extends HTMLElement {
         <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>
       </svg>`;
       button.addEventListener("click", clear);
-      header.append(button);
+      this.#filterPopover.append(button);
     }
-    const body = document.createElement("div");
-    this.#filterPopover.replaceChildren(header, body);
     this.#positionMapFilter();
     return body;
   }
@@ -1999,17 +2003,19 @@ class TrackAtlasPanel extends HTMLElement {
     this.#closeMapTrack(false);
     this.#closeMapFilter();
     this.#filterAnchor = anchor;
+    anchor.id = `map-filter-${anchor.dataset.map}`;
+    this.#filterPopover.setAttribute("aria-labelledby", anchor.id);
     anchor.setAttribute("aria-expanded", "true");
     this.#filterPopover.hidden = false;
     const key = anchor.dataset.map;
     if (key === "date" || key === "rating") {
       this.#showMapRange(key);
-      this.#filterPopover.querySelector("h2")?.focus();
+      this.#filterPopover.focus();
       return;
     }
     const kind = /** @type {ClassificationKind} */ (key);
     const text = messages[hass.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en"];
-    const loading = this.#filterContent(text[kind], text);
+    const loading = this.#filterContent(text);
     loading.setAttribute("role", "status");
     loading.textContent = text.filtersLoading;
     const controller = new AbortController();
@@ -2025,7 +2031,7 @@ class TrackAtlasPanel extends HTMLElement {
         }
         void this.#loadLibraryMap();
       };
-      const body = this.#filterContent(text[kind], text, () => {
+      const body = this.#filterContent(text, () => {
         this.#mapFilters.groups[kind] = [];
         update();
       });
@@ -2045,7 +2051,7 @@ class TrackAtlasPanel extends HTMLElement {
         badges.push(badge);
       }
       if (!badges.length) body.textContent = text.mapNoChoices;
-      if (this.shadowRoot?.activeElement === anchor) this.#filterPopover.querySelector("h2")?.focus();
+      if (this.shadowRoot?.activeElement === anchor) this.#filterPopover.focus();
     } catch (error) {
       if (!controller.signal.aborted) {
         this.#showClassificationError(error, controller.signal);
@@ -2060,10 +2066,9 @@ class TrackAtlasPanel extends HTMLElement {
   #showMapRange(kind) {
     const text = messages[this.#hass?.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en"];
     const dates = kind === "date";
-    const title = dates ? text.mapDate : text.rating;
     const bounds = this.#mapMonthBounds;
     if (dates && !bounds) {
-      this.#filterContent(title, text).textContent = bounds === undefined ? text.mapLoading : text.mapNoDates;
+      this.#filterContent(text).textContent = bounds === undefined ? text.mapLoading : text.mapNoDates;
       return;
     }
     const floor = dates && bounds ? monthIndex(bounds[0]) : 0;
@@ -2072,7 +2077,7 @@ class TrackAtlasPanel extends HTMLElement {
     const saved = dates
       ? (filters.start && filters.end ? [monthIndex(filters.start), monthIndex(filters.end)] : undefined)
       : filters.rating_range;
-    const body = this.#filterContent(title, text, () => {
+    const body = this.#filterContent(text, () => {
       entries[0].value = String(floor);
       entries[1].value = String(ceiling);
       apply();

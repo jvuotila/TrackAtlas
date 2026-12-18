@@ -918,7 +918,10 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     expect(summary.locator("dd")).to_have_text(["51", "16 km", "1 min"])
     page.get_by_role("button", name="Close panel").click()
 
-    page.get_by_role("button", name="Filter by rating").click()
+    rating_button = page.get_by_role("button", name="Filter by rating")
+    rating_button.click()
+    expect(rating_button).to_have_attribute("aria-expanded", "true")
+    expect(page.locator(".map-filter-popover").get_by_role("heading")).to_have_count(0)
     expect(activities).to_have_count(0)
     minimum = page.get_by_role("slider", name="Lowest rating")
     expect(minimum).to_have_value("0")
