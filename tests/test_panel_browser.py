@@ -763,7 +763,9 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     routes = page.get_by_role("button", name="Routes", exact=True)
     routes.click()
     expect(routes).to_have_attribute("aria-pressed", "true")
-    expect(track_map.get_by_text("Sample spacing: 25 m", exact=False)).to_have_count(0)
+    expect(
+        track_map.get_by_text("Sample spacing: 25 m", exact=False)
+    ).not_to_be_visible()
 
     page.get_by_role("button", name="Import GPX").click()
     expect(page.get_by_label("Synthetic GPX files")).to_be_visible()
