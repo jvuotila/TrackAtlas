@@ -497,3 +497,26 @@ Superseded for account eligibility and vault selection by ADR-017.
   list pages. Sampling tests cover distance invariance with added
   stationary fixes, antimeridian wrapping, segment gaps, and work limits.
   Large-library performance and HA OS behavior remain to be tested.
+
+### ADR-032 — Opt-in OpenStreetMap raster basemap
+
+- Keep the grid as the default. The Basemap menu requires explicit consent
+  before loading OpenStreetMap. Consent covers the current unlocked panel
+  session. The warning describes IP address, Home Assistant origin, and
+  viewport exposure. Account changes, locking and panel reload clear consent
+  and remove tile elements. Nothing is written to the vault or browser storage
+  to remember the choice.
+- Request only visible XYZ image tiles from the standard OpenStreetMap HTTPS
+  endpoint. Let the browser honor cache headers and send the origin as the
+  referrer. Display a visible copyright link while tiles are active. TrackAtlas
+  does not send source GPX, overlay geometry, vault metadata or credentials in
+  the tile URLs. The provider can infer the approximate area from the tile
+  indexes, including when the view is fitted to imported activities.
+  [OpenStreetMap standard tile policy](https://operations.osmfoundation.org/policies/tiles/)
+- Keep the Canvas 2D route and heatmap layers. With tiles enabled, project
+  overlays in the same Web Mercator space as the tiles, using the existing
+  home-centered distance coordinates to enforce the 300 km radius. Continue
+  to use the original local projection for the grid. Require a configured
+  Home Assistant home location within Mercator coverage for tile requests.
+  This adds no map engine or backend dependency. The browser test intercepts
+  tiles to avoid service traffic and uses synthetic GPX fixtures.
