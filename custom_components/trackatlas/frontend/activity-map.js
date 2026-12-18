@@ -9,13 +9,17 @@ const ROUTE_OUTLINE_WIDTH = 6;
 const SELECTED_OUTLINE_WIDTH = 9;
 const EARTH_RADIUS_KM = 6371;
 const RAD = Math.PI / 180;
-const HEAT_LEVELS = 10;
+const heatPalette = [
+  [204, 209, 209],
+  [217, 157, 157],
+  [230, 105, 105],
+  [242, 52, 52],
+  [255, 0, 0],
+];
+const HEAT_LEVELS = heatPalette.length;
 const HEAT_ACTIVITY_ALPHA = Math.floor(255 / HEAT_LEVELS);
 const HEAT_LINE_WIDTH = 3;
-const heatChannel = Array.from({length: HEAT_LEVELS}, (_, index) =>
-  Math.round(255 * (1 - index / (HEAT_LEVELS - 1)))
-);
-export const heatColors = heatChannel.map((channel) => `rgb(255, ${channel}, ${channel})`);
+export const heatColors = heatPalette.map((color) => `rgb(${color.join(", ")})`);
 
 
 /** @param {Coordinate} coordinate @param {Coordinate} home @returns {Point} */
@@ -257,12 +261,18 @@ export class ActivityMap {
     this.#heat = [];
     this.#drawn.clear();
     this.#drag = undefined;
+    this.#heatCanvas.width = this.#heatCanvas.height = 0;
+    if (!resetBasemap) {
+      // Repaint without the overlays while retaining the visible basemap tiles.
+      this.#updateProjection();
+      this.draw();
+      return;
+    }
     this.#origin = undefined;
     this.#home = undefined;
     this.#mercator = undefined;
     this.#clearTiles();
     this.#canvas.width = this.#canvas.height = 0;
-    this.#heatCanvas.width = this.#heatCanvas.height = 0;
   }
 
   get selection() {
@@ -407,8 +417,10 @@ export class ActivityMap {
       const coverage = pixels[index + 3];
       if (!coverage) continue;
       const level = Math.min(HEAT_LEVELS, Math.max(1, Math.round(coverage / HEAT_ACTIVITY_ALPHA)));
-      pixels[index] = 255;
-      pixels[index + 1] = pixels[index + 2] = heatChannel[level - 1];
+      const [red, green, blue] = heatPalette[level - 1];
+      pixels[index] = red;
+      pixels[index + 1] = green;
+      pixels[index + 2] = blue;
       pixels[index + 3] = 255 * Math.min(1, coverage / HEAT_ACTIVITY_ALPHA);
     }
     density.putImageData(frame, left, top);

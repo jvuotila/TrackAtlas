@@ -732,6 +732,7 @@ async def test_preview_reports_synthetic_summary_without_writing_to_the_vault(
     hass_client_no_auth,
     hass_admin_user,
 ):
+    await hass.config.async_set_time_zone("UTC")
     owner = await hass_client()
     anonymous = await hass_client_no_auth()
     source = FIXTURE.read_bytes()
@@ -757,6 +758,7 @@ async def test_preview_reports_synthetic_summary_without_writing_to_the_vault(
             "points": 4,
             "distance_m": pytest.approx(110.574, abs=0.002),
             "elapsed_us": None,
+            "gpx_year": "2020",
         }
     }
     assert database.read_bytes() == before
@@ -1728,6 +1730,37 @@ async def test_map_geometry_uses_filtered_unlocked_activity_page(
     assert (await client.post(ACTIVITY_LIST_URL, json=request)).status == 409
 
 
+async def test_map_view_survives_reload_until_the_vault_locks(
+    entry, hass_client, hass_client_no_auth
+):
+    client = await hass_client()
+    anonymous = await hass_client_no_auth()
+    url = "/api/trackatlas/activity-map"
+    defaults = {"filters": activity_filters(), "mode": "routes"}
+    restore = defaults | {"view": "restore"}
+    assert (await anonymous.post(url, json=restore)).status == 401
+    await initialize(client)
+    assert (await client.post(url, json=restore)).status == 409
+    await unlock(client)
+    filters = activity_filters(
+        period="custom", start="2024-01-01", end="2025-12-31", rating_range=[2, 4]
+    )
+    selected = {"filters": filters, "mode": "heatmap"}
+    assert (await client.post(url, json=selected | {"view": "remember"})).status == 200
+    assert (await client.post(url, json=defaults)).status == 200
+
+    restored = await client.post(url, json=restore)
+    assert restored.status == 200 and restored.headers["Cache-Control"] == "no-store"
+    data = await restored.json()
+    assert data["view"] == selected and "heat" in data
+    assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
+    assert (await client.post(url, json=restore)).status == 409
+
+    await unlock(client)
+    current = await (await client.post(url, json=restore)).json()
+    assert current["view"] == defaults and "routes" in current
+
+
 async def test_library_route_and_heatmap_selection_is_not_paginated(
     entry, hass_client, hass_client_no_auth, monkeypatch
 ):
@@ -1798,13 +1831,14 @@ async def test_recorded_calendar_pagination_and_year_tags(
     ]
     for filename, stamp, tag_year in samples:
         headers = {"X-TrackAtlas-Filename": filename}
+        content = timed_gpx().replace(b"2020-01-01T00", stamp)
+        preview = await upload(client, content, endpoint=PREVIEW_URL, **headers)
+        assert preview.status == 200
+        year = "2024" if filename == "previous.gpx" else "2025"
+        assert (await preview.json())["preview"]["gpx_year"] == year
         if tag_year:
             headers["X-TrackAtlas-Tag-By-Year"] = "true"
-        assert (
-            await upload(
-                client, timed_gpx().replace(b"2020-01-01T00", stamp), **headers
-            )
-        ).status == 201
+        assert (await upload(client, content, **headers)).status == 201
     ordered = (await query_activities(client, recorded_calendar=True))["files"]
     assert [row["filename"] for row in ordered] == [
         "early.gpx",

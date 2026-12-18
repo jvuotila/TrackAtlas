@@ -265,7 +265,7 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
     open_import(page)
     picker = page.get_by_label("Synthetic GPX files")
     preview_button = page.get_by_role("button", name="Preview GPX files")
-    import_button = page.get_by_role("button", name="Import previewed files")
+    import_button = page.get_by_role("button", name="Import files")
     expect(preview_button).to_have_count(0)
     expect(import_button).to_have_count(0)
     fixture = (HARNESS.parent / "fixtures" / "synthetic.gpx").read_bytes()
@@ -295,23 +295,36 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
         ]
     )
     previews = page.get_by_role("list", name="GPX preview results")
+    page.get_by_role("button", name="Show 2 more files").click()
     expect(previews.get_by_text("Tracks: 2", exact=False)).to_have_count(4)
-    expect(previews.get_by_text("invalid.gpx", exact=False)).to_contain_text(
-        "Choose a supported GPX file"
-    )
+    invalid = previews.get_by_role("listitem").filter(has_text="invalid.gpx")
+    expect(
+        invalid.get_by_text("Choose a supported GPX file", exact=False)
+    ).to_be_visible()
     expect(page.get_by_role("list", name="Imported GPX files")).to_have_count(0)
-    page.get_by_role("checkbox", name="Tag tracks by GPX year").check()
+    tag_by_year = page.get_by_role("checkbox", name="Tag tracks by GPX year")
+    expect(previews.get_by_text("2020", exact=True)).to_have_count(0)
+    tag_by_year.check()
+    expect(previews.get_by_text("2020", exact=True)).to_have_count(4)
+    expect(invalid.get_by_text("2020", exact=True)).to_have_count(0)
+    tag_by_year.uncheck()
+    expect(previews.get_by_text("2020", exact=True)).to_have_count(0)
+    tag_by_year.check()
     import_button.click()
     status = page.get_by_role("status")
     expect(status).to_have_text("GPX import finished. Review the result for each file.")
     results = page.get_by_role("list", name="GPX import results")
-    expect(results.get_by_role("listitem")).to_have_text(
+    page.get_by_role("button", name="Show 1 more file", exact=True).click()
+    expect(results.locator("strong")).to_have_text(
+        ["first.gpx", "duplicate.gpx", "normalized.gpx", "last.gpx"]
+    )
+    expect(results.locator(".import-file-status")).to_have_text(
         [
-            "first.gpx — Synthetic GPX saved to the encrypted vault.",
-            "duplicate.gpx — This GPX is already in your vault.",
-            "normalized.gpx — The same recorded track is already in your vault. "
+            "Synthetic GPX saved to the encrypted vault.",
+            "This GPX is already in your vault.",
+            "The same recorded track is already in your vault. "
             "The original import was kept.",
-            "last.gpx — Synthetic GPX saved to the encrypted vault.",
+            "Synthetic GPX saved to the encrypted vault.",
         ]
     )
     expect(preview_button).to_have_count(0)
@@ -383,17 +396,26 @@ def test_import_picker_automatically_previews_valid_selection_after_oversized_ba
     expect(picker).to_have_attribute("aria-invalid", "true")
     expect(preview).to_have_count(0)
     expect(clear).to_have_count(0)
-    expect(page.get_by_role("button", name="Import previewed files")).to_have_count(0)
+    expect(page.get_by_role("button", name="Import files")).to_have_count(0)
     expect(page.get_by_role("list", name="GPX preview results")).to_have_count(0)
 
     picker.set_input_files(files[:100])
     expect(error).not_to_be_visible()
     results = page.get_by_role("list", name="GPX preview results")
+    expect(results.get_by_role("listitem")).to_have_count(3)
+    expect(results.get_by_text("synthetic-99.gpx", exact=True)).to_have_count(0)
+    import_button = page.get_by_role("button", name="Import files")
+    expect(import_button).to_be_visible()
+    action_box = import_button.bounding_box()
+    list_box = results.bounding_box()
+    assert action_box and list_box and action_box["y"] < list_box["y"]
+
+    page.get_by_role("button", name="Show 97 more files").click()
     expect(results.get_by_role("listitem")).to_have_count(100)
-    expect(results.get_by_text("synthetic-99.gpx", exact=False)).to_contain_text(
-        "Ready to import"
-    )
-    expect(page.get_by_role("button", name="Import previewed files")).to_be_visible()
+    last = results.get_by_role("listitem").filter(has_text="synthetic-99.gpx")
+    expect(last.get_by_text("Ready to import")).to_be_visible()
+    page.get_by_role("button", name="Show first 3 files").click()
+    expect(results.get_by_role("listitem")).to_have_count(3)
     assert not unexpected
 
 
@@ -449,7 +471,7 @@ def test_changing_file_selection_invalidates_preview(chromium):
     open_import(page)
     picker = page.get_by_label("Synthetic GPX files")
     picker.set_input_files(fixture)
-    confirm = page.get_by_role("button", name="Import previewed files")
+    confirm = page.get_by_role("button", name="Import files")
     expect(confirm).to_be_visible()
     picker.set_input_files(
         {
@@ -460,9 +482,10 @@ def test_changing_file_selection_invalidates_preview(chromium):
     )
     expect(confirm).to_have_count(0)
     results = page.get_by_role("list", name="GPX preview results")
-    expect(results.get_by_role("listitem")).to_have_text(
-        "replacement.gpx — Choose a supported GPX file with valid track points."
-    )
+    expect(results.get_by_text("replacement.gpx", exact=True)).to_be_visible()
+    expect(
+        results.get_by_text("Choose a supported GPX file with valid track points.")
+    ).to_be_visible()
     page.get_by_role("button", name="Activity list", exact=True).click()
     expect(page.get_by_text("No GPX files imported yet.")).to_be_visible()
     expect(picker).not_to_be_visible()
@@ -916,7 +939,14 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
         activities.get_by_role("button", name="View activity another-synthetic.gpx")
     ).to_be_visible()
     expect(summary.locator("dd")).to_have_text(["51", "16 km", "1 min"])
+    map_requests = page.evaluate("window.mapRequests")
     page.get_by_role("button", name="Close panel").click()
+    open_import(page)
+    page.get_by_role("button", name="Close panel").click()
+    launcher.click()
+    expect(activities).to_be_visible()
+    page.get_by_role("button", name="Close panel").click()
+    assert page.evaluate("window.mapRequests") == map_requests
 
     rating_button = page.get_by_role("button", name="Filter by rating")
     rating_button.click()
@@ -1204,18 +1234,25 @@ def test_import_prefix_live_preview_supports_both_date_formats(chromium):
     prefix = page.get_by_label("Remove filename prefix")
     prefix.fill("YYYY-MM-DD Beeline")
     results = page.get_by_role("list", name="GPX preview results")
-    expect(results.get_by_text("Activity name · Synthetic loop")).to_be_visible()
-    expect(results.get_by_text("Activity name · Synthetic ride")).to_have_count(0)
+    expect(results.get_by_text("Synthetic loop", exact=True)).to_be_visible()
+    expect(results.get_by_text("Synthetic ride", exact=True)).to_have_count(0)
     prefix.fill("DD.MM.YYYY Beeline")
-    expect(results.get_by_text("Activity name · Synthetic ride")).to_be_visible()
-    expect(results.get_by_text("Activity name · Synthetic loop")).to_have_count(0)
-    expect(results.locator("small").filter(has_text="Synthetic preview")).to_have_count(
-        2
-    )
-    page.locator(".gpx-prefix-option summary").click()
-    expect(page.get_by_text("Enter the text to remove", exact=False)).to_be_visible()
-    page.locator(".gpx-prefix-option summary").click()
-    page.get_by_role("button", name="Import previewed files").click()
+    expect(results.get_by_text("Synthetic ride", exact=True)).to_be_visible()
+    expect(results.get_by_text("Synthetic loop", exact=True)).to_have_count(0)
+    expect(results.get_by_text("Synthetic preview", exact=True)).to_have_count(2)
+    help_button = page.get_by_role("button", name="How filename prefixes work")
+    tooltip = page.get_by_role("tooltip")
+    help_button.hover()
+    expect(tooltip).to_contain_text("Enter the text to remove")
+    prefix.hover()
+    expect(tooltip).not_to_be_visible()
+    prefix.press("Shift+Tab")
+    expect(help_button).to_be_focused()
+    expect(tooltip).to_be_visible()
+    help_button.press("Escape")
+    expect(tooltip).not_to_be_visible()
+    expect(prefix).to_be_visible()
+    page.get_by_role("button", name="Import files").click()
     expect(page.get_by_role("list", name="GPX import results")).to_be_visible()
     page.get_by_role("button", name="Activity list", exact=True).click()
     activity = page.get_by_role(
@@ -1256,7 +1293,7 @@ def test_bulk_delete_select_all_reviews_hidden_pages_and_requires_confirmation(
 def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
     page = chromium.new_page(viewport={"width": width, "height": 900})
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&bulk&language=fi-FI")
+    page.goto(f"{ORIGIN}/?locked&bulk&assignmentSearch&gpxCalendar&language=fi-FI")
     page.get_by_label("Holvin tunnuslause").fill("synthetic GPX ribbon test")
     page.get_by_role("button", name="Avaa holvin lukitus").click()
     filters = page.locator(".map-filters")
@@ -1275,10 +1312,54 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
         assert layer_box["x"] > filter_box["x"] + filter_box["width"]
     else:
         assert layer_box["y"] >= filter_box["y"] + filter_box["height"]
+    category = filters.get_by_role("button", name="Suodata luokan mukaan")
+    category.click()
+    popover = page.locator(".map-filter-popover")
+    first = popover.get_by_role("button", name="Synthetic category 1", exact=True)
+    second = popover.get_by_role("button", name="Synthetic category 2", exact=True)
+    expect(first).to_be_visible()
+    expect(first).to_have_attribute("aria-pressed", "false")
+    popup_box = popover.bounding_box()
+    first_box, second_box = first.bounding_box(), second.bounding_box()
+    assert popup_box and first_box and second_box
+    assert 0 <= popup_box["x"] <= width - popup_box["width"]
+    assert abs(popup_box["y"] - filter_box["y"] - filter_box["height"]) <= 2
+    if width == 1440:
+        assert popup_box["width"] > filter_box["width"]
+        assert abs(first_box["y"] - second_box["y"]) <= 1
+
+    first.click()
+    expect(first).to_have_attribute("aria-pressed", "true")
+    popover.get_by_role("button", name="Tyhjennä").click()
+    expect(first).to_have_attribute("aria-pressed", "false")
+
+    filters.get_by_role("button", name="Suodata päivämäärän mukaan").click()
+    expect(popover.locator("output")).to_have_text("01/2024 – 02/2026")
+    expect(popover.get_by_role("slider", name="Alkukuukausi")).to_have_attribute(
+        "aria-valuetext", "01/2024"
+    )
+    expect(popover.get_by_role("slider", name="Loppukuukausi")).to_have_attribute(
+        "aria-valuetext", "02/2026"
+    )
     assert not unexpected
 
 
-def test_heatmap_colors_count_distinct_activities_and_cap_at_ten(chromium):
+def test_map_restores_the_unlocked_vault_view_on_page_load(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&restoreMap")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX map view test")
+    page.get_by_role("button", name="Unlock vault").click()
+    heatmap = page.get_by_role("button", name="Heatmap", exact=True)
+    expect(heatmap).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".map-summary dd").first).to_have_text("1")
+    page.get_by_role("button", name="Filter by rating").click()
+    expect(page.get_by_role("slider", name="Lowest rating")).to_have_value("5")
+    expect(page.get_by_role("slider", name="Highest rating")).to_have_value("5")
+    assert not unexpected
+
+
+def test_heatmap_colors_count_distinct_activities_and_cap_at_five(chromium):
     page = chromium.new_page(viewport={"width": 800, "height": 800})
     tile_requests = []
     unexpected = serve_panel(page, tile_requests)
@@ -1289,6 +1370,7 @@ def test_heatmap_colors_count_distinct_activities_and_cap_at_ten(chromium):
     expect(tiles).to_have_css("filter", "none")
     page.get_by_role("button", name="Heatmap", exact=True).click()
     expect(page.get_by_text("Overlapping tracks", exact=False)).to_be_visible()
+    expect(page.get_by_text("5+ tracks", exact=True)).to_be_visible()
     expect(tiles).to_have_css("filter", re.compile(r"invert"))
     levels, gap, beside = page.evaluate("""
         () => {
@@ -1303,15 +1385,19 @@ def test_heatmap_colors_count_distinct_activities_and_cap_at_ten(chromium):
           const north = 300 / 6371;
           const adjustment = Math.asinh(Math.tan(north)) / north;
           const scale = 800 / (2 * 300 * adjustment);
-          const levels = [-1.4, ...Array.from({length: 8}, (_, i) => .51 + i * .12),
-            1.62, 1.88].map(lon => sample(400 + lon * scale * 111.195, 400));
+          const levels = [-1.4, .51, .63, .75, .87, 1.88]
+            .map(lon => sample(400 + lon * scale * 111.195, 400));
           return [levels, sample(340, 400), sample(200, 412)];
         }
     """)
     assert levels == [
-        [255, round(255 * (1 - index / 9)), round(255 * (1 - index / 9)), 255]
-        for index in range(10)
-    ] + [[255, 0, 0, 255]]
+        [204, 209, 209, 255],
+        [217, 157, 157, 255],
+        [230, 105, 105, 255],
+        [242, 52, 52, 255],
+        [255, 0, 0, 255],
+        [255, 0, 0, 255],
+    ]
     assert gap[3] == beside[3] == 0
     page.get_by_role("button", name="Routes", exact=True).click()
     expect(tiles).to_have_css("filter", "none")
