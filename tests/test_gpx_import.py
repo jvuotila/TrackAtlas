@@ -1730,3 +1730,51 @@ async def test_map_geometry_uses_filtered_unlocked_activity_page(
     ).status == 400
     assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
     assert (await client.post(ACTIVITY_LIST_URL, json=request)).status == 409
+
+
+async def test_library_route_and_heatmap_selection_is_not_paginated(
+    entry, hass_client, hass_client_no_auth, monkeypatch
+):
+    client = await hass_client()
+    url = "/api/trackatlas/activity-map"
+    request = {"filters": activity_filters(), "mode": "routes"}
+    anonymous = await hass_client_no_auth()
+    assert (await anonymous.post(url, json=request)).status == 401
+    await initialize(client)
+    assert (await client.post(url, json=request)).status == 409
+    await unlock(client)
+
+    for index in range(51):
+        synthetic = timed_gpx().replace(b"0.002", f"0.002{index:03d}".encode())
+        filename = f"synthetic-route-{index:02}.gpx"
+        assert (
+            await upload(client, synthetic, **{"X-TrackAtlas-Filename": filename})
+        ).status == 201
+    page = await query_activities(client)
+    assert len(page["files"]) == 50 and page["next_cursor"]
+
+    response = await client.post(url, json=request)
+    assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
+    library = await response.json()
+    assert library["activity_count"] == 51 and len(library["routes"]) == 51
+    assert {file["id"] for file in library["files"]} == set(library["routes"])
+    assert not library["activities_limited"] and not library["truncated"]
+
+    query = import_module("custom_components.trackatlas.activity_query")
+    with monkeypatch.context() as limits:
+        limits.setattr(query, "MAP_ACTIVITY_LIMIT", 50)
+        response = await client.post(url, json=request)
+        bounded = await response.json()
+        assert bounded["activities_limited"] and bounded["activity_count"] == 50
+        assert len(bounded["routes"]) == 50
+
+    filters = activity_filters(search="synthetic-route-00")
+    response = await client.post(url, json={"filters": filters, "mode": "heatmap"})
+    assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
+    heatmap = await response.json()
+    assert heatmap["activity_count"] == 1 and heatmap["spacing_m"] == 25
+    assert heatmap["heat"] and all(0 < sample[2] <= 25 for sample in heatmap["heat"])
+    assert "routes" not in heatmap
+    assert (await client.post(url, json=request | {"mode": "invalid"})).status == 400
+    assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
+    assert (await client.post(url, json=request | {"mode": "heatmap"})).status == 409

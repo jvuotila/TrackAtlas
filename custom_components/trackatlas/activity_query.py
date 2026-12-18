@@ -7,6 +7,7 @@ from sqlite3 import Connection
 from typing import Literal, TypedDict
 
 from .classifications import ClassificationKind
+from .heatmap import activity_heatmap
 from .storage import GPX_PAGE_SIZE, GPXFile
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -138,15 +139,33 @@ def _predicates(filters: ActivityFilters) -> tuple[list[str], list[object]]:
     return clauses, values
 
 
-def list_activities(
+type ActivityRow = tuple[
+    int,
+    str,
+    str,
+    str,
+    int,
+    int | None,
+    int,
+    float | None,
+    int | None,
+    int | None,
+    str | None,
+    int | None,
+    int,
+    int,
+]
+
+
+def _select_activities(
     connection: Connection,
     filters: ActivityFilters,
     cursor: tuple[int, int, int] | None,
     zone: tzinfo,
     today: date,
-    include_map: bool = False,
-) -> dict[str, object]:
-    """Filter and page by effective date, without loading original sources."""
+    limit: int,
+) -> tuple[list[ActivityRow], ActivityDatePage]:
+    """Share the complete activity predicate between the list and both map modes."""
     start, end, calendar = _calendar_window(filters, today)
     clauses, values = _predicates(filters)
     inner_where = " AND ".join(["source.format = 'gpx'", *clauses])
@@ -179,7 +198,7 @@ def list_activities(
         deterministic=True,
     )
     try:
-        rows = connection.execute(
+        rows: list[ActivityRow] = connection.execute(
             f"""
             WITH source_rows AS (
                 SELECT source.rowid AS row_id, activity.id, source.filename,
@@ -210,14 +229,20 @@ def list_activities(
             SELECT * FROM matching WHERE {outer_where}
             ORDER BY dated DESC, sort_us DESC, row_id DESC LIMIT ?
             """,
-            (*values, GPX_PAGE_SIZE + 1),
+            (*values, limit + 1),
         ).fetchall()
     finally:
         connection.create_function("trackatlas_override_us", 1, None)
         connection.create_function("trackatlas_contains", 3, None)
 
+    return rows, calendar
+
+
+def _activity_files(
+    connection: Connection, rows: list[ActivityRow], zone: tzinfo
+) -> list[GPXFile]:
     files: list[GPXFile] = []
-    for row in rows[:GPX_PAGE_SIZE]:
+    for row in rows:
         (
             _,
             activity_id,
@@ -263,6 +288,22 @@ def list_activities(
                 "labels": labels,
             }
         )
+    return files
+
+
+def list_activities(
+    connection: Connection,
+    filters: ActivityFilters,
+    cursor: tuple[int, int, int] | None,
+    zone: tzinfo,
+    today: date,
+    include_map: bool = False,
+) -> dict[str, object]:
+    """Filter and page by effective date, without loading original sources."""
+    rows, calendar = _select_activities(
+        connection, filters, cursor, zone, today, GPX_PAGE_SIZE
+    )
+    files = _activity_files(connection, rows[:GPX_PAGE_SIZE], zone)
     next_cursor = None
     if len(rows) > GPX_PAGE_SIZE:
         row = rows[GPX_PAGE_SIZE - 1]
@@ -278,9 +319,49 @@ def list_activities(
 
 
 MAP_POINTS_PER_ACTIVITY = 1000
+MAP_ACTIVITY_LIMIT = 200
+MAP_POINT_LIMIT = 60_000
 
 
-def activity_map(connection: Connection, files: list[GPXFile]) -> dict[str, object]:
+def library_map(
+    connection: Connection,
+    filters: ActivityFilters,
+    zone: tzinfo,
+    today: date,
+    heatmap: bool,
+) -> dict[str, object]:
+    """Start at the newest filtered activity, independently of list pagination."""
+    matching, _ = _select_activities(
+        connection, filters, None, zone, today, MAP_ACTIVITY_LIMIT
+    )
+    rows = matching[:MAP_ACTIVITY_LIMIT]
+    distance = [row[7] for row in rows if row[7] is not None]
+    duration = [row[8] for row in rows if row[8] is not None]
+    result: dict[str, object] = {
+        "activity_count": len(rows),
+        "activities_limited": len(matching) > MAP_ACTIVITY_LIMIT,
+        "distance_m": sum(distance) if distance else None,
+        "elapsed_us": sum(duration) if duration else None,
+    }
+    files = _activity_files(connection, rows, zone)
+    result["files"] = files
+    if heatmap:
+        result.update(
+            activity_heatmap(connection, [row[1] for row in rows], sum(distance))
+        )
+    else:
+        points_per_activity = min(
+            MAP_POINTS_PER_ACTIVITY, MAP_POINT_LIMIT // max(1, len(files))
+        )
+        result.update(activity_map(connection, files, points_per_activity))
+    return result
+
+
+def activity_map(
+    connection: Connection,
+    files: list[GPXFile],
+    point_limit: int = MAP_POINTS_PER_ACTIVITY,
+) -> dict[str, object]:
     """Read bounded display geometry without exporting source bytes or timestamps."""
     routes = {}
     truncated = False
@@ -289,7 +370,7 @@ def activity_map(connection: Connection, files: list[GPXFile]) -> dict[str, obje
         (count,) = connection.execute(
             "SELECT count(*) FROM activity_point WHERE activity_id = ?", (activity_id,)
         ).fetchone()
-        stride = max(1, ceil(count / (MAP_POINTS_PER_ACTIVITY // 2)))
+        stride = max(1, ceil(count / (point_limit // 2)))
         points = connection.execute(
             """
             SELECT track_index, segment_index, latitude, longitude
@@ -305,13 +386,11 @@ def activity_map(connection: Connection, files: list[GPXFile]) -> dict[str, obje
             ORDER BY track_index, segment_index, point_index
             LIMIT ?
             """,
-            (activity_id, stride, MAP_POINTS_PER_ACTIVITY + 1),
+            (activity_id, stride, point_limit + 1),
         ).fetchall()
-        truncated |= len(points) > MAP_POINTS_PER_ACTIVITY
+        truncated |= len(points) > point_limit
         routes[activity_id] = [
             [(lat, lon) for _, _, lat, lon in segment]
-            for _, segment in groupby(
-                points[:MAP_POINTS_PER_ACTIVITY], key=lambda point: point[:2]
-            )
+            for _, segment in groupby(points[:point_limit], key=lambda point: point[:2])
         ]
     return {"routes": routes, "truncated": truncated}

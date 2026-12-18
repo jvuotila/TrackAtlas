@@ -1,6 +1,7 @@
 /** @typedef {[number, number]} Coordinate Latitude and longitude in degrees. */
 /** @typedef {[number, number]} Point East and north in kilometers. */
 /** @typedef {Record<string, Coordinate[][]>} Routes Separate segments for each activity. */
+/** @typedef {[number, number, number]} HeatSample Latitude, longitude and traveled meters. */
 
 const MAX_RANGE_KM = 500;
 const MIN_RANGE_KM = 0.1;
@@ -57,6 +58,9 @@ export class ActivityMap {
   #drawn = new Map();
   /** @type {Record<string, Point[][]>} */
   #routes = {};
+  /** @type {[number, number, number][]} */
+  #heat = [];
+  #frame = 0;
   #range = 5;
   #east = 0;
   #north = 0;
@@ -92,7 +96,10 @@ export class ActivityMap {
       this.#north += (event.offsetY - drag.y) / scale;
       drag.x = event.offsetX;
       drag.y = event.offsetY;
-      this.draw();
+      if (!this.#frame) this.#frame = requestAnimationFrame(() => {
+        this.#frame = 0;
+        this.draw();
+      });
     });
     canvas.addEventListener("pointerup", (event) => {
       const drag = this.#drag;
@@ -112,18 +119,36 @@ export class ActivityMap {
     this.clear();
   }
 
-  /** @param {Routes} routes @param {Coordinate | undefined} home */
-  setRoutes(routes, home) {
+  /** @param {Routes} routes @param {Coordinate | undefined} home @param {boolean} refit */
+  setRoutes(routes, home, refit) {
     const origin = home ?? Object.values(routes).find((route) => route.length)?.[0]?.[0];
     this.#hasHome = Boolean(home);
+    this.#heat = [];
     this.#routes = origin ? Object.fromEntries(Object.entries(routes).map(([id, segments]) =>
       [id, segments.map((segment) => segment.map((point) => projectFromHome(point, origin)))]
     )) : {};
-    this.fit();
+    if (refit) this.fit();
+    else this.draw();
+  }
+
+  /** @param {HeatSample[]} samples @param {Coordinate | undefined} home @param {boolean} refit */
+  setHeat(samples, home, refit) {
+    /** @type {Coordinate | undefined} */
+    const origin = home ?? (samples.length ? [samples[0][0], samples[0][1]] : undefined);
+    this.#hasHome = Boolean(home);
+    this.#routes = {};
+    this.#heat = origin ? samples.map(([latitude, longitude, meters]) =>
+      [...projectFromHome([latitude, longitude], origin), meters]
+    ) : [];
+    if (refit) this.fit();
+    else this.draw();
   }
 
   clear() {
+    cancelAnimationFrame(this.#frame);
+    this.#frame = 0;
     this.#routes = {};
+    this.#heat = [];
     this.#drawn.clear();
     this.#drag = undefined;
     this.#hasHome = false;
@@ -133,7 +158,13 @@ export class ActivityMap {
 
   fit() {
     this.#east = this.#north = 0;
-    this.#range = fitRange(Object.values(this.#routes));
+    let heatRange = 0;
+    for (const [east, north] of this.#heat) {
+      const distance = Math.hypot(east, north);
+      if (distance <= MAX_RANGE_KM) heatRange = Math.max(heatRange, distance);
+    }
+    this.#range = this.#heat.length ? (heatRange ? Math.max(MIN_RANGE_KM, heatRange) : 5)
+      : fitRange(Object.values(this.#routes));
     this.draw();
   }
 
@@ -168,6 +199,46 @@ export class ActivityMap {
     this.#select(picked);
   }
 
+  /**
+   * Bin visible meters on screen before painting. Normalize to the strongest
+   * bin in the current viewport, including the current zoom and filters.
+   * @param {CanvasRenderingContext2D} ctx @param {number} centerX
+   * @param {number} centerY @param {number} scale @param {number} width @param {number} height
+   */
+  #drawHeat(ctx, centerX, centerY, scale, width, height) {
+    const cellSize = 18;
+    const radius = 23;
+    /** @type {Map<string, {x: number, y: number, meters: number}>} */
+    const bins = new Map();
+    let maximum = 0;
+    for (const [east, north, meters] of this.#heat) {
+      if (Math.hypot(east, north) > MAX_RANGE_KM) continue;
+      const x = centerX + east * scale;
+      const y = centerY - north * scale;
+      if (x < -radius || y < -radius || x > width + radius || y > height + radius) continue;
+      const key = `${Math.floor(x / cellSize)}:${Math.floor(y / cellSize)}`;
+      const bin = bins.get(key) ?? {x: 0, y: 0, meters: 0};
+      bin.x += x * meters;
+      bin.y += y * meters;
+      bin.meters += meters;
+      bins.set(key, bin);
+      maximum = Math.max(maximum, bin.meters);
+    }
+    const ordered = [...bins.values()].sort((a, b) => a.meters - b.meters);
+    for (const bin of ordered) {
+      if (!bin.meters) continue;
+      const x = bin.x / bin.meters;
+      const y = bin.y / bin.meters;
+      const intensity = Math.sqrt(bin.meters / maximum);
+      const hue = 205 * (1 - intensity);
+      const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
+      gradient.addColorStop(0, `hsla(${hue}, 92%, 49%, ${0.25 + 0.6 * intensity})`);
+      gradient.addColorStop(1, `hsla(${hue}, 92%, 49%, 0)`);
+      ctx.fillStyle = gradient;
+      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    }
+  }
+
   draw() {
     const canvas = this.#canvas;
     const ctx = this.#context;
@@ -186,6 +257,7 @@ export class ActivityMap {
     ctx.beginPath();
     ctx.arc(centerX, centerY, MAX_RANGE_KM * scale, 0, Math.PI * 2);
     ctx.clip();
+    if (this.#heat.length) this.#drawHeat(ctx, centerX, centerY, scale, width, height);
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
     for (const [id, segments] of Object.entries(this.#routes)) {

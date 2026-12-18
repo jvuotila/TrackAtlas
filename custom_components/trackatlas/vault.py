@@ -16,7 +16,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
 from .activity_metrics import GPXPreview, preview_gpx
-from .activity_query import ActivityFilters, list_activities
+from .activity_query import ActivityFilters, library_map, list_activities
 from .classifications import (
     BulkClassificationEdit,
     Classification,
@@ -383,6 +383,34 @@ class Vault:
                 raise VaultError("list_failed", 503) from None
             await self._authorize(user_id)
             return page
+
+    async def async_library_map(
+        self,
+        user_id: str,
+        transport: Transport,
+        filters: ActivityFilters,
+        heatmap: bool,
+    ) -> dict[str, object]:
+        """Read bounded library geometry under the same authorization as the list."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            zone = await dt_util.async_get_time_zone(self.hass.config.time_zone) or UTC
+            try:
+                result = await self.hass.async_add_executor_job(
+                    library_map,
+                    self._database,
+                    filters,
+                    zone,
+                    dt_util.now(zone).date(),
+                    heatmap,
+                )
+            except STORAGE_ERRORS:
+                raise VaultError("list_failed", 503) from None
+            await self._authorize(user_id)
+            return result
 
     async def async_calculate_gpx_metrics(
         self, user_id: str, transport: Transport, activity_id: str

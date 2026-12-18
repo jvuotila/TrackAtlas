@@ -7,6 +7,11 @@ const MAX_BATCH_FILES = 20;
 /** @typedef {{id: string, filename: string, name?: string, revision: number, metrics_ready: boolean,
  * distance_m: number | null, elapsed_us: number | null, gpx_date?: string | null, effective_date?: string | null,
  * rating?: number | null, favorite?: boolean, labels?: Record<ClassificationKind, string[]>}} GPXFile */
+/** @typedef {"routes" | "heatmap"} MapMode */
+/** @typedef {{files: GPXFile[], activity_count: number, activities_limited: boolean,
+ * distance_m: number | null, elapsed_us: number | null, truncated: boolean,
+ * routes?: import("./activity-map.js").Routes,
+ * heat?: import("./activity-map.js").HeatSample[], spacing_m?: number}} LibraryMap */
 /** @typedef {{name: string | null, tracks: number, segments: number, points: number,
  * distance_m: number | null, elapsed_us: number | null}} GPXPreview */
 
@@ -34,6 +39,15 @@ const addClassificationLabel = /** @type {const} */ ({
 
 const messages = {
   en: {
+    mapRoutes: "Routes",
+    mapHeatmap: "Heatmap",
+    mapLayer: "Map layer",
+    mapHeatLegend: "Less travel",
+    mapHeatMore: "More travel",
+    mapHeatScale: "Relative to the visible area and zoom",
+    mapSampleSpacing: "Sample spacing",
+    mapHeatEmpty: "No movement to show in the heatmap.",
+    mapFailed: "Could not load the activity map.",
     mapTitle: "Activity map",
     mapActivityList: "Activity list",
     mapImport: "Import GPX",
@@ -52,8 +66,8 @@ const messages = {
     mapLocal: "Local map · tracks within 500 km",
     mapLoading: "Loading tracks…",
     mapEmpty: "No tracks to show.",
-    mapLimited: "Showing tracks from this activity page.",
-    mapTruncated: "Some segments reached the map display limit.",
+    mapLimited: "Showing the newest 200 matching activities.",
+    mapTruncated: "The map reached its geometry limit.",
     activitiesArea: "Activities",
     classificationArea: "Classifications",
     vaultSettings: "Vault settings",
@@ -255,6 +269,15 @@ const messages = {
     save: "Save idle policy",
   },
   fi: {
+    mapRoutes: "Reitit",
+    mapHeatmap: "Lämpökartta",
+    mapLayer: "Karttataso",
+    mapHeatLegend: "Vähemmän kulkua",
+    mapHeatMore: "Enemmän kulkua",
+    mapHeatScale: "Suhteessa näkyvään alueeseen ja zoomaukseen",
+    mapSampleSpacing: "Näyteväli",
+    mapHeatEmpty: "Lämpökartalla ei ole näytettävää liikettä.",
+    mapFailed: "Aktiviteettikarttaa ei voitu ladata.",
     mapTitle: "Aktiviteettikartta",
     mapActivityList: "Aktiviteettiluettelo",
     mapImport: "Tuo GPX",
@@ -273,8 +296,8 @@ const messages = {
     mapLocal: "Paikallinen kartta · reitit 500 km:n säteellä",
     mapLoading: "Ladataan reittejä…",
     mapEmpty: "Ei näytettäviä reittejä.",
-    mapLimited: "Näytetään tämän aktiviteettisivun reitit.",
-    mapTruncated: "Osa reittiosuuksista ylitti kartan näyttörajan.",
+    mapLimited: "Näytetään 200 uusinta hakuehtoja vastaavaa aktiviteettia.",
+    mapTruncated: "Kartan geometrian enimmäismäärä saavutettiin.",
     activitiesArea: "Aktiviteetit",
     classificationArea: "Luokitukset",
     vaultSettings: "Holvin asetukset",
@@ -556,7 +579,15 @@ class TrackAtlasPanel extends HTMLElement {
   #drawerOpener;
   /** @type {"" | "left" | "right"} */
   #drawerSide = "";
-  #mapTruncated = false;
+  #mapLegend;
+  /** @type {MapMode} */
+  #mapMode = "routes";
+  /** @type {LibraryMap | undefined} */
+  #mapResult;
+  /** @type {AbortController | undefined} */
+  #mapAbort;
+  #mapFailed = false;
+  #hasMapView = false;
   #navigation;
   #activitiesNav;
   #classificationsNav;
@@ -740,6 +771,21 @@ class TrackAtlasPanel extends HTMLElement {
         .map-toolbar button[aria-pressed="true"] { border-color: var(--primary-color, Highlight); }
         .map-zoom { position: absolute; inset: auto 12px 12px auto; padding: 4px; flex-direction: column; }
         .map-zoom button { width: 44px; padding: 0; border: 0; }
+        .map-layers {
+          position: absolute; inset: auto 12px 170px auto; display: flex;
+          padding: 4px; background: var(--card-background-color, Canvas);
+          border: 1px solid var(--divider-color, #c0d0cc); border-radius: 12px;
+        }
+        .map-layers button { border: 0; padding-inline: 8px; }
+        .map-layers button[aria-pressed="true"] {
+          background: var(--primary-color, Highlight); color: var(--text-primary-color, HighlightText);
+        }
+        .map-heat-legend { margin-top: 5px; font-size: .79rem; }
+        .map-heat-legend .ramp {
+          display: inline-block; width: 52px; height: 7px; margin-inline: 5px;
+          border-radius: 8px; background: linear-gradient(90deg, #287be7, #f8c421, #ef3010);
+        }
+        .map-heat-legend small { display: block; }
         .map-summary { position: absolute; inset: auto auto 42px 12px; padding: 10px 14px; max-width: 70%; }
         .map-summary strong { display: block; }
         .map-caption { position: absolute; inset: auto auto 10px 12px; padding: 3px 8px; }
@@ -930,8 +976,17 @@ class TrackAtlasPanel extends HTMLElement {
             </div>
             <button type="button" class="map-activities" data-map="activities" aria-controls="activity-drawer"></button>
           </div>
-          <div class="map-summary"><strong></strong><span aria-live="polite"></span></div>
+          <div class="map-summary">
+            <strong></strong><span class="map-status" aria-live="polite"></span>
+            <div class="map-heat-legend" hidden>
+              <span></span><i class="ramp" aria-hidden="true"></i><span></span><small></small>
+            </div>
+          </div>
           <small class="map-caption"></small>
+          <div class="map-layers" role="group">
+            <button type="button" data-map="routes"></button>
+            <button type="button" data-map="heatmap"></button>
+          </div>
           <div class="map-zoom">
             <button type="button" data-map="zoom-in">+</button>
             <button type="button" data-map="zoom-out">−</button>
@@ -1066,7 +1121,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#labelForm = /** @type {HTMLFormElement} */ (root.querySelector("#classification-editor"));
     this.#addCategoryButton = /** @type {HTMLButtonElement} */ (root.querySelector(".add-category"));
     this.#mapSurface = /** @type {HTMLElement} */ (root.querySelector(".map-surface"));
-    this.#mapMessages = /** @type {HTMLElement} */ (root.querySelector(".map-summary span"));
+    this.#mapMessages = /** @type {HTMLElement} */ (root.querySelector(".map-status"));
+    this.#mapLegend = /** @type {HTMLElement} */ (root.querySelector(".map-heat-legend"));
     this.#mapSummary = /** @type {HTMLElement} */ (root.querySelector(".map-summary strong"));
     this.#map = new ActivityMap(/** @type {HTMLCanvasElement} */ (root.querySelector("canvas")),
       (id) => {
@@ -1074,7 +1130,7 @@ class TrackAtlasPanel extends HTMLElement {
           this.#closeDrawer(false);
           return;
         }
-        const file = this.#files.find((item) => item.id === id);
+        const file = this.#findActivity(id);
         if (!file) return;
         this.#openDrawer("right", this.#mapActions.find((button) => button.dataset.map === "activities"));
         this.#selectedId = file.id;
@@ -1096,6 +1152,11 @@ class TrackAtlasPanel extends HTMLElement {
         if (action === "zoom-in") this.#map.zoom(2 / 3);
         else if (action === "zoom-out") this.#map.zoom(1.5);
         else if (action === "fit") this.#map.fit();
+        else if (action === "routes" || action === "heatmap") {
+          if (action === this.#mapMode && !this.#mapFailed) return;
+          this.#mapMode = action;
+          void this.#loadLibraryMap(!this.#hasMapView);
+        }
         else {
           const left = action === "import" || action === "manage";
           this.#openDrawer(left ? "left" : "right", button);
@@ -1159,10 +1220,10 @@ class TrackAtlasPanel extends HTMLElement {
     this.#previousFiles = /** @type {HTMLButtonElement} */ (this.#filesSection.querySelector(".previous"));
     this.#nextFiles = /** @type {HTMLButtonElement} */ (this.#filesSection.querySelector(".next"));
     this.#previousFiles.addEventListener("click", () => {
-      if (this.#fileCursors.length > 1) void this.#loadFiles(this.#fileCursors.slice(0, -1));
+      if (this.#fileCursors.length > 1) void this.#loadFiles(this.#fileCursors.slice(0, -1), "", false);
     });
     this.#nextFiles.addEventListener("click", () => {
-      if (this.#nextFileCursor) void this.#loadFiles([...this.#fileCursors, this.#nextFileCursor]);
+      if (this.#nextFileCursor) void this.#loadFiles([...this.#fileCursors, this.#nextFileCursor], "", false);
     });
     for (const form of [this.#form, this.#settingsForm, this.#importForm]) {
       form.addEventListener("submit", (event) => {
@@ -1204,6 +1265,8 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #resetSession() {
+    this.#clearMap();
+    this.#mapMode = "routes";
     this.#drawerSide = "";
     this.#drawerOpener = undefined;
     this.#filters = emptyFilters();
@@ -1235,6 +1298,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#pending = true;
     if (body) {
       if (body.action === "lock" || body.action === "set_local_http") {
+        this.#clearMap();
+        this.#mapMode = "routes";
         this.#filters = emptyFilters();
         this.#selectedId = undefined;
         this.#area = "activities";
@@ -1424,8 +1489,6 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #clearFiles() {
-    this.#map.clear();
-    this.#mapTruncated = false;
     this.#closeFilterForm();
     this.#calendar = undefined;
     this.#clearDeleteForm();
@@ -1443,8 +1506,75 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesStatus = "";
   }
 
-  /** @param {(string | null)[]} cursors @param {"" | "activity_deleted" | "metadata_saved" | "bulk_saved" | "bulk_unchanged"} actionStatus */
-  async #loadFiles(cursors = [null], actionStatus = "") {
+  #clearMap() {
+    this.#mapAbort?.abort();
+    this.#mapAbort = undefined;
+    this.#map.clear();
+    this.#mapResult = undefined;
+    this.#mapFailed = false;
+    this.#hasMapView = false;
+  }
+
+  /** @param {string | undefined} id */
+  #findActivity(id) {
+    return this.#files.find((file) => file.id === id)
+      ?? this.#mapResult?.files.find((file) => file.id === id);
+  }
+
+  /** @param {boolean} refit */
+  async #loadLibraryMap(refit) {
+    const hass = this.#hass;
+    if (!hass || !this.isConnected || this.#state !== "unlocked" || !this.#transportPermitted()) return;
+    this.#mapAbort?.abort();
+    const controller = new AbortController();
+    this.#mapAbort = controller;
+    this.#map.clear();
+    this.#mapResult = undefined;
+    this.#mapFailed = false;
+    this.#render(false);
+    try {
+      const mode = this.#mapMode;
+      const response = await hass.fetchWithAuth("/api/trackatlas/activity-map", {
+        method: "POST",
+        cache: "no-store",
+        signal: controller.signal,
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({filters: this.#filters, mode}),
+      });
+      const result = await response.json().catch(() => undefined);
+      if (controller.signal.aborted) return;
+      if ([401, 403].includes(response.status) || result?.error === "vault_locked") {
+        this.#resetSession();
+        void this.#load();
+        return;
+      }
+      if (!response.ok || !Array.isArray(result?.files)) {
+        this.#mapFailed = true;
+        return;
+      }
+      this.#mapResult = result;
+      const latitude = hass.config?.latitude;
+      const longitude = hass.config?.longitude;
+      /** @type {import("./activity-map.js").Coordinate | undefined} */
+      const home = typeof latitude === "number" && typeof longitude === "number" &&
+        Number.isFinite(latitude) && Number.isFinite(longitude) ? [latitude, longitude] : undefined;
+      if (mode === "heatmap") this.#map.setHeat(result.heat ?? [], home, refit);
+      else this.#map.setRoutes(result.routes ?? {}, home, refit);
+      this.#hasMapView = true;
+    } catch {
+      if (!controller.signal.aborted) this.#mapFailed = true;
+    } finally {
+      if (!controller.signal.aborted) {
+        this.#mapAbort = undefined;
+        if (!this.#filesAbort && !this.#findActivity(this.#selectedId)) this.#selectedId = undefined;
+        this.#render(false);
+      }
+    }
+  }
+
+  /** @param {(string | null)[]} cursors @param {"" | "activity_deleted" | "metadata_saved" | "bulk_saved" | "bulk_unchanged"} actionStatus
+   * @param {boolean} refreshMap */
+  async #loadFiles(cursors = [null], actionStatus = "", refreshMap = true) {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" || !this.#transportPermitted()) return;
     this.#clearFiles();
@@ -1453,31 +1583,25 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesStatus = "filesLoading";
     this.#render(false);
     const before = cursors.at(-1);
+    const mapRequest = refreshMap ? this.#loadLibraryMap(true) : undefined;
     try {
       const response = await hass.fetchWithAuth("/api/trackatlas/activity-list", {
         method: "POST",
         cache: "no-store",
         signal: controller.signal,
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({filters: this.#filters, before, include_map: true}),
+        body: JSON.stringify({filters: this.#filters, before}),
       });
       const result = await response.json().catch(() => undefined);
       if (controller.signal.aborted) return;
       if (response.ok && Array.isArray(result?.files)) {
         if (!result.files.length && cursors.length > 1) {
-          await this.#loadFiles(cursors.slice(0, -1), actionStatus);
+          await this.#loadFiles(cursors.slice(0, -1), actionStatus, false);
+          await mapRequest;
           return;
         }
         this.#fileActionStatus = actionStatus;
         this.#files = result.files;
-        const config = hass.config;
-        const latitude = config?.latitude;
-        const longitude = config?.longitude;
-        this.#map.setRoutes(result.map?.routes ?? {},
-          typeof latitude === "number" && typeof longitude === "number" &&
-          Number.isFinite(latitude) && Number.isFinite(longitude) ? [latitude, longitude] : undefined);
-        this.#mapTruncated = result.map?.truncated === true;
-        if (!this.#files.some((file) => file.id === this.#selectedId)) this.#selectedId = undefined;
         this.#fileCursors = cursors;
         this.#nextFileCursor = result.next_cursor;
         this.#calendar = result.calendar;
@@ -1495,10 +1619,11 @@ class TrackAtlasPanel extends HTMLElement {
     } finally {
       if (!controller.signal.aborted) {
         this.#filesAbort = undefined;
-        if (!this.#files.some((file) => file.id === this.#selectedId)) this.#selectedId = undefined;
+        if (!this.#mapAbort && !this.#findActivity(this.#selectedId)) this.#selectedId = undefined;
         this.#render(this.#state !== "unlocked");
       }
     }
+    await mapRequest;
   }
 
   /** @param {GPXFile} file @param {"export" | "metrics"} action */
@@ -2455,18 +2580,32 @@ class TrackAtlasPanel extends HTMLElement {
     const caption = this.#mapSurface.querySelector(".map-caption");
     if (caption) caption.textContent = text.mapLocal;
     this.#mapSummary.textContent = this.#hass?.config?.location_name || text.mapHome;
-    const totals = this.#files.reduce((sum, file) => ({
-      distance_m: (sum.distance_m ?? 0) + (file.distance_m ?? 0),
-      elapsed_us: file.elapsed_us === null ? sum.elapsed_us : (sum.elapsed_us ?? 0) + file.elapsed_us,
-    }), /** @type {{distance_m: number | null, elapsed_us: number | null}} */ ({
-      distance_m: null, elapsed_us: null,
-    }));
+    const layer = this.#mapSurface.querySelector(".map-layers");
+    layer?.setAttribute("aria-label", text.mapLayer);
     const language = this.#hass?.language ?? "en";
-    const count = this.#files.length;
-    this.#mapMessages.textContent = this.#filesStatus ? (this.#filesStatus === "filesEmpty"
-      ? text.mapEmpty : this.#filesStatus === "filesLoading" ? text.mapLoading : text[this.#filesStatus])
-      : count ? `${text.activitiesArea}: ${count} · ${formatMetrics(totals, text, language)}${this.#nextFileCursor || this.#fileCursors.length > 1
-        ? ` · ${text.mapLimited}` : ""}${this.#mapTruncated ? ` · ${text.mapTruncated}` : ""}` : "";
+    const result = this.#mapResult;
+    const count = result?.activity_count ?? 0;
+    this.#mapMessages.textContent = this.#mapAbort ? text.mapLoading : this.#mapFailed ? text.mapFailed
+      : result && count ? [
+        `${text.activitiesArea}: ${count}`,
+        formatMetrics(result, text, language),
+        result.activities_limited ? text.mapLimited : "",
+        result.truncated ? text.mapTruncated : "",
+      ].filter(Boolean).join(" · ") : text.mapEmpty;
+    this.#mapLegend.hidden = this.#mapMode !== "heatmap" || !result;
+    if (!this.#mapLegend.hidden) {
+      const [less, more] = this.#mapLegend.querySelectorAll("span");
+      const scale = this.#mapLegend.querySelector("small");
+      less.textContent = text.mapHeatLegend;
+      more.textContent = text.mapHeatMore;
+      if (scale) {
+        const spacing = new Intl.NumberFormat(language, {
+          style: "unit", unit: "meter", maximumFractionDigits: 1,
+        }).format(result?.spacing_m ?? 25);
+        scale.textContent = result?.heat?.length ? `${text.mapHeatScale} · ${text.mapSampleSpacing}: ${spacing}`
+          : text.mapHeatEmpty;
+      }
+    }
     const filterKeys = /** @type {const} */ ({
       category: ["category", "mapFilterCategory"], equipment: ["equipment", "mapFilterEquipment"],
       tag: ["tag", "mapFilterTag"], date: ["mapDate", "mapFilterDate"],
@@ -2475,6 +2614,7 @@ class TrackAtlasPanel extends HTMLElement {
     const buttonLabels = /** @type {const} */ ({
       import: "mapImport", manage: "mapManage", activities: "mapActivityList",
       "zoom-in": "mapZoomIn", "zoom-out": "mapZoomOut", fit: "mapFit",
+      routes: "mapRoutes", heatmap: "mapHeatmap",
     });
     for (const button of this.#mapActions) {
       const action = button.dataset.map ?? "";
@@ -2492,7 +2632,10 @@ class TrackAtlasPanel extends HTMLElement {
         if (title) {
           button.setAttribute("aria-label", title);
           button.title = title;
-          if (action === "activities") button.textContent = title;
+          if (["activities", "routes", "heatmap"].includes(action)) button.textContent = title;
+          if (action === "routes" || action === "heatmap") {
+            button.setAttribute("aria-pressed", String(this.#mapMode === action));
+          }
         }
       }
       if (button.hasAttribute("aria-controls")) {
@@ -2507,6 +2650,7 @@ class TrackAtlasPanel extends HTMLElement {
     const unlocked = this.#state === "unlocked" && this.#transportPermitted();
     this.#workspace.lang = language;
     if (!unlocked) {
+      this.#clearMap();
       this.#drawerSide = "";
       this.#drawerOpener = undefined;
       this.#filters = emptyFilters();
@@ -2515,7 +2659,7 @@ class TrackAtlasPanel extends HTMLElement {
       this.#importPanel.open = false;
       this.#clearFiles();
     }
-    const selected = this.#files.find((file) => file.id === this.#selectedId);
+    const selected = this.#findActivity(this.#selectedId);
     this.#filesSection.hidden = this.#area !== "activities";
     this.#filesSection.toggleAttribute("data-detail", Boolean(this.#selectedId));
     this.#classificationArea.hidden = this.#area !== "classifications";

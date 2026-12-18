@@ -15,7 +15,7 @@ requirements and decision records before starting work.
 | M04 | GPX parsing/import, duplicates, metrics and original export | [PR #19](https://github.com/jvuotila/TrackAtlas/pull/19) merged. Maintainer verified the v2-to-v3 upgrade, GPX preview, normalized duplicates and a Supervisor restore smoke test on Proxmox |
 | M05 | Activity metadata and classifications, edit/delete, filters | Merged ([PR #20](https://github.com/jvuotila/TrackAtlas/pull/20)); full synthetic HA OS walkthrough remains pending |
 | M06 | Responsive frontend, activity workflows and localization | Activity workspace merged ([PR #22](https://github.com/jvuotila/TrackAtlas/pull/22)); maintainer observed the updated Finnish lock card and activity list in HA OS. Full workflow verification pending. |
-| M07 | Maps, heatmaps and shared filter state | Map-first workspace and route rendering implemented locally. Heatmap and whole-library rendering are open. |
+| M07 | Maps, heatmaps and shared filter state | Map-first workspace committed locally. Library routes and heatmaps implemented locally. HA OS validation remains open. |
 | M08 | Statistics and equipment/category summaries | Not started |
 | M09 | Integrated security, lifecycle, recovery, mobile and release validation | Not started |
 
@@ -840,3 +840,27 @@ requirements and decision records before starting work.
   documented limits and build distance-sampled heatmaps. Verify the
   map, touch gestures and Home Assistant configuration on the disposable
   HA OS VM before any deployment claim.
+
+### Session — 2026-12-18 / M07 library routes and heatmaps
+
+- Committed the map-first workspace locally as `b5522e2`. The library
+  layer uses a separate authenticated query with the same filters as
+  Activities. List pagination leaves the map in place. Selecting a
+  mapped activity can open details even when its row is on another page.
+- Routes and Heatmap are available in the map workspace. The heatmap
+  weights distance sampled from the normalized GPX points, with nominal
+  25 m spacing, adaptive coarsening for long selections, and a legend
+  relative to the visible area and zoom. Stationary points emit no
+  weight, and track and segment gaps remain separate.
+- Bounds are 200 matching activities, 60,000 route vertices, 600,000
+  normalized input points for the heatmap, and 40,000 heat samples.
+  The panel reports when these limits affect the result. See ADR-031.
+- **Validation:** 108 backend and packaging tests, Ruff, mypy, TypeScript,
+  JavaScript syntax, and tagged Hassfest passed. The in-app browser
+  rendered a synthetic 51-activity library across list pages, switched
+  to the heatmap, applied the shared filters, and cleared the canvas
+  on lock. Local Playwright Chromium remains blocked by the sandbox.
+- **Next:** Verify both layers and the local HTTP switch on the disposable
+  HA OS VM, including touch interaction and a larger synthetic library
+  at the display limits. No dependency, storage migration or external
+  map source was added.
