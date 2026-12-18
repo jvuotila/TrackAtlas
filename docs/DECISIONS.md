@@ -288,6 +288,11 @@ Superseded for account eligibility and vault selection by ADR-017.
   synthetic files at both caps. See [PROGRESS.md](PROGRESS.md) for the
   measured test environment and remaining HA OS validation.
 
+- Raise the panel selection cap to 100. Preview and import still send
+  one file at a time with the existing per-file and server concurrency
+  limits. Oversized selections are rejected at the picker, and the user
+  can clear the selection or pending preview without reopening the panel.
+
 ### ADR-021 — Stream explicitly requested original GPX bytes
 
 - Select a file using an opaque activity ID in the POST body. Resolve

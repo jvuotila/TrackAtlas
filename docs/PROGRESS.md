@@ -15,7 +15,7 @@ requirements and decision records before starting work.
 | M04 | GPX parsing/import, duplicates, metrics and original export | [PR #19](https://github.com/jvuotila/TrackAtlas/pull/19) merged. Maintainer verified the v2-to-v3 upgrade, GPX preview, normalized duplicates and a Supervisor restore smoke test on Proxmox |
 | M05 | Activity metadata and classifications, edit/delete, filters | Merged ([PR #20](https://github.com/jvuotila/TrackAtlas/pull/20)); full synthetic HA OS walkthrough remains pending |
 | M06 | Responsive frontend, activity workflows and localization | Activity workspace merged ([PR #22](https://github.com/jvuotila/TrackAtlas/pull/22)); maintainer observed the updated Finnish lock card and activity list in HA OS. Full workflow verification pending. |
-| M07 | Maps, heatmaps and shared filter state | Map-first workspace committed locally. Library routes and heatmaps implemented locally. HA OS validation remains open. |
+| M07 | Maps, heatmaps and shared filter state | Map-first workspace, library routes and heatmaps merged ([PR #23](https://github.com/jvuotila/TrackAtlas/pull/23)). Maintainer saw routes in HA OS; heatmap and full workflow verification remain open. |
 | M08 | Statistics and equipment/category summaries | Not started |
 | M09 | Integrated security, lifecycle, recovery, mobile and release validation | Not started |
 
@@ -864,3 +864,38 @@ requirements and decision records before starting work.
   HA OS VM, including touch interaction and a larger synthetic library
   at the display limits. No dependency, storage migration or external
   map source was added.
+
+### Session — 2026-12-18 / M07 installation feedback
+
+- The maintainer's Home Assistant screenshot showed route overlays and
+  the layer selector. The shipped map uses a neutral local background.
+  OpenStreetMap or another geographically detailed basemap remains open
+  under the explicit opt-in source decision in ADR-013.
+- Raised the GPX selection limit to 100. Selecting too many files now
+  shows an inline error and disables preview. **Clear selection** resets
+  the picker or discards pending previews. Preview and import remain
+  sequential, with the existing per-file limits.
+- Simplified the enabled local HTTP control to a single switch in the
+  vault card. First-time HTTP opt-in still shows the warning and requires
+  consent.
+- Replaced the full-width TrackAtlas header with the preview's floating
+  wordmark beside the import and classification shortcuts. The map fills
+  the panel and the wordmark stays visible on lock. The drawer follows
+  the toolbar height when controls wrap in narrow panels.
+- **Validation:** TypeScript, JavaScript syntax, Ruff and the in-app
+  browser harness passed. The browser test rejected 101 synthetic files,
+  cleared the picker, previewed and imported 100 synthetic files, and
+  verified the unboxed Finnish HTTP switch. The browser also verified
+  desktop wordmark alignment and a clear drawer at 320 px. The changes
+  are local.
+
+- Updated the live map summary to match the preview. It shows the Home
+  Assistant location name with a pin, followed by separate activity
+  count, distance, and elapsed-time columns. The card uses localized
+  values and keeps loading, limit, and heatmap messages available.
+  The panel uses the configured location name for display.
+- **Summary card validation:** TypeScript, JavaScript syntax, Ruff and
+  synthetic English/Finnish formatting assertions passed. The updated
+  Playwright map test covers totals, filtering and spacing at 320 px.
+  Local Chromium startup was blocked by the sandbox, so visual and
+  end-to-end verification for this card are pending.
