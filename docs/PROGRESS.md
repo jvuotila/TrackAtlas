@@ -899,3 +899,26 @@ requirements and decision records before starting work.
   Playwright map test covers totals, filtering and spacing at 320 px.
   Local Chromium startup was blocked by the sandbox, so visual and
   end-to-end verification for this card are pending.
+
+### Session — 2026-12-18 / M07 basemap and map polish
+
+- Added an English and Finnish Basemap menu with Local grid as the default
+  and an explicit OpenStreetMap opt-in for the unlocked panel session.
+  OpenStreetMap has visible attribution. Routes and heatmaps continue to
+  render locally. Reduced the track display and fit radius to 300 km.
+- Removed the wordmark subtitle and the standalone grid caption. Widened
+  the summary, rounded distance to a whole unit, formatted elapsed time in
+  days, hours and minutes, and made the pin recenter on home at the current
+  zoom.
+- **Validation:** 108 non-browser tests passed with Ruff, mypy, TypeScript,
+  and JavaScript syntax checks. The in-app browser with synthetic tiles
+  verified consent before tile rendering, attribution, heatmap selection,
+  and removal of tiles on return to the grid and on vault lock. A
+  320 px Finnish test showed all three synthetic summary values on one
+  line. Panning and clicking the home pin restored the original tile
+  positions at the same zoom. Node geometry assertions covered the
+  300 km fit limit and the dateline. Local Playwright Chromium was
+  blocked at startup by the sandbox.
+- **Next:** Run the full browser suite in CI and verify the opt-in basemap
+  and summary interactions on the Proxmox Home Assistant OS VM using
+  synthetic tracks. The changes are local.

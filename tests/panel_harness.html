@@ -45,7 +45,9 @@
     if (params.has("bulk")) {
       importedSources.set("other", {
         id: "other", filename: "another-synthetic.gpx", metrics_ready: true,
-        distance_m: 1200, elapsed_us: 65000000, revision: 1,
+        distance_m: params.has("longSummary") ? 16_809_330 : 1200,
+        elapsed_us: params.has("longSummary") ? (304 * 60 + 16) * 60_000_000 : 65_000_000,
+        revision: 1,
       });
       classifications.set("hills", {kind: "category", id: "hills", name: "Synthetic hills"});
       classifications.set("bike", {kind: "equipment", id: "bike", name: "Synthetic bicycle"});

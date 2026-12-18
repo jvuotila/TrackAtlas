@@ -1,5 +1,6 @@
 """Browser checks for the packaged panel in a controlled HA host."""
 
+import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -64,8 +65,8 @@ def test_panel_waits_for_status_and_handles_denial(chromium, query, message):
     assert not unexpected
 
 
-def serve_panel(page):
-    """Serve only the two expected local files and fail on other requests."""
+def serve_panel(page, tile_requests=None):
+    """Serve packaged assets and optionally intercept tiles with a local image."""
     unexpected = []
 
     def handle(route):
@@ -78,6 +79,9 @@ def serve_panel(page):
         }
         if url.netloc == "trackatlas.test" and url.path in files:
             route.fulfill(path=files[url.path])
+        elif tile_requests is not None and url.netloc == "tile.openstreetmap.org":
+            tile_requests.append(route.request)
+            route.fulfill(path=files["/trackatlas-icon.png"])
         else:
             unexpected.append(route.request.url)
             route.abort()
@@ -777,14 +781,25 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     expect(summary.get_by_text("Home location", exact=True)).to_be_visible()
     expect(summary.get_by_text("Synthetic home", exact=True)).to_be_visible()
     expect(summary.locator("dt")).to_have_text(["Activities", "Distance", "Elapsed"])
-    expect(summary.locator("dd")).to_have_text(["51", "15.9 km", "1 min"])
+    expect(summary.locator("dd")).to_have_text(["51", "16 km", "1 min"])
     brand_card = track_map.locator(".brand-card")
     expect(brand_card.get_by_role("heading", name="TrackAtlas")).to_be_visible()
-    expect(brand_card.get_by_text("Activity atlas", exact=True)).to_be_visible()
+    expect(brand_card).to_have_text("TrackAtlas")
+    heading_box = brand_card.get_by_role("heading", name="TrackAtlas").bounding_box()
     logo_box = brand_card.bounding_box()
     import_box = track_map.get_by_role("button", name="Import GPX").bounding_box()
     map_box = track_map.bounding_box()
-    assert logo_box and import_box and map_box
+    assert logo_box and import_box and map_box and heading_box
+    assert logo_box["height"] > 54
+    assert (
+        abs(
+            logo_box["y"]
+            + logo_box["height"] / 2
+            - heading_box["y"]
+            - heading_box["height"] / 2
+        )
+        < 2
+    )
     assert map_box["y"] == 0
     assert logo_box["x"] < import_box["x"]
     assert (
@@ -798,7 +813,7 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     )
     expect(launcher).to_be_focused()
     expect(activities).to_have_count(0)
-    expect(summary.locator("dd")).to_have_text(["51", "15.9 km", "1 min"])
+    expect(summary.locator("dd")).to_have_text(["51", "16 km", "1 min"])
     launcher.click()
     expect(
         activities.get_by_role("button", name="View activity previously-imported.gpx")
@@ -807,14 +822,14 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     expect(
         activities.get_by_role("button", name="View activity previously-imported.gpx")
     ).to_be_visible()
-    expect(summary.locator("dd")).to_have_text(["51", "15.9 km", "1 min"])
+    expect(summary.locator("dd")).to_have_text(["51", "16 km", "1 min"])
     page.get_by_role("button", name="Close panel").click()
 
     page.get_by_role("button", name="Filter by rating").click()
     expect(page.get_by_role("combobox", name="Minimum rating")).to_be_focused()
     page.get_by_role("searchbox", name="Search names and notes").fill("another")
     page.get_by_role("button", name="Apply filters").click()
-    expect(summary.locator("dd")).to_have_text(["1", "1.2 km", "1 min"])
+    expect(summary.locator("dd")).to_have_text(["1", "1 km", "1 min"])
     expect(
         activities.get_by_role("button", name="View activity another-synthetic.gpx")
     ).to_be_visible()
@@ -828,7 +843,7 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     heatmap.click()
     expect(heatmap).to_have_attribute("aria-pressed", "true")
     expect(track_map.get_by_text("Sample spacing: 25 m", exact=False)).to_be_visible()
-    expect(summary.locator("dd")).to_have_text(["1", "1.2 km", "1 min"])
+    expect(summary.locator("dd")).to_have_text(["1", "1 km", "1 min"])
     routes = page.get_by_role("button", name="Routes", exact=True)
     routes.click()
     expect(routes).to_have_attribute("aria-pressed", "true")
@@ -847,4 +862,102 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     page.get_by_role("button", name="Lock vault").click()
     expect(track_map).to_have_count(0)
     assert page.locator("canvas").evaluate("(canvas) => canvas.width") == 0
+    assert not unexpected
+
+
+def test_basemap_requests_tiles_only_after_explicit_consent(chromium):
+    page = chromium.new_page(viewport={"width": 390, "height": 844})
+    tile_requests = []
+    unexpected = serve_panel(page, tile_requests)
+    page.goto(f"{ORIGIN}/?locked&bulk&longSummary")
+    assert not tile_requests
+    page.get_by_label("Vault passphrase").fill("synthetic basemap workspace test")
+    page.get_by_role("button", name="Unlock vault").click()
+    track_map = page.get_by_role("region", name="Activity map")
+    summary = track_map.locator(".map-summary")
+    expect(summary.locator("dd")).to_have_text(
+        ["2", "16,809 km", "12 days 16 hr 16 min"]
+    )
+
+    center_pixel = """() => {
+        const panel = document.querySelector("trackatlas-panel");
+        const canvas = panel.shadowRoot.querySelector("canvas");
+        if (!canvas.width) return 0;
+        const center = canvas.getContext("2d").getImageData(
+            canvas.width / 2, canvas.height / 2, 1, 1
+        );
+        return center.data[3];
+    }"""
+    assert page.evaluate(center_pixel) > 0
+    page.mouse.move(190, 350)
+    page.mouse.down()
+    page.mouse.move(290, 350, steps=4)
+    page.mouse.up()
+    page.wait_for_function(f"() => ({center_pixel})() === 0")
+    summary.get_by_role("button", name="Center map on home").click()
+    assert page.evaluate(center_pixel) > 0
+
+    radius = page.evaluate("""
+        async () => {
+            const { MAX_RANGE_KM, fitRange } = await import("/activity-map.js");
+            return [MAX_RANGE_KM, fitRange([[[[290, 0], [350, 0]]]])];
+        }
+    """)
+    assert radius == [300, 300]
+
+    basemap = page.locator(".basemap")
+    basemap.locator("summary").click()
+    choice = basemap.get_by_role("combobox", name="Basemap")
+    expect(choice).to_have_value("grid")
+    choice.select_option("osm")
+    expect(
+        basemap.get_by_text("OpenStreetMap receives your IP address", exact=False)
+    ).to_be_visible()
+    assert not tile_requests
+
+    with page.expect_request(
+        lambda request: urlsplit(request.url).netloc == "tile.openstreetmap.org"
+    ):
+        basemap.get_by_role("button", name="Enable OpenStreetMap").click()
+    attribution = page.get_by_role("link", name="© OpenStreetMap contributors")
+    expect(attribution).to_be_visible()
+    expect(attribution).to_have_attribute(
+        "href", "https://www.openstreetmap.org/copyright"
+    )
+    for request in tile_requests:
+        assert re.fullmatch(
+            r"https://tile\.openstreetmap\.org/\d+/\d+/\d+\.png", request.url
+        )
+        assert request.method == "GET"
+        assert request.post_data is None
+        assert request.header_value("referer") == f"{ORIGIN}/"
+
+    basemap.locator("summary").click()
+    page.get_by_role("button", name="Heatmap", exact=True).click()
+    expect(page.get_by_text("Sample spacing: 25 m", exact=False)).to_be_visible()
+    expect(attribution).to_be_visible()
+
+    basemap.locator("summary").click()
+    choice.select_option("grid")
+    expect(attribution).not_to_be_visible()
+    expect(page.locator(".map-tiles img")).to_have_count(0)
+    basemap.locator("summary").click()
+    count = len(tile_requests)
+    page.get_by_role("button", name="Zoom in").click()
+    assert len(tile_requests) == count
+
+    basemap.locator("summary").click()
+    choice.select_option("osm")
+    basemap.get_by_role("button", name="Enable OpenStreetMap").click()
+    expect(attribution).to_be_visible()
+    basemap.locator("summary").click()
+    page.get_by_role("button", name="Activity list").click()
+    page.get_by_role("button", name="Lock vault").click()
+    expect(attribution).not_to_be_visible()
+    expect(page.locator(".map-tiles img")).to_have_count(0)
+    assert page.locator("canvas").evaluate("(canvas) => canvas.width") == 0
+    page.get_by_label("Vault passphrase").fill("synthetic basemap workspace test")
+    page.get_by_role("button", name="Unlock vault").click()
+    basemap.locator("summary").click()
+    expect(choice).to_have_value("grid")
     assert not unexpected
