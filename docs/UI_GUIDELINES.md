@@ -32,8 +32,8 @@ Representative browser test sizes: 320x568, 390x844, 844x390, 768x1024, 1024x768
   before accepting a vault passphrase over that connection. Explain that
   HTTP exposes the passphrase, session and data in transit.
 - Remember the owner's choice in the Home Assistant config entry. Once
-  enabled, show a short **Local HTTP enabled** status on HTTP and keep
-  **Require HTTPS again** available to the owner. Skip the full warning and
+  enabled, show a short **Local HTTP enabled** status on HTTP. The owner can
+  turn off **Allow local HTTP access** to require HTTPS again. Skip the full warning and
   confirmation on later unlocks. Show the warning again if the owner revokes
   the choice and later opts in again.
 - Apply these presentation requirements when building the final UI. The

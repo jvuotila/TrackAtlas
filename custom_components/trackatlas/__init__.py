@@ -35,13 +35,22 @@ PANEL_MODULE_URL = "/trackatlas-assets/panel.js"
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register process-wide resources once, including when added via the UI."""
+    frontend_path = Path(__file__).parent / "frontend"
     await hass.http.async_register_static_paths(
         [
             StaticPathConfig(
-                PANEL_MODULE_URL,
-                str(Path(__file__).parent / "frontend" / "panel.js"),
+                PANEL_MODULE_URL, str(frontend_path / "panel.js"), cache_headers=False
+            ),
+            StaticPathConfig(
+                "/trackatlas-assets/activity-map.js",
+                str(frontend_path / "activity-map.js"),
                 cache_headers=False,
-            )
+            ),
+            StaticPathConfig(
+                "/trackatlas-assets/trackatlas-icon.png",
+                str(frontend_path.parent / "brand" / "icon.png"),
+                cache_headers=False,
+            ),
         ]
     )
     hass.http.register_view(VaultView)

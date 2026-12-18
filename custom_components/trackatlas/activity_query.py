@@ -1,6 +1,8 @@
 """Calendar windows and shared activity selection for the encrypted vault."""
 
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
+from itertools import groupby
+from math import ceil
 from sqlite3 import Connection
 from typing import Literal, TypedDict
 
@@ -142,6 +144,7 @@ def list_activities(
     cursor: tuple[int, int, int] | None,
     zone: tzinfo,
     today: date,
+    include_map: bool = False,
 ) -> dict[str, object]:
     """Filter and page by effective date, without loading original sources."""
     start, end, calendar = _calendar_window(filters, today)
@@ -264,4 +267,51 @@ def list_activities(
     if len(rows) > GPX_PAGE_SIZE:
         row = rows[GPX_PAGE_SIZE - 1]
         next_cursor = f"{row[-2]}:{row[-1]}:{row[0]}"
-    return {"files": files, "next_cursor": next_cursor, "calendar": calendar}
+    page: dict[str, object] = {
+        "files": files,
+        "next_cursor": next_cursor,
+        "calendar": calendar,
+    }
+    if include_map:
+        page["map"] = activity_map(connection, files)
+    return page
+
+
+MAP_POINTS_PER_ACTIVITY = 1000
+
+
+def activity_map(connection: Connection, files: list[GPXFile]) -> dict[str, object]:
+    """Read bounded display geometry without exporting source bytes or timestamps."""
+    routes = {}
+    truncated = False
+    for file in files:
+        activity_id = file["id"]
+        (count,) = connection.execute(
+            "SELECT count(*) FROM activity_point WHERE activity_id = ?", (activity_id,)
+        ).fetchone()
+        stride = max(1, ceil(count / (MAP_POINTS_PER_ACTIVITY // 2)))
+        points = connection.execute(
+            """
+            SELECT track_index, segment_index, latitude, longitude
+            FROM activity_point AS point
+            WHERE activity_id = ?
+            AND (point_index % ? = 0 OR NOT EXISTS (
+                SELECT 1 FROM activity_point AS following
+                WHERE following.activity_id = point.activity_id
+                  AND following.track_index = point.track_index
+                  AND following.segment_index = point.segment_index
+                  AND following.point_index = point.point_index + 1
+            ))
+            ORDER BY track_index, segment_index, point_index
+            LIMIT ?
+            """,
+            (activity_id, stride, MAP_POINTS_PER_ACTIVITY + 1),
+        ).fetchall()
+        truncated |= len(points) > MAP_POINTS_PER_ACTIVITY
+        routes[activity_id] = [
+            [(lat, lon) for _, _, lat, lon in segment]
+            for _, segment in groupby(
+                points[:MAP_POINTS_PER_ACTIVITY], key=lambda point: point[:2]
+            )
+        ]
+    return {"routes": routes, "truncated": truncated}

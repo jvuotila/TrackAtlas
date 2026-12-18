@@ -2,7 +2,7 @@
 
 **Target:** `v0.1.0-alpha.1`
 **Last updated:** 2026-12-18
-**Current milestone:** M06 activity workflow usability, synthetic data only.
+**Current milestone:** M07 maps and shared filters, synthetic data only.
 
 This file is the handover between development sessions. Read the relevant
 requirements and decision records before starting work.
@@ -14,8 +14,8 @@ requirements and decision records before starting work.
 | M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
 | M04 | GPX parsing/import, duplicates, metrics and original export | [PR #19](https://github.com/jvuotila/TrackAtlas/pull/19) merged. Maintainer verified the v2-to-v3 upgrade, GPX preview, normalized duplicates and a Supervisor restore smoke test on Proxmox |
 | M05 | Activity metadata and classifications, edit/delete, filters | Merged ([PR #20](https://github.com/jvuotila/TrackAtlas/pull/20)); full synthetic HA OS walkthrough remains pending |
-| M06 | Responsive frontend, activity workflows and localization | Activity editor usability merged ([PR #21](https://github.com/jvuotila/TrackAtlas/pull/21)); responsive activity workspace implemented locally. HA OS verification pending |
-| M07 | Maps, heatmaps and shared filter state | Not started |
+| M06 | Responsive frontend, activity workflows and localization | Activity workspace merged ([PR #22](https://github.com/jvuotila/TrackAtlas/pull/22)); maintainer observed the updated Finnish lock card and activity list in HA OS. Full workflow verification pending. |
+| M07 | Maps, heatmaps and shared filter state | Map-first workspace and route rendering implemented locally. Heatmap and whole-library rendering are open. |
 | M08 | Statistics and equipment/category summaries | Not started |
 | M09 | Integrated security, lifecycle, recovery, mobile and release validation | Not started |
 
@@ -793,3 +793,50 @@ requirements and decision records before starting work.
 - **Next:** Redownload the current main branch through HACS on the
   disposable HA OS VM and walk through the layout and vault setup with
   synthetic data. Map rendering and heatmaps remain M07 work.
+
+### Session — 2026-12-18 / M06 transport switch
+
+- The maintainer confirmed the updated Finnish lock card and activity
+  workspace in Home Assistant after reloading past an older cached panel.
+- The lock card and Vault settings use a switch for the established
+  vault's local HTTP policy. Turning it off requires HTTPS again. Turning
+  it back on requires fresh warning acknowledgment. Setup keeps its
+  existing explicit consent before showing passphrase fields.
+- TypeScript, JavaScript syntax, Ruff and the synthetic browser harness
+  passed. The browser check covered keyboard activation, consent,
+  revocation in Vault settings, and the passphrase form disappearing
+  after revocation. The local sandbox blocked loopback sockets for the
+  HTTP-based integration and vault tests. No vault API, storage migration
+  or dependency changed.
+- The standalone map-first design remains the reference for M07. It uses
+  illustrative geometry and ships separately from the activity workspace.
+
+### Session — 2026-12-18 / M07 map-first workspace
+
+- Unlock opens the local activity map with the approved filter ribbon,
+  import and classification shortcuts, home summary, and map controls.
+  Import and classification maintenance open on the left. The activity
+  list, filters and details use the right panel. Close the panel with
+  the close button, Escape, or a map click when no form or upload is active.
+  The HTTP switch and consent flow remain available.
+- The authenticated activity query can include coordinates for the current
+  filtered page. The canvas draws each stored segment separately and
+  selecting a track opens its activity. It centers on Home Assistant's
+  configured latitude and longitude and fits within a 500 km radius.
+  The summary uses Home Assistant's location name. No address lookup,
+  basemap tile request or browser persistence was added.
+- The map follows list pagination and displays up to 1,000 sampled
+  coordinates per activity for up to 50 activities per page. It refits
+  when a new page or filter result loads. Data remains in the existing
+  encrypted vault and rendered geometry is cleared on lock. See ADR-030.
+- **Validation:** 104 Python backend and packaging tests, Ruff, mypy,
+  TypeScript, JavaScript syntax and tagged Hassfest passed. The in-app
+  browser showed the default map, route selection, shared filter results,
+  the left import panel, and a cleared canvas after lock. The Finnish
+  map fit 320 px without horizontal overflow, and revoking local HTTP
+  in settings relocked the vault. Local Playwright Chromium could not
+  launch inside the sandbox. Tests used synthetic coordinates and GPX only.
+- **Next:** Extend map queries to cover the full filtered library within
+  documented limits and build distance-sampled heatmaps. Verify the
+  map, touch gestures and Home Assistant configuration on the disposable
+  HA OS VM before any deployment claim.

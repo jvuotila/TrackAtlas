@@ -60,13 +60,14 @@
     let idleMinutes = 15;
     panel.hass = {
       language: params.get("language") ?? "en",
+      config: {latitude: 0, longitude: 0, location_name: "Synthetic home"},
       fetchWithAuth: (path, options) => new Promise((resolve) => {
         if (path === "/api/trackatlas/activity-list") {
           if (state !== "unlocked") {
             resolve(Response.json({error: "vault_locked"}, {status: 409}));
             return;
           }
-          const {filters, before} = JSON.parse(options.body);
+          const {filters, before, include_map} = JSON.parse(options.body);
           const term = filters.search.toLowerCase();
           let files = Array.from(importedSources.values()).reverse().filter((row) => {
             const metadata = metadataById.get(row.id);
@@ -86,6 +87,9 @@
               ...row, effective_date: metadataById.get(row.id)?.date_override || row.gpx_date,
             })),
             next_cursor: cursor,
+            ...(include_map && {map: {routes: Object.fromEntries(files.map((file, index) =>
+              [file.id, [[[0.01 * index, 0.02], [0.01 * index, 0.05]]]]
+            )), truncated: false}}),
           }));
           if (params.has("delayFiles")) window.finishFiles = result;
           else result();

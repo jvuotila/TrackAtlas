@@ -70,7 +70,12 @@ def serve_panel(page):
 
     def handle(route):
         url = urlsplit(route.request.url)
-        files = {"/": HARNESS, "/panel.js": PANEL}
+        files = {
+            "/": HARNESS,
+            "/panel.js": PANEL,
+            "/activity-map.js": PANEL.with_name("activity-map.js"),
+            "/trackatlas-icon.png": PANEL.parents[1] / "brand" / "icon.png",
+        }
         if url.netloc == "trackatlas.test" and url.path in files:
             route.fulfill(path=files[url.path])
         else:
@@ -91,6 +96,11 @@ def open_import(page):
 
 def open_classifications(page):
     page.get_by_role("button", name="Classifications", exact=True).click()
+
+
+def unlock_and_open_activities(page):
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Activity list", exact=True).click()
 
 
 def test_owner_can_create_unlock_and_lock_in_ui(chromium):
@@ -115,12 +125,11 @@ def test_owner_can_create_unlock_and_lock_in_ui(chromium):
     expect(page.get_by_label("Vault passphrase")).to_have_value("")
 
     page.get_by_label("Vault passphrase").fill(passphrase)
-    page.get_by_role("button", name="Unlock vault").click()
+    unlock_and_open_activities(page)
     expect(page.get_by_role("status")).to_contain_text(
         "The TrackAtlas vault is unlocked."
     )
     expect(locked).to_have_count(0)
-    expect(page.get_by_role("button", name="Activities", exact=True)).to_be_focused()
     expect(page.get_by_label("Vault passphrase")).to_have_count(0)
     page.get_by_role("button", name="Vault settings", exact=True).click()
     idle_choice = page.get_by_label("Lock after inactivity")
@@ -173,9 +182,28 @@ def test_local_http_setup_needs_explicit_warning_acknowledgment(chromium):
         "localHttp": True,
     }
 
-    page.get_by_role("button", name="Require HTTPS again").click()
+    toggle = page.get_by_role("switch", name="Allow local HTTP access")
+    expect(toggle).to_have_attribute("aria-checked", "true")
+    expect(consent).to_have_count(0)
+    toggle.press("Space")
+    expect(toggle).to_have_attribute("aria-checked", "false")
     expect(page.get_by_label("Vault passphrase")).to_have_count(0)
-    expect(page.get_by_role("button", name="Enable local HTTP access")).to_be_disabled()
+    expect(toggle).to_be_disabled()
+    expect(consent).to_be_focused()
+    assert page.evaluate("window.vaultRequests.at(-1)") == {
+        "action": "set_local_http",
+        "localHttp": False,
+    }
+    consent.check()
+    expect(page.get_by_label("Vault passphrase")).to_have_count(0)
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-checked", "true")
+    expect(toggle).to_be_focused()
+    expect(page.get_by_label("Vault passphrase")).to_be_visible()
+    assert page.evaluate("window.vaultRequests.at(-1)") == {
+        "action": "set_local_http",
+        "localHttp": True,
+    }
     assert not unexpected
 
 
@@ -196,7 +224,7 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked")
     page.get_by_label("Vault passphrase").fill("synthetic GPX test passphrase")
-    page.get_by_role("button", name="Unlock vault").click()
+    unlock_and_open_activities(page)
 
     open_import(page)
     picker = page.get_by_label("Synthetic GPX files")
@@ -282,7 +310,7 @@ def test_saved_filenames_return_on_unlock_and_ignore_late_response(chromium):
     passphrase = "synthetic list test passphrase"
     saved = page.get_by_role("list", name="Imported GPX files")
     page.get_by_label("Vault passphrase").fill(passphrase)
-    page.get_by_role("button", name="Unlock vault").click()
+    unlock_and_open_activities(page)
     page.wait_for_function("() => typeof window.finishFiles === 'function'")
     page.get_by_role("button", name="Lock vault").click()
     expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
@@ -292,7 +320,7 @@ def test_saved_filenames_return_on_unlock_and_ignore_late_response(chromium):
 
     page.evaluate("window.finishFiles = undefined")
     page.get_by_label("Vault passphrase").fill(passphrase)
-    page.get_by_role("button", name="Unlock vault").click()
+    unlock_and_open_activities(page)
     page.wait_for_function("() => typeof window.finishFiles === 'function'")
     page.evaluate("window.finishFiles()")
     expect(saved.locator("li span")).to_have_text(["previously-imported.gpx"])
@@ -304,7 +332,7 @@ def test_calculate_metrics_for_a_previously_imported_file(chromium):
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&legacyMetrics")
     page.get_by_label("Vault passphrase").fill("synthetic GPX metrics test")
-    page.get_by_role("button", name="Unlock vault").click()
+    unlock_and_open_activities(page)
     open_activity(page, "previously-imported.gpx")
     calculate = page.get_by_role("button", name="Calculate metrics", exact=True)
     expect(calculate).to_be_visible()
@@ -322,7 +350,7 @@ def test_changing_file_selection_invalidates_preview(chromium):
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked")
     page.get_by_label("Vault passphrase").fill("synthetic GPX preview test")
-    page.get_by_role("button", name="Unlock vault").click()
+    unlock_and_open_activities(page)
     fixture = HARNESS.parent / "fixtures" / "synthetic.gpx"
     open_import(page)
     picker = page.get_by_label("Synthetic GPX files")
@@ -349,7 +377,7 @@ def test_edit_activity_metadata_save_cancel_and_lock(chromium, width):
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&metadata")
     page.get_by_label("Vault passphrase").fill("synthetic GPX metadata test")
-    page.get_by_role("button", name="Unlock vault").click()
+    unlock_and_open_activities(page)
     open_activity(page, "previously-imported.gpx")
     edit = page.get_by_role("button", name="Edit activity", exact=True)
     editor = page.get_by_role("group", name="Edit activity", exact=True)
@@ -406,7 +434,7 @@ def test_manage_classifications_and_assign_multiple_labels(chromium):
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&metadata")
     page.get_by_label("Vault passphrase").fill("synthetic GPX classification test")
-    page.get_by_role("button", name="Unlock vault").click()
+    unlock_and_open_activities(page)
     open_classifications(page)
     page.get_by_role("button", name="Categories", exact=True).click()
     name = page.get_by_role("textbox", name="Name", exact=True)
@@ -469,7 +497,7 @@ def test_bulk_edit_confirmation_and_reopened_associations(chromium):
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&bulk")
     page.get_by_label("Vault passphrase").fill("synthetic GPX bulk edit test")
-    page.get_by_role("button", name="Unlock vault").click()
+    unlock_and_open_activities(page)
     start_bulk = page.get_by_role("button", name="Bulk edit classifications")
     apply = page.get_by_role("button", name="Apply to selected activities")
     first = page.get_by_role("checkbox", name="previously-imported.gpx", exact=True)
@@ -528,7 +556,7 @@ def test_confirmed_activity_delete_refreshes_previous_page(chromium):
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&bulk&deletePaging")
     page.get_by_label("Vault passphrase").fill("synthetic GPX deletion test")
-    page.get_by_role("button", name="Unlock vault").click()
+    unlock_and_open_activities(page)
     page.get_by_role("button", name="Older files").click()
     open_activity(page, "previously-imported.gpx")
     delete = page.get_by_role("button", name="Delete activity", exact=True)
@@ -562,7 +590,7 @@ def test_activity_search_clear_and_lock_at_phone_width(chromium):
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&bulk")
     page.get_by_label("Vault passphrase").fill("synthetic GPX filtering test")
-    page.get_by_role("button", name="Unlock vault").click()
+    unlock_and_open_activities(page)
     open_filters = page.get_by_role("button", name="Filter activities")
     open_filters.click()
     search = page.get_by_label("Search names and notes")
@@ -584,7 +612,7 @@ def test_activity_search_clear_and_lock_at_phone_width(chromium):
     expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
     expect(search).to_have_count(0)
     page.get_by_label("Vault passphrase").fill("synthetic GPX filtering test")
-    page.get_by_role("button", name="Unlock vault").click()
+    unlock_and_open_activities(page)
     expect(
         list_region.get_by_text("previously-imported.gpx", exact=True)
     ).to_be_visible()
@@ -596,7 +624,7 @@ def test_add_category_repeats_creation_and_search_keeps_assignments(chromium):
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&metadata&assignmentSearch")
     page.get_by_label("Vault passphrase").fill("synthetic GPX category test")
-    page.get_by_role("button", name="Unlock vault").click()
+    unlock_and_open_activities(page)
     open_classifications(page)
     start = page.get_by_role("button", name="Add category", exact=True)
     start.click()
@@ -644,7 +672,7 @@ def test_activity_workspace_navigation_and_detail_layout(chromium, width, split)
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&bulk")
     page.get_by_label("Vault passphrase").fill("synthetic GPX layout test")
-    page.get_by_role("button", name="Unlock vault").click()
+    unlock_and_open_activities(page)
     activity_list = page.get_by_role("list", name="Imported GPX files")
     activities = page.get_by_role("button", name="Activities", exact=True)
     expect(activities).to_have_attribute("aria-current", "page")
@@ -686,4 +714,40 @@ def test_activity_workspace_navigation_and_detail_layout(chromium, width, split)
     page.get_by_role("button", name="Lock vault").click()
     expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
     expect(heading).to_have_count(0)
+    assert not unexpected
+
+
+def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
+    page = chromium.new_page(viewport={"width": 1440, "height": 900})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk")
+    page.get_by_label("Vault passphrase").fill("synthetic map workspace test")
+    page.get_by_role("button", name="Unlock vault").click()
+    track_map = page.get_by_role("region", name="Activity map")
+    launcher = page.get_by_role("button", name="Activity list", exact=True)
+    activities = page.get_by_role("list", name="Imported GPX files")
+    expect(track_map.get_by_text("Synthetic home", exact=True)).to_be_visible()
+    expect(launcher).to_be_focused()
+    expect(activities).to_have_count(0)
+    expect(track_map.get_by_text("Activities: 2", exact=False)).to_be_visible()
+
+    page.get_by_role("button", name="Filter by rating").click()
+    expect(page.get_by_role("combobox", name="Minimum rating")).to_be_focused()
+    page.get_by_role("searchbox", name="Search names and notes").fill("another")
+    page.get_by_role("button", name="Apply filters").click()
+    expect(track_map.get_by_text("Activities: 1", exact=False)).to_be_visible()
+    expect(
+        activities.get_by_role("button", name="View activity another-synthetic.gpx")
+    ).to_be_visible()
+    expect(
+        activities.get_by_role("button", name="View activity previously-imported.gpx")
+    ).to_have_count(0)
+    page.get_by_role("button", name="Close panel").press("Escape")
+    expect(activities).to_have_count(0)
+
+    page.get_by_role("button", name="Import GPX").click()
+    expect(page.get_by_label("Synthetic GPX files")).to_be_visible()
+    page.get_by_role("button", name="Lock vault").click()
+    expect(track_map).to_have_count(0)
+    assert page.locator("canvas").evaluate("(canvas) => canvas.width") == 0
     assert not unexpected

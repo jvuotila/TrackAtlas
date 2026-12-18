@@ -1697,3 +1697,36 @@ async def test_activity_filters_combine_dimensions_and_require_unlocked_owner(
     ).status == 400
     assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
     assert (await client.post(ACTIVITY_LIST_URL, json=request)).status == 409
+
+
+async def test_map_geometry_uses_filtered_unlocked_activity_page(
+    entry, hass_client, hass_client_no_auth
+):
+    client = await hass_client()
+    request = {"filters": activity_filters(), "before": None, "include_map": True}
+    anonymous = await hass_client_no_auth()
+    assert (await anonymous.post(ACTIVITY_LIST_URL, json=request)).status == 401
+    await initialize(client)
+    assert (await client.post(ACTIVITY_LIST_URL, json=request)).status == 409
+    await unlock(client)
+    assert (await upload(client, FIXTURE.read_bytes())).status == 201
+
+    response = await client.post(ACTIVITY_LIST_URL, json=request)
+    assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
+    page = await response.json()
+    (file,) = page["files"]
+    assert page["map"] == {
+        "routes": {file["id"]: [[[0, 0], [0.001, 0]], [[0, 25]], [[-0.001, -25]]]},
+        "truncated": False,
+    }
+    response = await client.post(
+        ACTIVITY_LIST_URL,
+        json=request | {"filters": activity_filters(search="unmatched")},
+    )
+    assert (await response.json())["map"] == {"routes": {}, "truncated": False}
+    assert "map" not in await query_activities(client)
+    assert (
+        await client.post(ACTIVITY_LIST_URL, json=request | {"include_map": "true"})
+    ).status == 400
+    assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
+    assert (await client.post(ACTIVITY_LIST_URL, json=request)).status == 409

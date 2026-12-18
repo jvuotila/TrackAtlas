@@ -360,6 +360,7 @@ class Vault:
         transport: Transport,
         filters: ActivityFilters,
         cursor: tuple[int, int, int] | None,
+        include_map: bool = False,
     ) -> dict[str, object]:
         """Run the calendar and classification query inside the unlocked vault."""
         async with self._mutex:
@@ -376,6 +377,7 @@ class Vault:
                     cursor,
                     zone,
                     dt_util.now(zone).date(),
+                    include_map,
                 )
             except STORAGE_ERRORS:
                 raise VaultError("list_failed", 503) from None
