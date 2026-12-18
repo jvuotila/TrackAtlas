@@ -363,7 +363,7 @@ def test_edit_activity_metadata_save_cancel_and_lock(chromium, width):
     expect(edit).to_be_focused()
     edit.click()
     expect(name).to_have_value("Synthetic original name")
-    expect(page.get_by_text("Date from GPX", exact=True)).to_be_visible()
+    expect(editor.get_by_text("Date from GPX", exact=True)).to_be_visible()
     expect(editor.get_by_text("2024-01-02", exact=True)).to_be_visible()
     expect(page.get_by_label("Activity date override")).to_have_value("")
 
