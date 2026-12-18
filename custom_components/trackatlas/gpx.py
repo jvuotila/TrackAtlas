@@ -1,7 +1,7 @@
 """Bounded GPX 1.0 and 1.1 track parsing for synthetic import."""
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from math import isfinite
 from re import compile
 from typing import cast
@@ -26,6 +26,17 @@ _CHILDREN = {
 }
 _TEXT_FIELDS = {"name", "ele", "time"}
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def recorded_date(instant: int, zone: tzinfo) -> str:
+    """Return the Home Assistant local date of a GPX sample."""
+    value = _EPOCH + timedelta(microseconds=instant)
+    try:
+        return value.astimezone(zone).date().isoformat()
+    except OverflowError:
+        return value.date().isoformat()
+
+
 _TIMESTAMP = compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]{1,6})?(?:Z|[+-](?:(?:0[0-9]|1[0-3]):[0-5][0-9]|14:00))"

@@ -940,8 +940,94 @@ requirements and decision records before starting work.
   TypeScript and JavaScript syntax checks. The in-app browser showed a
   distant synthetic route after wheel zoom and distant heat after
   switching layers. It ignored a click beside the route, highlighted
-  it on click, and opened its details from the separate button. Panning and recentering updated the coordinates on
-  the grid and on the Finnish map with simulated OSM tiles. Local
-  Playwright Chromium was blocked at startup by the sandbox.
-- **Next:** Run the browser regressions in CI and confirm the revised
-  interactions on the Proxmox VM with synthetic tracks. Changes are local.
+  it on click, and opened its details from the separate button.
+  Panning and recentering updated the coordinates on the grid and on
+  the Finnish map with simulated OSM tiles. The browser regressions
+  and hassfest passed in [GitHub Actions](https://github.com/jvuotila/TrackAtlas/actions/runs/50296843050)
+  before [PR #26](https://github.com/jvuotila/TrackAtlas/pull/26) merged
+  to `main` at `c343a74`.
+- **Home Assistant OS verification:** After updating through HACS, the
+  maintainer confirmed the 300 km starting view, mouse-wheel zoom, live
+  map-center coordinates, and click-to-highlight behavior on the
+  Proxmox VM using synthetic data only.
+- **Next:** Verify the OpenStreetMap opt-in, live tiles, and attribution
+  in both Routes and Heatmap on the Proxmox VM using synthetic tracks.
+
+### Session — 2026-12-18 / M07 single basemap
+
+- Removed the basemap selector. OpenStreetMap loads automatically on
+  unlock once its owner accepts the privacy notice. Consent is saved
+  per vault and can be revoked in Vault settings. The map uses the
+  neutral background while awaiting consent or if tiles are unavailable.
+- **Validation:** 109 non-browser tests passed, including per-vault
+  consent and persistence across integration reload. Ruff, mypy,
+  TypeScript, and JavaScript syntax checks passed. The in-app browser
+  with simulated tiles confirmed the selector was gone, tiles were
+  absent before consent and while locked, tiles returned automatically
+  on unlock, and revocation restored the notice. Local Playwright
+  Chromium was blocked at startup by the sandbox.
+- **Next:** Run the browser regression in CI and verify automatic
+  OpenStreetMap loading on the Proxmox VM using synthetic tracks.
+
+### Session — 2026-12-18 / M07 activity and import workflows
+
+- Clicking a route highlights it and opens its read-only card. Close it
+  with the close button, Escape, or a click outside. Lock the vault
+  with the icon beside Activity list. The original GPX download notice
+  appears when starting the export.
+- The activity list uses year and month accordions based on the
+  original GPX date. Newest years and populated months appear first,
+  with the oldest recordings first within each month. Only the latest
+  year and month open by default. The activity list fills the drawer
+  until a track is selected. Close its details or discard an unsaved
+  edit with the × button to return to the full-width list.
+- Selecting up to 100 GPX files starts the preview automatically.
+  Review the result for each file before confirming the import.
+  Optional prefix removal shows the proposed activity name live and
+  supports both ISO and dotted dates. Optional year tags use the
+  recorded GPX year in Home Assistant's time zone. Auto tagging can
+  add missing year tags to previously imported tracks.
+- Select individual tracks or all matching tracks across pages for
+  confirmed bulk deletion. The API rejects stale selections and rolls
+  back a partial deletion.
+- **Validation:** 113 non-browser tests passed with synthetic fixtures,
+  including original filename and byte preservation, GPX calendar
+  dates, year-tag reuse and rollback, and stale deletion selections.
+  The in-app browser verified the map card, lock control, calendar
+  accordions, and Auto tagging with synthetic data.
+- Moved Routes and Heatmap into a separate ribbon beside the map
+  filters. The two ribbons stack when space is limited. The
+  OpenStreetMap attribution sits separately below the zoom controls.
+- Replaced the heatmap blur with continuous violet lines of consistent
+  screen width. Shared routes are darker, and GPX segment gaps remain
+  clear. Verified these distinctions on the local synthetic preview.
+  Local Playwright Chromium was blocked at startup by the sandbox.
+- Heatmap now uses ten discrete white-to-red colors. One overlapping
+  activity is white, and ten or more are red. A single activity
+  contributes once at each rendered location. The existing map tiles
+  and local grid use a dark treatment in Heatmap mode. Routes uses the
+  original styling.
+- **Validation:** The in-app browser matched the exact colors for all
+  ten levels and for twelve overlapping synthetic tracks, including
+  a single track that doubles back. It confirmed empty pixels between
+  segments and beside a route, plus the default tile styling when
+  switching back to Routes. Updated the standalone synthetic preview.
+
+- The gear opens classifications only. Activity list has its own button
+  and no settings or classification tabs. The wrench beside Lock vault
+  opens Integration settings with the idle timeout and the local HTTP
+  control. Changing the transport policy still locks the vault. The
+  plus button opens the dedicated GPX import drawer.
+
+- Classification management now shows a localized A–Z list in each
+  collection. Add and edit require only a name. Normalized names are
+  unique within each collection. Deletion warns when tracks use the
+  item, then detaches the reviewed links and deletes the item in one
+  encrypted transaction. Legacy optional columns are retained in the
+  vault schema for existing installations.
+- Map ribbon filters now open in place. Categories, equipment and tags
+  use selectable badges. The date range uses the oldest and newest
+  effective months in the unlocked vault, and the rating range spans
+  0–5, including unrated tracks at 0. The activity list keeps its own
+  filters. The map summary displays count, distance and elapsed time
+  for the same filtered activities as the active map layer.

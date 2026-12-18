@@ -91,15 +91,20 @@ def serve_panel(page, tile_requests=None):
 
 
 def open_activity(page, filename):
-    page.get_by_role("button", name=f"View activity {filename}", exact=True).click()
+    row = page.locator(f'button[aria-label="View activity {filename}"]')
+    row.wait_for(state="attached")
+    for disclosure in row.locator("xpath=ancestor::details").all():
+        if disclosure.get_attribute("open") is None:
+            disclosure.locator(":scope > summary").click()
+    row.click()
 
 
 def open_import(page):
-    page.locator(".import-panel > summary").click()
+    page.get_by_role("button", name="Import GPX", exact=True).click()
 
 
 def open_classifications(page):
-    page.get_by_role("button", name="Classifications", exact=True).click()
+    page.get_by_role("button", name="Manage categories, equipment, and tags").click()
 
 
 def unlock_and_open_activities(page):
@@ -135,7 +140,23 @@ def test_owner_can_create_unlock_and_lock_in_ui(chromium):
     )
     expect(locked).to_have_count(0)
     expect(page.get_by_label("Vault passphrase")).to_have_count(0)
-    page.get_by_role("button", name="Vault settings", exact=True).click()
+    drawer = page.locator("#activity-drawer")
+    expect(
+        drawer.get_by_role("button", name="Classifications", exact=True)
+    ).to_have_count(0)
+    expect(
+        drawer.get_by_role("button", name="Integration settings", exact=True)
+    ).to_have_count(0)
+    settings = page.get_by_role("button", name="Integration settings", exact=True)
+    expect(settings.locator("xpath=following-sibling::button[1]")).to_have_attribute(
+        "aria-label", "Lock vault"
+    )
+    settings.click()
+    expect(drawer.get_by_role("heading", name="Integration settings")).to_be_focused()
+    expect(drawer.get_by_role("list", name="Imported GPX files")).to_have_count(0)
+    expect(
+        drawer.get_by_role("switch", name="Allow local HTTP access")
+    ).to_have_attribute("aria-checked", "false")
     idle_choice = page.get_by_label("Lock after inactivity")
     expect(idle_choice.locator("option")).to_have_text(
         [
@@ -154,8 +175,17 @@ def test_owner_can_create_unlock_and_lock_in_ui(chromium):
     idle_choice.select_option("0")
     page.get_by_role("button", name="Save idle policy").click()
     expect(idle_choice).to_have_value("0")
-    page.get_by_role("button", name="Lock vault").click()
+    toggle = drawer.get_by_role("switch", name="Allow local HTTP access")
+    expect(toggle).to_be_disabled()
+    drawer.get_by_role(
+        "checkbox", name="I understand the risk. Allow vault access over local HTTP"
+    ).check()
+    toggle.click()
     expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
+    assert page.evaluate("window.vaultRequests.at(-1)") == {
+        "action": "set_local_http",
+        "localHttp": True,
+    }
     assert not unexpected
 
 
@@ -236,7 +266,7 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
     picker = page.get_by_label("Synthetic GPX files")
     preview_button = page.get_by_role("button", name="Preview GPX files")
     import_button = page.get_by_role("button", name="Import previewed files")
-    expect(preview_button).to_be_disabled()
+    expect(preview_button).to_have_count(0)
     expect(import_button).to_have_count(0)
     fixture = (HARNESS.parent / "fixtures" / "synthetic.gpx").read_bytes()
     picker.set_input_files(
@@ -264,13 +294,13 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
             },
         ]
     )
-    preview_button.click()
     previews = page.get_by_role("list", name="GPX preview results")
     expect(previews.get_by_text("Tracks: 2", exact=False)).to_have_count(4)
     expect(previews.get_by_text("invalid.gpx", exact=False)).to_contain_text(
         "Choose a supported GPX file"
     )
-    expect(page.get_by_text("No GPX files imported yet.")).to_be_visible()
+    expect(page.get_by_role("list", name="Imported GPX files")).to_have_count(0)
+    page.get_by_role("checkbox", name="Tag tracks by GPX year").check()
     import_button.click()
     status = page.get_by_role("status")
     expect(status).to_have_text("GPX import finished. Review the result for each file.")
@@ -284,22 +314,38 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
             "last.gpx — Synthetic GPX saved to the encrypted vault.",
         ]
     )
-    expect(preview_button).to_be_disabled()
+    expect(preview_button).to_have_count(0)
     expect(import_button).to_have_count(0)
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    expect(picker).not_to_be_visible()
     saved = page.get_by_role("list", name="Imported GPX files")
     expect(saved.locator("li span")).to_have_text(["last.gpx", "first.gpx"])
     expect(saved.locator(".row-meta")).to_have_text(
         ["Undated · Distance: 110.57 m · Elapsed duration: Unknown"] * 2
     )
     open_activity(page, "first.gpx")
-    expect(
-        page.get_by_text("GPX downloads are plaintext.", exact=False)
-    ).to_be_visible()
+    expect(page.get_by_text("GPX downloads are plaintext.", exact=False)).to_have_count(
+        0
+    )
+    export = page.get_by_role("button", name="Download original", exact=True)
+    prompts = []
+
+    def dismiss_export(dialog):
+        prompts.append(dialog.message)
+        dialog.dismiss()
+
+    page.once("dialog", dismiss_export)
+    export.click()
+    assert prompts == [
+        "Download the original GPX as a plaintext file outside your encrypted vault?"
+    ]
+    page.once("dialog", lambda dialog: dialog.accept())
     with page.expect_download() as downloading:
-        page.get_by_role("button", name="Download original", exact=True).click()
+        export.click()
     download = downloading.value
     assert download.suggested_filename == "first.gpx"
     assert download.path().read_bytes() == fixture
+    assert page.evaluate("window.importYearOptions") == [True] * 4
 
     page.get_by_role("button", name="Lock vault").click()
     expect(status).to_have_text("The TrackAtlas vault is locked.")
@@ -309,7 +355,9 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
     assert not unexpected
 
 
-def test_import_picker_handles_oversized_batches_and_clear_selection(chromium):
+def test_import_picker_automatically_previews_valid_selection_after_oversized_batch(
+    chromium,
+):
     page = chromium.new_page()
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked")
@@ -333,24 +381,19 @@ def test_import_picker_handles_oversized_batches_and_clear_selection(chromium):
     picker.set_input_files(files)
     expect(error).to_be_visible()
     expect(picker).to_have_attribute("aria-invalid", "true")
-    expect(preview).to_be_disabled()
-    clear.click()
-    assert picker.evaluate("(input) => input.files.length") == 0
-    expect(picker).to_be_focused()
-    expect(error).not_to_be_visible()
+    expect(preview).to_have_count(0)
+    expect(clear).to_have_count(0)
+    expect(page.get_by_role("button", name="Import previewed files")).to_have_count(0)
+    expect(page.get_by_role("list", name="GPX preview results")).to_have_count(0)
 
     picker.set_input_files(files[:100])
-    expect(preview).to_be_enabled()
-    preview.click()
+    expect(error).not_to_be_visible()
     results = page.get_by_role("list", name="GPX preview results")
     expect(results.get_by_role("listitem")).to_have_count(100)
     expect(results.get_by_text("synthetic-99.gpx", exact=False)).to_contain_text(
         "Ready to import"
     )
     expect(page.get_by_role("button", name="Import previewed files")).to_be_visible()
-    clear.click()
-    expect(results).to_have_count(0)
-    expect(preview).to_be_disabled()
     assert not unexpected
 
 
@@ -406,7 +449,6 @@ def test_changing_file_selection_invalidates_preview(chromium):
     open_import(page)
     picker = page.get_by_label("Synthetic GPX files")
     picker.set_input_files(fixture)
-    page.get_by_role("button", name="Preview GPX files").click()
     confirm = page.get_by_role("button", name="Import previewed files")
     expect(confirm).to_be_visible()
     picker.set_input_files(
@@ -417,8 +459,13 @@ def test_changing_file_selection_invalidates_preview(chromium):
         }
     )
     expect(confirm).to_have_count(0)
-    expect(page.get_by_role("list", name="GPX preview results")).to_have_count(0)
+    results = page.get_by_role("list", name="GPX preview results")
+    expect(results.get_by_role("listitem")).to_have_text(
+        "replacement.gpx — Choose a supported GPX file with valid track points."
+    )
+    page.get_by_role("button", name="Activity list", exact=True).click()
     expect(page.get_by_text("No GPX files imported yet.")).to_be_visible()
+    expect(picker).not_to_be_visible()
     assert not unexpected
 
 
@@ -487,24 +534,31 @@ def test_manage_classifications_and_assign_multiple_labels(chromium):
     page.get_by_label("Vault passphrase").fill("synthetic GPX classification test")
     unlock_and_open_activities(page)
     open_classifications(page)
-    page.get_by_role("button", name="Categories", exact=True).click()
     name = page.get_by_role("textbox", name="Name", exact=True)
-    kind = page.get_by_role("combobox", name="Collection", exact=True)
-    selection = page.get_by_role("combobox", name="Classification", exact=True)
     save = page.get_by_role("button", name="Save classification")
-    for collection, label in (
-        ("category", "Synthetic outings"),
-        ("category", "Synthetic hills"),
-        ("equipment", "Synthetic bicycle"),
-        ("tag", "<b>Synthetic label</b>"),
+    for collection, add, label in (
+        ("Categories", "Add category", "Synthetic outings"),
+        ("Categories", "Add category", "Synthetic hills"),
+        ("Equipment", "Add equipment", "Synthetic bicycle"),
+        ("Tags", "Add tag", "<b>Synthetic label</b>"),
     ):
-        kind.select_option(collection)
-        selection.select_option("")
+        page.get_by_role("button", name=collection, exact=True).click()
+        page.get_by_role("button", name=add, exact=True).click()
+        expect(name).to_have_value("")
         name.fill(label)
         save.click()
         expect(page.get_by_text("Classification saved.", exact=True)).to_be_visible()
-    page.get_by_role("button", name="Close classifications").click()
-    page.get_by_role("button", name="Activities", exact=True).click()
+    page.get_by_role("button", name="Categories", exact=True).click()
+    categories = page.get_by_role("list", name="Categories", exact=True)
+    expect(categories.locator("strong")).to_have_text(
+        ["Synthetic hills", "Synthetic outings"]
+    )
+    page.get_by_role("button", name="Add category", exact=True).click()
+    name.fill("synthetic outings")
+    save.click()
+    expect(categories.locator("strong")).to_have_count(2)
+    expect(page.locator(".file-action-message")).to_contain_text("already")
+    page.get_by_role("button", name="Activity list", exact=True).click()
     open_activity(page, "previously-imported.gpx")
     edit = page.get_by_role("button", name="Edit activity", exact=True)
     edit.click()
@@ -519,17 +573,32 @@ def test_manage_classifications_and_assign_multiple_labels(chromium):
     expect(page.get_by_text("Activity saved.", exact=True)).to_be_visible()
     open_classifications(page)
     page.get_by_role("button", name="Categories", exact=True).click()
-    selection.select_option(label="Synthetic outings")
-    page.get_by_label("Archived").check()
+    page.get_by_role("button", name="Edit classification Synthetic outings").click()
+    name.fill("Synthetic renamed outing")
     save.click()
     expect(page.get_by_text("Classification saved.", exact=True)).to_be_visible()
-    page.get_by_role("button", name="Close classifications").click()
-    page.get_by_role("button", name="Activities", exact=True).click()
+    remove = page.get_by_role(
+        "button", name="Delete classification Synthetic renamed outing"
+    )
+    prompts = []
+
+    def dismiss_delete(dialog):
+        prompts.append(dialog.message)
+        dialog.dismiss()
+
+    page.once("dialog", dismiss_delete)
+    remove.click()
+    assert "tracks using it (1)" in prompts[0]
+    expect(remove).to_be_visible()
+    page.once("dialog", lambda dialog: dialog.accept())
+    remove.click()
+    expect(page.get_by_text("Classification deleted.", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Activity list", exact=True).click()
     open_activity(page, "previously-imported.gpx")
     edit.click()
-    expect(
-        page.get_by_role("checkbox", name="Synthetic outings (Archived)")
-    ).to_be_checked()
+    expect(page.get_by_role("checkbox", name="Synthetic renamed outing")).to_have_count(
+        0
+    )
     expect(page.get_by_role("checkbox", name="Synthetic hills")).to_be_checked()
     expect(page.get_by_role("checkbox", name="Synthetic bicycle")).to_be_checked()
     expect(page.get_by_role("checkbox", name="<b>Synthetic label</b>")).to_be_checked()
@@ -537,9 +606,7 @@ def test_manage_classifications_and_assign_multiple_labels(chromium):
 
     page.get_by_role("button", name="Lock vault").click()
     expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
-    expect(page.get_by_text("Synthetic outings (Archived)", exact=True)).to_have_count(
-        0
-    )
+    expect(page.get_by_text("Synthetic renamed outing", exact=True)).to_have_count(0)
     assert not unexpected
 
 
@@ -580,7 +647,7 @@ def test_bulk_edit_confirmation_and_reopened_associations(chromium):
     expect(page.get_by_text("Classification changes saved.")).to_be_visible()
 
     edit = page.get_by_role("button", name="Edit activity", exact=True)
-    back = page.get_by_role("button", name="Back to activities", exact=True)
+    back = page.get_by_role("button", name="Close activity details", exact=True)
     open_activity(page, "previously-imported.gpx")
     edit.click()
     expect(page.get_by_role("checkbox", name="Synthetic hills")).not_to_be_checked()
@@ -608,12 +675,12 @@ def test_confirmed_activity_delete_refreshes_previous_page(chromium):
     page.goto(f"{ORIGIN}/?locked&bulk&deletePaging")
     page.get_by_label("Vault passphrase").fill("synthetic GPX deletion test")
     unlock_and_open_activities(page)
-    page.get_by_role("button", name="Older files").click()
-    open_activity(page, "previously-imported.gpx")
+    page.get_by_role("button", name="Next page").click()
+    open_activity(page, "another-synthetic.gpx")
     delete = page.get_by_role("button", name="Delete activity", exact=True)
     delete.click()
     dialog = page.get_by_role("group", name="Delete activity", exact=True)
-    expect(dialog.get_by_text("previously-imported.gpx", exact=True)).to_be_visible()
+    expect(dialog.get_by_text("another-synthetic.gpx", exact=True)).to_be_visible()
     expect(dialog.get_by_text("Existing backups", exact=False)).to_be_visible()
     permanent = dialog.get_by_role("button", name="Delete permanently")
     expect(permanent).to_be_disabled()
@@ -629,10 +696,10 @@ def test_confirmed_activity_delete_refreshes_previous_page(chromium):
     expect(delete).to_have_count(0)
     expect(
         page.get_by_role(
-            "button", name="View activity another-synthetic.gpx", exact=True
+            "button", name="View activity previously-imported.gpx", exact=True
         )
     ).to_be_visible()
-    expect(page.get_by_role("button", name="Newer files")).to_have_count(0)
+    expect(page.get_by_role("button", name="Previous page")).to_have_count(0)
     assert not unexpected
 
 
@@ -678,22 +745,17 @@ def test_add_category_repeats_creation_and_search_keeps_assignments(chromium):
     unlock_and_open_activities(page)
     open_classifications(page)
     start = page.get_by_role("button", name="Add category", exact=True)
-    start.click()
-    editor = page.get_by_role("group", name="Add category", exact=True)
-    name = editor.get_by_role("textbox", name="Name", exact=True)
-    selection = editor.get_by_role("combobox", name="Classification", exact=True)
-    save = editor.get_by_role("button", name="Save classification")
+    name = page.get_by_role("textbox", name="Name", exact=True)
+    save = page.get_by_role("button", name="Save classification")
     for value in ("Synthetic orchard", "Synthetic river"):
+        start.click()
         expect(name).to_have_value("")
-        expect(selection).to_have_value("")
         name.fill(value)
         save.click()
         expect(page.get_by_text("Classification saved.", exact=True)).to_be_visible()
-    expect(name).to_have_value("")
-    editor.get_by_role("button", name="Close classifications").click()
-    expect(start).to_be_focused()
+    expect(name).to_have_count(0)
 
-    page.get_by_role("button", name="Activities", exact=True).click()
+    page.get_by_role("button", name="Activity list", exact=True).click()
     open_activity(page, "previously-imported.gpx")
     edit = page.get_by_role("button", name="Edit activity", exact=True)
     edit.click()
@@ -725,9 +787,14 @@ def test_activity_workspace_navigation_and_detail_layout(chromium, width, split)
     page.get_by_label("Vault passphrase").fill("synthetic GPX layout test")
     unlock_and_open_activities(page)
     activity_list = page.get_by_role("list", name="Imported GPX files")
-    activities = page.get_by_role("button", name="Activities", exact=True)
-    expect(activities).to_have_attribute("aria-current", "page")
+    activities = page.get_by_role("button", name="Activity list", exact=True)
+    expect(activities).to_have_attribute("aria-expanded", "true")
     expect(activity_list).to_be_visible()
+    detail_card = page.locator(".activity-detail")
+    expect(detail_card).to_be_hidden()
+    full_list = activity_list.bounding_box()
+    grid_box = page.locator(".activity-grid").bounding_box()
+    assert full_list and grid_box and full_list["width"] > grid_box["width"] * 0.8
     expect(page.get_by_label("Synthetic GPX files")).not_to_be_visible()
     expect(page.get_by_role("button", name="Edit activity", exact=True)).to_have_count(
         0
@@ -736,7 +803,7 @@ def test_activity_workspace_navigation_and_detail_layout(chromium, width, split)
     row = page.get_by_role(
         "button", name="View activity another-synthetic.gpx", exact=True
     )
-    row.click()
+    open_activity(page, "another-synthetic.gpx")
     heading = page.get_by_role("heading", name="another-synthetic.gpx", exact=True)
     expect(heading).to_be_focused()
     detail = page.get_by_role("region", name="another-synthetic.gpx")
@@ -749,12 +816,31 @@ def test_activity_workspace_navigation_and_detail_layout(chromium, width, split)
         assert activity_list.bounding_box()["x"] < detail.bounding_box()["x"]
     else:
         expect(activity_list).to_have_count(0)
-    page.get_by_role("button", name="Back to activities", exact=True).click()
+    page.get_by_role("button", name="Edit activity", exact=True).click()
+    editor_name = page.get_by_label("Activity name")
+    editor_name.fill("Unsaved synthetic edit")
+    close_details = detail.get_by_role("button", name="Close activity details")
+    expect(close_details).to_have_text("×")
+    close_details.click()
+    expect(editor_name).to_have_count(0)
     expect(row).to_be_focused()
+    expect(detail_card).to_be_hidden()
+    restored_list = activity_list.bounding_box()
+    assert restored_list and restored_list["width"] == full_list["width"]
 
     open_classifications(page)
     expect(activity_list).to_have_count(0)
     classifications = page.get_by_role("region", name="Classifications")
+    expect(
+        page.locator("#activity-drawer").get_by_role(
+            "button", name="Activities", exact=True
+        )
+    ).to_have_count(0)
+    expect(
+        page.locator("#activity-drawer").get_by_role(
+            "button", name="Integration settings", exact=True
+        )
+    ).to_have_count(0)
     expect(classifications.get_by_role("button", name="Add category")).to_be_visible()
     expect(classifications.get_by_role("button", name="Equipment")).to_be_visible()
     expect(classifications.get_by_role("button", name="Tags")).to_be_visible()
@@ -812,31 +898,38 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
         < 2
     )
     expect(launcher).to_be_focused()
+    lock = track_map.get_by_role("button", name="Lock vault", exact=True)
+    expect(lock.locator("svg")).to_be_visible()
+    lock_box = lock.bounding_box()
+    launcher_box = launcher.bounding_box()
+    assert lock_box and launcher_box
+    assert lock_box["x"] > launcher_box["x"]
+    assert abs(lock_box["y"] - launcher_box["y"]) < 2
     expect(activities).to_have_count(0)
     expect(summary.locator("dd")).to_have_text(["51", "16 km", "1 min"])
     launcher.click()
     expect(
-        activities.get_by_role("button", name="View activity previously-imported.gpx")
+        activities.get_by_role("button", name="View activity another-synthetic.gpx")
     ).to_have_count(0)
-    page.get_by_role("button", name="Older files").click()
+    page.get_by_role("button", name="Next page").click()
     expect(
-        activities.get_by_role("button", name="View activity previously-imported.gpx")
+        activities.get_by_role("button", name="View activity another-synthetic.gpx")
     ).to_be_visible()
     expect(summary.locator("dd")).to_have_text(["51", "16 km", "1 min"])
     page.get_by_role("button", name="Close panel").click()
 
     page.get_by_role("button", name="Filter by rating").click()
-    expect(page.get_by_role("combobox", name="Minimum rating")).to_be_focused()
-    page.get_by_role("searchbox", name="Search names and notes").fill("another")
-    page.get_by_role("button", name="Apply filters").click()
-    expect(summary.locator("dd")).to_have_text(["1", "1 km", "1 min"])
+    expect(activities).to_have_count(0)
+    minimum = page.get_by_role("slider", name="Lowest rating")
+    expect(minimum).to_have_value("0")
+    expect(page.locator(".map-range-track input")).to_have_count(2)
     expect(
-        activities.get_by_role("button", name="View activity another-synthetic.gpx")
+        page.get_by_role("button", name="Clear", exact=True).locator("svg")
     ).to_be_visible()
-    expect(
-        activities.get_by_role("button", name="View activity previously-imported.gpx")
-    ).to_have_count(0)
-    page.get_by_role("button", name="Close panel").press("Escape")
+    minimum.press("End")
+    expect(summary.locator("dd")).to_have_text(["1", "1 km", "1 min"])
+    minimum.press("Escape")
+    expect(minimum).to_have_count(0)
     expect(activities).to_have_count(0)
 
     heatmap = page.get_by_role("button", name="Heatmap", exact=True)
@@ -897,20 +990,18 @@ def test_basemap_requests_tiles_only_after_explicit_consent(chromium):
     summary.get_by_role("button", name="Center map on home").click()
     assert page.evaluate(center_pixel) > 0
 
-    basemap = page.locator(".basemap")
-    basemap.locator("summary").click()
-    choice = basemap.get_by_role("combobox", name="Basemap")
-    expect(choice).to_have_value("grid")
-    choice.select_option("osm")
+    consent = page.locator(".basemap-consent")
+    enable = consent.get_by_role("button", name="Enable OpenStreetMap")
     expect(
-        basemap.get_by_text("OpenStreetMap receives your IP address", exact=False)
+        consent.get_by_text("OpenStreetMap receives your IP address", exact=False)
     ).to_be_visible()
     assert not tile_requests
 
     with page.expect_request(
         lambda request: urlsplit(request.url).netloc == "tile.openstreetmap.org"
     ):
-        basemap.get_by_role("button", name="Enable OpenStreetMap").click()
+        enable.click()
+    expect(consent).not_to_be_visible()
     attribution = page.get_by_role("link", name="© OpenStreetMap contributors")
     expect(attribution).to_be_visible()
     expect(attribution).to_have_attribute(
@@ -924,25 +1015,10 @@ def test_basemap_requests_tiles_only_after_explicit_consent(chromium):
         assert request.post_data is None
         assert request.header_value("referer") == f"{ORIGIN}/"
 
-    basemap.locator("summary").click()
     page.get_by_role("button", name="Heatmap", exact=True).click()
     expect(page.get_by_text("Sample spacing: 25 m", exact=False)).to_be_visible()
     expect(attribution).to_be_visible()
 
-    basemap.locator("summary").click()
-    choice.select_option("grid")
-    expect(attribution).not_to_be_visible()
-    expect(page.locator(".map-tiles img")).to_have_count(0)
-    basemap.locator("summary").click()
-    count = len(tile_requests)
-    page.get_by_role("button", name="Zoom in").click()
-    assert len(tile_requests) == count
-
-    basemap.locator("summary").click()
-    choice.select_option("osm")
-    basemap.get_by_role("button", name="Enable OpenStreetMap").click()
-    expect(attribution).to_be_visible()
-    basemap.locator("summary").click()
     page.get_by_role("button", name="Activity list").click()
     page.get_by_role("button", name="Lock vault").click()
     expect(attribution).not_to_be_visible()
@@ -950,8 +1026,27 @@ def test_basemap_requests_tiles_only_after_explicit_consent(chromium):
     assert page.locator("canvas").evaluate("(canvas) => canvas.width") == 0
     page.get_by_label("Vault passphrase").fill("synthetic basemap workspace test")
     page.get_by_role("button", name="Unlock vault").click()
-    basemap.locator("summary").click()
-    expect(choice).to_have_value("grid")
+    expect(attribution).to_be_visible()
+    expect(consent).not_to_be_visible()
+
+    page.get_by_role("button", name="Activity list").click()
+    page.get_by_role("button", name="Integration settings").click()
+    page.get_by_role("button", name="Revoke OpenStreetMap consent").click()
+    expect(attribution).not_to_be_visible()
+    page.get_by_role("button", name="Close panel").click()
+    expect(enable).to_be_visible()
+    expect(page.locator(".map-tiles img")).to_have_count(0)
+    count = len(tile_requests)
+    page.get_by_role("button", name="Zoom in").click()
+    assert len(tile_requests) == count
+    page.goto(f"{ORIGIN}/?locked&bulk&osmAllowed")
+    count = len(tile_requests)
+    expect(attribution).not_to_be_visible()
+    assert len(tile_requests) == count
+    page.get_by_label("Vault passphrase").fill("synthetic basemap workspace test")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(attribution).to_be_visible()
+    expect(consent).not_to_be_visible()
     assert not unexpected
 
 
@@ -977,9 +1072,9 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     page.mouse.wheel(0, 300)
     page.wait_for_function(far_overlay)
 
-    selected = page.get_by_role("button", name="View selected activity")
+    detail = page.get_by_role("dialog", name="previously-imported.gpx")
     page.mouse.click(603, 405)
-    expect(selected).not_to_be_visible()
+    expect(detail).not_to_be_visible()
     pixel = """() => {
         const panel = document.querySelector("trackatlas-panel");
         const canvas = panel.shadowRoot.querySelector("canvas");
@@ -990,14 +1085,19 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     }"""
     route_color = page.evaluate(pixel)
     page.mouse.click(603, 400)
-    expect(selected).to_be_visible()
+    expect(detail).to_be_visible()
     assert page.evaluate(pixel) != route_color
-    expect(page.get_by_role("button", name="Close panel")).not_to_be_visible()
-    selected.click()
-    expect(
-        page.get_by_role("heading", name="previously-imported.gpx", exact=True)
-    ).to_be_visible()
-    page.get_by_role("button", name="Close panel").click()
+    expect(detail.get_by_text("Original file", exact=True)).to_be_visible()
+    expect(detail.get_by_role("button")).to_have_count(1)
+    expect(page.get_by_role("list", name="Imported GPX files")).not_to_be_visible()
+    expect(page.get_by_role("navigation", name="TrackAtlas views")).not_to_be_visible()
+    expect(page.get_by_role("button", name="View selected activity")).to_have_count(0)
+    page.mouse.click(100, 400)
+    expect(detail).not_to_be_visible()
+    page.mouse.click(603, 400)
+    expect(detail).to_be_visible()
+    detail.get_by_role("button", name="Close activity details").click()
+    expect(detail).not_to_be_visible()
 
     page.get_by_role("button", name="Heatmap", exact=True).click()
     expect(page.get_by_text("Sample spacing: 25 m", exact=False)).to_be_visible()
@@ -1033,3 +1133,182 @@ def test_home_summary_localizes_coordinates_and_clears_them_on_lock(chromium):
     page.get_by_role("button", name="Lukitse holvi").click()
     expect(coordinates).to_have_text("")
     assert not unexpected
+
+
+def test_gpx_calendar_accordions_and_auto_tagging(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&gpxCalendar")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX calendar test")
+    unlock_and_open_activities(page)
+
+    listing = page.get_by_role("list", name="Imported GPX files")
+    expect(listing.locator("summary")).to_have_text(
+        ["2026", "February", "January", "2025", "March", "Undated"]
+    )
+    expect(listing.locator("details[open] > summary")).to_have_text(
+        ["2026", "February"]
+    )
+    february = listing.locator('details[data-period="2026-02"]')
+    expect(february.locator(".row-name")).to_have_text(
+        ["synthetic-early-feb.gpx", "synthetic-late-feb.gpx"]
+    )
+    february.locator("summary").click()
+    expect(
+        february.get_by_role("button", name="View activity synthetic-early-feb.gpx")
+    ).to_have_count(0)
+    february.locator("summary").click()
+    expect(
+        february.get_by_role("button", name="View activity synthetic-early-feb.gpx")
+    ).to_be_visible()
+
+    page.get_by_role("button", name="Manage categories, equipment, and tags").click()
+    page.get_by_role("button", name="Tags", exact=True).click()
+    expect(page.get_by_role("heading", name="Auto tagging")).to_be_visible()
+    apply = page.get_by_role("button", name="Add missing year tags")
+    apply.click()
+    expect(page.get_by_text("Missing GPX year tags added.")).to_be_visible()
+    apply.click()
+    expect(page.get_by_text("No missing GPX year tags found.")).to_be_visible()
+    assert not unexpected
+
+
+def test_import_prefix_live_preview_supports_both_date_formats(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX prefix test")
+    unlock_and_open_activities(page)
+    open_import(page)
+    fixture = (HARNESS.parent / "fixtures" / "synthetic.gpx").read_bytes()
+    page.get_by_label("Synthetic GPX files").set_input_files(
+        [
+            {
+                "name": name,
+                "mimeType": "application/gpx+xml",
+                "buffer": fixture + b"\n" * index,
+            }
+            for index, name in enumerate(
+                (
+                    "2025-02-14 Beeline Synthetic loop.gpx",
+                    "01.12.2026 Beeline Synthetic ride.gpx",
+                    "Unmatched synthetic track.gpx",
+                )
+            )
+        ]
+    )
+    prefix = page.get_by_label("Remove filename prefix")
+    prefix.fill("YYYY-MM-DD Beeline")
+    results = page.get_by_role("list", name="GPX preview results")
+    expect(results.get_by_text("Activity name · Synthetic loop")).to_be_visible()
+    expect(results.get_by_text("Activity name · Synthetic ride")).to_have_count(0)
+    prefix.fill("DD.MM.YYYY Beeline")
+    expect(results.get_by_text("Activity name · Synthetic ride")).to_be_visible()
+    expect(results.get_by_text("Activity name · Synthetic loop")).to_have_count(0)
+    expect(results.locator("small").filter(has_text="Synthetic preview")).to_have_count(
+        2
+    )
+    page.locator(".gpx-prefix-option summary").click()
+    expect(page.get_by_text("Enter the text to remove", exact=False)).to_be_visible()
+    page.locator(".gpx-prefix-option summary").click()
+    page.get_by_role("button", name="Import previewed files").click()
+    expect(page.get_by_role("list", name="GPX import results")).to_be_visible()
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    activity = page.get_by_role(
+        "button", name="View activity 01.12.2026 Beeline Synthetic ride.gpx"
+    )
+    expect(activity.locator(".row-name")).to_have_text("Synthetic ride")
+    assert not unexpected
+
+
+def test_bulk_delete_select_all_reviews_hidden_pages_and_requires_confirmation(
+    chromium,
+):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&deletePaging")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX bulk delete test")
+    unlock_and_open_activities(page)
+
+    page.get_by_role("button", name="Select tracks to delete").click()
+    page.get_by_role("checkbox", name="Select track previously-imported.gpx").check()
+    expect(
+        page.get_by_role("button", name="Delete selected tracks (1)")
+    ).to_be_enabled()
+    page.get_by_role("button", name="Select all matching tracks").click()
+    delete = page.get_by_role("button", name="Delete selected tracks (2)")
+    expect(delete).to_be_enabled()
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    delete.click()
+    expect(delete).to_be_enabled()
+    page.once("dialog", lambda dialog: dialog.accept())
+    delete.click()
+    expect(page.get_by_text("Selected tracks deleted.")).to_be_visible()
+    expect(page.get_by_text("No GPX files imported yet.")).to_be_visible()
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1440])
+def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 900})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&language=fi-FI")
+    page.get_by_label("Holvin tunnuslause").fill("synthetic GPX ribbon test")
+    page.get_by_role("button", name="Avaa holvin lukitus").click()
+    filters = page.locator(".map-filters")
+    layers = page.locator(".map-layers")
+    expect(layers.get_by_role("button", name="Reitit")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    heatmap = layers.get_by_role("button", name="Lämpökartta")
+    heatmap.click()
+    expect(heatmap).to_have_attribute("aria-pressed", "true")
+    filter_box, layer_box = filters.bounding_box(), layers.bounding_box()
+    assert filter_box and layer_box
+    assert 0 <= layer_box["x"] <= width - layer_box["width"]
+    if width == 1440:
+        assert abs(filter_box["y"] - layer_box["y"]) <= 1
+        assert layer_box["x"] > filter_box["x"] + filter_box["width"]
+    else:
+        assert layer_box["y"] >= filter_box["y"] + filter_box["height"]
+    assert not unexpected
+
+
+def test_heatmap_colors_count_distinct_activities_and_cap_at_ten(chromium):
+    page = chromium.new_page(viewport={"width": 800, "height": 800})
+    tile_requests = []
+    unexpected = serve_panel(page, tile_requests)
+    page.goto(f"{ORIGIN}/?locked&bulk&heatContrast&osmAllowed")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX heatmap test")
+    page.get_by_role("button", name="Unlock vault").click()
+    tiles = page.locator(".map-tiles")
+    expect(tiles).to_have_css("filter", "none")
+    page.get_by_role("button", name="Heatmap", exact=True).click()
+    expect(page.get_by_text("Overlapping tracks", exact=False)).to_be_visible()
+    expect(tiles).to_have_css("filter", re.compile(r"invert"))
+    levels, gap, beside = page.evaluate("""
+        () => {
+          const panel = document.querySelector("trackatlas-panel");
+          const canvas = panel.shadowRoot.querySelector("canvas");
+          const ratio = canvas.width / canvas.clientWidth;
+          const context = canvas.getContext("2d");
+          const sample = (x, y) => Array.from(
+            context.getImageData(x * ratio, y * ratio, 1, 1).data
+          );
+          // OSM Mercator has a slightly different scale than the local projection.
+          const north = 300 / 6371;
+          const adjustment = Math.asinh(Math.tan(north)) / north;
+          const scale = 800 / (2 * 300 * adjustment);
+          const levels = [-1.4, ...Array.from({length: 8}, (_, i) => .51 + i * .12),
+            1.62, 1.88].map(lon => sample(400 + lon * scale * 111.195, 400));
+          return [levels, sample(340, 400), sample(200, 412)];
+        }
+    """)
+    assert levels == [
+        [255, round(255 * (1 - index / 9)), round(255 * (1 - index / 9)), 255]
+        for index in range(10)
+    ] + [[255, 0, 0, 255]]
+    assert gap[3] == beside[3] == 0
+    page.get_by_role("button", name="Routes", exact=True).click()
+    expect(tiles).to_have_css("filter", "none")
+    assert tile_requests and not unexpected

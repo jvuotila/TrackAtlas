@@ -1,7 +1,7 @@
 """Bounded distance sampling of the original normalized GPX segments."""
 
 from collections.abc import Iterable, Iterator
-from itertools import groupby
+from itertools import chain, groupby
 from math import asin, cos, isfinite, radians, sin, sqrt
 from sqlite3 import Connection
 
@@ -54,13 +54,14 @@ def distance_samples(
 def activity_heatmap(
     connection: Connection, activity_ids: list[str], known_distance_m: float
 ) -> dict[str, object]:
-    """Sample ordered original points without bridging tracks or persisting results."""
+    """Return bounded resampled segments grouped by activity for line rendering."""
     # Increase the common spacing when known distance would exhaust the budget.
     # An independent cap handles short segments, missing metrics and old vaults.
     spacing = float(HEAT_SPACING_M)
     if isfinite(known_distance_m):
         spacing = max(spacing, known_distance_m / HEAT_SAMPLE_LIMIT)
-    samples: list[Sample] = []
+    activities: list[list[list[Coordinate]]] = []
+    vertex_count = 0
     remaining = HEAT_INPUT_LIMIT
     truncated = False
     for activity_id in activity_ids:
@@ -76,16 +77,29 @@ def activity_heatmap(
             truncated = True
             rows = rows[:remaining]
         remaining -= len(rows)
+        segments: list[list[Coordinate]] = []
         for _, segment in groupby(rows, key=lambda row: row[:2]):
             points = ((lat, lon) for _, _, lat, lon in segment)
-            for lat, lon, weight in distance_samples(points, spacing):
-                if len(samples) >= HEAT_SAMPLE_LIMIT:
+            start = next(points)
+            vertices = [(round(start[0], 6), round(start[1], 6))]
+            for lat, lon, _ in distance_samples(chain((start,), points), spacing):
+                # Include the starting vertex in the shared geometry budget.
+                if vertex_count + len(vertices) >= HEAT_SAMPLE_LIMIT:
+                    if len(vertices) > 1:
+                        segments.append(vertices)
+                    if segments:
+                        activities.append(segments)
                     return {
-                        "heat": samples,
+                        "heat": activities,
                         "spacing_m": spacing,
                         "truncated": True,
                     }
-                samples.append((round(lat, 6), round(lon, 6), round(weight, 3)))
+                vertices.append((round(lat, 6), round(lon, 6)))
+            if len(vertices) > 1:
+                segments.append(vertices)
+                vertex_count += len(vertices)
+        if segments:
+            activities.append(segments)
         if truncated:
             break
-    return {"heat": samples, "spacing_m": spacing, "truncated": truncated}
+    return {"heat": activities, "spacing_m": spacing, "truncated": truncated}

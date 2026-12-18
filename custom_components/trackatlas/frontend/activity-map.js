@@ -1,7 +1,7 @@
 /** @typedef {[number, number]} Coordinate Latitude and longitude in degrees. */
 /** @typedef {[number, number]} Point East and north in kilometers. */
 /** @typedef {Record<string, Coordinate[][]>} Routes Separate segments for each activity. */
-/** @typedef {[number, number, number]} HeatSample Latitude, longitude and traveled meters. */
+/** @typedef {Coordinate[][][]} HeatTracks Distance-resampled segments grouped by activity. */
 
 const DEFAULT_RANGE_KM = 300;
 const MIN_RANGE_KM = 0.1;
@@ -9,6 +9,14 @@ const ROUTE_OUTLINE_WIDTH = 6;
 const SELECTED_OUTLINE_WIDTH = 9;
 const EARTH_RADIUS_KM = 6371;
 const RAD = Math.PI / 180;
+const HEAT_LEVELS = 10;
+const HEAT_ACTIVITY_ALPHA = Math.floor(255 / HEAT_LEVELS);
+const HEAT_LINE_WIDTH = 3;
+const heatChannel = Array.from({length: HEAT_LEVELS}, (_, index) =>
+  Math.round(255 * (1 - index / (HEAT_LEVELS - 1)))
+);
+export const heatColors = heatChannel.map((channel) => `rgb(255, ${channel}, ${channel})`);
+
 
 /** @param {Coordinate} coordinate @param {Coordinate} home @returns {Point} */
 export function projectFromHome([latitude, longitude], [homeLatitude, homeLongitude]) {
@@ -76,12 +84,13 @@ export class ActivityMap {
   #home;
   /** @type {Coordinate | undefined} */
   #origin;
-  /** @type {{center: Point, worldSize: number, scaleAdjustment: number, routes: Record<string, Point[][]>, heat: [number, number, number][] } | undefined} */
+  /** @type {{center: Point, worldSize: number, scaleAdjustment: number, routes: Record<string, Point[][]>, heat: Point[][][] } | undefined} */
   #mercator;
   /** @type {Record<string, Point[][]>} */
   #routes = {};
-  /** @type {[number, number, number][]} */
+  /** @type {Point[][][]} */
   #heat = [];
+  #heatCanvas = document.createElement("canvas");
   #frame = 0;
   #range = DEFAULT_RANGE_KM;
   #east = 0;
@@ -183,16 +192,15 @@ export class ActivityMap {
     this.draw();
   }
 
-  /** @param {HeatSample[]} samples @param {Coordinate | undefined} home */
-  setHeat(samples, home) {
-    /** @type {Coordinate | undefined} */
-    const origin = home ?? (samples.length ? [samples[0][0], samples[0][1]] : undefined);
+  /** @param {HeatTracks} tracks @param {Coordinate | undefined} home */
+  setHeat(tracks, home) {
+    const origin = home ?? tracks[0]?.[0]?.[0];
     this.#origin = origin;
     this.#home = home;
     this.#routes = {};
     this.#selection = undefined;
-    this.#heat = origin ? samples.map(([latitude, longitude, meters]) =>
-      [...projectFromHome([latitude, longitude], origin), meters]
+    this.#heat = origin ? tracks.map((activity) =>
+      activity.map((segment) => segment.map((point) => projectFromHome(point, origin)))
     ) : [];
     this.#updateProjection();
     this.draw();
@@ -200,6 +208,7 @@ export class ActivityMap {
 
   /** @param {boolean} enabled */
   setBasemap(enabled) {
+    if (enabled === this.#osmEnabled) return;
     this.#osmEnabled = enabled;
     this.#updateProjection();
     this.resetView();
@@ -225,7 +234,7 @@ export class ActivityMap {
       routes: Object.fromEntries(Object.entries(this.#routes).map(([id, segments]) =>
         [id, segments.map((segment) => segment.map(project))]
       )),
-      heat: this.#heat.map(([east, north, meters]) => [...project([east, north]), meters]),
+      heat: this.#heat.map((activity) => activity.map((segment) => segment.map(project))),
     };
   }
 
@@ -252,8 +261,8 @@ export class ActivityMap {
     this.#home = undefined;
     this.#mercator = undefined;
     this.#clearTiles();
-    this.#canvas.width = 0;
-    this.#canvas.height = 0;
+    this.#canvas.width = this.#canvas.height = 0;
+    this.#heatCanvas.width = this.#heatCanvas.height = 0;
   }
 
   get selection() {
@@ -344,43 +353,67 @@ export class ActivityMap {
   }
 
   /**
-   * Bin visible meters on screen before painting. Normalize to the strongest
-   * bin in the current viewport, including the current zoom and filters.
+   * Accumulate one contribution per activity, then color the resulting overlap.
    * @param {CanvasRenderingContext2D} ctx @param {number} centerX
    * @param {number} centerY @param {number} scale @param {number} width @param {number} height
    */
   #drawHeat(ctx, centerX, centerY, scale, width, height) {
-    const cellSize = 18;
-    const radius = 23;
-    /** @type {Map<string, {x: number, y: number, meters: number}>} */
-    const bins = new Map();
-    let maximum = 0;
     const heat = this.#mercator?.heat ?? this.#heat;
-    for (const [east, north, meters] of heat) {
-      const x = centerX + east * scale;
-      const y = centerY - north * scale;
-      if (x < -radius || y < -radius || x > width + radius || y > height + radius) continue;
-      const key = `${Math.floor(x / cellSize)}:${Math.floor(y / cellSize)}`;
-      const bin = bins.get(key) ?? {x: 0, y: 0, meters: 0};
-      bin.x += x * meters;
-      bin.y += y * meters;
-      bin.meters += meters;
-      bins.set(key, bin);
-      maximum = Math.max(maximum, bin.meters);
+    const maximumStep = (this.#mercator?.worldSize ?? WORLD_KM) / 2;
+    const buffer = this.#heatCanvas;
+    const density = buffer.getContext("2d", {willReadFrequently: true});
+    if (!density) return;
+    if (buffer.width !== width || buffer.height !== height) {
+      buffer.width = width;
+      buffer.height = height;
     }
-    const ordered = [...bins.values()].sort((a, b) => a.meters - b.meters);
-    for (const bin of ordered) {
-      if (!bin.meters) continue;
-      const x = bin.x / bin.meters;
-      const y = bin.y / bin.meters;
-      const intensity = Math.sqrt(bin.meters / maximum);
-      const hue = 205 * (1 - intensity);
-      const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
-      gradient.addColorStop(0, `hsla(${hue}, 92%, 49%, ${0.25 + 0.6 * intensity})`);
-      gradient.addColorStop(1, `hsla(${hue}, 92%, 49%, 0)`);
-      ctx.fillStyle = gradient;
-      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    density.clearRect(0, 0, width, height);
+    density.globalCompositeOperation = "lighter";
+    density.lineJoin = "round";
+    density.lineCap = "round";
+    density.lineWidth = HEAT_LINE_WIDTH;
+    density.strokeStyle = `rgba(255, 255, 255, ${HEAT_ACTIVITY_ALPHA / 255})`;
+    let left = width;
+    let top = height;
+    let right = 0;
+    let bottom = 0;
+    for (const activity of heat) {
+      const path = new Path2D();
+      for (const segment of activity) {
+        for (const [index, [east, north]] of segment.entries()) {
+          const x = centerX + east * scale;
+          const y = centerY - north * scale;
+          if (index === 0 || Math.abs(east - segment[index - 1][0]) > maximumStep) path.moveTo(x, y);
+          else path.lineTo(x, y);
+          left = Math.min(left, x);
+          top = Math.min(top, y);
+          right = Math.max(right, x);
+          bottom = Math.max(bottom, y);
+        }
+      }
+      density.stroke(path);
     }
+
+    // Read only the visible bounds of the strokes at CSS pixel resolution.
+    const padding = Math.ceil(HEAT_LINE_WIDTH / 2 + 1);
+    left = Math.max(0, Math.floor(left) - padding);
+    top = Math.max(0, Math.floor(top) - padding);
+    right = Math.min(width, Math.ceil(right) + padding);
+    bottom = Math.min(height, Math.ceil(bottom) + padding);
+    if (right <= left || bottom <= top) return;
+    const frame = density.getImageData(left, top, right - left, bottom - top);
+    const pixels = frame.data;
+    for (let index = 0; index < pixels.length; index += 4) {
+      const coverage = pixels[index + 3];
+      if (!coverage) continue;
+      const level = Math.min(HEAT_LEVELS, Math.max(1, Math.round(coverage / HEAT_ACTIVITY_ALPHA)));
+      pixels[index] = 255;
+      pixels[index + 1] = pixels[index + 2] = heatChannel[level - 1];
+      pixels[index + 3] = 255 * Math.min(1, coverage / HEAT_ACTIVITY_ALPHA);
+    }
+    density.putImageData(frame, left, top);
+    ctx.drawImage(buffer, left, top, frame.width, frame.height,
+      left, top, frame.width, frame.height);
   }
 
   /** @param {number} width @param {number} height @param {number} centerX

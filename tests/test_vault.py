@@ -199,6 +199,37 @@ async def test_accounts_have_isolated_vaults(
     await get_state(owner, "locked")
 
 
+async def test_osm_consent_is_per_owner_and_survives_reload(
+    hass, entry, hass_client, hass_read_only_access_token
+):
+    owner = await hass_client()
+    regular = await hass_client(hass_read_only_access_token)
+    enable = {"action": "set_osm_consent", "allow_osm": True}
+    revoke = {"action": "set_osm_consent", "allow_osm": False}
+
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=enable)).status == 409
+    await get_state(owner, "locked")
+    assert (await (await owner.get(URL)).json())["osm_allowed"] is False
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    response = await owner.post(URL, json=enable)
+    assert response.status == 200
+    assert (await response.json())["osm_allowed"] is True
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await get_state(owner, "locked")
+    assert (await initialize(regular)).status == 200
+    assert (await regular.post(URL, json=unlock_body())).status == 200
+    assert (await (await regular.get(URL)).json())["osm_allowed"] is False
+
+    response = await owner.post(URL, json=unlock_body())
+    assert response.status == 200
+    assert (await response.json())["osm_allowed"] is True
+    response = await owner.post(URL, json=revoke)
+    assert response.status == 200
+    assert (await response.json())["osm_allowed"] is False
+
+
 async def test_upgrade_preserves_legacy_vault(
     hass, entry, hass_client, hass_admin_user, hass_read_only_access_token
 ):

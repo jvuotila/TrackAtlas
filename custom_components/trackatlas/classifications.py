@@ -1,10 +1,13 @@
 """User-managed labels and activity links inside a single encrypted vault."""
 
+from datetime import tzinfo
 from enum import StrEnum
 from sqlite3 import Connection
 from typing import TypedDict
 from unicodedata import normalize
 from uuid import uuid4
+
+from .gpx import recorded_date
 
 MAX_CLASSIFICATIONS = 200
 MAX_ACTIVITY_LINKS = 50
@@ -19,29 +22,13 @@ class ClassificationKind(StrEnum):
     TAG = "tag"
 
 
-_DETAILS = {
-    ClassificationKind.CATEGORY: ("description", "icon", "color", "archived"),
-    ClassificationKind.EQUIPMENT: ("description", "icon", "type_label", "archived"),
-    ClassificationKind.TAG: (),
-}
-
-
-class ClassificationFields(TypedDict):
-    """Fields shared by the API, with irrelevant optional fields left empty."""
-
-    name: str
-    description: str | None
-    icon: str | None
-    color: str | None
-    type_label: str | None
-    archived: bool
-
-
-class Classification(ClassificationFields):
-    """A stable label that can be assigned to more than one activity."""
+class Classification(TypedDict):
+    """A named label and the number of activities it is attached to."""
 
     id: str
     kind: ClassificationKind
+    name: str
+    usage_count: int
 
 
 class ClassificationError(ValueError):
@@ -49,26 +36,23 @@ class ClassificationError(ValueError):
 
 
 def list_classifications(connection: Connection) -> list[Classification]:
-    """List the owner's bounded collections without scanning activity history."""
+    """List the owner's labels and count their existing associations."""
     items: list[Classification] = []
-    for kind, details in _DETAILS.items():
-        columns = ", ".join(("id", "name", *details))
-        for item_id, name, *values in connection.execute(
-            f"SELECT {columns} FROM {kind} ORDER BY name_key LIMIT ?",
+    for kind in ClassificationKind:
+        for item_id, name, usage_count in connection.execute(
+            f"""
+            SELECT label.id, label.name, COALESCE(usage.count, 0)
+            FROM {kind} AS label
+            LEFT JOIN (
+                SELECT {kind}_id AS id, count(*) AS count
+                FROM activity_{kind} GROUP BY {kind}_id
+            ) AS usage ON usage.id = label.id
+            ORDER BY label.name_key LIMIT ?
+            """,
             (MAX_CLASSIFICATIONS,),
         ):
-            fields = dict(zip(details, values, strict=True))
             items.append(
-                {
-                    "kind": kind,
-                    "id": item_id,
-                    "name": name,
-                    "description": fields.get("description"),
-                    "icon": fields.get("icon"),
-                    "color": fields.get("color"),
-                    "type_label": fields.get("type_label"),
-                    "archived": bool(fields.get("archived")),
-                }
+                {"kind": kind, "id": item_id, "name": name, "usage_count": usage_count}
             )
     return items
 
@@ -77,51 +61,66 @@ def save_classification(
     connection: Connection,
     kind: ClassificationKind,
     item_id: str | None,
-    fields: ClassificationFields,
+    name: str,
 ) -> str:
-    """Create or update a label while preserving its existing links."""
-    name = " ".join(fields["name"].split())
+    """Create or rename a label while preserving its existing links."""
+    name = " ".join(name.split())
     key = " ".join(normalize("NFKC", name).casefold().split())
-    details = _DETAILS[kind]
-    by_column: dict[str, object] = dict(fields)
-    values = (name, key, *(by_column[column] for column in details))
-    columns = ("name", "name_key", *details)
     with connection:
+        connection.execute("BEGIN IMMEDIATE")
         if connection.execute(
             f"SELECT 1 FROM {kind} WHERE name_key = ? AND id IS NOT ?",
             (key, item_id),
         ).fetchone():
             raise ClassificationError("classification_duplicate")
         if item_id is not None:
-            assignments = ", ".join(f"{column} = ?" for column in columns)
             if not connection.execute(
-                f"UPDATE {kind} SET {assignments} WHERE id = ?", (*values, item_id)
+                f"UPDATE {kind} SET name = ?, name_key = ? WHERE id = ?",
+                (name, key, item_id),
             ).rowcount:
                 raise ClassificationError("classification_missing")
             return item_id
-        if (
-            connection.execute(f"SELECT count(*) FROM {kind}").fetchone()[0]
-            >= MAX_CLASSIFICATIONS
-        ):
-            raise ClassificationError("classification_limit")
-        item_id = uuid4().hex
-        placeholders = ", ".join("?" for _ in range(len(values) + 1))
-        connection.execute(
-            f"INSERT INTO {kind} (id, {', '.join(columns)}) VALUES ({placeholders})",
-            (item_id, *values),
-        )
-        return item_id
+        return _insert_classification(connection, kind, name, key)
+
+
+def _insert_classification(
+    connection: Connection, kind: ClassificationKind, name: str, key: str
+) -> str:
+    if (
+        connection.execute(f"SELECT count(*) FROM {kind}").fetchone()[0]
+        >= MAX_CLASSIFICATIONS
+    ):
+        raise ClassificationError("classification_limit")
+    item_id = uuid4().hex
+    connection.execute(
+        f"INSERT INTO {kind} (id, name, name_key) VALUES (?, ?, ?)",
+        (item_id, name, key),
+    )
+    return item_id
 
 
 def delete_classification(
-    connection: Connection, kind: ClassificationKind, item_id: str
+    connection: Connection, kind: ClassificationKind, item_id: str, confirmed_usage: int
 ) -> None:
-    """Delete an unused label. Shared activity links must be removed explicitly."""
+    """Detach a reviewed label and delete it in one transaction."""
     with connection:
-        if connection.execute(
-            f"SELECT 1 FROM activity_{kind} WHERE {kind}_id = ? LIMIT 1", (item_id,)
-        ).fetchone():
+        connection.execute("BEGIN IMMEDIATE")
+        (usage,) = connection.execute(
+            f"SELECT count(*) FROM activity_{kind} WHERE {kind}_id = ?", (item_id,)
+        ).fetchone()
+        if usage != confirmed_usage:
             raise ClassificationError("classification_in_use")
+        if usage:
+            connection.execute(
+                f"""UPDATE activity SET revision = revision + 1
+                WHERE id IN (
+                    SELECT activity_id FROM activity_{kind} WHERE {kind}_id = ?
+                )""",
+                (item_id,),
+            )
+            connection.execute(
+                f"DELETE FROM activity_{kind} WHERE {kind}_id = ?", (item_id,)
+            )
         if not connection.execute(
             f"DELETE FROM {kind} WHERE id = ?", (item_id,)
         ).rowcount:
@@ -159,10 +158,9 @@ def _write_links(
     if len(target) > MAX_ACTIVITY_LINKS:
         raise ClassificationError("association_limit")
     added = target - existing
-    available = " AND archived = 0" if kind != ClassificationKind.TAG else ""
     for item_id in sorted(added):
         if not connection.execute(
-            f"SELECT 1 FROM {kind} WHERE id = ?{available}", (item_id,)
+            f"SELECT 1 FROM {kind} WHERE id = ?", (item_id,)
         ).fetchone():
             raise ClassificationError("classification_unavailable")
     connection.executemany(
@@ -182,6 +180,57 @@ def replace_activity_links(
     for kind in ClassificationKind:
         existing = set(_links_for_kind(connection, activity_id, kind))
         _write_links(connection, activity_id, kind, existing, set(links[kind]))
+
+
+def attach_year_tag(connection: Connection, activity_id: str, year: str) -> bool:
+    """Add a recorded year tag within the caller's transaction."""
+    kind = ClassificationKind.TAG
+    row = connection.execute(
+        "SELECT id FROM tag WHERE name_key = ?", (year,)
+    ).fetchone()
+    tag = (
+        row[0]
+        if row is not None
+        else _insert_classification(connection, kind, year, year)
+    )
+    existing = set(_links_for_kind(connection, activity_id, kind))
+    if tag in existing:
+        return False
+    _write_links(connection, activity_id, kind, existing, existing | {tag})
+    return True
+
+
+def add_missing_year_tags(connection: Connection, zone: tzinfo) -> int:
+    """Tag dated GPX activities without changing their other associations."""
+    changed = 0
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        rows = connection.execute(
+            """
+            SELECT source.activity_id,
+                   COALESCE(metrics.recorded_start_us, first.recorded_at_us)
+                       AS recorded_us
+            FROM activity_source AS source
+            LEFT JOIN activity_metrics AS metrics
+                ON metrics.activity_id = source.activity_id
+            LEFT JOIN activity_point AS first
+                ON metrics.activity_id IS NULL
+                AND first.activity_id = source.activity_id
+                AND first.track_index = 0 AND first.segment_index = 0
+                AND first.point_index = 0
+            WHERE source.format = 'gpx' AND recorded_us IS NOT NULL
+            """
+        )
+        for activity_id, recorded_us in rows:
+            if attach_year_tag(
+                connection, activity_id, recorded_date(recorded_us, zone)[:4]
+            ):
+                connection.execute(
+                    "UPDATE activity SET revision = revision + 1 WHERE id = ?",
+                    (activity_id,),
+                )
+                changed += 1
+    return changed
 
 
 class BulkOperation(StrEnum):
