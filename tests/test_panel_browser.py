@@ -1026,6 +1026,7 @@ def test_basemap_requests_tiles_only_after_explicit_consent(chromium):
     page.get_by_role("button", name="Lock vault").click()
     expect(attribution).not_to_be_visible()
     expect(page.locator(".map-tiles img")).to_have_count(0)
+    expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
     assert page.locator("canvas").evaluate("(canvas) => canvas.width") == 0
     page.get_by_label("Vault passphrase").fill("synthetic basemap workspace test")
     page.get_by_role("button", name="Unlock vault").click()

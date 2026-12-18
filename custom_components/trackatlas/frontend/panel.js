@@ -650,6 +650,7 @@ class TrackAtlasPanel extends HTMLElement {
   #setupLocalHttp = false;
   #request = 0;
   #pending = false;
+  #closingVault = false;
   /** @type {{name: string, outcome: keyof typeof messages.en, preview?: GPXPreview}[]} */
   #importResults = [];
   /** @type {"preview" | "import" | undefined} */
@@ -1687,6 +1688,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#osmAllowed = false;
     this.#setupLocalHttp = false;
     this.#pending = false;
+    this.#closingVault = false;
     this.#error = "";
     this.#render();
   }
@@ -1705,6 +1707,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#pending = true;
     if (body) {
       if (body.action === "lock" || body.action === "set_local_http") {
+        this.#closingVault = true;
         this.#clearMap();
         this.#mapMode = "routes";
         this.#filters = emptyFilters();
@@ -1755,6 +1758,7 @@ class TrackAtlasPanel extends HTMLElement {
     } finally {
       if (request === this.#request) {
         this.#pending = false;
+        this.#closingVault = false;
         this.#render(
           Boolean(body) || this.#state !== previousState || this.#idleMinutes !== previousIdle ||
           this.#transport !== previousTransport || this.#localHttpEnabled !== previousLocalHttp ||
@@ -3420,7 +3424,7 @@ class TrackAtlasPanel extends HTMLElement {
 
   /** @param {typeof messages.en} text @param {string} language */
   #renderFiles(text, language) {
-    const unlocked = this.#state === "unlocked" && this.#transportPermitted();
+    const unlocked = this.#state === "unlocked" && !this.#closingVault && this.#transportPermitted();
     this.#workspace.lang = language;
     if (!unlocked) {
       this.#clearMap();
@@ -3702,7 +3706,7 @@ class TrackAtlasPanel extends HTMLElement {
     const text = messages[language];
     this.#renderFiles(text, language);
     this.#message.lang = language;
-    const unlocked = this.#state === "unlocked" && this.#transportPermitted();
+    const unlocked = this.#state === "unlocked" && !this.#closingVault && this.#transportPermitted();
     const showVaultCard = this.#state === "locked" || this.#state === "uninitialized";
     const vaultCard = this.#vaultHeading.parentElement;
     if (showVaultCard) vaultCard?.setAttribute("aria-labelledby", this.#vaultHeading.id);
