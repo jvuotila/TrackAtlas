@@ -3,7 +3,7 @@ import { ActivityMap } from "./activity-map.js";
 /** @typedef {{language: string, user?: {id: string}, config?: {latitude?: number, longitude?: number, location_name?: string}, fetchWithAuth(path: string, options?: RequestInit): Promise<Response>}} HomeAssistant */
 /** @typedef {"loading" | "uninitialized" | "locked" | "unlocked" | "unavailable"} State */
 const MAX_GPX_BYTES = 16 * 1024 * 1024;
-const MAX_BATCH_FILES = 20;
+const MAX_BATCH_FILES = 100;
 /** @typedef {{id: string, filename: string, name?: string, revision: number, metrics_ready: boolean,
  * distance_m: number | null, elapsed_us: number | null, gpx_date?: string | null, effective_date?: string | null,
  * rating?: number | null, favorite?: boolean, labels?: Record<ClassificationKind, string[]>}} GPXFile */
@@ -39,6 +39,7 @@ const addClassificationLabel = /** @type {const} */ ({
 
 const messages = {
   en: {
+    brandSubtitle: "Activity atlas",
     mapRoutes: "Routes",
     mapHeatmap: "Heatmap",
     mapLayer: "Map layer",
@@ -63,6 +64,8 @@ const messages = {
     mapZoomOut: "Zoom out",
     mapFit: "Fit tracks around home",
     mapHome: "Home",
+    mapHomeLocation: "Home location",
+    mapElapsed: "Elapsed",
     mapLocal: "Local map · tracks within 500 km",
     mapLoading: "Loading tracks…",
     mapEmpty: "No tracks to show.",
@@ -85,7 +88,8 @@ const messages = {
     lockedHeading: "Your vault is locked",
     unlocked: "The TrackAtlas vault is unlocked.",
     gpxFile: "Synthetic GPX files",
-    gpxHelp: "Use synthetic data only. Select up to 20 files, each up to 16 MiB and 150,000 points.",
+    gpxHelp: `Use synthetic data only. Select up to ${MAX_BATCH_FILES} files, each up to 16 MiB and 150,000 points.`,
+    clearGPXSelection: "Clear selection",
     previewGPX: "Preview GPX files",
     confirmImport: "Import previewed files",
     previewingGPX: "Checking GPX files…",
@@ -226,7 +230,7 @@ const messages = {
     nextFiles: "Older files",
     importWaiting: "Waiting to import",
     importSkipped: "Not attempted",
-    import_batch_too_large: "Select no more than 20 GPX files at a time.",
+    import_batch_too_large: `Select no more than ${MAX_BATCH_FILES} GPX files at a time.`,
     imported: "Synthetic GPX saved to the encrypted vault.",
     duplicate: "This GPX is already in your vault.",
     normalized_duplicate: "The same recorded track is already in your vault. The original import was kept.",
@@ -269,6 +273,7 @@ const messages = {
     save: "Save idle policy",
   },
   fi: {
+    brandSubtitle: "Aktiviteettiatlas",
     mapRoutes: "Reitit",
     mapHeatmap: "Lämpökartta",
     mapLayer: "Karttataso",
@@ -293,6 +298,8 @@ const messages = {
     mapZoomOut: "Loitonna",
     mapFit: "Sovita reitit kodin ympärille",
     mapHome: "Koti",
+    mapHomeLocation: "Kodin sijainti",
+    mapElapsed: "Kesto",
     mapLocal: "Paikallinen kartta · reitit 500 km:n säteellä",
     mapLoading: "Ladataan reittejä…",
     mapEmpty: "Ei näytettäviä reittejä.",
@@ -315,7 +322,8 @@ const messages = {
     lockedHeading: "Holvisi on lukittu",
     unlocked: "TrackAtlasin holvi on avattu.",
     gpxFile: "Synteettiset GPX-tiedostot",
-    gpxHelp: "Käytä vain synteettistä dataa. Valitse enintään 20 tiedostoa, joissa on kussakin enintään 16 MiB ja 150 000 pistettä.",
+    gpxHelp: `Käytä vain synteettistä dataa. Valitse enintään ${MAX_BATCH_FILES} tiedostoa, joissa on kussakin enintään 16 MiB ja 150 000 pistettä.`,
+    clearGPXSelection: "Tyhjennä valinta",
     previewGPX: "Esikatsele GPX-tiedostot",
     confirmImport: "Tuo esikatsellut tiedostot",
     previewingGPX: "Tarkistetaan GPX-tiedostoja…",
@@ -456,7 +464,7 @@ const messages = {
     nextFiles: "Vanhemmat tiedostot",
     importWaiting: "Odottaa tuontia",
     importSkipped: "Tuontia ei yritetty",
-    import_batch_too_large: "Valitse kerralla enintään 20 GPX-tiedostoa.",
+    import_batch_too_large: `Valitse kerralla enintään ${MAX_BATCH_FILES} GPX-tiedostoa.`,
     imported: "Synteettinen GPX-tiedosto tallennettiin salattuun holviin.",
     duplicate: "Tämä GPX-tiedosto on jo holvissasi.",
     normalized_duplicate: "Sama tallennettu reitti on jo holvissasi. Alkuperäinen tuonti säilytettiin.",
@@ -507,16 +515,31 @@ function formatDuration(microseconds) {
     .map((part) => String(part).padStart(2, "0")).join(":");
 }
 
+/** @param {number} meters @param {string} language */
+function formatDistance(meters, language) {
+  return new Intl.NumberFormat(language, {
+    style: "unit", unit: meters >= 1000 ? "kilometer" : "meter", maximumFractionDigits: 2,
+  }).format(meters >= 1000 ? meters / 1000 : meters);
+}
+
+/** @param {number} microseconds @param {string} language */
+function formatMapDuration(microseconds, language) {
+  const seconds = Math.floor(microseconds / 1e6);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  /** @param {number} value @param {string} unit */
+  const formatUnit = (value, unit) => new Intl.NumberFormat(language, {style: "unit", unit}).format(value);
+  if (!hours && !minutes) return formatUnit(seconds, "second");
+  return [
+    hours ? formatUnit(hours, "hour") : "",
+    minutes ? formatUnit(minutes, "minute") : "",
+  ].filter(Boolean).join(" ");
+}
+
 /** @param {{distance_m: number | null, elapsed_us: number | null}} values
  * @param {typeof messages.en} text @param {string} language */
 function formatMetrics(values, text, language) {
-  const distance = values.distance_m === null
-    ? text.unknown
-    : new Intl.NumberFormat(language, {
-        style: "unit",
-        unit: values.distance_m >= 1000 ? "kilometer" : "meter",
-        maximumFractionDigits: 2,
-      }).format(values.distance_m >= 1000 ? values.distance_m / 1000 : values.distance_m);
+  const distance = values.distance_m === null ? text.unknown : formatDistance(values.distance_m, language);
   const duration = values.elapsed_us === null ? text.unknown : formatDuration(values.elapsed_us);
   return `${text.distance}: ${distance} · ${text.elapsedDuration}: ${duration}`;
 }
@@ -570,6 +593,10 @@ class TrackAtlasPanel extends HTMLElement {
   #filesSection;
   #workspace;
   #mapSurface;
+  #brand;
+  #mapShortcuts;
+  #mapToolbar;
+  #toolbarObserver;
   #map;
   #mapMessages;
   #mapSummary;
@@ -683,23 +710,35 @@ class TrackAtlasPanel extends HTMLElement {
           min-height: 100%;
           font-family: var(--paper-font-body1_-_font-family, system-ui, sans-serif);
         }
-        header {
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          padding: 8px 16px;
-          background: var(--app-header-background-color, Canvas);
-          color: var(--app-header-text-color, CanvasText);
+        .map-brand { display: flex; align-items: center; flex: none; }
+        .map-brand ha-menu-button[narrow] { margin-inline-end: 6px; }
+        .brand-card {
+          display: flex; align-items: center; gap: 10px; white-space: nowrap;
+          box-sizing: border-box; padding: 8px 12px;
+          background: var(--card-background-color, Canvas);
+          border: 1px solid var(--divider-color, #dfe9df); border-radius: 15px;
+          box-shadow: var(--ha-card-box-shadow, 0 5px 16px rgb(0 0 0 / 12%));
         }
-        h1 { font-size: 1.25rem; margin: 0; }
-        .brand-icon { display: block; width: 30px; height: 30px; border-radius: 8px; }
-        main { padding: clamp(16px, 3vw, 40px); overflow-wrap: anywhere; }
+        .brand-card h1 { font-size: 19px; line-height: 1; margin: 0; }
+        .brand-card small {
+          display: block; margin-top: 5px; font-size: 9px; line-height: 1;
+          letter-spacing: .14em; text-transform: uppercase;
+          color: var(--secondary-text-color, CanvasText);
+        }
+        .brand-icon { display: block; width: 36px; height: 36px; border-radius: 10px; }
+        main {
+          position: relative; box-sizing: border-box; container: trackatlas-panel / inline-size;
+          padding: 84px clamp(16px, 3vw, 40px) clamp(16px, 3vw, 40px);
+          overflow-wrap: anywhere;
+        }
+        main > .map-brand { position: absolute; inset: 12px auto auto 12px; z-index: 1; }
         main:has(.vault-card[aria-labelledby]) {
-          box-sizing: border-box;
-          display: grid;
-          place-items: center;
-          min-block-size: calc(100dvh - var(--header-height, 56px));
+          display: grid; place-items: center;
+          min-block-size: 100dvh; padding-block-start: clamp(16px, 3vw, 40px);
           background: var(--secondary-background-color, Canvas);
+        }
+        @media (max-height: 650px) {
+          main:has(.vault-card[aria-labelledby]) { padding-block-start: 78px; }
         }
         .vault-card[aria-labelledby] {
           box-sizing: border-box;
@@ -731,7 +770,7 @@ class TrackAtlasPanel extends HTMLElement {
           clip-path: inset(50%); white-space: nowrap;
         }
         main:has(.map-surface:not([hidden])) {
-          position: relative; padding: 0; min-block-size: calc(100dvh - var(--header-height, 56px));
+          padding: 0; min-block-size: 100dvh;
         }
         .map-surface {
           position: absolute; inset: 0;
@@ -746,8 +785,8 @@ class TrackAtlasPanel extends HTMLElement {
         .map-surface canvas:active { cursor: grabbing; }
         .map-toolbar {
           position: absolute; inset: 12px 12px auto; z-index: 1;
-          display: flex; flex-wrap: wrap; align-items: flex-start;
-          justify-content: space-between; gap: 8px; pointer-events: none;
+          display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
+          align-items: start; gap: 8px; pointer-events: none;
         }
         .map-shortcuts, .map-filters, .map-zoom {
           display: flex; align-items: center; flex-wrap: wrap; gap: 5px;
@@ -757,7 +796,9 @@ class TrackAtlasPanel extends HTMLElement {
           border: 1px solid var(--divider-color, #c0d0cc);
           border-radius: 12px; box-shadow: var(--ha-card-box-shadow, 0 4px 16px rgb(0 0 0 / 12%));
         }
-        .map-toolbar button, .map-filters { pointer-events: auto; }
+        .map-shortcuts { gap: 12px; justify-self: start; }
+        .map-activities { justify-self: end; }
+        .map-toolbar button, .map-filters, .map-brand ha-menu-button { pointer-events: auto; }
         .map-filters { padding: 4px; justify-content: center; }
         .map-filters button { display: flex; align-items: center; gap: 7px; border: 0; }
         .map-filters svg { width: 16px; height: 16px; flex: none; }
@@ -786,8 +827,35 @@ class TrackAtlasPanel extends HTMLElement {
           border-radius: 8px; background: linear-gradient(90deg, #287be7, #f8c421, #ef3010);
         }
         .map-heat-legend small { display: block; }
-        .map-summary { position: absolute; inset: auto auto 42px 12px; padding: 10px 14px; max-width: 70%; }
-        .map-summary strong { display: block; }
+        .map-summary {
+          position: absolute; inset: auto auto 42px 12px; width: min(292px, calc(100% - 78px));
+          border-radius: 16px; overflow: hidden;
+        }
+        .map-summary-home {
+          display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px;
+          overflow-wrap: anywhere;
+        }
+        .map-summary-home small { color: var(--secondary-text-color, CanvasText); }
+        .map-summary-home strong { display: block; margin-top: 2px; font-size: 1.05rem; }
+        .map-summary-pin {
+          flex: none; box-sizing: content-box; width: 18px; height: 18px; padding: 8px; border-radius: 10px;
+          background: color-mix(in srgb, var(--primary-color, #00796b) 12%, transparent);
+          fill: none; stroke: var(--primary-text-color, CanvasText); stroke-width: 1.65;
+          stroke-linejoin: round; stroke-linecap: round;
+        }
+        .map-summary-metrics {
+          display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0;
+          padding: 12px 4px; border-top: 1px solid var(--divider-color, ButtonBorder);
+        }
+        .map-summary-metrics > div { padding: 0 9px; display: flex; flex-direction: column; gap: 4px; }
+        .map-summary-metrics > div + div { border-inline-start: 1px solid var(--divider-color, ButtonBorder); }
+        .map-summary-metrics dt { font-size: .75rem; color: var(--secondary-text-color, CanvasText); }
+        .map-summary-metrics dd {
+          order: -1; margin: 0; font-size: 1.05rem; font-weight: 700; font-variant-numeric: tabular-nums;
+        }
+        .map-summary-metrics dt, .map-summary-metrics dd { overflow-wrap: anywhere; }
+        .map-heat-legend { padding: 0 14px 10px; }
+        .map-status:not(:empty) { padding: 8px 14px 10px; }
         .map-caption { position: absolute; inset: auto auto 10px 12px; padding: 3px 8px; }
         .workspace {
           container-type: inline-size; position: absolute; inset: 76px 12px 12px auto; z-index: 2;
@@ -799,12 +867,17 @@ class TrackAtlasPanel extends HTMLElement {
         }
         .workspace[data-side="left"] { inset-inline: 12px auto; width: min(520px, calc(100% - 24px)); }
         .drawer-close { display: block; margin-inline-start: auto; width: 44px; padding: 0; }
-        @media (max-width: 760px) {
-          .map-filters { order: 1; width: 100%; }
-          .workspace { inset-block-start: 132px; }
+        @container trackatlas-panel (max-width: 1100px) {
+          .map-toolbar { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+          .map-filters { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
         }
-        @media (max-width: 420px) {
-          .workspace { inset-block-start: 183px; }
+        @container trackatlas-panel (max-width: 420px) {
+          .map-shortcuts { gap: 6px; }
+          .brand-card { padding: 7px 8px; gap: 6px; }
+          .brand-card h1 { font-size: 15px; }
+          .brand-card small { font-size: 7px; }
+          .brand-icon { width: 30px; height: 30px; }
+          .map-activities { align-self: start; }
           .map-filters button { padding-inline: 6px; }
         }
         .work-nav {
@@ -871,9 +944,11 @@ class TrackAtlasPanel extends HTMLElement {
           box-sizing: border-box; max-inline-size: 100%; min-inline-size: 0;
         }
         :focus-visible { outline: 2px solid var(--primary-color, Highlight); }
-        #transport { border: 1px solid var(--divider-color, ButtonBorder);
-          border-radius: 6px; margin: 0 0 16px; padding: 12px; }
+        #transport { margin: 0 0 16px; }
         #transport p { margin: 0; }
+        .gpx-selection-error { margin: 0; color: var(--error-color, #b3261e); }
+        .gpx-selection-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+        .gpx-selection-actions button { flex: 1 1 auto; }
         .transport-switch {
           display: flex; align-items: center; justify-content: space-between;
           gap: 12px; text-align: start; border-radius: 12px;
@@ -917,12 +992,14 @@ class TrackAtlasPanel extends HTMLElement {
         #import-results li > small { display: block; }
         [hidden] { display: none; }
       </style>
-      <header>
-        <ha-menu-button></ha-menu-button>
-        <img class="brand-icon" src="${new URL("./trackatlas-icon.png", import.meta.url)}" alt="">
-        <h1>TrackAtlas</h1>
-      </header>
       <main>
+        <header class="map-brand">
+          <ha-menu-button></ha-menu-button>
+          <div class="brand-card">
+            <img class="brand-icon" src="${new URL("./trackatlas-icon.png", import.meta.url)}" alt="">
+            <div><h1>TrackAtlas</h1><small></small></div>
+          </div>
+        </header>
         <section class="vault-card">
           <div class="vault-icon" aria-hidden="true" hidden>
             <svg width="25" height="25" viewBox="0 0 24 24">
@@ -977,7 +1054,18 @@ class TrackAtlasPanel extends HTMLElement {
             <button type="button" class="map-activities" data-map="activities" aria-controls="activity-drawer"></button>
           </div>
           <div class="map-summary">
-            <strong></strong><span class="map-status" aria-live="polite"></span>
+            <div class="map-summary-home">
+              <div><small></small><strong></strong></div>
+              <svg class="map-summary-pin" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M19 10c0 5-7 10-7 10s-7-5-7-10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/>
+              </svg>
+            </div>
+            <dl class="map-summary-metrics" hidden>
+              <div><dt></dt><dd></dd></div>
+              <div><dt></dt><dd></dd></div>
+              <div><dt></dt><dd></dd></div>
+            </dl>
+            <div class="map-status" aria-live="polite"></div>
             <div class="map-heat-legend" hidden>
               <span></span><i class="ramp" aria-hidden="true"></i><span></span><small></small>
             </div>
@@ -1121,9 +1209,18 @@ class TrackAtlasPanel extends HTMLElement {
     this.#labelForm = /** @type {HTMLFormElement} */ (root.querySelector("#classification-editor"));
     this.#addCategoryButton = /** @type {HTMLButtonElement} */ (root.querySelector(".add-category"));
     this.#mapSurface = /** @type {HTMLElement} */ (root.querySelector(".map-surface"));
+    this.#brand = /** @type {HTMLElement} */ (root.querySelector(".map-brand"));
+    this.#mapShortcuts = /** @type {HTMLElement} */ (root.querySelector(".map-shortcuts"));
+    this.#mapToolbar = /** @type {HTMLElement} */ (root.querySelector(".map-toolbar"));
+    this.#toolbarObserver = new ResizeObserver(() => {
+      if (this.#mapToolbar.offsetHeight) {
+        this.#workspace.style.insetBlockStart =
+          `${this.#mapToolbar.offsetTop + this.#mapToolbar.offsetHeight + 10}px`;
+      }
+    });
     this.#mapMessages = /** @type {HTMLElement} */ (root.querySelector(".map-status"));
     this.#mapLegend = /** @type {HTMLElement} */ (root.querySelector(".map-heat-legend"));
-    this.#mapSummary = /** @type {HTMLElement} */ (root.querySelector(".map-summary strong"));
+    this.#mapSummary = /** @type {HTMLElement} */ (root.querySelector(".map-summary"));
     this.#map = new ActivityMap(/** @type {HTMLCanvasElement} */ (root.querySelector("canvas")),
       (id) => {
         if (this.#drawerSide) {
@@ -1255,11 +1352,13 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   connectedCallback() {
+    this.#toolbarObserver.observe(this.#mapToolbar);
     this.#map.connect();
     if (this.#hass) void this.#load();
   }
 
   disconnectedCallback() {
+    this.#toolbarObserver.disconnect();
     this.#map.disconnect();
     this.#resetSession();
   }
@@ -1391,8 +1490,7 @@ class TrackAtlasPanel extends HTMLElement {
         .filter((file) => file instanceof File)
         .filter((file) => file.name !== "");
       if (files.length > MAX_BATCH_FILES) {
-        this.#error = "import_batch_too_large";
-        this.#render(false);
+        source.querySelector("#gpx-selection-error")?.removeAttribute("hidden");
       } else if (files.length) {
         void this.#processGPX(files, "preview");
       }
@@ -2573,22 +2671,40 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {typeof messages.en} text @param {boolean} unlocked */
   #renderMap(text, unlocked) {
     this.#mapSurface.hidden = !unlocked;
+    const brandHost = unlocked ? this.#mapShortcuts : this.#mapSurface.parentElement;
+    if (brandHost && this.#brand.parentElement !== brandHost) brandHost.prepend(this.#brand);
+    const subtitle = this.#brand.querySelector("small");
+    if (subtitle) subtitle.textContent = text.brandSubtitle;
     this.#mapSurface.setAttribute("aria-label", text.mapTitle);
     this.#workspace.hidden = !unlocked || !this.#drawerSide;
     this.#workspace.dataset.side = this.#drawerSide;
     this.#drawerClose.setAttribute("aria-label", text.mapClose);
     const caption = this.#mapSurface.querySelector(".map-caption");
     if (caption) caption.textContent = text.mapLocal;
-    this.#mapSummary.textContent = this.#hass?.config?.location_name || text.mapHome;
+    const home = this.#mapSummary.querySelector(".map-summary-home");
+    const locationLabel = home?.querySelector("small");
+    const locationName = home?.querySelector("strong");
+    if (locationLabel) locationLabel.textContent = text.mapHomeLocation;
+    if (locationName) locationName.textContent = this.#hass?.config?.location_name || text.mapHome;
     const layer = this.#mapSurface.querySelector(".map-layers");
     layer?.setAttribute("aria-label", text.mapLayer);
     const language = this.#hass?.language ?? "en";
     const result = this.#mapResult;
     const count = result?.activity_count ?? 0;
+    const metrics = this.#mapSummary.querySelector("dl");
+    if (metrics) {
+      metrics.hidden = !unlocked || !count;
+      const labels = [text.activitiesArea, text.distance, text.mapElapsed];
+      const values = result && unlocked ? [
+        new Intl.NumberFormat(language).format(count),
+        result.distance_m === null ? text.unknown : formatDistance(result.distance_m, language),
+        result.elapsed_us === null ? text.unknown : formatMapDuration(result.elapsed_us, language),
+      ] : ["", "", ""];
+      metrics.querySelectorAll("dt").forEach((label, index) => { label.textContent = labels[index]; });
+      metrics.querySelectorAll("dd").forEach((value, index) => { value.textContent = values[index]; });
+    }
     this.#mapMessages.textContent = this.#mapAbort ? text.mapLoading : this.#mapFailed ? text.mapFailed
       : result && count ? [
-        `${text.activitiesArea}: ${count}`,
-        formatMetrics(result, text, language),
         result.activities_limited ? text.mapLimited : "",
         result.truncated ? text.mapTruncated : "",
       ].filter(Boolean).join(" · ") : text.mapEmpty;
@@ -2976,16 +3092,41 @@ class TrackAtlasPanel extends HTMLElement {
     const fileHelp = document.createElement("small");
     fileHelp.id = "gpx-help";
     fileHelp.textContent = text.gpxHelp;
+    const selectionError = document.createElement("p");
+    selectionError.id = "gpx-selection-error";
+    selectionError.className = "gpx-selection-error";
+    selectionError.setAttribute("role", "alert");
+    selectionError.textContent = text.import_batch_too_large;
+    selectionError.hidden = true;
     const previewButton = this.#button("preview_gpx", text.previewGPX);
     previewButton.disabled = true;
     previewButton.classList.add("activity-primary");
-    fileInput.addEventListener("change", () => {
+    const clearButton = this.#button("clear_gpx", text.clearGPXSelection);
+    clearButton.type = "button";
+    clearButton.disabled = Boolean(this.#uploadAbort) || !this.#importResults.length;
+    const updateSelection = () => {
       this.#clearImports();
       this.#error = "";
-      previewButton.disabled = !fileInput.files?.length;
+      const count = fileInput.files?.length ?? 0;
+      const tooMany = count > MAX_BATCH_FILES;
+      selectionError.hidden = !tooMany;
+      fileInput.setAttribute("aria-invalid", String(tooMany));
+      fileInput.setAttribute("aria-describedby", tooMany
+        ? "gpx-help gpx-selection-error" : "gpx-help");
+      previewButton.disabled = !count || tooMany;
+      clearButton.disabled = !count;
       this.#render(false);
+    };
+    fileInput.addEventListener("change", updateSelection);
+    clearButton.addEventListener("click", () => {
+      fileInput.value = "";
+      updateSelection();
+      fileInput.focus();
     });
-    this.#importControls.append(fileHelp, previewButton);
+    const actions = document.createElement("div");
+    actions.className = "gpx-selection-actions";
+    actions.append(previewButton, clearButton);
+    this.#importControls.append(fileHelp, selectionError, actions);
   }
 
   /** @param {typeof messages.en} text @param {boolean} available */
@@ -2995,9 +3136,11 @@ class TrackAtlasPanel extends HTMLElement {
     this.#policy.hidden = !available || (!local && !this.#localHttpEnabled);
     if (this.#policy.hidden) return;
 
-    const warning = document.createElement("p");
-    warning.textContent = this.#localHttpEnabled ? text.localHttpEnabledNotice : text.localHttpWarning;
-    this.#policy.append(warning);
+    if (!this.#localHttpEnabled) {
+      const warning = document.createElement("p");
+      warning.textContent = text.localHttpWarning;
+      this.#policy.append(warning);
+    }
 
     if (this.#state === "uninitialized") {
       const consent = this.#localHttpConsent(text);

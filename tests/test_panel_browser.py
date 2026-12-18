@@ -184,6 +184,8 @@ def test_local_http_setup_needs_explicit_warning_acknowledgment(chromium):
 
     toggle = page.get_by_role("switch", name="Allow local HTTP access")
     expect(toggle).to_have_attribute("aria-checked", "true")
+    expect(page.get_by_text("Local HTTP enabled", exact=True)).not_to_be_visible()
+    expect(page.locator("#transport")).to_have_css("border-top-width", "0px")
     expect(consent).to_have_count(0)
     toggle.press("Space")
     expect(toggle).to_have_attribute("aria-checked", "false")
@@ -300,6 +302,51 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
     expect(saved).to_have_count(0)
     expect(results).to_have_count(0)
     expect(picker).to_have_count(0)
+    assert not unexpected
+
+
+def test_import_picker_handles_oversized_batches_and_clear_selection(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX batch limit test")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Import GPX").click()
+    picker = page.get_by_label("Synthetic GPX files")
+    preview = page.get_by_role("button", name="Preview GPX files")
+    clear = page.get_by_role("button", name="Clear selection")
+    error = page.get_by_text("Select no more than 100 GPX files at a time.")
+    fixture = (HARNESS.parent / "fixtures" / "synthetic.gpx").read_bytes()
+    files = [
+        {
+            "name": f"synthetic-{index}.gpx",
+            "mimeType": "application/gpx+xml",
+            "buffer": fixture,
+        }
+        for index in range(101)
+    ]
+
+    picker.set_input_files(files)
+    expect(error).to_be_visible()
+    expect(picker).to_have_attribute("aria-invalid", "true")
+    expect(preview).to_be_disabled()
+    clear.click()
+    assert picker.evaluate("(input) => input.files.length") == 0
+    expect(picker).to_be_focused()
+    expect(error).not_to_be_visible()
+
+    picker.set_input_files(files[:100])
+    expect(preview).to_be_enabled()
+    preview.click()
+    results = page.get_by_role("list", name="GPX preview results")
+    expect(results.get_by_role("listitem")).to_have_count(100)
+    expect(results.get_by_text("synthetic-99.gpx", exact=False)).to_contain_text(
+        "Ready to import"
+    )
+    expect(page.get_by_role("button", name="Import previewed files")).to_be_visible()
+    clear.click()
+    expect(results).to_have_count(0)
+    expect(preview).to_be_disabled()
     assert not unexpected
 
 
@@ -726,10 +773,32 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     track_map = page.get_by_role("region", name="Activity map")
     launcher = page.get_by_role("button", name="Activity list", exact=True)
     activities = page.get_by_role("list", name="Imported GPX files")
-    expect(track_map.get_by_text("Synthetic home", exact=True)).to_be_visible()
+    summary = track_map.locator(".map-summary")
+    expect(summary.get_by_text("Home location", exact=True)).to_be_visible()
+    expect(summary.get_by_text("Synthetic home", exact=True)).to_be_visible()
+    expect(summary.locator("dt")).to_have_text(["Activities", "Distance", "Elapsed"])
+    expect(summary.locator("dd")).to_have_text(["51", "15.9 km", "1 min"])
+    brand_card = track_map.locator(".brand-card")
+    expect(brand_card.get_by_role("heading", name="TrackAtlas")).to_be_visible()
+    expect(brand_card.get_by_text("Activity atlas", exact=True)).to_be_visible()
+    logo_box = brand_card.bounding_box()
+    import_box = track_map.get_by_role("button", name="Import GPX").bounding_box()
+    map_box = track_map.bounding_box()
+    assert logo_box and import_box and map_box
+    assert map_box["y"] == 0
+    assert logo_box["x"] < import_box["x"]
+    assert (
+        abs(
+            logo_box["y"]
+            + logo_box["height"] / 2
+            - import_box["y"]
+            - import_box["height"] / 2
+        )
+        < 2
+    )
     expect(launcher).to_be_focused()
     expect(activities).to_have_count(0)
-    expect(track_map.get_by_text("Activities: 51", exact=False)).to_be_visible()
+    expect(summary.locator("dd")).to_have_text(["51", "15.9 km", "1 min"])
     launcher.click()
     expect(
         activities.get_by_role("button", name="View activity previously-imported.gpx")
@@ -738,14 +807,14 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     expect(
         activities.get_by_role("button", name="View activity previously-imported.gpx")
     ).to_be_visible()
-    expect(track_map.get_by_text("Activities: 51", exact=False)).to_be_visible()
+    expect(summary.locator("dd")).to_have_text(["51", "15.9 km", "1 min"])
     page.get_by_role("button", name="Close panel").click()
 
     page.get_by_role("button", name="Filter by rating").click()
     expect(page.get_by_role("combobox", name="Minimum rating")).to_be_focused()
     page.get_by_role("searchbox", name="Search names and notes").fill("another")
     page.get_by_role("button", name="Apply filters").click()
-    expect(track_map.get_by_text("Activities: 1", exact=False)).to_be_visible()
+    expect(summary.locator("dd")).to_have_text(["1", "1.2 km", "1 min"])
     expect(
         activities.get_by_role("button", name="View activity another-synthetic.gpx")
     ).to_be_visible()
@@ -759,13 +828,19 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     heatmap.click()
     expect(heatmap).to_have_attribute("aria-pressed", "true")
     expect(track_map.get_by_text("Sample spacing: 25 m", exact=False)).to_be_visible()
-    expect(track_map.get_by_text("Activities: 1", exact=False)).to_be_visible()
+    expect(summary.locator("dd")).to_have_text(["1", "1.2 km", "1 min"])
     routes = page.get_by_role("button", name="Routes", exact=True)
     routes.click()
     expect(routes).to_have_attribute("aria-pressed", "true")
     expect(
         track_map.get_by_text("Sample spacing: 25 m", exact=False)
     ).not_to_be_visible()
+
+    page.set_viewport_size({"width": 320, "height": 568})
+    card_box = summary.bounding_box()
+    zoom_box = track_map.get_by_role("button", name="Zoom in").bounding_box()
+    assert card_box and zoom_box
+    assert card_box["x"] + card_box["width"] < zoom_box["x"]
 
     page.get_by_role("button", name="Import GPX").click()
     expect(page.get_by_label("Synthetic GPX files")).to_be_visible()
