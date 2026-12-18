@@ -60,6 +60,11 @@ async def test_first_ui_setup_and_lifecycle(
     assert asset.status == 200
     assert "javascript" in asset.content_type
     assert 'customElements.define("trackatlas-panel"' in await asset.text()
+    map_asset = await client.get("/trackatlas-assets/activity-map.js")
+    assert map_asset.status == 200 and "javascript" in map_asset.content_type
+    assert "class ActivityMap" in await map_asset.text()
+    logo = await client.get("/trackatlas-assets/trackatlas-icon.png")
+    assert logo.status == 200 and logo.content_type == "image/png"
 
     await websocket.send_json_auto_id({"type": STATUS_COMMAND})
     assert (await websocket.receive_json())["success"]

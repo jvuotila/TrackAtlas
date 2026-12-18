@@ -430,3 +430,65 @@ Superseded for account eligibility and vault selection by ADR-017.
   for keyset paging. The filter request carries private search text
   in its bounded body. The query and its classification information
   remain scoped to the authenticated, unlocked vault.
+
+### ADR-030 — Local route map and bounded activity geometry
+
+- The M07 route workspace uses a local Canvas 2D layer so the first
+  deployed layout can draw the normalized GPX data without a new runtime
+  dependency, tile provider or native Home Assistant map hooks. The
+  separate MapLibre feasibility result in ADR-013 remains relevant to
+  later heatmap and basemap decisions.
+- The panel reads the Home Assistant configuration already provided to the
+  custom panel. Core 2026.4.0 exposes latitude, longitude and location
+  name in its configuration response. An azimuthal equidistant
+  projection preserves distance from that origin. The fit and drawing
+  are limited to a 500 km radius. Without a configured origin the view
+  uses the first route coordinate and omits the home marker.
+- The existing authenticated, non-cacheable activity query offers an
+  explicit option to include map geometry. This keeps calendar and
+  classification filters shared and ties route selection to the current
+  activity page. The vault applies its existing owner, transport and
+  unlock checks before reading points in the executor.
+- Display geometry keeps original segment breaks. For long activities
+  it deterministically samples point indices and includes each segment's
+  first and last points when within the output budget. The maximum is
+  1,000 rendered coordinates per activity and 50 activities per page.
+  If a segment count exhausts the output budget, the panel reports the
+  limit. The database, source GPX and measurements are unchanged.
+- Synthetic tests cover segment boundaries, eligibility, owner lock,
+  point limits, and centering across the dateline. Whole-library map
+  aggregation, distance-sampled heatmaps, and device performance checks
+  remain open.
+
+### ADR-031 — Filtered library map and distance-weighted heatmap
+
+- Use the same SQL activity selection for the paginated list and map
+  layers. The map query starts at the newest filtered activity
+  independently of the visible list page. It returns up to 200
+  matching activities and a limit indicator, with a combined route
+  budget of 60,000 vertices. Draw coordinates remain separate from the
+  immutable originals. Route selection uses the associated activity
+  record even if it is outside the visible page.
+- Heatmaps use normalized original segment points. Sampling accumulates
+  spherical leg distance and emits a point every 25 m by default,
+  interpolating position along the leg using the shorter longitude
+  interval. A shorter final interval contributes its measured length.
+  Consecutive identical points add zero distance and each segment starts
+  fresh. The sample weight expresses approximate traveled meters rather
+  than recorded GPS point frequency.
+- Use one coarser spacing for the filtered selection when known distance
+  would exhaust the 40,000 sample budget. An independent sample cap and a
+  600,000-point input cap also cover missing metrics and many short
+  segments. Process newest matching activities first and show when a
+  display cap is hit. The browser bins visible weighted samples and
+  normalizes color to the strongest visible bin at the current zoom.
+  The legend describes the resulting relative intensity.
+- Use the existing owner, transport, and unlocked-vault checks for both
+  map modes. Map results have `Cache-Control: no-store`. The panel aborts
+  superseded responses and clears the layer, hit targets, and activity
+  records when locked. The renderer is local Canvas 2D with no map
+  provider requests or additional persistence.
+- A synthetic 51-activity API and browser test verifies coverage across
+  list pages. Sampling tests cover distance invariance with added
+  stationary fixes, antimeridian wrapping, segment gaps, and work limits.
+  Large-library performance and HA OS behavior remain to be tested.

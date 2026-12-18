@@ -57,22 +57,48 @@
         classifications.set(id, {kind: "category", id, name: "Synthetic category " + index});
       }
     }
+    if (params.has("mapLibrary")) {
+      for (let index = 0; index < 49; index++) {
+        const id = "synthetic-map-" + index;
+        importedSources.set(id, {
+          id, filename: id + ".gpx", revision: 1, metrics_ready: true,
+          gpx_date: "2024-01-03", distance_m: 300, elapsed_us: null,
+        });
+      }
+    }
     let idleMinutes = 15;
     panel.hass = {
       language: params.get("language") ?? "en",
+      config: {latitude: 0, longitude: 0, location_name: "Synthetic home"},
       fetchWithAuth: (path, options) => new Promise((resolve) => {
-        if (path === "/api/trackatlas/activity-list") {
+        if (path === "/api/trackatlas/activity-list" || path === "/api/trackatlas/activity-map") {
           if (state !== "unlocked") {
             resolve(Response.json({error: "vault_locked"}, {status: 409}));
             return;
           }
-          const {filters, before} = JSON.parse(options.body);
+          const {filters, before, mode} = JSON.parse(options.body);
           const term = filters.search.toLowerCase();
           let files = Array.from(importedSources.values()).reverse().filter((row) => {
             const metadata = metadataById.get(row.id);
             return [row.name, row.filename, metadata?.notes].some((value) =>
               value?.toLowerCase().includes(term));
           });
+          if (path === "/api/trackatlas/activity-map") {
+            const routes = Object.fromEntries(files.map((file, index) =>
+              [file.id, [[[0.001 * index, 0.02], [0.001 * index, 0.05]]]]
+            ));
+            const count = files.length;
+            resolve(Response.json({
+              files, activity_count: count, activities_limited: false, truncated: false,
+              distance_m: files.reduce((total, file) => total + (file.distance_m ?? 0), 0),
+              elapsed_us: null,
+              ...(mode === "heatmap" ? {
+                heat: files.flatMap((file, index) => [[0.001 * index, 0.025, 25], [0.001 * index, 0.03, 25]]),
+                spacing_m: 25,
+              } : {routes}),
+            }));
+            return;
+          }
           let cursor = null;
           if (params.has("deletePaging")) {
             if (before) files = files.slice(1);
@@ -80,6 +106,10 @@
               cursor = "page-two";
               files = files.slice(0, 1);
             }
+          }
+          if (params.has("mapLibrary") && files.length > 50) {
+            cursor = before ? null : "page-two";
+            files = before ? files.slice(50) : files.slice(0, 50);
           }
           const result = () => resolve(Response.json({
             files: files.map((row) => row.gpx_date === undefined ? row : ({

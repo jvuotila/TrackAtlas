@@ -769,7 +769,10 @@ class ActivityListView(HomeAssistantView):
         data = await _read_json(request, 12 * 1024)
         if (
             data is None
-            or data.keys() != {"filters", "before"}
+            or not {"filters", "before"}
+            <= data.keys()
+            <= {"filters", "before", "include_map"}
+            or not isinstance(data.get("include_map", False), bool)
             or not isinstance(data["filters"], dict)
         ):
             return _response({"error": "filters_invalid"}, 400)
@@ -781,7 +784,7 @@ class ActivityListView(HomeAssistantView):
         if filters is None:
             return _response({"error": "filters_invalid"}, 400)
         task = request.app[KEY_HASS].async_create_task(
-            self._list(request, filters, cursor)
+            self._list(request, filters, cursor, data.get("include_map") is True)
         )
         return await asyncio.shield(task)
 
@@ -790,13 +793,56 @@ class ActivityListView(HomeAssistantView):
         request: web.Request,
         filters: ActivityFilters,
         cursor: tuple[int, int, int] | None,
+        include_map: bool,
     ) -> web.Response:
         try:
             vault = await _vault(request)
             page = await vault.async_filter_activities(
-                request[KEY_HASS_USER].id, _classify_transport(request), filters, cursor
+                request[KEY_HASS_USER].id,
+                _classify_transport(request),
+                filters,
+                cursor,
+                include_map,
             )
             return _response(page)
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
+
+
+class ActivityMapView(HomeAssistantView):
+    """Serve the filtered library's bounded route or distance-sample layer."""
+
+    url = "/api/trackatlas/activity-map"
+    name = "api:trackatlas:activity-map"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:
+        data = await _read_json(request, 12 * 1024)
+        if (
+            data is None
+            or data.keys() != {"filters", "mode"}
+            or data["mode"] not in ("routes", "heatmap")
+            or not isinstance(data["filters"], dict)
+            or (filters := _parse_filters(data["filters"])) is None
+        ):
+            return _response({"error": "filters_invalid"}, 400)
+        task = request.app[KEY_HASS].async_create_task(
+            self._map(request, filters, data["mode"] == "heatmap")
+        )
+        return await asyncio.shield(task)
+
+    async def _map(
+        self, request: web.Request, filters: ActivityFilters, heatmap: bool
+    ) -> web.Response:
+        try:
+            vault = await _vault(request)
+            result = await vault.async_library_map(
+                request[KEY_HASS_USER].id,
+                _classify_transport(request),
+                filters,
+                heatmap,
+            )
+            return _response(result)
         except VaultError as error:
             return _response({"error": error.code}, error.status)
 

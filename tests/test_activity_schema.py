@@ -4,6 +4,7 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing, contextmanager
+from datetime import UTC, date
 from hashlib import sha256
 from importlib import import_module
 from pathlib import Path
@@ -294,3 +295,48 @@ os._exit(79)
         pytest.raises(sqlite3.DatabaseError),
     ):
         unkeyed.execute("SELECT content FROM activity_source")
+
+
+def test_display_geometry_has_a_deterministic_bound(storage, tmp_path):
+    query = import_module("custom_components.trackatlas.activity_query")
+    directory = tmp_path / "vault"
+    storage.create_vault(directory, OWNER, PASSPHRASE)
+    with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db:
+        with db:
+            db.execute("INSERT INTO activity (id, name) VALUES ('map', 'Synthetic')")
+            db.execute(
+                "INSERT INTO activity_source VALUES (?, ?, ?, ?, ?)",
+                ("map", "gpx", "synthetic-map.gpx", SOURCE, sha256(SOURCE).digest()),
+            )
+            db.execute("INSERT INTO activity_track VALUES ('map', 0)")
+            db.execute("INSERT INTO activity_segment VALUES ('map', 0, 0)")
+            db.executemany(
+                """
+                INSERT INTO activity_point (
+                    activity_id, track_index, segment_index, point_index,
+                    latitude, longitude
+                ) VALUES ('map', 0, 0, ?, 0, ?)
+                """,
+                [(index, index / 1000) for index in range(2500)],
+            )
+        filters = {
+            "search": "",
+            "groups": {"category": [], "equipment": [], "tag": []},
+            "missing": set(),
+            "rating": None,
+            "favorite": False,
+            "period": "all",
+            "anchor": None,
+            "start": None,
+            "end": None,
+        }
+        page = query.list_activities(
+            db, filters, None, UTC, date(2026, 12, 18), include_map=True
+        )
+        (segment,) = page["map"]["routes"]["map"]
+        assert len(segment) <= query.MAP_POINTS_PER_ACTIVITY
+        assert segment[0] == (0, 0)
+        assert segment[-1] == (0, 2.499)
+        assert segment[1] == (0, 0.005)
+        assert page["map"]["truncated"] is False
+        assert db.execute("SELECT COUNT(*) FROM activity_point").fetchone() == (2500,)
