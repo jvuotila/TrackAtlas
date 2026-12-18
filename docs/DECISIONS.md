@@ -500,6 +500,9 @@ Superseded for account eligibility and vault selection by ADR-017.
 
 ### ADR-032 — Opt-in OpenStreetMap raster basemap
 
+- ADR-034 supersedes the basemap selector and session-only consent. The
+  tile delivery and attribution decisions still apply.
+
 - Keep the grid as the default. The Basemap menu requires explicit consent
   before loading OpenStreetMap. Consent covers the current unlocked panel
   session. The warning describes IP address, Home Assistant origin, and
@@ -538,3 +541,69 @@ Superseded for account eligibility and vault selection by ADR-017.
   outline and a separate action to open activity details. This keeps the
   map visible when selecting a route while preserving access to editing
   and original GPX export through the details drawer.
+
+### ADR-034 — One basemap with remembered consent
+
+- Remove the basemap selector. OpenStreetMap is the only basemap and
+  loads automatically while the vault is unlocked after its owner
+  accepts the disclosure once. Keep the neutral background available
+  while consent is pending or when map imagery is unavailable.
+- Store only the consent boolean in the existing per-vault Home
+  Assistant options. The owner can revoke it from Vault settings.
+  No coordinates, images, activity data or unlocking material enter
+  the options. Older vaults start with consent unset, and each user
+  makes their own choice. The existing vault lifecycle clears imagery
+  on lock and account changes.
+
+### ADR-035 — GPX calendar, import rules and bulk deletion
+
+- Group the library by the original recorded date in Home Assistant's
+  time zone. Show newest years and populated months first, with
+  earliest recordings first within each month. Open only the latest
+  year and month by default. Activities
+  without recorded timestamps appear under Undated. Date filters
+  continue to use the effective activity date.
+- Start the read-only preview when files are selected. Require explicit
+  confirmation to save valid files to the vault. Optional prefix
+  removal matches the beginning of each filename and supports
+  YYYY-MM-DD and DD.MM.YYYY date tokens. Live preview shows the activity
+  name and the vault preserves the original filename and bytes. Year
+  tags use the recorded local year, and the same rule can fill in
+  missing tags in the existing library.
+- Require explicit confirmation for bulk deletion. Individual
+  selections include the revisions they reviewed. Select all takes a
+  snapshot of the activities matching the current filters across pages.
+  If that snapshot changes before deletion, ask the owner to review it
+  again. Commit the deletion and dependent-row cleanup together.
+- A map route click highlights the route and directly opens its
+  read-only card, superseding the separate action in ADR-033. The
+  activity library continues to provide editing and original GPX
+  download. The export notice appears when starting a download.
+
+### ADR-036 — Draw heatmap intensity along routes
+
+- Keep bounded distance resampling in the vault and return each
+  activity's recorded segments as separate paths. Include segment
+  starts and skip stationary segments. The existing input and output
+  limits also apply to this geometry.
+- Draw continuous lines on the local canvas. Each activity contributes
+  at most once to each rendered location, including GPX recordings
+  that double back within one activity. Use ten discrete colors from
+  white for one activity to red for ten or more. Counts reflect
+  overlapping GPX lines at the current zoom. The overlay has no
+  dependency on map-provider data.
+- Darken the existing basemap when Heatmap is active so white lines
+  stand out. The tile source, consent and attribution are shared with
+  Routes, which uses the original appearance. This supersedes the
+  viewport-normalized blur in ADR-031.
+
+### ADR-037 — Name-only classifications and confirmed detachment
+
+- Categories, equipment and tags each use unique normalized names.
+  The panel sorts by the Home Assistant frontend locale. Previously
+  stored auxiliary fields remain in the encrypted schema for compatibility.
+  They are no longer part of classification editing or assignment.
+- Show a warning for labels attached to tracks. Require the reviewed
+  link count before deleting a used label, and remove its associations
+  in the same transaction. Increment affected activity revisions so
+  an open editor cannot restore a deleted association with stale data.

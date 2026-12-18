@@ -46,16 +46,24 @@ def test_heatmap_preserves_segments_and_reports_processing_limits(heatmap, monke
         )
         connection.executemany(
             "INSERT INTO activity_point VALUES ('synthetic', ?, ?, ?, ?, ?)",
-            [(0, 0, 0, 0, 0), (0, 0, 1, 0, 0.001), (1, 0, 0, 0, 25)],
+            [
+                (0, 0, 0, 0, 0),
+                (0, 0, 1, 0, 0.001),
+                (0, 1, 0, 0, 0.01),
+                (0, 1, 1, 0, 0.011),
+                (1, 0, 0, 0, 25),
+            ],
         )
         full = heatmap.activity_heatmap(connection, ["synthetic"], 111)
         assert not full["truncated"]
-        assert len(full["heat"]) == 5
-        assert all(abs(longitude) < 0.01 for _, longitude, _ in full["heat"])
+        [[first, second]] = full["heat"]
+        assert len(first) == len(second) == 6
+        assert (first[0], first[-1]) == ((0, 0), (0, 0.001))
+        assert (second[0], second[-1]) == ((0, 0.01), (0, 0.011))
 
         monkeypatch.setattr(heatmap, "HEAT_SAMPLE_LIMIT", 2)
         limited = heatmap.activity_heatmap(connection, ["synthetic"], 0)
-        assert limited["truncated"] and len(limited["heat"]) == 2
+        assert limited["truncated"] and len(limited["heat"][0][0]) == 2
 
         monkeypatch.setattr(heatmap, "HEAT_INPUT_LIMIT", 1)
         limited = heatmap.activity_heatmap(connection, ["synthetic"], 0)

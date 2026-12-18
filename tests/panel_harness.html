@@ -24,8 +24,10 @@
     panel.narrow = innerWidth < 768;
     let state = params.has("locked") ? "locked" : "uninitialized";
     let localHttpEnabled = false;
+    let osmAllowed = params.has("osmAllowed");
     const transport = params.get("transport") ?? "secure";
     window.vaultRequests = [];
+    window.importYearOptions = [];
     const importedSources = new Map();
     if (params.has("delayFiles") || params.has("legacyMetrics") || params.has("metadata") || params.has("bulk")) {
       importedSources.set("seeded", {
@@ -47,7 +49,7 @@
         id: "other", filename: "another-synthetic.gpx", metrics_ready: true,
         distance_m: params.has("longSummary") ? 16_809_330 : 1200,
         elapsed_us: params.has("longSummary") ? (304 * 60 + 16) * 60_000_000 : 65_000_000,
-        revision: 1,
+        revision: 1, rating: 5,
       });
       classifications.set("hills", {kind: "category", id: "hills", name: "Synthetic hills"});
       classifications.set("bike", {kind: "equipment", id: "bike", name: "Synthetic bicycle"});
@@ -68,6 +70,17 @@
         });
       }
     }
+    if (params.has("gpxCalendar")) {
+      for (const [filename, date] of [
+        ["synthetic-late-feb.gpx", "2026-02-24"],
+        ["synthetic-january.gpx", "2026-01-03"],
+        ["synthetic-early-feb.gpx", "2026-02-02"],
+        ["synthetic-previous-year.gpx", "2025-03-19"],
+        ["synthetic-undated.gpx", null],
+      ]) {
+        importedSources.set(filename, {id: filename, filename, gpx_date: date, metrics_ready: false});
+      }
+    }
     let idleMinutes = 15;
     panel.hass = {
       language: params.get("language") ?? "en",
@@ -80,7 +93,7 @@
             resolve(Response.json({error: "vault_locked"}, {status: 409}));
             return;
           }
-          const {filters, before, mode} = JSON.parse(options.body);
+          const {filters, before, mode, recorded_calendar: recordedCalendar} = JSON.parse(options.body);
           const term = filters.search.toLowerCase();
           let files = Array.from(importedSources.values()).reverse().filter((row) => {
             const metadata = metadataById.get(row.id);
@@ -88,6 +101,19 @@
               value?.toLowerCase().includes(term));
           });
           if (path === "/api/trackatlas/activity-map") {
+            const dates = [...importedSources.values()].map((row) =>
+              metadataById.get(row.id)?.date_override || row.gpx_date
+            ).filter(Boolean).sort();
+            files = files.filter((row) => {
+              const metadata = metadataById.get(row.id);
+              const date = metadata?.date_override || row.gpx_date;
+              const rating = metadata?.rating ?? row.rating ?? 0;
+              const range = filters.rating_range;
+              return (!range || (rating >= range[0] && rating <= range[1]))
+                && (filters.period !== "custom" || (date && date >= filters.start && date <= filters.end))
+                && Object.entries(filters.groups).every(([kind, ids]) =>
+                  !ids.length || ids.some(id => metadata?.associations?.[kind]?.includes(id)));
+            });
             const routes = Object.fromEntries(files.map((file, index) => {
               const longitude = params.has("farTrack") && file.id === "seeded" ? 6 : 0;
               return [file.id, [[[0.001 * index, longitude + 0.02], [0.001 * index, longitude + (longitude ? 0.2 : 0.05)]]]];
@@ -96,14 +122,30 @@
             const durations = files.flatMap((file) => file.elapsed_us === null ? [] : [file.elapsed_us]);
             resolve(Response.json({
               files, activity_count: count, activities_limited: false, truncated: false,
+              month_bounds: dates.length ? [dates[0].slice(0, 7), dates.at(-1).slice(0, 7)] : null,
               distance_m: files.reduce((total, file) => total + (file.distance_m ?? 0), 0),
               elapsed_us: durations.length ? durations.reduce((total, duration) => total + duration, 0) : null,
               ...(mode === "heatmap" ? {
-                heat: Object.values(routes).flat(2).map(([latitude, longitude]) => [latitude, longitude, 25]),
+                heat: params.has("heatContrast") ? [
+                  // The first activity doubles back over the single-track stretch.
+                  [[[0, -2], [0, -0.6], [0, -2]], [[0, -0.2], [0, 2]]],
+                  ...Array.from({length: 8}, (_, index) =>
+                    [[[0, 0.45 + index * 0.12], [0, 2]]]),
+                  [[[0, 1.5], [0, 2]]],
+                  [[[0, 1.75], [0, 2]]],
+                  [[[0, 1.75], [0, 2]]],
+                ] : Object.values(routes),
                 spacing_m: 25,
               } : {routes}),
             }));
             return;
+          }
+          if (recordedCalendar) {
+            files.sort((a, b) => {
+              const first = a.gpx_date ?? "";
+              const second = b.gpx_date ?? "";
+              return second.slice(0, 7).localeCompare(first.slice(0, 7)) || first.localeCompare(second);
+            });
           }
           let cursor = null;
           if (params.has("deletePaging")) {
@@ -125,6 +167,21 @@
           }));
           if (params.has("delayFiles")) window.finishFiles = result;
           else result();
+          return;
+        }
+        if (path === "/api/trackatlas/bulk-delete") {
+          const {activities, filters, confirm} = JSON.parse(options.body);
+          const targets = Array.from(importedSources).filter(([, row]) => (
+            activities
+              ? activities.some(({id, revision}) => row.id === id && row.revision === revision)
+              : row.filename.toLowerCase().includes(filters.search.toLowerCase())
+          ));
+          if (confirm) {
+            for (const [source] of targets) importedSources.delete(source);
+            resolve(Response.json({deleted: targets.length}));
+          } else {
+            resolve(Response.json({count: targets.length, token: "synthetic-review"}));
+          }
           return;
         }
         if (path === "/api/trackatlas/files") {
@@ -168,22 +225,53 @@
             resolve(Response.json({error: "vault_locked"}, {status: 409}));
             return;
           }
+          const usage = (kind, id) => Array.from(metadataById.values())
+            .filter((item) => item.associations[kind]?.includes(id));
           if (!options.method) {
-            resolve(Response.json({items: [...classifications.values()]}));
+            resolve(Response.json({items: [...classifications.values()].map(item => ({
+              ...item, usage_count: usage(item.kind, item.id).length,
+            }))}));
             return;
           }
           const update = JSON.parse(options.body);
+          if (update.action === "tag_years") {
+            let changed = 0;
+            for (const row of importedSources.values()) {
+              const year = row.gpx_date?.slice(0, 4);
+              if (!year || row.labels?.tag.includes(year)) continue;
+              const tag = [...classifications.values()].find((item) => item.kind === "tag" && item.name === year);
+              if (!tag) {
+                const id = String(++nextClassification);
+                classifications.set(id, {kind: "tag", id, name: year});
+              }
+              row.labels = {...row.labels, tag: [...(row.labels?.tag ?? []), year]};
+              changed++;
+            }
+            resolve(Response.json({changed}));
+            return;
+          }
           const id = update.id ?? String(++nextClassification);
           if (options.method === "DELETE") {
-            if (Array.from(metadataById.values()).some((item) => item.associations[update.kind]?.includes(id))) {
+            const attached = usage(update.kind, id);
+            if (attached.length !== (update.confirmed_usage ?? 0)) {
               resolve(Response.json({error: "classification_in_use"}, {status: 409}));
             } else {
+              for (const metadata of attached) {
+                metadata.associations[update.kind] = metadata.associations[update.kind].filter(value => value !== id);
+                metadata.revision++;
+              }
               classifications.delete(id);
               resolve(Response.json({result: "deleted"}));
             }
           } else {
-            classifications.set(id, {...update, id});
-            resolve(Response.json({id}));
+            const key = value => value.trim().replace(/\s+/g, " ").normalize("NFKC").toLowerCase();
+            const duplicate = [...classifications.values()].some(item =>
+              item.id !== id && item.kind === update.kind && key(item.name) === key(update.name));
+            if (duplicate) resolve(Response.json({error: "classification_duplicate"}, {status: 409}));
+            else {
+              classifications.set(id, {...update, id});
+              resolve(Response.json({id}));
+            }
           }
           return;
         }
@@ -266,6 +354,7 @@
           return;
         }
         if (path === "/api/trackatlas/import") {
+          window.importYearOptions.push(options.headers["X-TrackAtlas-Tag-By-Year"] === "true");
           void options.body.text().then((source) => {
             if (!source.includes("<trk>")) {
               resolve(Response.json({error: "invalid_gpx"}, {status: 400}));
@@ -281,6 +370,9 @@
                 id: String(importedSources.size + 1),
                 revision: 1,
                 filename: decodeURIComponent(options.headers["X-TrackAtlas-Filename"]),
+                name: options.headers["X-TrackAtlas-Activity-Name"]
+                  ? decodeURIComponent(options.headers["X-TrackAtlas-Activity-Name"])
+                  : undefined,
                 metrics_ready: true,
                 distance_m: 110.574,
                 elapsed_us: null,
@@ -307,6 +399,7 @@
           unlock: () => { state = "unlocked"; },
           lock: () => { state = "locked"; },
           set_idle: () => { idleMinutes = body.minutes; },
+          set_osm_consent: () => { osmAllowed = body.allow_osm === true; },
           set_local_http: () => {
             state = "locked";
             localHttpEnabled = body.allow_local_http === true;
@@ -320,6 +413,7 @@
           actions[body.action]?.();
           resolve(Response.json({
             state, idle_minutes: idleMinutes, transport, local_http_enabled: localHttpEnabled,
+            osm_allowed: osmAllowed,
           }));
         };
         if (!params.has("wait")) window.finishStatus();

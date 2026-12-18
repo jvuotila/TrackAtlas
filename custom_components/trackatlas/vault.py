@@ -16,13 +16,20 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
 from .activity_metrics import GPXPreview, preview_gpx
-from .activity_query import ActivityFilters, library_map, list_activities
+from .activity_query import (
+    ActivityFilters,
+    BulkDeleteError,
+    BulkDeleteRequest,
+    bulk_delete_activities,
+    library_map,
+    list_activities,
+)
 from .classifications import (
     BulkClassificationEdit,
     Classification,
     ClassificationError,
-    ClassificationFields,
     ClassificationKind,
+    add_missing_year_tags,
     bulk_edit_activity_links,
     delete_classification,
     list_classifications,
@@ -74,6 +81,7 @@ class VaultStatus(TypedDict):
     state: str
     idle_minutes: int
     local_http_enabled: bool
+    osm_allowed: bool
 
 
 class Vault:
@@ -165,6 +173,7 @@ class Vault:
             "state": state,
             "idle_minutes": self._idle_minutes(),
             "local_http_enabled": self._local_http_enabled(),
+            "osm_allowed": self._options().get("allow_osm") is True,
         }
 
     def _local_http_enabled(self) -> bool:
@@ -289,6 +298,23 @@ class Vault:
             self._schedule_idle()
             return self._status()
 
+    async def async_set_osm_consent(
+        self, user_id: str, transport: Transport, allowed: bool
+    ) -> VaultStatus:
+        """Remember the unlocked owner's OpenStreetMap preference."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            options = self._options()
+            if allowed:
+                options["allow_osm"] = True
+            else:
+                options.pop("allow_osm", None)
+            self._store_options(options)
+            return self._status()
+
     async def async_upload_gpx(
         self,
         user_id: str,
@@ -297,6 +323,8 @@ class Vault:
         read_body: Callable[[], Awaitable[bytes]],
         *,
         preview: bool,
+        tag_by_year: bool = False,
+        display_name: str | None = None,
     ) -> ImportResult | GPXPreview:
         """Authorize before buffering and again before processing the upload."""
         async with self._mutex:
@@ -320,6 +348,23 @@ class Vault:
                         result: (
                             ImportResult | GPXPreview
                         ) = await self.hass.async_add_executor_job(preview_gpx, content)
+                    elif tag_by_year or display_name is not None:
+                        zone = None
+                        if tag_by_year:
+                            zone = (
+                                await dt_util.async_get_time_zone(
+                                    self.hass.config.time_zone
+                                )
+                                or UTC
+                            )
+                        result = await self.hass.async_add_executor_job(
+                            import_gpx,
+                            self._database,
+                            filename,
+                            content,
+                            zone,
+                            display_name,
+                        )
                     else:
                         result = await self.hass.async_add_executor_job(
                             import_gpx, self._database, filename, content
@@ -328,6 +373,8 @@ class Vault:
                     raise VaultError("gpx_limits", 413) from None
                 except GPXError:
                     raise VaultError("invalid_gpx", 400) from None
+                except ClassificationError as error:
+                    raise VaultError(str(error), 422) from None
                 except STORAGE_ERRORS:
                     raise VaultError("import_failed", 503) from None
                 await self._authorize(user_id)
@@ -361,6 +408,7 @@ class Vault:
         filters: ActivityFilters,
         cursor: tuple[int, int, int] | None,
         include_map: bool = False,
+        recorded_calendar: bool = False,
     ) -> dict[str, object]:
         """Run the calendar and classification query inside the unlocked vault."""
         async with self._mutex:
@@ -378,6 +426,7 @@ class Vault:
                     zone,
                     dt_util.now(zone).date(),
                     include_map,
+                    recorded_calendar,
                 )
             except STORAGE_ERRORS:
                 raise VaultError("list_failed", 503) from None
@@ -474,7 +523,8 @@ class Vault:
         transport: Transport,
         kind: ClassificationKind | None,
         item_id: str | None,
-        fields: ClassificationFields | None,
+        name: str | None,
+        confirmed_usage: int = 0,
     ) -> list[Classification] | str | None:
         """List or change labels only within the caller's unlocked vault."""
         async with self._mutex:
@@ -488,14 +538,18 @@ class Vault:
                     result = await self.hass.async_add_executor_job(
                         list_classifications, self._database
                     )
-                elif fields is not None:
+                elif name is not None:
                     result = await self.hass.async_add_executor_job(
-                        save_classification, self._database, kind, item_id, fields
+                        save_classification, self._database, kind, item_id, name
                     )
                 else:
                     assert item_id is not None
                     await self.hass.async_add_executor_job(
-                        delete_classification, self._database, kind, item_id
+                        delete_classification,
+                        self._database,
+                        kind,
+                        item_id,
+                        confirmed_usage,
                     )
                     result = None
             except ClassificationError as error:
@@ -509,6 +563,26 @@ class Vault:
             self._schedule_idle()
             return result
 
+    async def async_add_year_tags(self, user_id: str, transport: Transport) -> int:
+        """Attach missing year labels in the owner's unlocked vault."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            zone = await dt_util.async_get_time_zone(self.hass.config.time_zone) or UTC
+            try:
+                changed = await self.hass.async_add_executor_job(
+                    add_missing_year_tags, self._database, zone
+                )
+            except ClassificationError as error:
+                raise VaultError(str(error), 422) from None
+            except STORAGE_ERRORS:
+                raise VaultError("classification_failed", 503) from None
+            await self._authorize(user_id)
+            self._schedule_idle()
+            return changed
+
     async def async_bulk_activity_links(
         self, user_id: str, transport: Transport, edit: BulkClassificationEdit
     ) -> list[str]:
@@ -520,7 +594,9 @@ class Vault:
                 raise VaultError("vault_locked", 409)
             try:
                 changed = await self.hass.async_add_executor_job(
-                    bulk_edit_activity_links, self._database, edit
+                    bulk_edit_activity_links,
+                    self._database,
+                    edit,
                 )
             except ClassificationError as error:
                 raise VaultError(str(error), 409) from None
@@ -551,6 +627,32 @@ class Vault:
             if outcome == "stale":
                 raise VaultError("delete_stale", 409)
             self._schedule_idle()
+
+    async def async_bulk_delete(
+        self, user_id: str, transport: Transport, request: BulkDeleteRequest
+    ) -> dict[str, int | str]:
+        """Keep review and deletion scoped to the caller's unlocked vault."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            zone = await dt_util.async_get_time_zone(self.hass.config.time_zone) or UTC
+            try:
+                result = await self.hass.async_add_executor_job(
+                    bulk_delete_activities,
+                    self._database,
+                    request,
+                    zone,
+                    dt_util.now(zone).date(),
+                )
+            except BulkDeleteError as error:
+                raise VaultError(str(error), 409) from None
+            except STORAGE_ERRORS:
+                raise VaultError("delete_failed", 503) from None
+            await self._authorize(user_id)
+            self._schedule_idle()
+            return result
 
     async def async_export_gpx(
         self,

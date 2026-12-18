@@ -926,16 +926,7 @@ async def test_activity_metadata_rejects_bad_fields_and_access(
 
 
 def classification(kind, name, **overrides):
-    return {
-        "kind": kind,
-        "id": None,
-        "name": name,
-        "description": None,
-        "icon": None,
-        "color": None,
-        "type_label": None,
-        "archived": False,
-    } | overrides
+    return {"kind": kind, "id": None, "name": name} | overrides
 
 
 async def create_classification(client, kind, name, **options):
@@ -946,7 +937,7 @@ async def create_classification(client, kind, name, **options):
     return body | await response.json()
 
 
-async def test_classification_rename_archive_and_delete_preserve_activities(
+async def test_name_only_classifications_confirm_detach_and_preserve_activities(
     hass, entry, hass_client
 ):
     client = await hass_client()
@@ -957,13 +948,9 @@ async def test_classification_rename_archive_and_delete_preserve_activities(
     activity_id = (await (await client.get(FILES_URL)).json())["files"][0]["id"]
     payload = {"id": activity_id}
     metadata = await (await client.post(METADATA_URL, json=payload)).json()
-    category = await create_classification(
-        client, "category", "  Synthetic   Route ", color="#ABCDEF", icon="mdi:map"
-    )
+    category = await create_classification(client, "category", "  Synthetic   Route ")
     second_category = await create_classification(client, "category", "Synthetic other")
-    equipment = await create_classification(
-        client, "equipment", "Synthetic Route", type_label="Synthetic bike"
-    )
+    equipment = await create_classification(client, "equipment", "Synthetic Route")
     second_equipment = await create_classification(client, "equipment", "Synthetic kit")
     tag = await create_classification(client, "tag", "Synthetic label")
     second_tag = await create_classification(client, "tag", "Synthetic weekend")
@@ -983,7 +970,7 @@ async def test_classification_rename_archive_and_delete_preserve_activities(
         )
     ).status == 200
 
-    updated = category | {"name": "Synthetic renamed route", "archived": True}
+    updated = category | {"name": "Synthetic renamed route"}
     assert (await client.post(CLASSIFICATIONS_URL, json=updated)).status == 200
     for label in (updated, equipment, tag):
         denied = await client.delete(
@@ -998,27 +985,24 @@ async def test_classification_rename_archive_and_delete_preserve_activities(
     assert response.status == 200
     assert response.headers["Cache-Control"] == "no-store"
     catalog = {item["id"]: item for item in (await response.json())["items"]}
-    assert catalog[category["id"]] == updated
-    assert catalog[equipment["id"]] == equipment
-    assert catalog[tag["id"]] == tag
+    assert catalog[category["id"]] == updated | {"usage_count": 1}
+    assert catalog[equipment["id"]] == equipment | {"usage_count": 1}
+    assert catalog[tag["id"]] == tag | {"usage_count": 1}
     metadata = await (await client.post(METADATA_URL, json=payload)).json()
     assert metadata["associations"] == expected_links
     assert metadata["revision"] == 2
 
-    stripped = metadata | {"associations": expected_links | {"tag": [second_tag["id"]]}}
-    assert (await client.put(METADATA_URL, json=payload | stripped)).status == 200
+    request = {"kind": "tag", "id": tag["id"], "confirmed_usage": 2}
+    assert (await client.delete(CLASSIFICATIONS_URL, json=request)).status == 409
     assert (
-        await client.delete(CLASSIFICATIONS_URL, json={"kind": "tag", "id": tag["id"]})
+        await client.delete(CLASSIFICATIONS_URL, json=request | {"confirmed_usage": 1})
     ).status == 200
     assert (
-        await client.delete(
-            CLASSIFICATIONS_URL,
-            json={"kind": "tag", "id": tag["id"]},
-        )
+        await client.delete(CLASSIFICATIONS_URL, json={"kind": "tag", "id": tag["id"]})
     ).status == 404
     assert (await (await client.post(EXPORT_URL, json=payload)).read()) == source
     final = await (await client.post(METADATA_URL, json=payload)).json()
-    assert final["associations"] == stripped["associations"]
+    assert final["associations"] == expected_links | {"tag": [second_tag["id"]]}
     assert final["revision"] == 3
 
 
@@ -1034,14 +1018,14 @@ async def test_association_rollback_and_classification_vault_isolation(
         assert (await upload(client, FIXTURE.read_bytes())).status == 201
     category = await create_classification(owner, "category", "Synthetic category")
     tag = await create_classification(owner, "tag", "Synthetic private tag")
-    hidden = await create_classification(
-        owner, "equipment", "Synthetic archived", archived=True
+    unavailable = await create_classification(
+        other, "equipment", "Synthetic foreign kit"
     )
     other_tag = await create_classification(other, "tag", "Synthetic private tag")
     assert (await anonymous.get(CLASSIFICATIONS_URL)).status == 401
     assert (await anonymous.post(CLASSIFICATIONS_URL, json=tag)).status == 401
     assert (await (await other.get(CLASSIFICATIONS_URL)).json()) == {
-        "items": [other_tag]
+        "items": [unavailable | {"usage_count": 0}, other_tag | {"usage_count": 0}]
     }
     assert (
         await other.post(
@@ -1054,7 +1038,7 @@ async def test_association_rollback_and_classification_vault_isolation(
     payload = {"id": (await (await owner.get(FILES_URL)).json())["files"][0]["id"]}
     current = await (await owner.post(METADATA_URL, json=payload)).json()
     for links in (
-        {"category": [category["id"]], "equipment": [hidden["id"]], "tag": []},
+        {"category": [category["id"]], "equipment": [unavailable["id"]], "tag": []},
         {"category": [category["id"]], "equipment": [], "tag": [other_tag["id"]]},
     ):
         result = await owner.put(
@@ -1078,7 +1062,8 @@ async def test_association_rollback_and_classification_vault_isolation(
         ).status == 400
     assert (
         await owner.post(
-            CLASSIFICATIONS_URL, json=classification("tag", "Synthetic", archived=True)
+            CLASSIFICATIONS_URL,
+            json=classification("tag", "Synthetic", description="Legacy field"),
         )
     ).status == 400
     assert (await owner.post(VAULT_URL, json={"action": "lock"})).status == 200
@@ -1174,8 +1159,8 @@ async def test_bulk_add_remove_replace_preserves_other_links_and_original_gpx(
         ) == sources[row["filename"]]
 
 
-async def test_bulk_save_rolls_back_after_archived_link_failure_and_rejects_stale(
-    entry, hass_client
+async def test_bulk_save_rolls_back_after_link_failure_and_rejects_stale(
+    entry, hass_client, monkeypatch
 ):
     client = await hass_client()
     await initialize(client)
@@ -1183,22 +1168,30 @@ async def test_bulk_save_rolls_back_after_archived_link_failure_and_rejects_stal
     for suffix in (b"", b"<!-- second synthetic track -->"):
         assert (await upload(client, FIXTURE.read_bytes() + suffix)).status == 201
     first, second = await saved_activities(client)
-    archived = await create_classification(client, "category", "Synthetic to archive")
+    target = await create_classification(client, "category", "Synthetic replacement")
     keep = await create_classification(client, "category", "Synthetic other")
-    label_ids = [archived["id"], keep["id"]]
+    label_ids = [target["id"], keep["id"]]
     response = await client.post(
         BULK_URL, json=bulk_edit([first], "category", "add", label_ids)
     )
     assert response.status == 200
-    assert (
-        await client.post(CLASSIFICATIONS_URL, json=archived | {"archived": True})
-    ).status == 200
     current = await saved_activities(client)
-    # The first edit would remove a link. The second cannot add an archived link.
-    refused = await client.post(
-        BULK_URL,
-        json=bulk_edit(current, "category", "replace", [archived["id"]], confirm=True),
-    )
+    classifications = import_module("custom_components.trackatlas.classifications")
+    write = classifications._write_links
+
+    def fail_second(connection, activity_id, kind, existing, links):
+        if activity_id == second["id"]:
+            raise classifications.ClassificationError("classification_unavailable")
+        return write(connection, activity_id, kind, existing, links)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(classifications, "_write_links", fail_second)
+        refused = await client.post(
+            BULK_URL,
+            json=bulk_edit(
+                current, "category", "replace", [target["id"]], confirm=True
+            ),
+        )
     assert refused.status == 409
     assert await refused.json() == {"error": "classification_unavailable"}
     assert await saved_activities(client) == current
@@ -1209,7 +1202,7 @@ async def test_bulk_save_rolls_back_after_archived_link_failure_and_rejects_stal
     stale = await client.post(
         BULK_URL,
         json=bulk_edit(
-            [second, first], "category", "remove", [archived["id"]], confirm=True
+            [second, first], "category", "remove", [target["id"]], confirm=True
         ),
     )
     assert stale.status == 409
@@ -1219,7 +1212,7 @@ async def test_bulk_save_rolls_back_after_archived_link_failure_and_rejects_stal
     old = await (await client.post(METADATA_URL, json={"id": first["id"]})).json()
     response = await client.post(
         BULK_URL,
-        json=bulk_edit(current, "category", "remove", [archived["id"]], confirm=True),
+        json=bulk_edit(current, "category", "remove", [target["id"]], confirm=True),
     )
     assert (await response.json())["changed"] == [first["id"]]
     response = await client.put(METADATA_URL, json={"id": first["id"]} | old)
@@ -1312,7 +1305,11 @@ async def test_confirmed_activity_delete_cascades_and_preserves_shared_records(
     assert (await client.post(METADATA_URL, json={"id": target_id})).status == 404
     assert (await client.post(FILES_URL, json={"id": target_id})).status == 404
     assert await saved_activities(client) == [selected[1]]
-    assert (await (await client.get(CLASSIFICATIONS_URL)).json()) == before_labels
+    actual_labels = await (await client.get(CLASSIFICATIONS_URL)).json()
+    assert actual_labels["items"] == [
+        item | {"usage_count": item["usage_count"] - 1}
+        for item in before_labels["items"]
+    ]
     assert (
         await (await client.post(METADATA_URL, json={"id": survivor["id"]})).json()
     ) == (survivor_before)
@@ -1477,10 +1474,14 @@ def activity_filters(**overrides):
     } | overrides
 
 
-async def query_activities(client, *, before=None, **filters):
+async def query_activities(client, *, before=None, recorded_calendar=False, **filters):
     result = await client.post(
         ACTIVITY_LIST_URL,
-        json={"filters": activity_filters(**filters), "before": before},
+        json={
+            "filters": activity_filters(**filters),
+            "before": before,
+            "recorded_calendar": recorded_calendar,
+        },
     )
     assert result.status == 200 and result.headers["Cache-Control"] == "no-store"
     return await result.json()
@@ -1632,11 +1633,6 @@ async def test_activity_filters_combine_dimensions_and_require_unlocked_owner(
     def filenames(page):
         return {row["filename"] for row in page["files"]}
 
-    labels = (await (await client.get(CLASSIFICATIONS_URL)).json())["items"]
-    archived = next(label for label in labels if label["id"] == category_b)
-    assert (
-        await client.post(CLASSIFICATIONS_URL, json=archived | {"archived": True})
-    ).status == 200
     scope = {"category": [category_a, category_b], "equipment": [equipment], "tag": []}
     assert filenames(await query_activities(client, groups=scope)) == {
         "synthetic-0.gpx",
@@ -1773,8 +1769,195 @@ async def test_library_route_and_heatmap_selection_is_not_paginated(
     assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
     heatmap = await response.json()
     assert heatmap["activity_count"] == 1 and heatmap["spacing_m"] == 25
-    assert heatmap["heat"] and all(0 < sample[2] <= 25 for sample in heatmap["heat"])
+    (activity_segments,) = heatmap["heat"]
+    assert activity_segments
+    assert all(len(segment) >= 2 for segment in activity_segments)
+    assert all(len(point) == 2 for segment in activity_segments for point in segment)
     assert "routes" not in heatmap
     assert (await client.post(url, json=request | {"mode": "invalid"})).status == 400
     assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
     assert (await client.post(url, json=request | {"mode": "heatmap"})).status == 409
+
+
+async def test_recorded_calendar_pagination_and_year_tags(
+    hass, entry, hass_client, monkeypatch
+):
+    await hass.config.async_set_time_zone("Europe/Helsinki")
+    client = await hass_client()
+    await initialize(client)
+    assert (
+        await client.post(CLASSIFICATIONS_URL, json={"action": "tag_years"})
+    ).status == 409
+    await unlock(client)
+    await create_classification(client, "tag", "2024")
+    samples = [
+        ("january.gpx", b"2025-01-03T00", True),
+        ("late.gpx", b"2025-02-24T00", False),
+        ("previous.gpx", b"2023-12-31T23", True),
+        ("early.gpx", b"2025-02-02T00", True),
+    ]
+    for filename, stamp, tag_year in samples:
+        headers = {"X-TrackAtlas-Filename": filename}
+        if tag_year:
+            headers["X-TrackAtlas-Tag-By-Year"] = "true"
+        assert (
+            await upload(
+                client, timed_gpx().replace(b"2020-01-01T00", stamp), **headers
+            )
+        ).status == 201
+    ordered = (await query_activities(client, recorded_calendar=True))["files"]
+    assert [row["filename"] for row in ordered] == [
+        "early.gpx",
+        "late.gpx",
+        "january.gpx",
+        "previous.gpx",
+    ]
+    assert [row["labels"]["tag"] for row in ordered] == [
+        ["2025"],
+        [],
+        ["2025"],
+        ["2024"],
+    ]
+    result = await client.post(CLASSIFICATIONS_URL, json={"action": "tag_years"})
+    assert await result.json() == {"changed": 1}
+    after = (await query_activities(client, recorded_calendar=True))["files"]
+    assert after[1]["labels"]["tag"] == ["2025"]
+    assert after[1]["revision"] == ordered[1]["revision"] + 1
+    assert await (
+        await client.post(CLASSIFICATIONS_URL, json={"action": "tag_years"})
+    ).json() == {"changed": 0}
+    monkeypatch.setattr(
+        import_module("custom_components.trackatlas.activity_query"), "GPX_PAGE_SIZE", 1
+    )
+    first = await query_activities(client, recorded_calendar=True)
+    second = await query_activities(
+        client, recorded_calendar=True, before=first["next_cursor"]
+    )
+    third = await query_activities(
+        client, recorded_calendar=True, before=second["next_cursor"]
+    )
+    assert first["files"] + second["files"] + third["files"] == after[:3]
+
+
+async def test_year_tag_limit_rolls_back_import(entry, hass_client, monkeypatch):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    module = import_module("custom_components.trackatlas.classifications")
+    monkeypatch.setattr(module, "MAX_CLASSIFICATIONS", 1)
+    await create_classification(client, "tag", "Synthetic existing tag")
+    response = await upload(client, timed_gpx(), **{"X-TrackAtlas-Tag-By-Year": "true"})
+    assert response.status == 422 and await response.json() == {
+        "error": "classification_limit"
+    }
+    assert not await saved_activities(client)
+    assert (await upload(client, timed_gpx())).status == 201
+
+
+async def test_import_display_name_preserves_original_filename_and_bytes(
+    entry, hass_client
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    source = FIXTURE.read_bytes().replace(b"\n", b"\r\n")
+    filename = "14.02.2025 Beeline Synthetic hills.gpx"
+    headers = {
+        "X-TrackAtlas-Filename": quote(filename),
+        "X-TrackAtlas-Activity-Name": quote("Synthetic hills"),
+    }
+    assert (await upload(client, source, endpoint=PREVIEW_URL, **headers)).status == 400
+    assert (
+        await upload(
+            client, source, **(headers | {"X-TrackAtlas-Activity-Name": "%00"})
+        )
+    ).status == 400
+    assert (await upload(client, source, **headers)).status == 201
+    (activity,) = (await query_activities(client))["files"]
+    assert activity["name"] == "Synthetic hills" and activity["filename"] == filename
+    original = await client.post(EXPORT_URL, json={"id": activity["id"]})
+    assert original.status == 200 and await original.read() == source
+
+
+async def test_bulk_delete_review_and_stale_selections_are_atomic(entry, hass_client):
+    client = await hass_client()
+    await initialize(client)
+    url = "/api/trackatlas/bulk-delete"
+    filters = activity_filters(search="Match")
+    assert (await client.post(url, json={"filters": filters})).status == 409
+    await unlock(client)
+    for index, name in enumerate(("Match one", "Match two", "Keep this"), 1):
+        source = timed_gpx().replace(b"2020-01-01T00", f"2025-01-0{index}T00".encode())
+        assert (
+            await upload(client, source, **{"X-TrackAtlas-Activity-Name": quote(name)})
+        ).status == 201
+    selected = (await query_activities(client, search="Match"))["files"]
+    targets = [{"id": row["id"], "revision": row["revision"]} for row in selected]
+    assert (await client.post(url, json={"activities": targets})).status == 400
+    stale = [targets[0], targets[1] | {"revision": targets[1]["revision"] + 1}]
+    conflict = await client.post(url, json={"activities": stale, "confirm": True})
+    assert conflict.status == 409 and await conflict.json() == {"error": "delete_stale"}
+    assert (await query_activities(client, search="Match"))["files"] == selected
+    reviewed = await (await client.post(url, json={"filters": filters})).json()
+    assert reviewed["count"] == 2
+    source = timed_gpx().replace(b"2020-01-01T00", b"2025-01-04T00")
+    assert (
+        await upload(client, source, **{"X-TrackAtlas-Activity-Name": "Match%20three"})
+    ).status == 201
+    confirm = {"filters": filters, "token": reviewed["token"], "confirm": True}
+    assert (await client.post(url, json=confirm)).status == 409
+    assert len((await query_activities(client, search="Match"))["files"]) == 3
+    assert await (
+        await client.post(url, json={"activities": targets, "confirm": True})
+    ).json() == {"deleted": 2}
+    latest = await (await client.post(url, json={"filters": filters})).json()
+    assert latest["count"] == 1
+    assert await (
+        await client.post(url, json=confirm | {"token": latest["token"]})
+    ).json() == {"deleted": 1}
+    (remaining,) = (await query_activities(client))["files"]
+    assert remaining["name"] == "Keep this"
+
+
+async def test_map_month_bounds_and_rating_range_match_overlay_totals(
+    hass, entry, hass_client
+):
+    await hass.config.async_set_time_zone("UTC")
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    for stamp, rating in (
+        (b"2023-02-01T00", None),
+        (b"2024-06-05T00", 3),
+        (b"2025-11-12T00", 5),
+    ):
+        assert (
+            await upload(client, timed_gpx().replace(b"2020-01-01T00", stamp))
+        ).status == 201
+        if rating is not None:
+            selection = {"id": (await saved_activities(client))[0]["id"]}
+            metadata = await (await client.post(METADATA_URL, json=selection)).json()
+            assert (
+                await client.put(
+                    METADATA_URL, json=metadata | selection | {"rating": rating}
+                )
+            ).status == 200
+    url = "/api/trackatlas/activity-map"
+    filters = activity_filters(
+        period="custom", start="2024-01-01", end="2025-12-31", rating_range=[2, 4]
+    )
+    for mode in ("routes", "heatmap"):
+        response = await client.post(url, json={"mode": mode, "filters": filters})
+        assert response.status == 200
+        data = await response.json()
+        assert data["month_bounds"] == ["2023-02", "2025-11"]
+        assert data["activity_count"] == 1
+        (shown,) = data["files"]
+        assert shown["rating"] == 3
+        assert data["distance_m"] == shown["distance_m"]
+        assert data["elapsed_us"] == shown["elapsed_us"]
+        assert data["routes" if mode == "routes" else "heat"]
+    invalid = await client.post(
+        url, json={"mode": "routes", "filters": activity_filters(rating_range=[5, 0])}
+    )
+    assert invalid.status == 400

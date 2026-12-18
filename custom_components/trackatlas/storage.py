@@ -3,6 +3,7 @@
 import os
 from collections.abc import Generator
 from contextlib import closing
+from datetime import tzinfo
 from enum import StrEnum
 from hashlib import sha256
 from itertools import groupby
@@ -20,8 +21,8 @@ from .activity_schema import (
     create_activity_schema,
     create_gpx_fingerprint_schema,
 )
-from .classifications import activity_links, replace_activity_links
-from .gpx import MAX_GPX_BYTES, Point, parse_gpx
+from .classifications import activity_links, attach_year_tag, replace_activity_links
+from .gpx import MAX_GPX_BYTES, Point, parse_gpx, recorded_date
 from .gpx_fingerprint import FINGERPRINT_VERSION, IndexedPoint, fingerprint_gpx
 
 DATABASE = "vault.db"
@@ -167,12 +168,18 @@ class ImportResult(StrEnum):
     DUPLICATE_CHECK_PENDING = "duplicate_check_pending"
 
 
-def import_gpx(connection: Connection, filename: str, content: bytes) -> ImportResult:
+def import_gpx(
+    connection: Connection,
+    filename: str,
+    content: bytes,
+    year_tag_zone: tzinfo | None = None,
+    display_name: str | None = None,
+) -> ImportResult:
     """Check duplicates and store each accepted GPX in one transaction."""
     track = parse_gpx(content)
     digest = sha256(content).digest()
     activity_id = uuid4().hex
-    name = (track.name or filename)[:255]
+    name = (display_name or track.name or filename)[:255]
 
     with connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -231,13 +238,16 @@ def import_gpx(connection: Connection, filename: str, content: bytes) -> ImportR
                     ),
                 )
         _remember_fingerprint(connection, activity_id, fingerprint)
-        _insert_metrics(
-            connection,
-            activity_id,
-            calculate_metrics(
-                segment for track_segments in track.tracks for segment in track_segments
-            ),
+        metrics = calculate_metrics(
+            segment for track_segments in track.tracks for segment in track_segments
         )
+        _insert_metrics(connection, activity_id, metrics)
+        if year_tag_zone is not None and metrics.recorded_start_us is not None:
+            attach_year_tag(
+                connection,
+                activity_id,
+                recorded_date(metrics.recorded_start_us, year_tag_zone)[:4],
+            )
     return ImportResult.IMPORTED
 
 
