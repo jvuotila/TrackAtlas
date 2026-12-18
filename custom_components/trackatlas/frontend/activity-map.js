@@ -3,8 +3,10 @@
 /** @typedef {Record<string, Coordinate[][]>} Routes Separate segments for each activity. */
 /** @typedef {[number, number, number]} HeatSample Latitude, longitude and traveled meters. */
 
-export const MAX_RANGE_KM = 300;
+const DEFAULT_RANGE_KM = 300;
 const MIN_RANGE_KM = 0.1;
+const ROUTE_OUTLINE_WIDTH = 6;
+const SELECTED_OUTLINE_WIDTH = 9;
 const EARTH_RADIUS_KM = 6371;
 const RAD = Math.PI / 180;
 
@@ -40,7 +42,8 @@ function unprojectFromHome([east, north], [latitude, longitude]) {
   const bearing = Math.atan2(east, north);
   const sinDistance = Math.sin(distance);
   const cosDistance = Math.cos(distance);
-  const phi = Math.asin(Math.sin(origin) * cosDistance + Math.cos(origin) * sinDistance * Math.cos(bearing));
+  const sinPhi = Math.sin(origin) * cosDistance + Math.cos(origin) * sinDistance * Math.cos(bearing);
+  const phi = Math.asin(Math.max(-1, Math.min(1, sinPhi)));
   const delta = Math.atan2(Math.sin(bearing) * sinDistance * Math.cos(origin),
     cosDistance - Math.sin(origin) * Math.sin(phi));
   return [phi / RAD, longitude + delta / RAD];
@@ -57,39 +60,13 @@ export function supportsBasemap(home) {
   return Boolean(home && Math.abs(home[0]) < MERCATOR_LATITUDE_LIMIT && Math.abs(home[1]) <= 180);
 }
 
-/** @param {Point} a @param {Point} b */
-function segmentDistance([x, y], [endX, endY]) {
-  const dx = endX - x;
-  const dy = endY - y;
-  const length = dx * dx + dy * dy;
-  const fraction = length ? Math.max(0, Math.min(1, -(x * dx + y * dy) / length)) : 0;
-  return Math.hypot(x + dx * fraction, y + dy * fraction);
-}
-
-/** @param {Point[][][]} routes */
-export function fitRange(routes) {
-  let range = 0;
-  for (const route of routes) {
-    for (const segment of route) {
-      /** @type {Point | undefined} */
-      let previous;
-      for (const point of segment) {
-        const distance = Math.hypot(...point);
-        if (distance <= MAX_RANGE_KM) range = Math.max(range, distance);
-        if (previous && (distance > MAX_RANGE_KM || Math.hypot(...previous) > MAX_RANGE_KM) &&
-            segmentDistance(previous, point) <= MAX_RANGE_KM) return MAX_RANGE_KM;
-        previous = point;
-      }
-    }
-  }
-  return range ? Math.max(range, MIN_RANGE_KM) : 5;
-}
-
 export class ActivityMap {
   #canvas;
   #context;
   #observer;
   #drawn = new Map();
+  /** @type {string | undefined} */
+  #selection;
   #tiles;
   #attribution;
   /** @type {Map<string, HTMLImageElement>} */
@@ -97,19 +74,21 @@ export class ActivityMap {
   #osmEnabled = false;
   /** @type {Coordinate | undefined} */
   #home;
-  /** @type {{center: Point, worldSize: number, boundary: Point[], routes: Record<string, Point[][]>, heat: [number, number, number][] } | undefined} */
+  /** @type {Coordinate | undefined} */
+  #origin;
+  /** @type {{center: Point, worldSize: number, scaleAdjustment: number, routes: Record<string, Point[][]>, heat: [number, number, number][] } | undefined} */
   #mercator;
   /** @type {Record<string, Point[][]>} */
   #routes = {};
   /** @type {[number, number, number][]} */
   #heat = [];
   #frame = 0;
-  #range = 5;
+  #range = DEFAULT_RANGE_KM;
   #east = 0;
   #north = 0;
-  #hasHome = false;
   #palette;
   #select;
+  #viewChanged;
   /** @type {{id: number, x: number, y: number, moved: boolean} | undefined} */
   #drag;
 
@@ -118,13 +97,15 @@ export class ActivityMap {
    * @param {HTMLElement} tiles
    * @param {HTMLElement} attribution
    * @param {(id?: string) => void} select
+   * @param {() => void} viewChanged
    */
-  constructor(canvas, tiles, attribution, select) {
+  constructor(canvas, tiles, attribution, select, viewChanged) {
     this.#tiles = tiles;
     this.#attribution = attribution;
     this.#canvas = canvas;
     this.#context = canvas.getContext("2d");
     this.#select = select;
+    this.#viewChanged = viewChanged;
     this.#observer = new ResizeObserver(() => this.draw());
     this.#palette = getComputedStyle(canvas);
     canvas.addEventListener("pointerdown", (event) => {
@@ -139,14 +120,12 @@ export class ActivityMap {
       if (!drag.moved && Math.hypot(event.offsetX - drag.x, event.offsetY - drag.y) < 4) return;
       drag.moved = true;
       const scale = this.#scale();
-      this.#east -= (event.offsetX - drag.x) / scale;
-      this.#north += (event.offsetY - drag.y) / scale;
+      if (!scale) return;
+      this.#moveCenter(this.#east - (event.offsetX - drag.x) / scale,
+        this.#north + (event.offsetY - drag.y) / scale);
       drag.x = event.offsetX;
       drag.y = event.offsetY;
-      if (!this.#frame) this.#frame = requestAnimationFrame(() => {
-        this.#frame = 0;
-        this.draw();
-      });
+      this.#scheduleDraw();
     });
     canvas.addEventListener("pointerup", (event) => {
       const drag = this.#drag;
@@ -155,6 +134,30 @@ export class ActivityMap {
       if (!drag.moved) this.#pick(event.offsetX, event.offsetY);
     });
     canvas.addEventListener("lostpointercapture", () => { this.#drag = undefined; });
+    canvas.addEventListener("wheel", (event) => {
+      const mode = event.deltaMode;
+      if (event.ctrlKey || event.metaKey || !event.deltaY) return;
+      const scale = this.#scale();
+      if (!scale) return;
+      event.preventDefault();
+      const unit = mode === WheelEvent.DOM_DELTA_LINE ? 16
+        : mode === WheelEvent.DOM_DELTA_PAGE ? canvas.clientHeight : 1;
+      const delta = Math.max(-300, Math.min(300, event.deltaY * unit));
+      this.#changeRange(Math.exp(delta * 0.0025));
+      // Keep the map location under the cursor in place through the zoom.
+      const offset = 1 / scale - 1 / this.#scale();
+      this.#moveCenter(this.#east + (event.offsetX - canvas.clientWidth / 2) * offset,
+        this.#north - (event.offsetY - canvas.clientHeight / 2) * offset);
+      this.#scheduleDraw();
+    }, {passive: false});
+  }
+
+  #scheduleDraw() {
+    if (this.#frame) return;
+    this.#frame = requestAnimationFrame(() => {
+      this.#frame = 0;
+      this.draw();
+    });
   }
 
   connect() {
@@ -166,40 +169,40 @@ export class ActivityMap {
     this.clear(true);
   }
 
-  /** @param {Routes} routes @param {Coordinate | undefined} home @param {boolean} refit */
-  setRoutes(routes, home, refit) {
+  /** @param {Routes} routes @param {Coordinate | undefined} home */
+  setRoutes(routes, home) {
     const origin = home ?? Object.values(routes).find((route) => route.length)?.[0]?.[0];
-    this.#hasHome = Boolean(home);
+    this.#origin = origin;
     this.#home = home;
     this.#heat = [];
+    if (this.#selection && !Object.hasOwn(routes, this.#selection)) this.#selection = undefined;
     this.#routes = origin ? Object.fromEntries(Object.entries(routes).map(([id, segments]) =>
       [id, segments.map((segment) => segment.map((point) => projectFromHome(point, origin)))]
     )) : {};
     this.#updateProjection();
-    if (refit) this.fit();
-    else this.draw();
+    this.draw();
   }
 
-  /** @param {HeatSample[]} samples @param {Coordinate | undefined} home @param {boolean} refit */
-  setHeat(samples, home, refit) {
+  /** @param {HeatSample[]} samples @param {Coordinate | undefined} home */
+  setHeat(samples, home) {
     /** @type {Coordinate | undefined} */
     const origin = home ?? (samples.length ? [samples[0][0], samples[0][1]] : undefined);
-    this.#hasHome = Boolean(home);
+    this.#origin = origin;
     this.#home = home;
     this.#routes = {};
+    this.#selection = undefined;
     this.#heat = origin ? samples.map(([latitude, longitude, meters]) =>
       [...projectFromHome([latitude, longitude], origin), meters]
     ) : [];
     this.#updateProjection();
-    if (refit) this.fit();
-    else this.draw();
+    this.draw();
   }
 
   /** @param {boolean} enabled */
   setBasemap(enabled) {
     this.#osmEnabled = enabled;
     this.#updateProjection();
-    this.fit();
+    this.resetView();
   }
 
   #updateProjection() {
@@ -213,17 +216,16 @@ export class ActivityMap {
     const worldSize = WORLD_KM * Math.cos(home[0] * RAD);
     /** @param {Point} point */
     const project = (point) => projectForTiles(point, home, center, worldSize);
-    const boundary = Array.from({length: 120}, (_, index) => {
-      const angle = index * Math.PI / 60;
-      return project([MAX_RANGE_KM * Math.cos(angle), MAX_RANGE_KM * Math.sin(angle)]);
-    });
+    // Keep a 300 km starting radius visible despite Mercator's latitude distortion.
+    const north = project([0, DEFAULT_RANGE_KM])[1];
+    const south = project([0, -DEFAULT_RANGE_KM])[1];
+    const scaleAdjustment = Math.max(DEFAULT_RANGE_KM, north, -south) / DEFAULT_RANGE_KM;
     this.#mercator = {
-      center, worldSize, boundary,
+      center, worldSize, scaleAdjustment,
       routes: Object.fromEntries(Object.entries(this.#routes).map(([id, segments]) =>
         [id, segments.map((segment) => segment.map(project))]
       )),
-      heat: this.#heat.filter(([east, north]) => Math.hypot(east, north) <= MAX_RANGE_KM)
-        .map(([east, north, meters]) => [...project([east, north]), meters]),
+      heat: this.#heat.map(([east, north, meters]) => [...project([east, north]), meters]),
     };
   }
 
@@ -234,14 +236,19 @@ export class ActivityMap {
   }
 
   clear(resetBasemap = false) {
-    if (resetBasemap) this.#osmEnabled = false;
+    if (resetBasemap) {
+      this.#osmEnabled = false;
+      this.#selection = undefined;
+      this.#range = DEFAULT_RANGE_KM;
+      this.#east = this.#north = 0;
+    }
     cancelAnimationFrame(this.#frame);
     this.#frame = 0;
     this.#routes = {};
     this.#heat = [];
     this.#drawn.clear();
     this.#drag = undefined;
-    this.#hasHome = false;
+    this.#origin = undefined;
     this.#home = undefined;
     this.#mercator = undefined;
     this.#clearTiles();
@@ -249,16 +256,50 @@ export class ActivityMap {
     this.#canvas.height = 0;
   }
 
-  fit() {
-    this.#east = this.#north = 0;
-    let heatRange = 0;
-    for (const [east, north] of this.#heat) {
-      const distance = Math.hypot(east, north);
-      if (distance <= MAX_RANGE_KM) heatRange = Math.max(heatRange, distance);
-    }
-    this.#range = this.#heat.length ? (heatRange ? Math.max(MIN_RANGE_KM, heatRange) : 5)
-      : fitRange(Object.values(this.#routes));
+  get selection() {
+    return this.#selection;
+  }
+
+  /** @param {string | undefined} id */
+  selectRoute(id) {
+    if (id === this.#selection) return;
+    this.#selection = id;
     this.draw();
+  }
+
+  /** @returns {Coordinate | undefined} */
+  get center() {
+    if (!this.#origin) return;
+    let latitude, longitude;
+    if (this.#mercator) {
+      const {center, worldSize} = this.#mercator;
+      const x = center[0] + this.#east / worldSize;
+      const y = center[1] - this.#north / worldSize;
+      latitude = Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) / RAD;
+      longitude = x * 360 - 180;
+    } else {
+      [latitude, longitude] = unprojectFromHome([this.#east, this.#north], this.#origin);
+    }
+    const normalized = ((longitude + 180) % 360 + 360) % 360 - 180;
+    return [latitude, normalized];
+  }
+
+  /** @param {number} east @param {number} north */
+  #moveCenter(east, north) {
+    if (this.#mercator) {
+      const {center, worldSize} = this.#mercator;
+      this.#east = east;
+      this.#north = Math.max((center[1] - 1) * worldSize, Math.min(center[1] * worldSize, north));
+    } else {
+      const factor = Math.min(1, WORLD_KM / 2 / Math.hypot(east, north));
+      this.#east = east * factor;
+      this.#north = north * factor;
+    }
+  }
+
+  resetView() {
+    this.#range = DEFAULT_RANGE_KM;
+    this.centerHome();
   }
 
   centerHome() {
@@ -268,21 +309,18 @@ export class ActivityMap {
 
   /** @param {number} factor */
   zoom(factor) {
-    this.#range = Math.max(MIN_RANGE_KM, Math.min(MAX_RANGE_KM, this.#range * factor));
+    this.#changeRange(factor);
     this.draw();
   }
 
+  /** @param {number} factor */
+  #changeRange(factor) {
+    this.#range = Math.max(MIN_RANGE_KM, Math.min(WORLD_KM / 2, this.#range * factor));
+  }
+
   #scale() {
-    let range = this.#range;
-    const home = this.#home;
-    if (this.#mercator && home) {
-      // Mercator stretches toward the poles. Leave room for the visible radius.
-      const {center, worldSize} = this.#mercator;
-      const north = projectForTiles([0, range], home, center, worldSize)[1];
-      const south = projectForTiles([0, -range], home, center, worldSize)[1];
-      range = Math.max(range, north, -south);
-    }
-    return Math.min(this.#canvas.clientWidth, this.#canvas.clientHeight) * 0.38 / range;
+    const radius = this.#range * (this.#mercator?.scaleAdjustment ?? 1);
+    return Math.min(this.#canvas.clientWidth, this.#canvas.clientHeight) / (2 * radius);
   }
 
   /** @param {number} x @param {number} y */
@@ -291,13 +329,12 @@ export class ActivityMap {
     if (!ctx) return;
     ctx.save();
     ctx.resetTransform();
-    ctx.lineWidth = 14;
-    const centerX = this.#canvas.clientWidth / 2 - this.#east * this.#scale();
-    const centerY = this.#canvas.clientHeight / 2 + this.#north * this.#scale();
-    const inside = ctx.isPointInPath(this.#coverage(centerX, centerY, this.#scale()), x, y);
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
     let picked;
-    for (const [id, path] of this.#drawn) {
-      if (inside && ctx.isPointInStroke(path, x, y)) {
+    for (const [id, path] of [...this.#drawn].reverse()) {
+      ctx.lineWidth = id === this.#selection ? SELECTED_OUTLINE_WIDTH : ROUTE_OUTLINE_WIDTH;
+      if (ctx.isPointInStroke(path, x, y)) {
         picked = id;
         break;
       }
@@ -320,7 +357,6 @@ export class ActivityMap {
     let maximum = 0;
     const heat = this.#mercator?.heat ?? this.#heat;
     for (const [east, north, meters] of heat) {
-      if (!this.#mercator && Math.hypot(east, north) > MAX_RANGE_KM) continue;
       const x = centerX + east * scale;
       const y = centerY - north * scale;
       if (x < -radius || y < -radius || x > width + radius || y > height + radius) continue;
@@ -345,23 +381,6 @@ export class ActivityMap {
       ctx.fillStyle = gradient;
       ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
     }
-  }
-
-  /** @param {number} centerX @param {number} centerY @param {number} scale */
-  #coverage(centerX, centerY, scale) {
-    const path = new Path2D();
-    if (this.#mercator) {
-      for (const [index, [east, north]] of this.#mercator.boundary.entries()) {
-        const x = centerX + east * scale;
-        const y = centerY - north * scale;
-        if (index === 0) path.moveTo(x, y);
-        else path.lineTo(x, y);
-      }
-      path.closePath();
-    } else {
-      path.arc(centerX, centerY, MAX_RANGE_KM * scale, 0, Math.PI * 2);
-    }
-    return path;
   }
 
   /** @param {number} width @param {number} height @param {number} centerX
@@ -430,15 +449,19 @@ export class ActivityMap {
     const centerY = height / 2 + this.#north * scale;
     this.#drawTiles(width, height, centerX, centerY, scale);
     this.#drawn.clear();
-    ctx.save();
-    ctx.clip(this.#coverage(centerX, centerY, scale));
     if (this.#heat.length) this.#drawHeat(ctx, centerX, centerY, scale, width, height);
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
     const routes = this.#mercator?.routes ?? this.#routes;
-    for (const [id, segments] of Object.entries(routes)) {
+    const routeIds = Object.keys(routes);
+    const selected = this.#selection;
+    if (selected && Object.hasOwn(routes, selected)) {
+      routeIds.splice(routeIds.indexOf(selected), 1);
+      routeIds.push(selected);
+    }
+    for (const id of routeIds) {
       const path = new Path2D();
-      for (const segment of segments) {
+      for (const segment of routes[id]) {
         for (const [index, [east, north]] of segment.entries()) {
           const x = centerX + east * scale;
           const y = centerY - north * scale;
@@ -451,19 +474,21 @@ export class ActivityMap {
         }
       }
       this.#drawn.set(id, path);
-      ctx.lineWidth = 6;
+      const highlighted = id === selected;
+      ctx.lineWidth = highlighted ? SELECTED_OUTLINE_WIDTH : ROUTE_OUTLINE_WIDTH;
       ctx.strokeStyle = this.#palette.getPropertyValue("--card-background-color").trim() || "#fff";
       ctx.stroke(path);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = this.#palette.getPropertyValue("--primary-color").trim() || "#146e5e";
+      ctx.lineWidth = highlighted ? 5 : 3;
+      ctx.strokeStyle = highlighted ? "#b45309"
+        : this.#palette.getPropertyValue("--primary-color").trim() || "#146e5e";
       ctx.stroke(path);
     }
-    ctx.restore();
-    if (this.#hasHome) {
+    if (this.#home) {
       ctx.beginPath();
       ctx.arc(centerX, centerY, 6, 0, Math.PI * 2);
       ctx.fillStyle = this.#palette.getPropertyValue("--primary-color").trim() || "#146e5e";
       ctx.fill();
     }
+    this.#viewChanged();
   }
 }

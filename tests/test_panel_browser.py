@@ -778,8 +778,8 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     launcher = page.get_by_role("button", name="Activity list", exact=True)
     activities = page.get_by_role("list", name="Imported GPX files")
     summary = track_map.locator(".map-summary")
-    expect(summary.get_by_text("Home location", exact=True)).to_be_visible()
-    expect(summary.get_by_text("Synthetic home", exact=True)).to_be_visible()
+    expect(summary.get_by_text("Location", exact=True)).to_be_visible()
+    expect(summary.get_by_text("0 · 0", exact=True)).to_be_visible()
     expect(summary.locator("dt")).to_have_text(["Activities", "Distance", "Elapsed"])
     expect(summary.locator("dd")).to_have_text(["51", "16 km", "1 min"])
     brand_card = track_map.locator(".brand-card")
@@ -897,14 +897,6 @@ def test_basemap_requests_tiles_only_after_explicit_consent(chromium):
     summary.get_by_role("button", name="Center map on home").click()
     assert page.evaluate(center_pixel) > 0
 
-    radius = page.evaluate("""
-        async () => {
-            const { MAX_RANGE_KM, fitRange } = await import("/activity-map.js");
-            return [MAX_RANGE_KM, fitRange([[[[290, 0], [350, 0]]]])];
-        }
-    """)
-    assert radius == [300, 300]
-
     basemap = page.locator(".basemap")
     basemap.locator("summary").click()
     choice = basemap.get_by_role("combobox", name="Basemap")
@@ -960,4 +952,84 @@ def test_basemap_requests_tiles_only_after_explicit_consent(chromium):
     page.get_by_role("button", name="Unlock vault").click()
     basemap.locator("summary").click()
     expect(choice).to_have_value("grid")
+    assert not unexpected
+
+
+def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium):
+    page = chromium.new_page(viewport={"width": 800, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    page.get_by_label("Vault passphrase").fill("synthetic distant track test")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    far_overlay = """() => {
+        const panel = document.querySelector("trackatlas-panel");
+        const canvas = panel.shadowRoot.querySelector("canvas");
+        const scale = canvas.width / canvas.clientWidth;
+        const data = canvas.getContext("2d").getImageData(
+            500 * scale, 370 * scale, 250 * scale, 60 * scale
+        ).data;
+        return data.some((value, index) => index % 4 === 3 && value > 0);
+    }"""
+    assert not page.evaluate(far_overlay)
+    page.mouse.move(400, 400)
+    page.mouse.wheel(0, 300)
+    page.mouse.wheel(0, 300)
+    page.wait_for_function(far_overlay)
+
+    selected = page.get_by_role("button", name="View selected activity")
+    page.mouse.click(603, 405)
+    expect(selected).not_to_be_visible()
+    pixel = """() => {
+        const panel = document.querySelector("trackatlas-panel");
+        const canvas = panel.shadowRoot.querySelector("canvas");
+        const scale = canvas.width / canvas.clientWidth;
+        const context = canvas.getContext("2d");
+        const pixel = context.getImageData(603 * scale, 400 * scale, 1, 1);
+        return Array.from(pixel.data);
+    }"""
+    route_color = page.evaluate(pixel)
+    page.mouse.click(603, 400)
+    expect(selected).to_be_visible()
+    assert page.evaluate(pixel) != route_color
+    expect(page.get_by_role("button", name="Close panel")).not_to_be_visible()
+    selected.click()
+    expect(
+        page.get_by_role("heading", name="previously-imported.gpx", exact=True)
+    ).to_be_visible()
+    page.get_by_role("button", name="Close panel").click()
+
+    page.get_by_role("button", name="Heatmap", exact=True).click()
+    expect(page.get_by_text("Sample spacing: 25 m", exact=False)).to_be_visible()
+    assert page.evaluate(far_overlay)
+    page.get_by_role("button", name="Reset map view").click()
+    assert not page.evaluate(far_overlay)
+    assert not unexpected
+
+
+def test_home_summary_localizes_coordinates_and_clears_them_on_lock(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&coordinates&language=fi")
+    coordinates = page.locator(".map-summary-home strong")
+    expect(coordinates).to_have_text("")
+    page.get_by_label("Holvin tunnuslause").fill("synthetic coordinate test")
+    page.get_by_role("button", name="Avaa holvin lukitus").click()
+    expect(page.get_by_text("Sijainti", exact=True)).to_be_visible()
+    home = "12,34568 · −45,67891"
+    expect(coordinates).to_have_text(home)
+    canvas = page.locator("canvas").bounding_box()
+    assert canvas
+    center_x = canvas["x"] + canvas["width"] / 2
+    center_y = canvas["y"] + canvas["height"] / 2
+    page.mouse.move(center_x, center_y)
+    page.mouse.down()
+    page.mouse.move(center_x + 60, center_y + 20, steps=4)
+    page.mouse.up()
+    expect(coordinates).not_to_have_text(home)
+    page.get_by_role("button", name="Keskitä kartta kotiin").click()
+    expect(coordinates).to_have_text(home)
+    page.get_by_role("button", name="Aktiviteettiluettelo").click()
+    page.get_by_role("button", name="Lukitse holvi").click()
+    expect(coordinates).to_have_text("")
     assert not unexpected

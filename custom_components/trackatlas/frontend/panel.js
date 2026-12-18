@@ -50,6 +50,7 @@ const messages = {
     mapFailed: "Could not load the activity map.",
     mapTitle: "Activity map",
     mapActivityList: "Activity list",
+    mapSelectedActivity: "View selected activity",
     mapImport: "Import GPX",
     mapManage: "Manage categories, equipment, and tags",
     mapFilterCategory: "Filter by category",
@@ -61,10 +62,10 @@ const messages = {
     mapClose: "Close panel",
     mapZoomIn: "Zoom in",
     mapZoomOut: "Zoom out",
-    mapFit: "Fit tracks around home",
+    mapReset: "Reset map view",
     mapHome: "Home",
     mapCenterHome: "Center map on home",
-    mapHomeLocation: "Home location",
+    mapLocation: "Location",
     mapElapsed: "Elapsed",
     basemap: "Basemap",
     basemapGrid: "Local grid",
@@ -288,6 +289,7 @@ const messages = {
     mapFailed: "Aktiviteettikarttaa ei voitu ladata.",
     mapTitle: "Aktiviteettikartta",
     mapActivityList: "Aktiviteettiluettelo",
+    mapSelectedActivity: "Näytä valittu aktiviteetti",
     mapImport: "Tuo GPX",
     mapManage: "Hallitse luokkia, varusteita ja tunnisteita",
     mapFilterCategory: "Suodata luokan mukaan",
@@ -299,10 +301,10 @@ const messages = {
     mapClose: "Sulje paneeli",
     mapZoomIn: "Lähennä",
     mapZoomOut: "Loitonna",
-    mapFit: "Sovita reitit kodin ympärille",
+    mapReset: "Palauta karttanäkymä",
     mapHome: "Koti",
     mapCenterHome: "Keskitä kartta kotiin",
-    mapHomeLocation: "Kodin sijainti",
+    mapLocation: "Sijainti",
     mapElapsed: "Kesto",
     basemap: "Taustakartta",
     basemapGrid: "Paikallinen ruudukko",
@@ -613,6 +615,8 @@ class TrackAtlasPanel extends HTMLElement {
   #map;
   #mapMessages;
   #mapSummary;
+  #mapLocation;
+  #coordinateFormat = new Intl.NumberFormat("en", {maximumFractionDigits: 5, useGrouping: false});
   #mapActions;
   #drawerClose;
   /** @type {HTMLElement | undefined} */
@@ -627,7 +631,6 @@ class TrackAtlasPanel extends HTMLElement {
   /** @type {AbortController | undefined} */
   #mapAbort;
   #mapFailed = false;
-  #hasMapView = false;
   #navigation;
   #activitiesNav;
   #classificationsNav;
@@ -879,6 +882,7 @@ class TrackAtlasPanel extends HTMLElement {
           .map-summary-metrics > div { padding-inline: 3px; }
         }
         .map-heat-legend { padding: 0 14px 10px; }
+        .map-selected { margin: 0 12px 12px; width: calc(100% - 24px); }
         .map-status:not(:empty) { padding: 8px 14px 10px; }
         .map-attribution {
           position: relative; z-index: 3; display: block; padding: 3px 4px;
@@ -1110,6 +1114,8 @@ class TrackAtlasPanel extends HTMLElement {
               <div><dt></dt><dd></dd></div>
               <div><dt></dt><dd></dd></div>
             </dl>
+            <button type="button" class="map-selected" data-map="selected-activity"
+              aria-controls="activity-drawer" hidden></button>
             <div class="map-status" aria-live="polite"></div>
             <div class="map-heat-legend" hidden>
               <span></span><i class="ramp" aria-hidden="true"></i><span></span><small></small>
@@ -1143,7 +1149,7 @@ class TrackAtlasPanel extends HTMLElement {
           <div class="map-zoom">
             <button type="button" data-map="zoom-in">+</button>
             <button type="button" data-map="zoom-out">−</button>
-            <button type="button" data-map="fit">↺</button>
+            <button type="button" data-map="reset-view">↺</button>
           </div>
         </section>
         <div class="workspace" id="activity-drawer" hidden>
@@ -1286,6 +1292,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#mapMessages = /** @type {HTMLElement} */ (root.querySelector(".map-status"));
     this.#mapLegend = /** @type {HTMLElement} */ (root.querySelector(".map-heat-legend"));
     this.#mapSummary = /** @type {HTMLElement} */ (root.querySelector(".map-summary"));
+    this.#mapLocation = /** @type {HTMLElement} */ (root.querySelector(".map-summary-home strong"));
     this.#basemap = /** @type {HTMLDetailsElement} */ (root.querySelector(".basemap"));
     this.#basemapSelect = /** @type {HTMLSelectElement} */ (root.querySelector("#basemap-select"));
     this.#basemapConsent = /** @type {HTMLElement} */ (root.querySelector(".basemap-consent"));
@@ -1322,12 +1329,14 @@ class TrackAtlasPanel extends HTMLElement {
           this.#closeDrawer(false);
           return;
         }
-        const file = this.#findActivity(id);
-        if (!file) return;
-        this.#openDrawer("right", this.#mapActions.find((button) => button.dataset.map === "activities"));
-        this.#selectedId = file.id;
+        this.#map.selectRoute(id);
         this.#render(false);
-        this.#detailHeading.focus();
+      },
+      () => {
+        const center = this.#map.center;
+        if (center && this.#state === "unlocked" && this.#transportPermitted()) {
+          this.#renderMapLocation(center, "");
+        }
       });
     this.#drawerClose = /** @type {HTMLButtonElement} */ (root.querySelector(".drawer-close"));
     this.#drawerClose.addEventListener("click", () => this.#closeDrawer(true));
@@ -1348,12 +1357,20 @@ class TrackAtlasPanel extends HTMLElement {
         const action = button.dataset.map;
         if (action === "zoom-in") this.#map.zoom(2 / 3);
         else if (action === "zoom-out") this.#map.zoom(1.5);
-        else if (action === "fit") this.#map.fit();
+        else if (action === "reset-view") this.#map.resetView();
         else if (action === "home") this.#map.centerHome();
+        else if (action === "selected-activity") {
+          const file = this.#findActivity(this.#map.selection);
+          if (!file) return;
+          this.#area = "activities";
+          this.#selectedId = file.id;
+          this.#openDrawer("right", button);
+          this.#detailHeading.focus();
+        }
         else if (action === "routes" || action === "heatmap") {
           if (action === this.#mapMode && !this.#mapFailed) return;
           this.#mapMode = action;
-          void this.#loadLibraryMap(!this.#hasMapView);
+          void this.#loadLibraryMap();
         }
         else {
           const left = action === "import" || action === "manage";
@@ -1445,6 +1462,9 @@ class TrackAtlasPanel extends HTMLElement {
     const accountChanged = !first && value.user?.id !== this.#hass?.user?.id;
     const languageChanged = value.language !== this.#hass?.language;
     this.#hass = value;
+    if (languageChanged) {
+      this.#coordinateFormat = new Intl.NumberFormat(value.language, {maximumFractionDigits: 5, useGrouping: false});
+    }
     const menuButton = this.shadowRoot?.querySelector("ha-menu-button");
     if (menuButton) Object.assign(menuButton, { hass: value });
     if (accountChanged) this.#resetSession();
@@ -1715,7 +1735,6 @@ class TrackAtlasPanel extends HTMLElement {
     this.#basemapConsent.hidden = true;
     this.#mapResult = undefined;
     this.#mapFailed = false;
-    this.#hasMapView = false;
   }
 
   /** @param {string | undefined} id */
@@ -1732,8 +1751,7 @@ class TrackAtlasPanel extends HTMLElement {
         Number.isFinite(latitude) && Number.isFinite(longitude)) return [latitude, longitude];
   }
 
-  /** @param {boolean} refit */
-  async #loadLibraryMap(refit) {
+  async #loadLibraryMap() {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" || !this.#transportPermitted()) return;
     this.#mapAbort?.abort();
@@ -1765,9 +1783,8 @@ class TrackAtlasPanel extends HTMLElement {
       }
       this.#mapResult = result;
       const home = this.#homeLocation();
-      if (mode === "heatmap") this.#map.setHeat(result.heat ?? [], home, refit);
-      else this.#map.setRoutes(result.routes ?? {}, home, refit);
-      this.#hasMapView = true;
+      if (mode === "heatmap") this.#map.setHeat(result.heat ?? [], home);
+      else this.#map.setRoutes(result.routes ?? {}, home);
     } catch {
       if (!controller.signal.aborted) this.#mapFailed = true;
     } finally {
@@ -1790,7 +1807,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesStatus = "filesLoading";
     this.#render(false);
     const before = cursors.at(-1);
-    const mapRequest = refreshMap ? this.#loadLibraryMap(true) : undefined;
+    const mapRequest = refreshMap ? this.#loadLibraryMap() : undefined;
     try {
       const response = await hass.fetchWithAuth("/api/trackatlas/activity-list", {
         method: "POST",
@@ -2795,6 +2812,12 @@ class TrackAtlasPanel extends HTMLElement {
     if (enable) enable.textContent = text.basemapEnable;
   }
 
+  /** @param {import("./activity-map.js").Coordinate | undefined} coordinates @param {string} fallback */
+  #renderMapLocation(coordinates, fallback) {
+    const location = coordinates ? coordinates.map((value) => this.#coordinateFormat.format(value)).join(" · ") : fallback;
+    if (this.#mapLocation.textContent !== location) this.#mapLocation.textContent = location;
+  }
+
   /** @param {typeof messages.en} text @param {boolean} unlocked */
   #renderMap(text, unlocked) {
     this.#mapSurface.hidden = !unlocked;
@@ -2805,16 +2828,16 @@ class TrackAtlasPanel extends HTMLElement {
     this.#workspace.dataset.side = this.#drawerSide;
     this.#drawerClose.setAttribute("aria-label", text.mapClose);
     this.#renderBasemap(text);
-    const home = this.#mapSummary.querySelector(".map-summary-home");
-    const locationLabel = home?.querySelector("small");
-    const locationName = home?.querySelector("strong");
-    if (locationLabel) locationLabel.textContent = text.mapHomeLocation;
-    if (locationName) locationName.textContent = this.#hass?.config?.location_name || text.mapHome;
+    const language = this.#hass?.language ?? "en";
+    const home = unlocked ? this.#homeLocation() : undefined;
+    const locationLabel = this.#mapSummary.querySelector(".map-summary-home small");
+    if (locationLabel) locationLabel.textContent = text.mapLocation;
+    this.#renderMapLocation(unlocked ? this.#map.center ?? home : undefined,
+      unlocked ? this.#hass?.config?.location_name || text.mapHome : "");
     const homeButton = /** @type {HTMLButtonElement} */ (this.#mapSummary.querySelector(".map-summary-pin"));
-    homeButton.hidden = !this.#homeLocation();
+    homeButton.hidden = !home;
     const layer = this.#mapSurface.querySelector(".map-layers");
     layer?.setAttribute("aria-label", text.mapLayer);
-    const language = this.#hass?.language ?? "en";
     const result = this.#mapResult;
     const count = result?.activity_count ?? 0;
     const metrics = this.#mapSummary.querySelector("dl");
@@ -2855,8 +2878,8 @@ class TrackAtlasPanel extends HTMLElement {
     });
     const buttonLabels = /** @type {const} */ ({
       import: "mapImport", manage: "mapManage", activities: "mapActivityList",
-      "zoom-in": "mapZoomIn", "zoom-out": "mapZoomOut", fit: "mapFit", home: "mapCenterHome",
-      routes: "mapRoutes", heatmap: "mapHeatmap",
+      "zoom-in": "mapZoomIn", "zoom-out": "mapZoomOut", "reset-view": "mapReset", home: "mapCenterHome",
+      routes: "mapRoutes", heatmap: "mapHeatmap", "selected-activity": "mapSelectedActivity",
     });
     for (const button of this.#mapActions) {
       const action = button.dataset.map ?? "";
@@ -2874,7 +2897,10 @@ class TrackAtlasPanel extends HTMLElement {
         if (title) {
           button.setAttribute("aria-label", title);
           button.title = title;
-          if (["activities", "routes", "heatmap"].includes(action)) button.textContent = title;
+          if (["activities", "routes", "heatmap", "selected-activity"].includes(action)) button.textContent = title;
+          if (action === "selected-activity") {
+            button.hidden = !unlocked || !this.#map.selection || !this.#mapResult || this.#mapMode !== "routes";
+          }
           if (action === "routes" || action === "heatmap") {
             button.setAttribute("aria-pressed", String(this.#mapMode === action));
           }

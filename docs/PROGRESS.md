@@ -922,3 +922,26 @@ requirements and decision records before starting work.
 - **Next:** Run the full browser suite in CI and verify the opt-in basemap
   and summary interactions on the Proxmox Home Assistant OS VM using
   synthetic tracks. The changes are local.
+
+### Session — 2026-12-18 / M07 map interaction feedback
+
+- Use 300 km for the initial zoom around Home Assistant's home location.
+  Distant routes and heat samples remain drawable when panning or
+  zooming out. The mouse wheel zooms around the pointer. The reset
+  control restores the initial view.
+- The Location card ("Sijainti" in Finnish) shows localized map-center
+  coordinates and updates as the view moves. The home pin recenters at
+  the current zoom. The readout clears on lock and uses no address
+  service.
+- Clicking the visible route highlights it on the map. A separate
+  **View selected activity** button opens its details. Clicking the
+  background clears the highlight when no drawer is open.
+- **Validation:** 108 non-browser tests passed, with Ruff, mypy,
+  TypeScript and JavaScript syntax checks. The in-app browser showed a
+  distant synthetic route after wheel zoom and distant heat after
+  switching layers. It ignored a click beside the route, highlighted
+  it on click, and opened its details from the separate button. Panning and recentering updated the coordinates on
+  the grid and on the Finnish map with simulated OSM tiles. Local
+  Playwright Chromium was blocked at startup by the sandbox.
+- **Next:** Run the browser regressions in CI and confirm the revised
+  interactions on the Proxmox VM with synthetic tracks. Changes are local.

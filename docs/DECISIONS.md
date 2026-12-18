@@ -515,8 +515,26 @@ Superseded for account eligibility and vault selection by ADR-017.
   [OpenStreetMap standard tile policy](https://operations.osmfoundation.org/policies/tiles/)
 - Keep the Canvas 2D route and heatmap layers. With tiles enabled, project
   overlays in the same Web Mercator space as the tiles, using the existing
-  home-centered distance coordinates to enforce the 300 km radius. Continue
-  to use the original local projection for the grid. Require a configured
+  home-centered distance coordinates for the 300 km starting view. Panning
+  and zooming can reveal geometry outside that area. Continue to use the
+  original local projection for the grid. Require a configured
   Home Assistant home location within Mercator coverage for tile requests.
   This adds no map engine or backend dependency. The browser test intercepts
   tiles to avoid service traffic and uses synthetic GPX fixtures.
+
+### ADR-033 — Initial view, map-center readout and route selection
+
+- The 300 km radius is an initial zoom around Home Assistant's home
+  coordinates. Reset map view returns to that center and zoom. The home
+  pin returns to the center at the current zoom. Filter and layer changes
+  preserve the camera. Routes and heat samples remain drawable beyond the
+  initial view. Mouse-wheel zoom keeps the location under the cursor in
+  place and leaves browser zoom shortcuts available.
+- Display the current map center as localized latitude and longitude,
+  calculated by reversing the active projection. Use the existing Home
+  Assistant coordinates for the starting center. Clear the readout when
+  locked. No reverse geocoding or location lookup is involved.
+- Match route clicks to the rendered line. The selected route gets an
+  outline and a separate action to open activity details. This keeps the
+  map visible when selecting a route while preserving access to editing
+  and original GPX export through the details drawer.
