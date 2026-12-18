@@ -32,9 +32,21 @@ const addClassificationLabel = /** @type {const} */ ({
 
 const messages = {
   en: {
+    activitiesArea: "Activities",
+    classificationArea: "Classifications",
+    vaultSettings: "Vault settings",
+    workspaceNav: "TrackAtlas views",
+    importActivities: "Import GPX",
+    activityDetail: "Activity details",
+    selectActivity: "Select an activity to see its details.",
+    viewActivity: "View activity",
+    backToActivities: "Back to activities",
+    originalFilename: "Original file",
+    effectiveDate: "Activity date",
     loading: "Connecting to TrackAtlas…",
     uninitialized: "Create an encrypted vault for synthetic testing.",
     locked: "The TrackAtlas vault is locked.",
+    lockedHeading: "Your vault is locked",
     unlocked: "The TrackAtlas vault is unlocked.",
     gpxFile: "Synthetic GPX files",
     gpxHelp: "Use synthetic data only. Select up to 20 files, each up to 16 MiB and 150,000 points.",
@@ -196,6 +208,7 @@ const messages = {
     try_later: "Wait a few seconds before trying again.",
     vault_locked: "The vault is locked. Unlock it to continue.",
     secure_transport: "Open Home Assistant over HTTPS to enter a vault passphrase.",
+    localHttpEnabledNotice: "Local HTTP enabled",
     localHttpWarning: "On local HTTP, someone on your network can intercept your vault passphrase, Home Assistant session, or vault data. The database stays encrypted on disk. Enable this only on a trusted local network.",
     allowLocalHttp: "I understand the risk. Allow vault access over local HTTP",
     enableLocalHttp: "Enable local HTTP access",
@@ -221,9 +234,21 @@ const messages = {
     save: "Save idle policy",
   },
   fi: {
+    activitiesArea: "Aktiviteetit",
+    classificationArea: "Luokitukset",
+    vaultSettings: "Holvin asetukset",
+    workspaceNav: "TrackAtlas-näkymät",
+    importActivities: "Tuo GPX",
+    activityDetail: "Aktiviteetin tiedot",
+    selectActivity: "Valitse aktiviteetti nähdäksesi sen tiedot.",
+    viewActivity: "Näytä aktiviteetti",
+    backToActivities: "Takaisin aktiviteetteihin",
+    originalFilename: "Alkuperäinen tiedosto",
+    effectiveDate: "Aktiviteetin päivämäärä",
     loading: "Yhdistetään TrackAtlasiin…",
     uninitialized: "Luo salattu holvi synteettistä testausta varten.",
     locked: "TrackAtlasin holvi on lukittu.",
+    lockedHeading: "Holvisi on lukittu",
     unlocked: "TrackAtlasin holvi on avattu.",
     gpxFile: "Synteettiset GPX-tiedostot",
     gpxHelp: "Käytä vain synteettistä dataa. Valitse enintään 20 tiedostoa, joissa on kussakin enintään 16 MiB ja 150 000 pistettä.",
@@ -385,6 +410,7 @@ const messages = {
     try_later: "Odota muutama sekunti ennen uutta yritystä.",
     vault_locked: "Holvi on lukittu. Avaa lukitus jatkaaksesi.",
     secure_transport: "Avaa Home Assistant HTTPS-yhteydellä, jotta voit syöttää tunnuslauseen.",
+    localHttpEnabledNotice: "Paikallinen HTTP on käytössä",
     localHttpWarning: "Paikallisessa HTTP-yhteydessä joku verkossasi voi kaapata holvin tunnuslauseen, Home Assistant -istunnon tai holvin tietoja. Tietokanta säilyy salattuna levyllä. Ota käyttöön vain luotetussa lähiverkossa.",
     allowLocalHttp: "Ymmärrän riskin. Salli holvin käyttö paikallisella HTTP-yhteydellä",
     enableLocalHttp: "Salli paikallinen HTTP-yhteys",
@@ -479,10 +505,36 @@ class TrackAtlasPanel extends HTMLElement {
   #importList;
   #confirmImport;
   #filesSection;
+  #workspace;
+  #navigation;
+  #activitiesNav;
+  #classificationsNav;
+  #settingsNav;
+  #lockButton;
+  #transportStatus;
+  #lockPanel;
+  #vaultHeading;
+  #classificationArea;
+  #classificationHeading;
+  #settingsArea;
+  #settingsHeading;
+  #settingsForm;
+  #settingsControls;
+  #importPanel;
+  #importHeading;
+  #importForm;
+  #importControls;
+  #importMessage;
+  #detailHeading;
+  #detailContent;
+  #backButton;
+  /** @type {"activities" | "classifications" | "settings"} */
+  #area = "activities";
+  /** @type {string | undefined} */
+  #selectedId;
   #filesHeading;
   #filesMessage;
   #fileList;
-  #exportWarning;
   #fileActionMessage;
   #deleteForm;
   #filterButton;
@@ -498,8 +550,8 @@ class TrackAtlasPanel extends HTMLElement {
   /** @type {AbortController | undefined} */
   #filterAbort;
   #metadataForm;
-  #manageLabels;
   #addCategoryButton;
+  #classificationChoices;
   /** @type {HTMLButtonElement | undefined} */
   #classificationOpener;
   #bulkButton;
@@ -557,8 +609,97 @@ class TrackAtlasPanel extends HTMLElement {
           color: var(--app-header-text-color, CanvasText);
         }
         h1 { font-size: 1.25rem; margin: 0; }
-        main { padding: clamp(16px, 4vw, 48px); }
-        main > * { max-inline-size: 52ch; overflow-wrap: anywhere; }
+        main { padding: clamp(16px, 3vw, 40px); overflow-wrap: anywhere; }
+        main:has(.vault-card[aria-labelledby]) {
+          box-sizing: border-box;
+          display: grid;
+          place-items: center;
+          min-block-size: calc(100dvh - var(--header-height, 56px));
+          background: var(--secondary-background-color, Canvas);
+        }
+        .vault-card[aria-labelledby] {
+          box-sizing: border-box;
+          padding: clamp(18px, 4vw, 32px);
+          inline-size: min(100%, 28rem);
+          background: var(--card-background-color, Canvas);
+          border: 1px solid var(--divider-color, ButtonBorder);
+          border-radius: 20px;
+          box-shadow: var(--ha-card-box-shadow, 0 12px 40px rgb(0 0 0 / 12%));
+        }
+        .vault-card h2 { font-size: 1.5rem; line-height: 1.2; margin: 16px 0 0; }
+        .vault-card[aria-labelledby] .vault-status { margin-block: 8px 18px; }
+        .vault-icon {
+          display: grid; place-items: center; inline-size: 48px; block-size: 48px;
+          border-radius: 14px; background: var(--secondary-background-color, Canvas);
+          color: var(--primary-color, LinkText);
+        }
+        .vault-icon svg {
+          fill: none; stroke: currentColor; stroke-width: 1.7;
+          stroke-linejoin: round; stroke-linecap: round;
+        }
+        .vault-card[aria-labelledby] #vault-entry input[type="password"] { border-radius: 12px; }
+        .vault-card[aria-labelledby] #vault-entry button {
+          border-radius: 12px; background: var(--primary-color, ButtonFace);
+          color: var(--text-primary-color, ButtonText); font-weight: 650;
+        }
+        .vault-status.quiet {
+          position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden;
+          clip-path: inset(50%); white-space: nowrap;
+        }
+        .workspace { container-type: inline-size; max-inline-size: 92rem; margin-inline: auto; }
+        .work-nav {
+          display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+          padding-block-end: 14px; border-block-end: 1px solid var(--divider-color, ButtonBorder);
+        }
+        .work-nav button[aria-current="page"] {
+          background: var(--primary-color, ButtonFace); color: var(--text-primary-color, ButtonText);
+        }
+        .work-nav .lock { margin-inline-start: auto; }
+        .work-area { margin-block-start: 18px; }
+        .work-area h2 { margin: 0 0 12px; font-size: 1.45rem; }
+        .activity-grid { display: grid; gap: 16px; }
+        .work-card {
+          min-inline-size: 0; padding: clamp(12px, 2vw, 20px);
+          background: var(--card-background-color, Canvas);
+          border: 1px solid var(--divider-color, ButtonBorder);
+          border-radius: 12px;
+        }
+        .activity-list { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 8px; }
+        .activity-row {
+          display: grid; gap: 5px; text-align: start; inline-size: 100%; padding: 10px 12px;
+          border-radius: 8px; overflow-wrap: anywhere; white-space: normal;
+        }
+        .activity-row[aria-current="true"] {
+          border-color: var(--primary-color, Highlight);
+          background: var(--secondary-background-color, Canvas);
+        }
+        .activity-row .row-name { font-weight: 600; }
+        .activity-row small, .secondary { color: var(--secondary-text-color, CanvasText); }
+        .row-meta { display: block; }
+        .activity-detail { display: none; }
+        .activity-grid[data-detail] .activity-index { display: none; }
+        .activity-grid[data-detail] .activity-detail { display: block; }
+        .activity-detail .back { margin-block-end: 12px; }
+        .detail-data {
+          display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+          gap: 12px 16px; margin-block: 14px;
+        }
+        .detail-data dt { font-size: .85em; color: var(--secondary-text-color, CanvasText); }
+        .detail-data dd { margin: 3px 0 0; }
+        .detail-data .detail-labels { grid-column: 1 / -1; }
+        .detail-actions, .list-toolbar, .page-controls {
+          display: flex; flex-wrap: wrap; gap: 8px;
+        }
+        .detail-actions .danger { color: var(--error-color, CanvasText); }
+        .import-panel { margin-block: 0 14px; }
+        .import-panel summary { cursor: pointer; font-weight: 600; min-height: 44px; align-content: center; }
+        .import-panel form { margin-block-start: 8px; }
+        .classifications-panel, .settings-panel { max-inline-size: 42rem; }
+        @container (min-width: 860px) {
+          .activity-grid { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-items: start; }
+          .activity-grid .activity-detail, .activity-grid[data-detail] .activity-index { display: block; }
+          .activity-detail .back { margin-block-end: 10px; }
+        }
         p { line-height: 1.5; }
         fieldset { display: grid; gap: 12px; min-inline-size: 0; border: 0; padding: 0; }
         label { display: grid; gap: 4px; }
@@ -594,8 +735,7 @@ class TrackAtlasPanel extends HTMLElement {
         #activity-editor .editor-actions { display: flex; flex-wrap: wrap; gap: 8px; }
         #activity-editor legend, #classification-editor legend, #bulk-editor legend, #delete-editor legend { font-weight: bold; margin-bottom: 8px; }
         .activity-name { display: block; }
-        #saved-files li > button { margin: 4px 0 4px 8px; }
-        #saved-files li > small, #import-results li > small { display: block; }
+        #import-results li > small { display: block; }
         [hidden] { display: none; }
       </style>
       <header>
@@ -603,42 +743,91 @@ class TrackAtlasPanel extends HTMLElement {
         <h1>TrackAtlas</h1>
       </header>
       <main>
-        <p role="status"></p>
-        <p role="alert" hidden></p>
-        <fieldset id="transport" hidden></fieldset>
-        <form hidden><fieldset></fieldset></form>
-        <ul id="import-results" hidden></ul>
-        <button id="confirm-import" type="button" hidden></button>
-        <section id="saved-files" aria-labelledby="saved-files-heading" hidden>
-          <h2 id="saved-files-heading"></h2>
-          <p aria-live="polite"></p>
-          <p class="export-warning" id="gpx-export-warning" hidden></p>
-          <p class="file-action-message" aria-live="polite" hidden></p>
-          <button type="button" class="filter-activities"></button>
-          <button type="button" class="clear-filters" hidden></button>
-          <form id="filter-editor" autocomplete="off" hidden></form>
-          <div class="calendar-controls" hidden>
-            <p class="calendar-label"></p>
-            <button type="button" class="previous-period"></button>
-            <button type="button" class="next-period"></button>
+        <section class="vault-card">
+          <div class="vault-icon" aria-hidden="true" hidden>
+            <svg width="25" height="25" viewBox="0 0 24 24">
+              <rect x="4" y="10" width="16" height="11" rx="2"/>
+              <path d="M7 10V7a5 5 0 0 1 10 0v3"/><circle cx="12" cy="15.5" r="1"/>
+            </svg>
           </div>
-          <div class="activity-toolbar">
-            <button type="button" class="add-category activity-primary"></button>
-            <button type="button" class="manage-classifications"></button>
-            <button type="button" class="bulk-classifications"></button>
+          <h2 id="vault-heading" tabindex="-1" hidden></h2>
+          <p role="status" class="vault-status"></p>
+          <p role="alert" hidden></p>
+          <div class="vault-gate">
+            <div class="gate-policy"><fieldset id="transport" hidden></fieldset></div>
+            <form id="vault-entry" hidden><fieldset></fieldset></form>
           </div>
-          <form id="bulk-editor" autocomplete="off" hidden></form>
-          <form id="classification-editor" autocomplete="off" hidden></form>
-          <form id="activity-editor" autocomplete="off" hidden></form>
-          <form id="delete-editor" autocomplete="off" hidden></form>
-          <ul aria-labelledby="saved-files-heading"></ul>
-          <button type="button" class="previous"></button>
-          <button type="button" class="next"></button>
         </section>
+        <div class="workspace" hidden>
+          <nav class="work-nav">
+            <button type="button" class="activities-nav"></button>
+            <button type="button" class="manage-classifications"></button>
+            <button type="button" class="settings-nav"></button>
+            <span class="transport-status secondary" hidden></span>
+            <button type="button" class="lock"></button>
+          </nav>
+          <p class="file-action-message" aria-live="polite" hidden></p>
+          <section id="saved-files" class="work-area activity-grid" aria-labelledby="saved-files-heading">
+            <div class="activity-index">
+              <h2 id="saved-files-heading" tabindex="-1"></h2>
+              <details class="work-card import-panel">
+                <summary></summary>
+                <form id="import-form"><fieldset></fieldset></form>
+                <p class="import-message" aria-live="polite" hidden></p>
+                <ul id="import-results" hidden></ul>
+                <button id="confirm-import" type="button" hidden></button>
+              </details>
+              <div class="work-card">
+                <div class="list-toolbar">
+                  <button type="button" class="filter-activities"></button>
+                  <button type="button" class="clear-filters" hidden></button>
+                  <button type="button" class="bulk-classifications"></button>
+                </div>
+                <form id="filter-editor" autocomplete="off" hidden></form>
+                <form id="bulk-editor" autocomplete="off" hidden></form>
+                <div class="calendar-controls" hidden>
+                  <p class="calendar-label"></p>
+                  <div class="page-controls">
+                    <button type="button" class="previous-period"></button>
+                    <button type="button" class="next-period"></button>
+                  </div>
+                </div>
+                <p class="files-message" aria-live="polite"></p>
+                <ul class="activity-list" role="list" aria-labelledby="saved-files-heading"></ul>
+                <div class="page-controls">
+                  <button type="button" class="previous"></button>
+                  <button type="button" class="next"></button>
+                </div>
+              </div>
+            </div>
+            <section class="work-card activity-detail" aria-labelledby="detail-heading">
+              <button type="button" class="back" hidden></button>
+              <h2 id="detail-heading" tabindex="-1"></h2>
+              <div class="detail-content"></div>
+              <form id="activity-editor" autocomplete="off" hidden></form>
+              <form id="delete-editor" autocomplete="off" hidden></form>
+            </section>
+          </section>
+          <section class="work-area work-card classifications-panel" aria-labelledby="classification-heading" hidden>
+            <h2 id="classification-heading" tabindex="-1"></h2>
+            <div class="activity-toolbar">
+              <button type="button" class="add-category activity-primary"></button>
+              <button type="button" class="classification-collection" data-kind="category"></button>
+              <button type="button" class="classification-collection" data-kind="equipment"></button>
+              <button type="button" class="classification-collection" data-kind="tag"></button>
+            </div>
+            <form id="classification-editor" autocomplete="off" hidden></form>
+          </section>
+          <section class="work-area work-card settings-panel" aria-labelledby="settings-heading" hidden>
+            <h2 id="settings-heading" tabindex="-1"></h2>
+            <div class="settings-policy"></div>
+            <form id="settings-form"><fieldset></fieldset></form>
+          </section>
+        </div>
       </main>`;
     this.#message = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="status"]'));
     this.#errorMessage = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="alert"]'));
-    this.#form = /** @type {HTMLFormElement} */ (root.querySelector("form"));
+    this.#form = /** @type {HTMLFormElement} */ (root.querySelector("#vault-entry"));
     this.#controls = /** @type {HTMLFieldSetElement} */ (this.#form.querySelector("fieldset"));
     this.#policy = /** @type {HTMLFieldSetElement} */ (root.querySelector("#transport"));
     this.#importList = /** @type {HTMLUListElement} */ (root.querySelector("#import-results"));
@@ -648,9 +837,32 @@ class TrackAtlasPanel extends HTMLElement {
         void this.#processGPX(this.#previewFiles, "import");
       }
     });
+    this.#workspace = /** @type {HTMLElement} */ (root.querySelector(".workspace"));
+    this.#navigation = /** @type {HTMLElement} */ (root.querySelector(".work-nav"));
+    this.#activitiesNav = /** @type {HTMLButtonElement} */ (root.querySelector(".activities-nav"));
+    this.#classificationsNav = /** @type {HTMLButtonElement} */ (root.querySelector(".manage-classifications"));
+    this.#settingsNav = /** @type {HTMLButtonElement} */ (root.querySelector(".settings-nav"));
+    this.#lockButton = /** @type {HTMLButtonElement} */ (root.querySelector(".work-nav .lock"));
+    this.#transportStatus = /** @type {HTMLElement} */ (root.querySelector(".transport-status"));
+    this.#lockPanel = /** @type {HTMLElement} */ (root.querySelector(".vault-gate"));
+    this.#vaultHeading = /** @type {HTMLElement} */ (root.querySelector("#vault-heading"));
+    this.#classificationArea = /** @type {HTMLElement} */ (root.querySelector(".classifications-panel"));
+    this.#classificationHeading = /** @type {HTMLElement} */ (root.querySelector("#classification-heading"));
+    this.#settingsArea = /** @type {HTMLElement} */ (root.querySelector(".settings-panel"));
+    this.#settingsHeading = /** @type {HTMLElement} */ (root.querySelector("#settings-heading"));
+    this.#settingsForm = /** @type {HTMLFormElement} */ (root.querySelector("#settings-form"));
+    this.#settingsControls = /** @type {HTMLFieldSetElement} */ (this.#settingsForm.querySelector("fieldset"));
+    this.#importPanel = /** @type {HTMLDetailsElement} */ (root.querySelector(".import-panel"));
+    this.#importHeading = /** @type {HTMLElement} */ (this.#importPanel.querySelector("summary"));
+    this.#importForm = /** @type {HTMLFormElement} */ (root.querySelector("#import-form"));
+    this.#importControls = /** @type {HTMLFieldSetElement} */ (this.#importForm.querySelector("fieldset"));
+    this.#importMessage = /** @type {HTMLElement} */ (root.querySelector(".import-message"));
+    this.#detailHeading = /** @type {HTMLElement} */ (root.querySelector("#detail-heading"));
+    this.#detailContent = /** @type {HTMLElement} */ (root.querySelector(".detail-content"));
+    this.#backButton = /** @type {HTMLButtonElement} */ (root.querySelector(".activity-detail .back"));
     this.#filesSection = /** @type {HTMLElement} */ (root.querySelector("#saved-files"));
     this.#filesHeading = /** @type {HTMLHeadingElement} */ (this.#filesSection.querySelector("h2"));
-    this.#filesMessage = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector("p[aria-live]"));
+    this.#filesMessage = /** @type {HTMLParagraphElement} */ (root.querySelector(".files-message"));
     this.#bulkButton = /** @type {HTMLButtonElement} */ (root.querySelector(".bulk-classifications"));
     this.#bulkForm = /** @type {HTMLFormElement} */ (root.querySelector("#bulk-editor"));
     this.#bulkButton.addEventListener("click", () => void this.#bulkEdit());
@@ -668,12 +880,47 @@ class TrackAtlasPanel extends HTMLElement {
       this.#filters = emptyFilters();
       void this.#loadFiles();
     });
-    this.#manageLabels = /** @type {HTMLButtonElement} */ (root.querySelector(".manage-classifications"));
+    this.#classificationChoices = [...root.querySelectorAll("button.classification-collection")]
+      .filter((element) => element instanceof HTMLButtonElement);
     this.#labelForm = /** @type {HTMLFormElement} */ (root.querySelector("#classification-editor"));
     this.#addCategoryButton = /** @type {HTMLButtonElement} */ (root.querySelector(".add-category"));
-    this.#manageLabels.addEventListener("click", () => {
-      this.#classificationOpener = this.#manageLabels;
-      void this.#manageClassifications();
+    this.#activitiesNav.addEventListener("click", () => {
+      const wasManaging = this.#area === "classifications";
+      this.#closeClassifications();
+      this.#area = "activities";
+      this.#selectedId = undefined;
+      this.#fileActionStatus = "";
+      if (wasManaging) void this.#loadFiles(this.#fileCursors);
+      else this.#render(false);
+      this.#filesHeading.focus();
+    });
+    this.#classificationsNav.addEventListener("click", () => {
+      this.#area = "classifications";
+      this.#selectedId = undefined;
+      this.#fileActionStatus = "";
+      this.#render(false);
+      this.#classificationHeading.focus();
+    });
+    for (const choice of this.#classificationChoices) {
+      choice.addEventListener("click", () => {
+        this.#classificationOpener = choice;
+        void this.#manageClassifications(/** @type {ClassificationKind} */ (choice.dataset.kind));
+      });
+    }
+    this.#settingsNav.addEventListener("click", () => {
+      this.#closeClassifications();
+      this.#area = "settings";
+      this.#selectedId = undefined;
+      this.#fileActionStatus = "";
+      this.#render(false);
+      this.#settingsHeading.focus();
+    });
+    this.#lockButton.addEventListener("click", () => this.#submit("lock", this.#form));
+    this.#backButton.addEventListener("click", () => {
+      const previous = this.#selectedId;
+      this.#selectedId = undefined;
+      this.#render(false);
+      if (previous) this.#focusRow(previous);
     });
     this.#addCategoryButton.addEventListener("click", () => {
       this.#classificationOpener = this.#addCategoryButton;
@@ -681,9 +928,8 @@ class TrackAtlasPanel extends HTMLElement {
     });
     this.#metadataForm = /** @type {HTMLFormElement} */ (root.querySelector("#activity-editor"));
     this.#deleteForm = /** @type {HTMLFormElement} */ (root.querySelector("#delete-editor"));
-    this.#fileList = /** @type {HTMLUListElement} */ (this.#filesSection.querySelector("ul"));
-    this.#exportWarning = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector(".export-warning"));
-    this.#fileActionMessage = /** @type {HTMLParagraphElement} */ (this.#filesSection.querySelector(".file-action-message"));
+    this.#fileList = /** @type {HTMLUListElement} */ (root.querySelector(".activity-list"));
+    this.#fileActionMessage = /** @type {HTMLParagraphElement} */ (root.querySelector(".file-action-message"));
     this.#previousFiles = /** @type {HTMLButtonElement} */ (this.#filesSection.querySelector(".previous"));
     this.#nextFiles = /** @type {HTMLButtonElement} */ (this.#filesSection.querySelector(".next"));
     this.#previousFiles.addEventListener("click", () => {
@@ -692,12 +938,14 @@ class TrackAtlasPanel extends HTMLElement {
     this.#nextFiles.addEventListener("click", () => {
       if (this.#nextFileCursor) void this.#loadFiles([...this.#fileCursors, this.#nextFileCursor]);
     });
-    this.#form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      if (event.submitter instanceof HTMLButtonElement) {
-        this.#submit(event.submitter.value);
-      }
-    });
+    for (const form of [this.#form, this.#settingsForm, this.#importForm]) {
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        if (event.submitter instanceof HTMLButtonElement) {
+          this.#submit(event.submitter.value, form);
+        }
+      });
+    }
     this.#render();
   }
 
@@ -729,6 +977,9 @@ class TrackAtlasPanel extends HTMLElement {
 
   #resetSession() {
     this.#filters = emptyFilters();
+    this.#selectedId = undefined;
+    this.#area = "activities";
+    this.#importPanel.open = false;
     this.#request++;
     this.#clearImports();
     this.#clearFiles();
@@ -755,12 +1006,18 @@ class TrackAtlasPanel extends HTMLElement {
     if (body) {
       if (body.action === "lock" || body.action === "set_local_http") {
         this.#filters = emptyFilters();
+        this.#selectedId = undefined;
+        this.#area = "activities";
+        this.#importPanel.open = false;
         this.#refreshFilesPending = false;
         this.#clearImports();
         this.#clearFiles();
         this.#render(false);
       }
       this.#controls.disabled = true;
+      this.#settingsControls.disabled = true;
+      this.#importControls.disabled = true;
+      this.#lockButton.disabled = true;
       this.#policy.disabled = true;
     }
     this.#error = "";
@@ -798,6 +1055,10 @@ class TrackAtlasPanel extends HTMLElement {
           Boolean(body) || this.#state !== previousState || this.#idleMinutes !== previousIdle ||
           this.#transport !== previousTransport || this.#localHttpEnabled !== previousLocalHttp
         );
+        if (previousState !== this.#state) {
+          if (!this.#vaultHeading.hidden) this.#vaultHeading.focus();
+          else if (this.#state === "unlocked" && this.#transportPermitted()) this.#activitiesNav.focus();
+        }
         if (this.#state === "unlocked") {
           if (this.#refreshFilesPending || previousState !== "unlocked" ||
               body?.action === "lock" || body?.action === "set_local_http" ||
@@ -812,10 +1073,10 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
-  /** @param {string} action */
-  #submit(action) {
+  /** @param {string} action @param {HTMLFormElement} source */
+  #submit(action, source) {
     if (this.#pending) return;
-    const form = new FormData(this.#form);
+    const form = new FormData(source);
     if (action === "initialize" || action === "unlock") {
       this.#form.reset();
       const passphrase = String(form.get("passphrase") ?? "");
@@ -973,6 +1234,7 @@ class TrackAtlasPanel extends HTMLElement {
         }
         this.#fileActionStatus = actionStatus;
         this.#files = result.files;
+        if (!this.#files.some((file) => file.id === this.#selectedId)) this.#selectedId = undefined;
         this.#fileCursors = cursors;
         this.#nextFileCursor = result.next_cursor;
         this.#calendar = result.calendar;
@@ -990,6 +1252,7 @@ class TrackAtlasPanel extends HTMLElement {
     } finally {
       if (!controller.signal.aborted) {
         this.#filesAbort = undefined;
+        if (!this.#files.some((file) => file.id === this.#selectedId)) this.#selectedId = undefined;
         this.#render(this.#state !== "unlocked");
       }
     }
@@ -1258,7 +1521,7 @@ class TrackAtlasPanel extends HTMLElement {
       if (refresh) void this.#loadFiles(this.#fileCursors);
       else {
         this.#render(false);
-        const button = this.#fileList.querySelector('[data-delete-id="' + CSS.escape(file.id) + '"]');
+        const button = this.#detailContent.querySelector('[data-delete-id="' + CSS.escape(file.id) + '"]');
         if (button instanceof HTMLButtonElement) button.focus();
       }
     });
@@ -1296,6 +1559,7 @@ class TrackAtlasPanel extends HTMLElement {
       if (response.ok && result?.result === "deleted") {
         this.#fileActionAbort = undefined;
         await this.#loadFiles(this.#fileCursors, "activity_deleted");
+        if (this.#state === "unlocked" && this.#area === "activities") this.#filesHeading.focus();
       } else if ([401, 403].includes(response.status) ||
         ["vault_locked", "secure_transport", "not_loaded", "vault_unavailable"].includes(result?.error)) {
         this.#resetSession();
@@ -1643,7 +1907,7 @@ class TrackAtlasPanel extends HTMLElement {
     const close = this.#button("close", text.closeClassifications);
     close.type = "button";
     close.addEventListener("click", () => {
-      const opener = this.#classificationOpener ?? this.#manageLabels;
+      const opener = this.#classificationOpener ?? this.#classificationsNav;
       this.#closeClassifications();
       this.#fileActionStatus = "";
       this.#render(false);
@@ -1733,8 +1997,9 @@ class TrackAtlasPanel extends HTMLElement {
 
   /** @param {GPXFile} file */
   #focusEdit(file) {
-    const edit = this.#fileList.querySelector('[data-edit-id="' + CSS.escape(file.id) + '"]');
+    const edit = this.#detailContent.querySelector('[data-edit-id="' + CSS.escape(file.id) + '"]');
     if (edit instanceof HTMLButtonElement) edit.focus();
+    else if (this.#state === "unlocked" && this.#area === "activities") this.#filesHeading.focus();
   }
 
   /** @param {GPXFile} file @param {typeof messages.en} text @param {ActivityMetadata} metadata
@@ -1905,24 +2170,58 @@ class TrackAtlasPanel extends HTMLElement {
     return boxes;
   }
 
+  /** @param {string} id */
+  #focusRow(id) {
+    const row = this.#fileList.querySelector('[data-activity-id="' + CSS.escape(id) + '"]');
+    if (row instanceof HTMLButtonElement) row.focus();
+  }
+
   /** @param {typeof messages.en} text @param {string} language */
   #renderFiles(text, language) {
-    this.#filesSection.hidden = this.#state !== "unlocked" || !this.#transportPermitted();
-    if (this.#filesSection.hidden) {
+    const unlocked = this.#state === "unlocked" && this.#transportPermitted();
+    this.#workspace.hidden = !unlocked;
+    this.#workspace.lang = language;
+    if (!unlocked) {
       this.#filters = emptyFilters();
+      this.#selectedId = undefined;
+      this.#area = "activities";
+      this.#importPanel.open = false;
       this.#clearFiles();
     }
-    this.#filesSection.lang = language;
+    const selected = this.#files.find((file) => file.id === this.#selectedId);
+    this.#filesSection.hidden = this.#area !== "activities";
+    this.#filesSection.toggleAttribute("data-detail", Boolean(this.#selectedId));
+    this.#classificationArea.hidden = this.#area !== "classifications";
+    this.#settingsArea.hidden = this.#area !== "settings";
     this.#filesHeading.textContent = text.savedFiles;
-    this.#manageLabels.textContent = text.manageClassifications;
+    this.#classificationHeading.textContent = text.classificationArea;
+    this.#settingsHeading.textContent = text.vaultSettings;
+    this.#importHeading.textContent = text.importActivities;
+    this.#navigation.setAttribute("aria-label", text.workspaceNav);
+
     const deleting = !this.#deleteForm.hidden;
+    const editingDetails = deleting || !this.#metadataForm.hidden || Boolean(this.#metadataAbort);
     const filtering = !this.#filterForm.hidden || Boolean(this.#filterAbort);
-    const editorOpen = Boolean(this.#labelAbort || this.#metadataAbort || this.#bulkAbort || this.#filterAbort) ||
-      !this.#labelForm.hidden || !this.#metadataForm.hidden || !this.#bulkForm.hidden ||
-      filtering || deleting;
-    this.#filterButton.disabled = editorOpen;
+    const bulkEditing = !this.#bulkForm.hidden || Boolean(this.#bulkAbort);
+    const busy = Boolean(this.#labelAbort || this.#fileActionAbort);
+    const activityOperation = editingDetails || filtering || bulkEditing || busy;
+    for (const [button, area, title] of /** @type {const} */ ([
+      [this.#activitiesNav, "activities", text.activitiesArea],
+      [this.#classificationsNav, "classifications", text.classificationArea],
+      [this.#settingsNav, "settings", text.vaultSettings],
+    ])) {
+      button.textContent = title;
+      if (this.#area === area) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+      button.disabled = activityOperation || Boolean(this.#uploadAbort || this.#labelAbort);
+    }
+    this.#transportStatus.hidden = this.#transport !== "local_http" || !this.#localHttpEnabled;
+    this.#transportStatus.textContent = text.localHttpEnabledNotice;
+    this.#lockButton.textContent = text.lock;
+    this.#lockButton.disabled = this.#pending;
+    this.#filterButton.disabled = activityOperation;
     this.#filterButton.textContent = text.filterActivities;
-    this.#clearFilterButton.disabled = editorOpen;
+    this.#clearFilterButton.disabled = activityOperation;
     this.#clearFilterButton.textContent = text.clearFilters;
     this.#clearFilterButton.hidden = !this.#hasFilters();
     const start = this.#calendar?.start;
@@ -1934,84 +2233,139 @@ class TrackAtlasPanel extends HTMLElement {
     this.#nextCalendar.hidden = !this.#calendar?.anchor;
     this.#previousCalendar.textContent = text.previousPeriod;
     this.#nextCalendar.textContent = text.nextPeriod;
-    this.#previousCalendar.disabled = editorOpen || !this.#calendar?.previous;
-    this.#nextCalendar.disabled = editorOpen || !this.#calendar?.next;
-    this.#manageLabels.disabled = editorOpen;
+    this.#previousCalendar.disabled = activityOperation || !this.#calendar?.previous;
+    this.#nextCalendar.disabled = activityOperation || !this.#calendar?.next;
     this.#addCategoryButton.textContent = text.addCategory;
-    this.#addCategoryButton.disabled = editorOpen;
+    this.#addCategoryButton.disabled = Boolean(this.#labelAbort);
+    for (const choice of this.#classificationChoices) {
+      const kind = /** @type {ClassificationKind} */ (choice.dataset.kind);
+      choice.textContent = text[kind];
+      choice.disabled = Boolean(this.#labelAbort);
+    }
     this.#bulkButton.textContent = text.bulkEdit;
     this.#bulkButton.hidden = !this.#files.length;
-    this.#bulkButton.disabled = editorOpen;
+    this.#bulkButton.disabled = activityOperation;
     this.#filesMessage.textContent = this.#filesStatus ? text[this.#filesStatus] : "";
     this.#filesMessage.hidden = !this.#filesStatus;
-    this.#exportWarning.textContent = text.exportWarning;
-    this.#exportWarning.hidden = !this.#files.length;
     this.#fileActionMessage.textContent = this.#fileActionStatus ? text[this.#fileActionStatus] : "";
     this.#fileActionMessage.hidden = !this.#fileActionStatus;
+
+    const focused = this.shadowRoot?.activeElement;
+    const focusedId = focused instanceof HTMLButtonElement ? focused.dataset.activityId : undefined;
     this.#fileList.replaceChildren(...this.#files.map((file) => {
       const row = document.createElement("li");
+      const button = this.#button("view", "");
+      button.type = "button";
+      button.className = "activity-row";
+      button.dataset.activityId = file.id;
+      button.disabled = activityOperation;
+      button.setAttribute("aria-label", text.viewActivity + " " + file.filename);
+      if (this.#selectedId === file.id) button.setAttribute("aria-current", "true");
       const name = document.createElement("span");
-      name.textContent = file.filename;
-      const download = this.#button("export", text.exportOriginal);
-      download.type = "button";
-      download.disabled = Boolean(this.#fileActionAbort) || deleting;
-      download.setAttribute("aria-label", `${text.exportOriginal} ${file.filename}`);
-      download.setAttribute("aria-describedby", "gpx-export-warning");
-      download.addEventListener("click", () => void this.#runFileAction(file, "export"));
+      name.className = "row-name";
+      name.textContent = file.name || file.filename;
+      button.append(name);
       if (file.name && file.name !== file.filename) {
-        const activityName = document.createElement("strong");
-        activityName.className = "activity-name";
-        activityName.textContent = file.name;
-        row.append(activityName);
+        const original = document.createElement("small");
+        original.textContent = file.filename;
+        button.append(original);
       }
-      const edit = this.#button("edit", text.editMetadata);
-      edit.type = "button";
-      edit.dataset.editId = file.id;
-      edit.disabled = editorOpen;
-      edit.setAttribute("aria-label", text.editMetadata + " " + file.filename);
-      edit.addEventListener("click", () => void this.#editMetadata(file, text));
-      const remove = this.#button("delete", text.deleteActivity);
-      remove.type = "button";
-      remove.dataset.deleteId = file.id;
-      remove.disabled = editorOpen || Boolean(this.#fileActionAbort);
-      remove.setAttribute("aria-label", text.deleteActivity + " " + file.filename);
-      remove.addEventListener("click", () => this.#confirmActivityDelete(file, text));
-      row.append(name, download, edit, remove);
-      if (file.effective_date !== undefined) {
-        const summary = document.createElement("p");
-        summary.className = "activity-details";
-        const detail = [
-          file.effective_date ?? text.undated,
-          file.rating ? text.rating + " " + file.rating + "/5" : text.unrated,
-          file.favorite ? text.favorite : "",
-          ...classificationKinds.map((kind) => {
-            const labels = file.labels?.[kind] ?? [];
-            return labels.length ? text[kind] + ": " + labels.join(", ") : "";
-          }),
-        ];
-        summary.textContent = detail.filter(Boolean).join(" · ");
-        row.append(summary);
-      }
-      if (file.metrics_ready) {
-        const summary = document.createElement("small");
-        summary.textContent = formatMetrics(file, text, language);
-        row.append(summary);
-      } else {
-        const calculate = this.#button("metrics", text.calculateMetrics);
-        calculate.type = "button";
-        calculate.disabled = Boolean(this.#fileActionAbort) || deleting;
-        calculate.setAttribute("aria-label", `${text.calculateMetrics} ${file.filename}`);
-        calculate.addEventListener("click", () => void this.#runFileAction(file, "metrics"));
-        row.append(calculate);
-      }
+      const summary = document.createElement("small");
+      summary.className = "row-meta";
+      summary.textContent = [
+        file.effective_date ?? text.undated,
+        file.favorite ? text.favorite : "",
+        file.metrics_ready ? formatMetrics(file, text, language) : "",
+      ].filter(Boolean).join(" · ");
+      button.append(summary);
+      button.addEventListener("click", () => {
+        this.#selectedId = file.id;
+        this.#fileActionStatus = "";
+        this.#render(false);
+        this.#detailHeading.focus();
+      });
+      row.append(button);
       return row;
     }));
+    if (focusedId) this.#focusRow(focusedId);
     this.#previousFiles.textContent = text.previousFiles;
     this.#previousFiles.hidden = this.#fileCursors.length <= 1;
-    this.#previousFiles.disabled = deleting || filtering || !this.#bulkForm.hidden || Boolean(this.#bulkAbort);
+    this.#previousFiles.disabled = activityOperation;
     this.#nextFiles.textContent = text.nextFiles;
     this.#nextFiles.hidden = !this.#nextFileCursor;
-    this.#nextFiles.disabled = this.#previousFiles.disabled;
+    this.#nextFiles.disabled = activityOperation;
+    this.#renderDetail(selected, text, language, editingDetails || filtering || bulkEditing || busy);
+  }
+
+  /** @param {GPXFile | undefined} file @param {typeof messages.en} text
+   * @param {string} language @param {boolean} disabled */
+  #renderDetail(file, text, language, disabled) {
+    this.#detailContent.replaceChildren();
+    this.#detailHeading.textContent = file?.name || file?.filename || text.activityDetail;
+    this.#backButton.textContent = text.backToActivities;
+    this.#backButton.hidden = !this.#selectedId;
+    this.#backButton.disabled = disabled;
+    this.#detailContent.hidden = !this.#metadataForm.hidden || !this.#deleteForm.hidden;
+    if (!file) {
+      const message = document.createElement("p");
+      message.className = "secondary";
+      message.textContent = this.#filesAbort ? text.filesLoading : text.selectActivity;
+      this.#detailContent.append(message);
+      return;
+    }
+    const details = document.createElement("dl");
+    details.className = "detail-data";
+    /** @param {string} label @param {string} value @param {boolean} [wide] */
+    const addDetail = (label, value, wide = false) => {
+      const group = document.createElement("div");
+      if (wide) group.className = "detail-labels";
+      const term = document.createElement("dt");
+      term.textContent = label;
+      const description = document.createElement("dd");
+      description.textContent = value;
+      group.append(term, description);
+      details.append(group);
+    };
+    addDetail(text.originalFilename, file.filename, true);
+    addDetail(text.effectiveDate, file.effective_date ?? text.undated);
+    addDetail(text.gpxDate, file.gpx_date ?? text.noGpxDate);
+    addDetail(text.rating, file.rating ? file.rating + "/5" : text.unrated);
+    if (file.favorite) addDetail(text.favorite, "✓");
+    const emptyLabels = {category: text.noCategory, equipment: text.noEquipment, tag: text.noTag};
+    for (const kind of classificationKinds) {
+      const labels = file.labels?.[kind] ?? [];
+      addDetail(text[kind], labels.length ? labels.join(", ") : emptyLabels[kind], true);
+    }
+    const actions = document.createElement("div");
+    actions.className = "detail-actions";
+    /** @param {string} action @param {string} title @param {() => void} run */
+    const actionButton = (action, title, run) => {
+      const button = this.#button(action, title);
+      button.type = "button";
+      button.disabled = disabled;
+      button.addEventListener("click", run);
+      actions.append(button);
+      return button;
+    };
+    const edit = actionButton("edit", text.editMetadata, () => void this.#editMetadata(file, text));
+    edit.dataset.editId = file.id;
+    edit.className = "activity-primary";
+    const download = actionButton("export", text.exportOriginal, () => void this.#runFileAction(file, "export"));
+    download.setAttribute("aria-describedby", "gpx-export-warning");
+    if (!file.metrics_ready) {
+      actionButton("metrics", text.calculateMetrics, () => void this.#runFileAction(file, "metrics"));
+    }
+    const remove = actionButton("delete", text.deleteActivity, () => this.#confirmActivityDelete(file, text));
+    remove.dataset.deleteId = file.id;
+    remove.className = "danger";
+    const warning = document.createElement("p");
+    warning.className = "secondary";
+    warning.id = "gpx-export-warning";
+    warning.textContent = text.exportWarning;
+    const metrics = document.createElement("p");
+    metrics.hidden = !file.metrics_ready;
+    if (file.metrics_ready) metrics.textContent = formatMetrics(file, text, language);
+    this.#detailContent.append(details, metrics, actions, warning);
   }
 
   #render(rebuild = true) {
@@ -2019,13 +2373,24 @@ class TrackAtlasPanel extends HTMLElement {
     const text = messages[language];
     this.#renderFiles(text, language);
     this.#message.lang = language;
-    if (this.#state !== "unlocked" || !this.#transportPermitted()) this.#clearImports();
+    const unlocked = this.#state === "unlocked" && this.#transportPermitted();
+    const showVaultCard = this.#state === "locked" || this.#state === "uninitialized";
+    const vaultCard = this.#vaultHeading.parentElement;
+    if (showVaultCard) vaultCard?.setAttribute("aria-labelledby", this.#vaultHeading.id);
+    else vaultCard?.removeAttribute("aria-labelledby");
+    vaultCard?.querySelector(".vault-icon")?.toggleAttribute("hidden", !showVaultCard);
+    this.#vaultHeading.hidden = !showVaultCard;
+    this.#vaultHeading.lang = language;
+    this.#vaultHeading.textContent = this.#state === "locked" ? text.lockedHeading : text.create;
+    this.#message.classList.toggle("quiet", unlocked);
+    if (!unlocked) this.#clearImports();
     const previewing = this.#batchMode === "preview";
-    this.#message.textContent = this.#uploadAbort
+    const importStatus = this.#uploadAbort
       ? (previewing ? text.previewingGPX : text.importingGPX)
-      : this.#importResults.length
-        ? (previewing ? text.previewComplete : text.importComplete)
-        : text[this.#state];
+      : this.#importResults.length ? (previewing ? text.previewComplete : text.importComplete) : "";
+    this.#message.textContent = importStatus || text[this.#state];
+    this.#importMessage.textContent = importStatus;
+    this.#importMessage.hidden = !importStatus;
     this.#importList.lang = language;
     this.#importList.hidden = this.#importResults.length === 0;
     this.#importList.setAttribute("aria-label", previewing ? text.previewResults : text.importResults);
@@ -2055,64 +2420,33 @@ class TrackAtlasPanel extends HTMLElement {
       : text.unavailable;
     this.#form.lang = language;
     this.#controls.disabled = this.#pending;
+    this.#settingsControls.disabled = this.#pending;
+    this.#importControls.disabled = this.#pending;
     this.#policy.disabled = this.#pending;
     if (!rebuild) return;
     this.#controls.replaceChildren();
+    this.#settingsControls.replaceChildren();
+    this.#importControls.replaceChildren();
     this.#policy.lang = language;
     const available = this.#state !== "loading" && this.#state !== "unavailable";
-    this.#renderTransport(text, available);
     const permitted = this.#transportPermitted();
-    this.#form.hidden = !available || !permitted;
-    if (this.#form.hidden) {
+    const policyHost = unlocked
+      ? this.#settingsArea.querySelector(".settings-policy")
+      : this.#lockPanel.querySelector(".gate-policy");
+    policyHost?.append(this.#policy);
+    this.#renderTransport(text, available);
+    this.#lockPanel.hidden = unlocked;
+    this.#form.hidden = unlocked || !available || !permitted;
+    if (!available || !permitted) {
       if (available && this.#policy.hidden) {
         this.#errorMessage.hidden = false;
         this.#errorMessage.textContent = text.secure_transport;
       }
       return;
     }
-    if (this.#state === "unlocked") {
-      const label = document.createElement("label");
-      label.textContent = text.idle;
-      const select = document.createElement("select");
-      select.name = "idle";
-      const choices = [
-        [5, text.five], [15, text.fifteen], [30, text.thirty],
-        [1440, text.day], [10080, text.week], [43200, text.month], [0, text.never],
-      ];
-      for (const [minutes, name] of choices) {
-        const selected = minutes === this.#idleMinutes;
-        select.add(new Option(String(name), String(minutes), selected, selected));
-      }
-      const hint = document.createElement("small");
-      hint.id = "idle-policy-help";
-      hint.textContent = text.idleHelp;
-      select.setAttribute("aria-describedby", hint.id);
-      label.append(select);
-      // The lock button comes first and remains available while editing idle policy.
-      this.#controls.append(this.#button("lock", text.lock), label, hint, this.#button("set_idle", text.save));
-
-      const fileLabel = document.createElement("label");
-      fileLabel.textContent = text.gpxFile;
-      const fileInput = document.createElement("input");
-      fileInput.type = "file";
-      fileInput.name = "gpx";
-      fileInput.accept = ".gpx";
-      fileInput.multiple = true;
-      fileInput.disabled = Boolean(this.#uploadAbort);
-      fileInput.setAttribute("aria-describedby", "gpx-help");
-      fileLabel.append(fileInput);
-      const fileHelp = document.createElement("small");
-      fileHelp.id = "gpx-help";
-      fileHelp.textContent = text.gpxHelp;
-      const previewButton = this.#button("preview_gpx", text.previewGPX);
-      previewButton.disabled = true;
-      fileInput.addEventListener("change", () => {
-        this.#clearImports();
-        this.#error = "";
-        previewButton.disabled = !fileInput.files?.length;
-        this.#render(false);
-      });
-      this.#controls.append(fileLabel, fileHelp, previewButton);
+    if (unlocked) {
+      this.#renderVaultSettings(text);
+      this.#renderImportForm(text);
       return;
     }
     const setup = this.#state === "uninitialized";
@@ -2136,6 +2470,50 @@ class TrackAtlasPanel extends HTMLElement {
     this.#controls.append(setup ? this.#button("initialize", text.create) : this.#button("unlock", text.unlock));
   }
 
+  /** @param {typeof messages.en} text */
+  #renderVaultSettings(text) {
+    const select = document.createElement("select");
+    select.name = "idle";
+    for (const [minutes, name] of [
+      [5, text.five], [15, text.fifteen], [30, text.thirty],
+      [1440, text.day], [10080, text.week], [43200, text.month], [0, text.never],
+    ]) {
+      const selected = minutes === this.#idleMinutes;
+      select.add(new Option(String(name), String(minutes), selected, selected));
+    }
+    const hint = document.createElement("small");
+    hint.id = "idle-policy-help";
+    hint.textContent = text.idleHelp;
+    select.setAttribute("aria-describedby", hint.id);
+    addField(this.#settingsControls, text.idle, select);
+    this.#settingsControls.append(hint, this.#button("set_idle", text.save));
+  }
+
+  /** @param {typeof messages.en} text */
+  #renderImportForm(text) {
+    const fileInput = document.createElement("input");
+    fileInput.type = "file";
+    fileInput.name = "gpx";
+    fileInput.accept = ".gpx";
+    fileInput.multiple = true;
+    fileInput.disabled = Boolean(this.#uploadAbort);
+    fileInput.setAttribute("aria-describedby", "gpx-help");
+    addField(this.#importControls, text.gpxFile, fileInput);
+    const fileHelp = document.createElement("small");
+    fileHelp.id = "gpx-help";
+    fileHelp.textContent = text.gpxHelp;
+    const previewButton = this.#button("preview_gpx", text.previewGPX);
+    previewButton.disabled = true;
+    previewButton.classList.add("activity-primary");
+    fileInput.addEventListener("change", () => {
+      this.#clearImports();
+      this.#error = "";
+      previewButton.disabled = !fileInput.files?.length;
+      this.#render(false);
+    });
+    this.#importControls.append(fileHelp, previewButton);
+  }
+
   /** @param {typeof messages.en} text @param {boolean} available */
   #renderTransport(text, available) {
     this.#policy.replaceChildren();
@@ -2144,7 +2522,7 @@ class TrackAtlasPanel extends HTMLElement {
     if (this.#policy.hidden) return;
 
     const warning = document.createElement("p");
-    warning.textContent = text.localHttpWarning;
+    warning.textContent = this.#localHttpEnabled ? text.localHttpEnabledNotice : text.localHttpWarning;
     this.#policy.append(warning);
 
     if (this.#localHttpEnabled) {

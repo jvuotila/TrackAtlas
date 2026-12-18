@@ -14,7 +14,7 @@ requirements and decision records before starting work.
 | M03 | Domain model, encrypted schema, transactions and migration | Schema v2 merged ([PR #14](https://github.com/jvuotila/TrackAtlas/pull/14)); synthetic HA OS upgrade smoke test passed |
 | M04 | GPX parsing/import, duplicates, metrics and original export | [PR #19](https://github.com/jvuotila/TrackAtlas/pull/19) merged. Maintainer verified the v2-to-v3 upgrade, GPX preview, normalized duplicates and a Supervisor restore smoke test on Proxmox |
 | M05 | Activity metadata and classifications, edit/delete, filters | Merged ([PR #20](https://github.com/jvuotila/TrackAtlas/pull/20)); full synthetic HA OS walkthrough remains pending |
-| M06 | Responsive frontend, activity workflows and localization | Category creation, assignments and date editor improved locally. HA OS verification pending |
+| M06 | Responsive frontend, activity workflows and localization | Activity editor usability merged ([PR #21](https://github.com/jvuotila/TrackAtlas/pull/21)); responsive activity workspace implemented locally. HA OS verification pending |
 | M07 | Maps, heatmaps and shared filter state | Not started |
 | M08 | Statistics and equipment/category summaries | Not started |
 | M09 | Integrated security, lifecycle, recovery, mobile and release validation | Not started |
@@ -751,3 +751,45 @@ requirements and decision records before starting work.
   macOS sandbox.
 - **Next:** Verify the updated activity editor on disposable HA OS with
   synthetic data, then continue the remaining M06 usability work.
+
+### Session — 2026-12-18 / M06 responsive activity workspace
+
+- The unlocked panel opens to **Activities**. Import and preview are
+  available from a collapsible **Import GPX** section. Filters,
+  pagination and bulk edits operate from the activity list.
+- Selecting a row opens **Activity details**. Wide layouts display
+  the list and details side by side. Narrow layouts focus on the
+  selected activity and return to the same list with **Back to
+  activities**. Detail actions include edit, original export,
+  confirmed delete and metric calculation when needed.
+- **Classifications** has its own area for categories, equipment
+  and tags. **Vault settings** has its own area, while manual lock
+  is available from the main toolbar. Local HTTP opt-in continues
+  to show the full warning before enablement. An enabled vault
+  shows its short transport status and the option to require HTTPS.
+- First-time setup and unlock use a centered, localized vault card with
+  the Home Assistant theme and visible panel branding. Focus moves to the
+  vault heading on lock and to the activity navigation on unlock. The
+  workspace stays hidden when locked. The existing transport warning and
+  remembered local HTTP choice still apply.
+- The layout reuses the authenticated vault endpoints and applies
+  the same revision, filtering and lock rules. Locking clears
+  activity selection, private forms and import state. The HTML
+  preview uses a synthetic in-memory catalog with both the M06
+  panel and a separate wide-screen map concept with a right drawer.
+  The concept uses an illustrative canvas without external map
+  resources. Track geometry and live maps remain in M07.
+- **Validation:** 102 backend and packaging tests, Ruff, mypy,
+  TypeScript, JavaScript syntax and Hassfest passed. Browser
+  regression cases were updated for the new navigation. The local
+  macOS sandbox blocked Playwright Chromium at startup. The
+  in-app browser verified the wide list/detail view, the 320 px
+  detail/edit workflow without horizontal overflow, classification
+  and vault navigation, lock cleanup, and the standalone preview
+  drawer and layout switch. A test of the actual integration panel in the
+  browser harness also exercised synthetic vault creation, unlock, activity
+  details, classifications, idle settings and relock. No new dependency or
+  storage migration was introduced.
+- **Next:** Redownload the current main branch through HACS on the
+  disposable HA OS VM and walk through the layout and vault setup with
+  synthetic data. Map rendering and heatmaps remain M07 work.
