@@ -1423,6 +1423,54 @@ def test_map_framing_settings_and_zoom_request_details(chromium):
     assert not unexpected
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+@pytest.mark.parametrize("fit_tracks", [False, True])
+def test_map_mode_switch_preserves_pan_and_zoom(chromium, width, fit_tracks):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    page.get_by_label("Vault passphrase").fill("synthetic map camera test")
+    page.get_by_role("button", name="Unlock vault").click()
+    summary = page.locator(".map-summary dd").first
+    expect(summary).to_have_text("2")
+    if fit_tracks:
+        page.get_by_role("button", name="Integration settings", exact=True).click()
+        page.get_by_role("checkbox", name="Fit to screen").check()
+        page.locator(".drawer-header").get_by_role("button", name="Close panel").click()
+        expect(summary).to_have_text("2")
+
+    canvas = page.locator("canvas").first
+    initial_image = canvas.evaluate("canvas => canvas.toDataURL()")
+    for _ in range(7):
+        page.get_by_role("button", name="Zoom in").click()
+    bounds = canvas.bounding_box()
+    x = bounds["x"] + bounds["width"] / 2
+    y = bounds["y"] + bounds["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 45, y + 35, steps=5)
+    page.mouse.up()
+    page.wait_for_function("window.mapDetails.at(-1) !== null")
+    center = page.locator(".map-summary-home strong").inner_text()
+    detail = page.evaluate("window.mapDetails.at(-1)")
+    panned_image = canvas.evaluate("canvas => canvas.toDataURL()")
+    assert panned_image != initial_image
+
+    for mode in ["Heatmap", "Routes", "Heatmap", "Routes"]:
+        requests = page.evaluate("window.mapRequests")
+        page.get_by_role("button", name=mode, exact=True).click()
+        page.wait_for_function("count => window.mapRequests > count", arg=requests)
+        expect(summary).to_have_text("2")
+        expect(page.locator(".map-summary-home strong")).to_have_text(center)
+        assert page.evaluate("window.mapDetails.at(-1)") == detail
+    assert canvas.evaluate("canvas => canvas.toDataURL()") == panned_image
+
+    page.get_by_role("button", name="Reset map view").click()
+    expect(summary).to_have_text("2")
+    assert canvas.evaluate("canvas => canvas.toDataURL()") == initial_image
+    assert not unexpected
+
+
 def test_map_restores_the_unlocked_vault_view_on_page_load(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)

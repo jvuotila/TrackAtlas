@@ -1,5 +1,23 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-19 / Preserve viewport between map modes
+
+- Switching between Routes and Heatmap now preserves pan and zoom with
+  Fit to screen enabled. Remembering the selected mode no longer triggers
+  initial framing; initial restoration, changed framing settings and explicit
+  Reset map view retain their existing framing behavior (ADR-033).
+- Added synthetic browser regression coverage at 390 px and 1440 px, with
+  fit enabled and disabled: repeated mode switches retain the center,
+  detail query and rendered route pixels; explicit reset restores the view.
+- **Validation:** `pytest tests/test_panel_browser.py -k
+  'map_mode_switch_preserves or map_framing_settings_and_zoom_request_details'
+  -q`: 5 passed using the existing temporary Python environment and Chromium
+  outside the macOS sandbox. TypeScript check, Node syntax checks for both
+  frontend entry files, Ruff check/format and `git diff --check` passed.
+- No dependencies, storage or migration changes. Camera state remains in
+  memory. Real-device and deployed Home Assistant verification remain open;
+  next, verify the switch on the maintainer's installation.
+
 **Target:** `v0.1.0-alpha.1`
 **Last updated:** 2026-12-18
 **Current milestone:** M07 maps and shared filters, synthetic data only.

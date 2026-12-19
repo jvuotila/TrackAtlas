@@ -2802,7 +2802,7 @@ class TrackAtlasPanel extends HTMLElement {
     const controller = new AbortController();
     this.#mapAbort = controller;
     window.clearTimeout(this.#mapDetailTimer);
-    const frame = view === "restore" || this.#framingPending || (view === "remember" && this.#fitTracks);
+    const frame = view === "restore" || this.#framingPending;
     const detail = frame ? undefined : this.#map.detail;
     this.#mapDetailKey = detail?.join(",") ?? "";
     if (!cameraRefresh) {
