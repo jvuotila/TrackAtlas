@@ -407,6 +407,12 @@ MAP_ACTIVITY_LIMIT = 200
 MAP_POINT_LIMIT = 60_000
 DETAIL_POINTS_PER_ACTIVITY = 4_000
 MAP_INPUT_LIMIT = 600_000
+# Tolerance multiplier and total drawing budget for the owner's chosen detail.
+MAP_QUALITY_LEVELS = {
+    "fast": (4.0, 20_000),
+    "balanced": (1.0, MAP_POINT_LIMIT),
+    "high": (0.5, MAP_POINT_LIMIT),
+}
 
 # Center, buffered radius in km, and ground-space simplification tolerance in m.
 type MapDetail = tuple[float, float, float, float]
@@ -512,6 +518,7 @@ def library_map(
     heatmap: bool,
     detail: MapDetail | None = None,
     use_road_matches: bool = False,
+    quality: str = "balanced",
 ) -> dict[str, object]:
     """Start at the newest filtered activity, independently of list pagination."""
     matching, _ = _select_activities(
@@ -529,12 +536,18 @@ def library_map(
     }
     files = _activity_files(connection, rows, zone)
     result["files"] = files
+    tolerance_scale, budget = MAP_QUALITY_LEVELS[quality]
     points_per_activity = min(
         DETAIL_POINTS_PER_ACTIVITY if detail else MAP_POINTS_PER_ACTIVITY,
-        MAP_POINT_LIMIT // max(1, len(files)),
+        budget // max(1, len(files)),
     )
     geometry = activity_map(
-        connection, files, points_per_activity, detail, use_road_matches
+        connection,
+        files,
+        points_per_activity,
+        detail,
+        use_road_matches,
+        tolerance_scale=tolerance_scale,
     )
     result["truncated"] = geometry["truncated"]
     if heatmap:
@@ -583,13 +596,15 @@ def activity_map(
     point_limit: int = MAP_POINTS_PER_ACTIVITY,
     detail: MapDetail | None = None,
     use_road_matches: bool = False,
+    *,
+    tolerance_scale: float = 1.0,
 ) -> RouteGeometry:
     """Read bounded display geometry without exporting source bytes or timestamps."""
     routes = {}
     truncated = False
     remaining_input = MAP_INPUT_LIMIT
     bounds = _detail_bounds(detail) if detail else None
-    tolerance = detail[3] if detail else 100.0
+    tolerance = (detail[3] if detail else 100.0) * tolerance_scale
     for file in files:
         if remaining_input <= 0:
             truncated = True

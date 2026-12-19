@@ -224,6 +224,11 @@ const messages = {
     mapFraming: "Starting map view",
     mapRadius: "Starting radius",
     mapFit: "Fit to screen",
+    mapQuality: "Map detail",
+    mapQualityFast: "Fast",
+    mapQualityBalanced: "Balanced",
+    mapQualityHigh: "High",
+    mapQualityHint: "Fast draws fewer points. High keeps finer bends and may take longer.",
     roadMatchTitle: "Local road matching",
     roadMatchEnable: "Use road-matched geometry",
     roadMatchInfo: "Match filtered tracks to roads using local Valhalla road data. Both map modes use accepted matches at every zoom; uncertain and off-road stretches stay as recorded. The original GPX stays intact.",
@@ -497,6 +502,11 @@ const messages = {
     mapFraming: "Kartan aloitusnäkymä",
     mapRadius: "Aloitussäde",
     mapFit: "Sovita näytölle",
+    mapQuality: "Kartan yksityiskohdat",
+    mapQualityFast: "Nopea",
+    mapQualityBalanced: "Tasapainoinen",
+    mapQualityHigh: "Tarkka",
+    mapQualityHint: "Nopea piirtää vähemmän pisteitä. Tarkka säilyttää pienemmät mutkat, mutta voi latautua hitaammin.",
     roadMatchTitle: "Paikallinen teille kohdistus",
     roadMatchEnable: "Näytä teille kohdistetut reitit",
     roadMatchInfo: "Kohdista suodatetut reitit teille paikallisen Valhallan tieaineistolla. Molemmat karttatilat käyttävät hyväksyttyjä kohdistuksia kaikilla zoomaustasoilla. Epävarmat ja teiden ulkopuoliset osuudet sekä alkuperäinen GPX säilyvät ennallaan.",
@@ -758,6 +768,8 @@ class TrackAtlasPanel extends HTMLElement {
   #framingSettings;
   #radiusInput;
   #fitInput;
+  #mapQualityInput;
+  #mapQuality = "balanced";
   #roadSettings;
   #roadUse;
   #roadProfile;
@@ -1359,6 +1371,8 @@ class TrackAtlasPanel extends HTMLElement {
         }
         .settings-policy:has(#transport:not([hidden])) { margin-block-start: 18px; }
         .framing-settings, .road-settings { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--divider-color, ButtonBorder); }
+        .map-quality-label { display: grid; gap: 4px; margin-top: 12px; }
+        #map-quality-hint { color: var(--secondary-text-color, GrayText); }
         .framing-settings h3, .road-settings h3 { margin: 0 0 6px; }
         .road-settings p { margin: 6px 0; font-size: .875rem; }
         .road-settings .detail-actions { align-items: end; margin-top: 8px; }
@@ -1808,6 +1822,15 @@ class TrackAtlasPanel extends HTMLElement {
                 <output></output>
               </label>
               <label class="consent framing-fit"><input type="checkbox"><span></span></label>
+              <label class="map-quality-label">
+                <span></span>
+                <select aria-describedby="map-quality-hint">
+                  <option value="fast"></option>
+                  <option value="balanced"></option>
+                  <option value="high"></option>
+                </select>
+              </label>
+              <small id="map-quality-hint"></small>
             </section>
             <section class="road-settings" aria-labelledby="road-settings-heading">
               <h3 id="road-settings-heading"></h3>
@@ -1884,6 +1907,11 @@ class TrackAtlasPanel extends HTMLElement {
     this.#framingSettings = /** @type {HTMLElement} */ (root.querySelector(".framing-settings"));
     this.#radiusInput = /** @type {HTMLInputElement} */ (root.querySelector(".framing-radius-label input"));
     this.#fitInput = /** @type {HTMLInputElement} */ (root.querySelector(".framing-fit input"));
+    this.#mapQualityInput = /** @type {HTMLSelectElement} */ (root.querySelector(".map-quality-label select"));
+    this.#mapQualityInput.addEventListener("change", () => {
+      if (this.#pending || this.#state !== "unlocked") return;
+      void this.#load({action: "set_map_quality", quality: this.#mapQualityInput.value});
+    });
     const saveFraming = () => {
       const radius = Number(this.#radiusInput.value);
       const fit = this.#fitInput.checked;
@@ -2162,6 +2190,7 @@ class TrackAtlasPanel extends HTMLElement {
     const previousLocalHttp = this.#localHttpEnabled;
     const previousOsm = this.#osmAllowed;
     const previousRoad = this.#roadEnabled;
+    const previousQuality = this.#mapQuality;
     const previousRadius = this.#initialRadius;
     const previousFit = this.#fitTracks;
     this.#pending = true;
@@ -2208,6 +2237,7 @@ class TrackAtlasPanel extends HTMLElement {
         this.#roadEnabled = result.road_matching_enabled;
         this.#initialRadius = result.map_radius_km ?? 300;
         this.#fitTracks = result.map_fit === true;
+        this.#mapQuality = result.map_quality ?? "balanced";
         this.#map.setFraming(this.#initialRadius, this.#fitTracks);
         if (previousRadius !== this.#initialRadius || previousFit !== this.#fitTracks) {
           this.#framingPending = true;
@@ -2258,7 +2288,8 @@ class TrackAtlasPanel extends HTMLElement {
             const restore = previousState !== "unlocked";
             void this.#loadFiles("", !restore);
             if (restore) void this.#loadLibraryMap("restore");
-          } else if (previousRoad !== this.#roadEnabled || this.#framingPending) {
+          } else if (previousRoad !== this.#roadEnabled || this.#framingPending ||
+              previousQuality !== this.#mapQuality) {
             void this.#loadLibraryMap();
           }
           this.#timer = window.setTimeout(() => void this.#load(), 30000);
@@ -2764,6 +2795,15 @@ class TrackAtlasPanel extends HTMLElement {
     this.#fitInput.checked = this.#fitTracks;
     this.#fitInput.disabled = this.#pending;
     this.#radiusInput.disabled = this.#fitTracks || this.#pending;
+    const qualityLabel = this.#framingSettings.querySelector(".map-quality-label span");
+    const qualityHint = this.#framingSettings.querySelector("#map-quality-hint");
+    if (qualityLabel) qualityLabel.textContent = text.mapQuality;
+    if (qualityHint) qualityHint.textContent = text.mapQualityHint;
+    this.#mapQualityInput.options[0].text = text.mapQualityFast;
+    this.#mapQualityInput.options[1].text = text.mapQualityBalanced;
+    this.#mapQualityInput.options[2].text = text.mapQualityHigh;
+    if (!this.#pending) this.#mapQualityInput.value = this.#mapQuality;
+    this.#mapQualityInput.disabled = this.#pending;
     this.#renderRadiusValue();
   }
 

@@ -1830,6 +1830,27 @@ async def test_zoom_detail_keeps_local_vertices_and_recording_gaps(entry, hass_c
         await (await client.post(EXPORT_URL, json={"id": activity_id})).read() == source
     )
 
+    # At the same viewport, Fast omits the small bend while High keeps it.
+    quality_action = {"action": "set_map_quality", "quality": "fast"}
+    quality_view = detail | {"detail": [0, 0.006, 0.25, 8]}
+    balanced = await (await client.post(url, json=quality_view)).json()
+    assert [0.00005, 0.00601] not in balanced["routes"][activity_id][0]
+    fast_view = detail | {"detail": [0, 0.006, 0.25, 4]}
+    balanced_fine = await (await client.post(url, json=fast_view)).json()
+    assert [0.00005, 0.00601] in balanced_fine["routes"][activity_id][0]
+    assert (await client.post(VAULT_URL, json=quality_action)).status == 200
+    for mode in ("routes", "heatmap"):
+        response = await client.post(url, json=fast_view | {"mode": mode})
+        layer = await response.json()
+        shapes = layer["heat"][0] if mode == "heatmap" else layer["routes"][activity_id]
+        assert [0.00005, 0.00601] not in shapes[0]
+        assert shapes[1] == second
+
+    response = await client.post(VAULT_URL, json=quality_action | {"quality": "high"})
+    assert response.status == 200
+    high = await (await client.post(url, json=quality_view)).json()
+    assert [0.00005, 0.00601] in high["routes"][activity_id][0]
+
 
 async def test_zoom_detail_keeps_visible_runs_when_output_is_limited(
     entry, hass_client, monkeypatch
