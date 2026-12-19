@@ -1830,6 +1830,40 @@ async def test_zoom_detail_keeps_local_vertices_and_recording_gaps(entry, hass_c
     )
 
 
+async def test_zoom_detail_falls_back_to_full_track_when_input_is_limited(
+    entry, hass_client, monkeypatch
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    vertices = b"".join(
+        f'<trkpt lat="0" lon="{index / 100000:.5f}"/>'.encode() for index in range(100)
+    )
+    source = (
+        GPX_START
+        + b"<trk><trkseg>"
+        + vertices
+        + b"</trkseg><trkseg>"
+        + b'<trkpt lat="0.001" lon="0"/><trkpt lat="0.001" lon="0.001"/>'
+        + b"</trkseg></trk>"
+        + GPX_END
+    )
+    assert (await upload(client, source)).status == 201
+    query = import_module("custom_components.trackatlas.activity_query")
+    monkeypatch.setattr(query, "DETAIL_POINTS_PER_ACTIVITY", 12)
+    request = {"filters": activity_filters(), "detail": [0, 0, 0.25]}
+    url = "/api/trackatlas/activity-map"
+
+    routes = await (await client.post(url, json=request | {"mode": "routes"})).json()
+    assert routes["truncated"]
+    ((first, last),) = routes["routes"].values()
+    assert first[0] == [0, 0] and first[-1] == [0, 0.00099]
+    assert last == [[0.001, 0], [0.001, 0.001]]
+    assert len(first) + len(last) <= 12
+    heat = await (await client.post(url, json=request | {"mode": "heatmap"})).json()
+    assert heat["heat"] == [[first, last]]
+
+
 async def test_zoom_detail_keeps_sparse_crossings(entry, hass_client):
     client = await hass_client()
     await initialize(client)

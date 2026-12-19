@@ -5,6 +5,17 @@ import { ActivityMap, heatColors, supportsBasemap } from "./activity-map.js";
 const MAX_GPX_BYTES = 16 * 1024 * 1024;
 const MAX_BATCH_FILES = 100;
 const VISIBLE_IMPORT_FILES = 3;
+const routeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
+  <circle cx="6" cy="6" r="2"/><circle cx="18" cy="18" r="2"/>
+  <path d="M8 6h8a3.5 3.5 0 0 1 0 7h-8a2.5 2.5 0 0 0 0 5h8"/>
+</svg>`;
+const uploadIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
+  <path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10z"/>
+  <path d="M13 3v7h7m-8 7v-5m-2 2 2-2 2 2"/>
+</svg>`;
+const clockIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
+  <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+</svg>`;
 const categoryColors = {
   Aqua: "#00FFFF", Aquamarine: "#7FFFD4", Black: "#000000", Blue: "#0000FF",
   Chartreuse: "#7FFF00", Coral: "#FF7F50", Crimson: "#DC143C", Cyan: "#00FFFF",
@@ -109,6 +120,8 @@ const messages = {
     lockedHeading: "Your vault is locked",
     unlocked: "The TrackAtlas vault is unlocked.",
     gpxFile: "Synthetic GPX files",
+    gpxDrop: "Drop your GPX files here",
+    gpxBrowse: "Browse files",
     gpxHelp: `Use synthetic data only. Select up to ${MAX_BATCH_FILES} files, each up to 16 MiB and 150,000 points.`,
     confirmImport: "Import files",
     showOneMoreImportFile: "Show 1 more file",
@@ -382,6 +395,8 @@ const messages = {
     lockedHeading: "Holvisi on lukittu",
     unlocked: "TrackAtlasin holvi on avattu.",
     gpxFile: "Synteettiset GPX-tiedostot",
+    gpxDrop: "Pudota GPX-tiedostot tähän",
+    gpxBrowse: "Selaa tiedostoja",
     gpxHelp: `Käytä vain synteettistä dataa. Valitse enintään ${MAX_BATCH_FILES} tiedostoa, joissa on kussakin enintään 16 MiB ja 150 000 pistettä.`,
     confirmImport: "Tuo tiedostot",
     showOneMoreImportFile: "Näytä 1 tiedosto lisää",
@@ -997,34 +1012,40 @@ class TrackAtlasPanel extends HTMLElement {
         .map-filter-popover[data-kind="badges"] {
           width: max-content; min-width: min(480px, 100%); max-width: min(920px, 100%);
         }
-        .map-filter-badges { display: flex; flex-wrap: wrap; gap: 7px; padding-block: 2px; }
+        .map-filter-badges { display: flex; flex-wrap: wrap; gap: 8px; }
         .map-filter-badges button {
-          --badge-accent: var(--secondary-text-color, #64726c);
-          --badge-tint: 7%;
-          flex: none; min-height: 28px; padding: 3px 9px;
-          font-size: .875rem; line-height: 1.25; text-align: start;
-          border: 0; border-inline-start: 3px solid color-mix(in srgb, var(--badge-accent) 46%, transparent);
-          border-radius: 7px; overflow-wrap: anywhere; cursor: pointer;
-          background: color-mix(in srgb, var(--badge-accent) var(--badge-tint), var(--card-background-color, Canvas));
+          display: flex; align-items: center; gap: 8px;
+          min-height: 36px; padding: 6px 12px; text-align: start;
+          border: 1px solid var(--workspace-border); border-radius: 999px;
+          overflow-wrap: anywhere; background: var(--workspace-inset);
         }
-        .map-filter-badges button[aria-pressed="true"] {
-          --badge-accent: #21946a;
-          --badge-tint: 16%;
-          border-inline-start-color: var(--badge-accent);
+        .map-filter-badges[data-filter="category"],
+        .map-filter-badges[data-filter="equipment"] {
+          display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
         }
-        @media (hover: hover) {
-          .map-filter-badges button:hover {
-            --badge-accent: #327fa9;
-            --badge-tint: 15%;
-          }
-          .map-filter-badges button[aria-pressed="true"]:hover { --badge-tint: 24%; }
+        .map-filter-badges[data-filter="category"] { grid-template-columns: 1fr; }
+        .map-filter-badges[data-filter]:not([data-filter="tag"]) button {
+          justify-content: space-between; border-radius: 10px; min-height: 40px;
         }
+        .map-filter-choice svg { width: 14px; height: 14px; flex: none; }
+        .map-filter-choice-mark {
+          display: grid; place-items: center; flex: none; width: 16px; height: 16px;
+          margin-inline-start: auto; border: 1px solid var(--workspace-border); border-radius: 4px;
+        }
+        .map-filter-choice-mark svg { visibility: hidden; width: 12px; height: 12px; }
+        .map-filter-choice[aria-pressed="true"] {
+          background: var(--workspace-selected); border-color: var(--workspace-accent);
+        }
+        .map-filter-choice[aria-pressed="true"] .map-filter-choice-mark {
+          color: white; background: var(--workspace-action); border-color: var(--workspace-action);
+        }
+        .map-filter-choice[aria-pressed="true"] .map-filter-choice-mark svg { visibility: visible; }
         @media (pointer: coarse) {
           .map-filter-badges button { min-height: 44px; }
         }
         .map-filters button[data-active],
         .map-filters button[aria-expanded="true"] {
-          background: color-mix(in srgb, var(--primary-color, Highlight) 18%, transparent);
+          background: var(--workspace-tint);
         }
         .map-filters button[aria-expanded="true"] { position: relative; z-index: 3; }
         .map-filters button[aria-expanded="true"]::after {
@@ -1435,6 +1456,132 @@ class TrackAtlasPanel extends HTMLElement {
         #activity-editor .editor-actions { display: flex; flex-wrap: wrap; gap: 8px; }
         #activity-editor legend, #classification-editor legend, #bulk-editor legend, #delete-editor legend { font-weight: bold; margin-bottom: 8px; }
         .activity-name { display: block; }
+        :is(.workspace, .map-ribbon, .map-filter-popover, .map-track-detail) {
+          --workspace-surface: var(--card-background-color, Canvas);
+          --workspace-accent: light-dark(#087135, #8bdb9e);
+          --workspace-action: #087135;
+          --workspace-border: color-mix(in srgb, currentColor 16%, transparent);
+          --workspace-inset: color-mix(in srgb, var(--workspace-surface) 94%, #879179);
+          --workspace-tint: color-mix(in srgb, var(--workspace-surface) 89%, var(--workspace-accent));
+          --workspace-selected: color-mix(in srgb, var(--workspace-surface) 78%, var(--workspace-accent));
+          --workspace-shadow: 0 12px 30px -10px rgb(22 46 28 / 25%), 0 2px 6px rgb(0 0 0 / 8%);
+        }
+        :is(.map-filter-popover, .map-track-detail, .workspace[data-area="import"],
+            .workspace[data-area="activities"]) {
+          background: var(--workspace-surface); border-color: var(--workspace-border);
+          border-radius: 18px; box-shadow: var(--workspace-shadow);
+        }
+        .map-filters { border-radius: 16px; }
+        .map-filters button { border-radius: 11px; font-weight: 600; }
+        .map-filters button[aria-expanded="true"] .map-chevron { transform: rotate(180deg); }
+        .map-filter-popover { padding: 14px; }
+        .map-filter-clear { border-color: transparent; background: var(--workspace-inset); }
+        .map-filter-range { --primary-color: var(--workspace-accent); }
+
+        .workspace:is([data-area="import"], [data-area="activities"]) {
+          --workspace-padding: clamp(12px, 2vw, 22px);
+          padding: 0 var(--workspace-padding) var(--workspace-padding);
+        }
+        .workspace[data-area="import"] {
+          bottom: auto; width: min(460px, calc(100% - 24px));
+          max-height: calc(100% - var(--map-panel-top, 76px) - 12px);
+        }
+        .workspace[data-area="activities"] { width: min(940px, calc(100% - 24px)); }
+        .workspace:is([data-area="import"], [data-area="activities"]) > .drawer-header {
+          padding: 16px var(--workspace-padding);
+          margin-inline: calc(-1 * var(--workspace-padding));
+          border-bottom: 1px solid var(--workspace-border);
+        }
+        .workspace:is([data-area="import"], [data-area="activities"]) .drawer-close,
+        :is(.activity-detail, .map-track-detail) .detail-close {
+          border-color: transparent; background: transparent;
+        }
+        .workspace :is(.import-panel, .activity-index > .work-card, .activity-detail) {
+          padding: 0; border: 0; background: transparent;
+        }
+        .workspace :is(.import-panel, .activity-grid) { margin-block-start: 16px; }
+        :is(.workspace[data-area="import"], .workspace[data-area="activities"]) .activity-primary {
+          background: var(--workspace-action); border-color: var(--workspace-action); color: white;
+        }
+        .workspace-icon {
+          flex: none; display: grid; place-items: center; width: 36px; height: 36px;
+          border-radius: 11px; color: var(--workspace-accent); background: var(--workspace-tint);
+        }
+        .workspace:not([data-area="activities"]) .drawer-activity-icon,
+        .workspace:not([data-area="import"]) .drawer-import-icon { display: none; }
+        .workspace-icon svg, .gpx-drop svg, .detail-metrics svg {
+          width: 18px; height: 18px; fill: none; stroke: currentColor;
+          stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round;
+        }
+        .gpx-drop {
+          display: grid; justify-items: center; gap: 12px; padding: 22px 14px;
+          border: 1px dashed var(--workspace-border); border-radius: 14px;
+          background: var(--workspace-inset); text-align: center;
+        }
+        .gpx-drop[data-dragging] {
+          border-color: var(--workspace-accent); background: var(--workspace-tint);
+        }
+        .gpx-drop .workspace-icon { width: 44px; height: 44px; }
+        .gpx-drop input[type="file"] {
+          position: absolute; width: 1px; min-height: 1px; height: 1px; padding: 0; border: 0;
+          clip-path: inset(50%); overflow: hidden;
+        }
+        .gpx-drop button {
+          border-color: var(--workspace-border); border-radius: 11px;
+          background: var(--workspace-surface); font-weight: 600;
+        }
+        #gpx-help { color: var(--secondary-text-color, CanvasText); text-align: center; }
+        .import-actions { align-items: center; }
+        .import-file {
+          border-radius: 14px; border-color: var(--workspace-border); background: var(--workspace-inset);
+        }
+        .import-file-badges > span { background: var(--workspace-tint); }
+        .import-more { border-color: transparent; color: var(--workspace-accent); }
+
+        .activity-list details > summary {
+          border-color: transparent; padding-inline: 5px;
+          color: var(--secondary-text-color, CanvasText);
+        }
+        .activity-row {
+          grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+          min-height: 62px; padding: 10px 12px; border-radius: 14px;
+          background: var(--workspace-inset); border-color: var(--workspace-border);
+        }
+        .activity-row[aria-current="true"] {
+          background: var(--workspace-selected); border-color: var(--workspace-accent);
+        }
+        .activity-row::after {
+          content: ""; width: 6px; height: 6px;
+          border-block-start: 1px solid; border-inline-end: 1px solid; transform: rotate(45deg);
+        }
+        .row-text { display: grid; gap: 3px; min-width: 0; }
+        .row-meta { font-size: .79rem; }
+        .detail-data { margin-block: 16px; gap: 14px; overflow-wrap: anywhere; }
+        .detail-metrics {
+          display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+          gap: 10px; margin-block: 10px 18px;
+        }
+        .detail-metrics > div {
+          display: grid; justify-items: start; gap: 5px; padding: 12px; min-width: 0;
+          border-radius: 14px; background: var(--workspace-inset);
+        }
+        .detail-metrics dt { color: var(--secondary-text-color, CanvasText); font-size: .8rem; }
+        .detail-metrics dd {
+          margin: 0; font-size: 1.1rem; font-weight: 700; font-variant-numeric: tabular-nums;
+        }
+        .detail-metrics svg { color: var(--workspace-accent); }
+        .detail-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+        .detail-tags span {
+          padding: 4px 8px; border-radius: 999px; background: var(--workspace-tint);
+        }
+        .activity-detail #activity-editor :is(input:not([type="checkbox"]), select, textarea) {
+          background: var(--workspace-inset); border-color: var(--workspace-border); border-radius: 10px;
+        }
+        @container (min-width: 860px) {
+          .activity-grid[data-detail] .activity-detail {
+            border-inline-start: 1px solid var(--workspace-border); padding-inline-start: 18px;
+          }
+        }
         [hidden] { display: none; }
       </style>
       <main>
@@ -1575,6 +1722,8 @@ class TrackAtlasPanel extends HTMLElement {
         </section>
         <div class="workspace" id="activity-drawer" hidden>
           <header class="drawer-header">
+            <span class="workspace-icon drawer-activity-icon" aria-hidden="true">${routeIcon}</span>
+            <span class="workspace-icon drawer-import-icon" aria-hidden="true">${uploadIcon}</span>
             <h2 id="saved-files-heading" tabindex="-1" hidden></h2>
             <h2 id="import-heading" tabindex="-1" hidden></h2>
             <h2 id="classification-heading" tabindex="-1" hidden></h2>
@@ -2400,10 +2549,22 @@ class TrackAtlasPanel extends HTMLElement {
         update();
       });
       body.className = "map-filter-badges";
+      body.dataset.filter = kind;
       for (const item of items) {
         if (item.kind !== kind) continue;
         const badge = this.#button(item.id, item.name);
         badge.type = "button";
+        badge.className = "map-filter-choice";
+        if (kind === "tag") {
+          const icon = this.#filterAnchor?.querySelector("svg")?.cloneNode(true);
+          if (icon) badge.prepend(icon);
+        } else {
+          const mark = document.createElement("span");
+          mark.className = "map-filter-choice-mark";
+          mark.setAttribute("aria-hidden", "true");
+          mark.innerHTML = '<svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>';
+          badge.append(mark);
+        }
         badge.setAttribute("aria-pressed", String(this.#mapFilters.groups[kind].includes(item.id)));
         badge.addEventListener("click", () => {
           const selected = this.#mapFilters.groups[kind];
@@ -4195,14 +4356,19 @@ class TrackAtlasPanel extends HTMLElement {
       button.disabled = busy || this.#deleteSelectionMode;
       button.setAttribute("aria-label", text.viewActivity + " " + file.filename);
       if (this.#selectedId === file.id) button.setAttribute("aria-current", "true");
+      const icon = document.createElement("span");
+      icon.className = "workspace-icon";
+      icon.innerHTML = routeIcon;
+      const rowText = document.createElement("span");
+      rowText.className = "row-text";
       const name = document.createElement("span");
       name.className = "row-name";
       name.textContent = file.name || file.filename;
-      button.append(name);
+      rowText.append(name);
       if (file.name && file.name !== file.filename) {
         const original = document.createElement("small");
         original.textContent = file.filename;
-        button.append(original);
+        rowText.append(original);
       }
       const summary = document.createElement("small");
       summary.className = "row-meta";
@@ -4211,7 +4377,8 @@ class TrackAtlasPanel extends HTMLElement {
         file.favorite ? text.favorite : "",
         file.metrics_ready ? formatMetrics(file, text, language) : "",
       ].filter(Boolean).join(" · ");
-      button.append(summary);
+      rowText.append(summary);
+      button.append(icon, rowText);
       button.addEventListener("click", () => {
         this.#selectedId = file.id;
         this.#fileActionStatus = "";
@@ -4269,14 +4436,23 @@ class TrackAtlasPanel extends HTMLElement {
   #activityFacts(file, text, language) {
     const details = document.createElement("dl");
     details.className = "detail-data";
-    /** @param {string} label @param {string} value @param {boolean} [wide] */
+    /** @param {string} label @param {string | string[]} value @param {boolean} [wide] */
     const addDetail = (label, value, wide = false) => {
       const group = document.createElement("div");
       if (wide) group.className = "detail-labels";
       const term = document.createElement("dt");
       term.textContent = label;
       const description = document.createElement("dd");
-      description.textContent = value;
+      if (Array.isArray(value)) {
+        description.className = "detail-tags";
+        for (const tag of value) {
+          const badge = document.createElement("span");
+          badge.textContent = tag;
+          description.append(badge);
+        }
+      } else {
+        description.textContent = value;
+      }
       group.append(term, description);
       details.append(group);
     };
@@ -4288,12 +4464,27 @@ class TrackAtlasPanel extends HTMLElement {
     const emptyLabels = {category: text.noCategory, equipment: text.noEquipment, tag: text.noTag};
     for (const kind of classificationKinds) {
       const labels = file.labels?.[kind] ?? [];
-      addDetail(text[kind], labels.length ? labels.join(", ") : emptyLabels[kind], true);
+      const value = kind === "tag" ? labels : labels.join(", ");
+      addDetail(text[kind], labels.length ? value : emptyLabels[kind], true);
     }
-    const metrics = document.createElement("p");
-    metrics.hidden = !file.metrics_ready;
-    if (file.metrics_ready) metrics.textContent = formatMetrics(file, text, language);
-    return [details, metrics];
+    const metrics = document.createElement("dl");
+    metrics.className = "detail-metrics";
+    if (!file.metrics_ready) return [details];
+    const distance = file.distance_m === null ? text.unknown : formatDistance(file.distance_m, language);
+    const duration = file.elapsed_us === null ? text.unknown : formatDuration(file.elapsed_us);
+    for (const [label, value, icon] of [
+      [text.distance, distance, routeIcon], [text.elapsedDuration, duration, clockIcon],
+    ]) {
+      const tile = document.createElement("div");
+      tile.innerHTML = icon;
+      const term = document.createElement("dt");
+      term.textContent = label;
+      const description = document.createElement("dd");
+      description.textContent = value;
+      tile.append(term, description);
+      metrics.append(tile);
+    }
+    return [metrics, details];
   }
 
   /** @param {typeof messages.en} text @param {string} language */
@@ -4421,6 +4612,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#importControls.disabled = this.#pending;
     const picker = this.#importControls.querySelector('input[type="file"]');
     if (picker instanceof HTMLInputElement) picker.disabled = Boolean(this.#uploadAbort);
+    const browse = this.#importControls.querySelector('button[value="browse"]');
+    if (browse instanceof HTMLButtonElement) browse.disabled = Boolean(this.#uploadAbort);
     this.#policy.disabled = this.#pending;
     if (!rebuild) return;
     this.#controls.replaceChildren();
@@ -4505,7 +4698,22 @@ class TrackAtlasPanel extends HTMLElement {
     fileInput.multiple = true;
     fileInput.disabled = Boolean(this.#uploadAbort);
     fileInput.setAttribute("aria-describedby", "gpx-help");
-    addField(this.#importControls, text.gpxFile, fileInput);
+    fileInput.setAttribute("aria-label", text.gpxFile);
+    fileInput.tabIndex = -1;
+    const dropZone = document.createElement("div");
+    dropZone.className = "gpx-drop";
+    const icon = document.createElement("span");
+    icon.className = "workspace-icon";
+    icon.innerHTML = uploadIcon;
+    const prompt = document.createElement("strong");
+    prompt.textContent = text.gpxDrop;
+    const browse = this.#button("browse", text.gpxBrowse);
+    browse.type = "button";
+    browse.disabled = fileInput.disabled;
+    browse.setAttribute("aria-describedby", "gpx-help");
+    browse.addEventListener("click", () => fileInput.click());
+    dropZone.append(icon, prompt, fileInput, browse);
+    this.#importControls.append(dropZone);
     const fileHelp = document.createElement("small");
     fileHelp.id = "gpx-help";
     fileHelp.textContent = text.gpxHelp;
@@ -4516,11 +4724,11 @@ class TrackAtlasPanel extends HTMLElement {
     selectionError.textContent = text.import_batch_too_large;
     selectionError.hidden = true;
     this.#importControls.append(fileHelp, selectionError);
-    fileInput.addEventListener("change", () => {
-      if (this.#pending || this.#uploadAbort) return;
+    /** @param {File[]} files */
+    const selectFiles = (files) => {
+      if (this.#pending || this.#uploadAbort || !files.length) return;
       this.#clearImports();
       this.#error = "";
-      const files = Array.from(fileInput.files ?? []);
       const tooMany = files.length > MAX_BATCH_FILES;
       selectionError.hidden = !tooMany;
       fileInput.setAttribute("aria-invalid", String(tooMany));
@@ -4531,6 +4739,27 @@ class TrackAtlasPanel extends HTMLElement {
       } else {
         this.#render(false);
       }
+    };
+    fileInput.addEventListener("change", () => {
+      selectFiles(Array.from(fileInput.files ?? []));
+      fileInput.value = "";
+    });
+    dropZone.addEventListener("dragover", (event) => {
+      const transfer = event.dataTransfer;
+      if (!transfer?.types.includes("Files")) return;
+      event.preventDefault();
+      transfer.dropEffect = this.#pending || this.#uploadAbort ? "none" : "copy";
+      dropZone.toggleAttribute("data-dragging", transfer.dropEffect === "copy");
+    });
+    dropZone.addEventListener("dragleave", (event) => {
+      if (!(event.relatedTarget instanceof Node) || !dropZone.contains(event.relatedTarget)) {
+        dropZone.removeAttribute("data-dragging");
+      }
+    });
+    dropZone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      dropZone.removeAttribute("data-dragging");
+      selectFiles(Array.from(event.dataTransfer?.files ?? []));
     });
   }
 
