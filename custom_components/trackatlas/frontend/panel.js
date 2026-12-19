@@ -227,7 +227,7 @@ const messages = {
     mapFit: "Fit to screen",
     roadMatchTitle: "Local road matching",
     roadMatchEnable: "Use road-matched geometry",
-    roadMatchInfo: "Matching sends track coordinates to Valhalla on this Home Assistant host. The original GPX stays intact.",
+    roadMatchInfo: "Match filtered tracks to roads using local Valhalla road data. Both map modes use accepted matches at every zoom; uncertain and off-road stretches stay as recorded. The original GPX stays intact.",
     roadMatchConfigure: "Configure trackatlas.road_match_port in Home Assistant to use local road matching.",
     roadMatchProfile: "Travel profile",
     roadMatchAuto: "Driving",
@@ -501,7 +501,7 @@ const messages = {
     mapFit: "Sovita näytölle",
     roadMatchTitle: "Paikallinen teille kohdistus",
     roadMatchEnable: "Näytä teille kohdistetut reitit",
-    roadMatchInfo: "Kohdistus lähettää reittipisteet tämän Home Assistant -palvelimen Valhallalle. Alkuperäinen GPX säilyy.",
+    roadMatchInfo: "Kohdista suodatetut reitit teille paikallisen Valhallan tieaineistolla. Molemmat karttatilat käyttävät hyväksyttyjä kohdistuksia kaikilla zoomaustasoilla. Epävarmat ja teiden ulkopuoliset osuudet sekä alkuperäinen GPX säilyvät ennallaan.",
     roadMatchConfigure: "Ota paikallinen kohdistus käyttöön lisäämällä trackatlas.road_match_port Home Assistantin asetustiedostoon.",
     roadMatchProfile: "Kulkutapa",
     roadMatchAuto: "Autoilu",
@@ -1453,8 +1453,7 @@ class TrackAtlasPanel extends HTMLElement {
           --workspace-selected: color-mix(in srgb, var(--workspace-surface) 78%, var(--workspace-accent));
           --workspace-shadow: 0 12px 30px -10px rgb(22 46 28 / 25%), 0 2px 6px rgb(0 0 0 / 8%);
         }
-        :is(.map-filter-popover, .map-track-detail, .workspace[data-area="import"],
-            .workspace[data-area="activities"]) {
+        :is(.map-filter-popover, .map-track-detail, .workspace) {
           background: var(--workspace-surface); border-color: var(--workspace-border);
           border-radius: 18px; box-shadow: var(--workspace-shadow);
         }
@@ -1465,7 +1464,7 @@ class TrackAtlasPanel extends HTMLElement {
         .map-filter-clear { border-color: transparent; background: var(--workspace-inset); }
         .map-filter-range { --primary-color: var(--workspace-accent); }
 
-        .workspace:is([data-area="import"], [data-area="activities"]) {
+        .workspace {
           --workspace-padding: clamp(12px, 2vw, 22px);
           padding: 0 var(--workspace-padding) var(--workspace-padding);
         }
@@ -1474,14 +1473,27 @@ class TrackAtlasPanel extends HTMLElement {
           max-height: calc(100% - var(--map-panel-top, 76px) - 12px);
         }
         .workspace[data-area="activities"] { width: min(940px, calc(100% - 24px)); }
-        .workspace:is([data-area="import"], [data-area="activities"]) > .drawer-header {
+        .workspace > .drawer-header {
           padding: 16px var(--workspace-padding);
           margin-inline: calc(-1 * var(--workspace-padding));
           border-bottom: 1px solid var(--workspace-border);
         }
-        .workspace:is([data-area="import"], [data-area="activities"]) .drawer-close,
-        :is(.activity-detail, .map-track-detail) .detail-close {
-          border-color: transparent; background: transparent;
+        .drawer-close, .detail-close {
+          display: grid; place-items: center; flex: none;
+          width: 44px; height: 44px; padding: 0;
+          border-color: transparent; border-radius: 9px; background: transparent;
+          color: var(--secondary-text-color, GrayText); font-size: 28px; line-height: 1;
+        }
+        @media (hover: hover) {
+          :is(.drawer-close, .detail-close):enabled:hover {
+            background: var(--workspace-tint); color: var(--primary-text-color, CanvasText);
+          }
+        }
+        :is(.drawer-close, .detail-close):enabled:active {
+          background: var(--workspace-selected); color: var(--primary-text-color, CanvasText);
+        }
+        :is(.drawer-close, .detail-close):focus-visible {
+          outline: 2px solid var(--workspace-accent); outline-offset: 2px;
         }
         .workspace :is(.import-panel, .activity-index > .work-card, .activity-detail) {
           padding: 0; border: 0; background: transparent;
@@ -2803,6 +2815,9 @@ class TrackAtlasPanel extends HTMLElement {
         if (!cameraRefresh) this.#mapFailed = true;
         return;
       }
+      // A pan or zoom during the fetch must not replace the visible layer with
+      // obsolete detail. The finally block queues the current viewport next.
+      if (cameraRefresh && (this.#map.detail?.join(",") ?? "") !== this.#mapDetailKey) return;
       if (view === "restore" && result.view) {
         this.#mapMode = result.view.mode;
         this.#mapFilters = result.view.filters;
@@ -4264,18 +4279,6 @@ class TrackAtlasPanel extends HTMLElement {
     const focusedPeriod = focused?.closest("details[data-period]")?.getAttribute("data-period");
     const groups = document.createDocumentFragment();
     const monthFormat = new Intl.DateTimeFormat(language, {month: "long", timeZone: "UTC"});
-    const latestMonth = this.#files[0]?.gpx_date?.slice(0, 7) ?? "";
-    const latestYear = latestMonth.slice(0, 4);
-    let currentYear;
-    let currentMonth;
-    let yearList = document.createElement("ul");
-    let monthList = document.createElement("ul");
-
-    /** @param {DocumentFragment | HTMLUListElement} parent @param {string} key @param {string} title */
-    const group = (parent, key, title) => {
-      const row = document.createElement("li");
-      const accordion = document.createElement("details");
-      accordion.dataset.period = key;
     /** @type {Map<string, {count: number, distance: number, elapsed: number, distances: number, durations: number}>} */
     const totals = new Map();
     for (const file of this.#files) {
@@ -4292,6 +4295,18 @@ class TrackAtlasPanel extends HTMLElement {
       }
       totals.set(month, total);
     }
+    const latestMonth = this.#files[0]?.gpx_date?.slice(0, 7) ?? "";
+    const latestYear = latestMonth.slice(0, 4);
+    let currentYear;
+    let currentMonth;
+    let yearList = document.createElement("ul");
+    let monthList = document.createElement("ul");
+
+    /** @param {DocumentFragment | HTMLUListElement} parent @param {string} key @param {string} title */
+    const group = (parent, key, title) => {
+      const row = document.createElement("li");
+      const accordion = document.createElement("details");
+      accordion.dataset.period = key;
       const openByDefault = key === latestYear || key === latestMonth;
       accordion.open = this.#periodOverrides.get(key) ?? openByDefault;
       accordion.addEventListener("toggle", () => {
@@ -4322,6 +4337,17 @@ class TrackAtlasPanel extends HTMLElement {
         monthList = month
           ? group(yearList, month, monthFormat.format(new Date(month + "-01T00:00:00Z")))
           : yearList;
+        const total = totals.get(month);
+        const heading = monthList.parentElement?.querySelector("summary");
+        if (total && heading) {
+          const distance = total.distances ? formatDistance(total.distance, language, 0) : text.unknown;
+          const duration = total.durations ? formatMapDuration(total.elapsed, language) : text.unknown;
+          const distanceCoverage = total.distances && total.distances < total.count
+            ? ` (${total.distances}/${total.count})` : "";
+          const durationCoverage = total.durations && total.durations < total.count
+            ? ` (${total.durations}/${total.count})` : "";
+          heading.textContent += ` | (${total.count}) · ${distance}${distanceCoverage} · ${duration}${durationCoverage}`;
+        }
         if (month) monthList.parentElement?.classList.add("activity-month");
       }
       const row = document.createElement("li");
@@ -4334,17 +4360,6 @@ class TrackAtlasPanel extends HTMLElement {
         checkbox.addEventListener("change", () => {
           if (checkbox.checked && this.#deleteSelection.size >= 200) {
             checkbox.checked = false;
-        const total = totals.get(month);
-        const heading = monthList.parentElement?.querySelector("summary");
-        if (total && heading) {
-          const distance = total.distances ? formatDistance(total.distance, language, 0) : text.unknown;
-          const duration = total.durations ? formatMapDuration(total.elapsed, language) : text.unknown;
-          const distanceCoverage = total.distances && total.distances < total.count
-            ? ` (${total.distances}/${total.count})` : "";
-          const durationCoverage = total.durations && total.durations < total.count
-            ? ` (${total.durations}/${total.count})` : "";
-          heading.textContent += ` | (${total.count}) · ${distance}${distanceCoverage} · ${duration}${durationCoverage}`;
-        }
             this.#fileActionStatus = "delete_selection_limit";
             this.#render(false);
             return;

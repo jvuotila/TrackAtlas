@@ -1176,6 +1176,20 @@ requirements and decision records before starting work.
 - Real-device and Home Assistant Companion App verification remains pending.
   Next: verify the picker and map contrast in the deployed HA panel.
 
+### Session — 2026-12-19 / Consistent window close controls
+
+- All workspace windows now share the surface, border, shadow and divided
+  header styling, including classifications and integration settings.
+- Drawer and activity-detail close controls share a 28 px glyph, 44×44 px
+  target, theme-aware hover/pressed feedback and visible keyboard focus.
+- **Validation:** `pytest tests/test_panel_browser.py -k window_close_controls
+  -q`: 4 passed (390/1440 px, light/dark), including keyboard dismissal and
+  focus restoration. Chromium required execution outside the sandbox.
+  TypeScript checking, `node --check` for panel.js, Ruff check/format for
+  the browser tests and `git diff --check` passed using existing tools.
+- No dependencies, storage, authorization or migration changes. Actual HA
+  and Companion App rendering remains unverified. Next: check the updated
+  windows in the deployed Finnish Home Assistant panel.
 
 ### Session — 2026-12-19 / Scrollable activity list and monthly totals
 

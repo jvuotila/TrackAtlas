@@ -113,6 +113,51 @@ def unlock_and_open_activities(page):
     page.get_by_role("button", name="Activity list", exact=True).click()
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+@pytest.mark.parametrize("dark", [False, True])
+def test_window_close_controls_have_visible_feedback(chromium, width, dark):
+    page = chromium.new_page(viewport={"width": width, "height": 900})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk{'&dark' if dark else ''}")
+    page.get_by_label("Vault passphrase").fill("synthetic close control test")
+    page.get_by_role("button", name="Unlock vault").click()
+    drawer = page.locator("#activity-drawer")
+    close = drawer.get_by_role("button", name="Close panel", exact=True)
+
+    for action in ("import", "activities", "manage", "settings"):
+        opener = page.locator(f'button[data-map="{action}"]')
+        opener.click()
+        expect(drawer).to_have_css("border-radius", "18px")
+        expect(drawer.locator(".drawer-header")).to_have_css(
+            "border-bottom-width", "1px"
+        )
+        expect(close).to_have_css("font-size", "28px")
+        box = close.bounding_box()
+        assert box and box["width"] >= 44 and box["height"] >= 44
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width
+        expect(close).to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        close.hover()
+        expect(close).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+        page.keyboard.press("Tab")
+        close.focus()
+        expect(close).to_be_focused()
+        expect(close).to_have_css("outline-style", "solid")
+        expect(close).to_have_css("outline-width", "2px")
+        page.keyboard.press("Enter")
+        expect(drawer).to_be_hidden()
+        expect(opener).to_be_focused()
+
+    page.locator('button[data-map="activities"]').click()
+    open_activity(page, "another-synthetic.gpx")
+    detail_close = page.locator(".activity-detail .detail-close")
+    expect(detail_close).to_have_css("font-size", "28px")
+    detail_close.hover()
+    expect(detail_close).not_to_have_css("background-color", "rgba(0, 0, 0, 0)")
+    detail_close.click()
+    expect(page.locator(".activity-detail")).to_be_hidden()
+    assert not unexpected
+
+
 def test_owner_can_create_unlock_and_lock_in_ui(chromium):
     page = chromium.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
     unexpected = serve_panel(page)

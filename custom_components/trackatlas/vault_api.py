@@ -954,23 +954,27 @@ class ActivityBulkDeleteView(HomeAssistantView):
 
 
 def _parse_map_detail(value: object) -> MapDetail | None:
-    if not isinstance(value, list) or len(value) != 3:
+    if not isinstance(value, list) or len(value) not in (3, 4):
         return None
-    latitude, longitude, radius = value
+    latitude, longitude, radius = value[:3]
     if (
         type(latitude) not in (int, float)
         or type(longitude) not in (int, float)
         or type(radius) not in (int, float)
         or not -90 <= latitude <= 90
         or not -180 <= longitude <= 180
-        or not 0.1 <= radius <= 160
+        or not 0.1 <= radius <= 40_000
     ):
         return None
-    return latitude, longitude, radius
+    # Accept the previous panel's three-value request during frontend upgrades.
+    tolerance = value[3] if len(value) == 4 else radius * 1000 / 512
+    if type(tolerance) not in (int, float) or not 0.01 <= tolerance <= 100_000:
+        return None
+    return latitude, longitude, radius, tolerance
 
 
 class ActivityMapView(HomeAssistantView):
-    """Serve the filtered library's bounded route or distance-sample layer."""
+    """Serve the filtered library's bounded, zoom-simplified route or heatmap layer."""
 
     url = "/api/trackatlas/activity-map"
     name = "api:trackatlas:activity-map"

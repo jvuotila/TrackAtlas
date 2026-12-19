@@ -316,23 +316,27 @@ export class ActivityMap {
     return [latitude, normalized];
   }
 
-  /** @returns {[number, number, number] | undefined} */
+  /** @returns {[number, number, number, number] | undefined} */
   get detail() {
     const center = this.center;
     const size = Math.min(this.#canvas.clientWidth, this.#canvas.clientHeight);
-    if (!center || !size || this.#range > 40) return;
+    if (!center || !size) return;
     const [latitude, longitude] = center;
     const aspect = Math.max(this.#canvas.clientWidth, this.#canvas.clientHeight) / size;
     const scale = this.#mercator ? Math.cos(latitude * RAD) / Math.cos((this.#home?.[0] ?? 0) * RAD) : 1;
     // Buffer the visible area and quantize its center so small pans reuse it.
     const radius = Math.max(.25, this.#range * aspect * scale * 1.65);
-    const bucket = Math.min(160, 2 ** Math.ceil(Math.log2(radius)));
-    if (radius > bucket) return;
+    const bucket = Math.min(40000, 2 ** Math.ceil(Math.log2(radius)));
     const latStep = bucket / 555;
     const lonStep = latStep / Math.max(.01, Math.cos(latitude * RAD));
     const lat = Math.max(-90, Math.min(90, Math.round(latitude / latStep) * latStep));
     const lon = ((Math.round(longitude / lonStep) * lonStep + 540) % 360) - 180;
-    return [lat, lon, bucket];
+    // Target at most about half a CSS pixel of ground-space error. Quantizing
+    // downward gives stable detail levels while retaining bends as zoom grows.
+    const metersPerPixel = 1000 * scale / this.#scale();
+    const tolerance = Math.max(.01, Math.min(100000,
+      2 ** Math.floor(Math.log2(metersPerPixel / 2))));
+    return [lat, lon, bucket, tolerance];
   }
 
   /** @param {number} east @param {number} north */

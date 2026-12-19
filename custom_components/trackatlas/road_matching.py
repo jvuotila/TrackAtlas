@@ -10,6 +10,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar
 from homeassistant.util.hass_dict import HassKey
 
 from .heatmap import Coordinate, leg_m
+from .map_geometry import simplify_paths
 
 ROAD_MATCH_PORT: HassKey[int] = HassKey("trackatlas_road_match_port")
 ROAD_PROFILES = ("auto", "motorcycle", "bicycle")
@@ -240,13 +241,10 @@ async def async_match_roads(
                         if chunks >= _MAX_CHUNKS:
                             paths.append(points[start:])
                             break
-                        # Keep original endpoints when sampling the trace.
-                        samples = [raw[0]]
-                        for point in raw[1:-1]:
-                            if leg_m(samples[-1], point) >= 15:
-                                samples.append(point)
-                        if raw[-1] != samples[-1]:
-                            samples.append(raw[-1])
+                        # Preserve tight turns before matching; distance-only
+                        # thinning can erase a bend even in a dense recording.
+                        simplified, _ = simplify_paths([raw], 2.0, _TRACE_SIZE)
+                        samples = simplified[0]
                         path = []
                         if len(samples) >= 2 and all(
                             leg_m(a, b) <= 250 for a, b in pairwise(samples)

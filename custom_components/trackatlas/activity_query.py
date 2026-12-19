@@ -3,13 +3,14 @@
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from hashlib import sha256
 from itertools import groupby
-from math import ceil, cos, radians
+from math import cos, radians
 from sqlite3 import Connection
 from typing import Literal, NotRequired, TypedDict
 
 from .classifications import ClassificationKind, category_color
 from .gpx import recorded_date
-from .heatmap import Coordinate, activity_heatmap
+from .heatmap import Coordinate
+from .map_geometry import simplify_paths
 from .road_matching import read_road_matches
 from .storage import GPX_PAGE_SIZE, GPXFile
 
@@ -405,118 +406,27 @@ MAP_POINTS_PER_ACTIVITY = 1000
 MAP_ACTIVITY_LIMIT = 200
 MAP_POINT_LIMIT = 60_000
 DETAIL_POINTS_PER_ACTIVITY = 4_000
+MAP_INPUT_LIMIT = 600_000
 
-type MapDetail = tuple[float, float, float]
+# Center, buffered radius in km, and ground-space simplification tolerance in m.
+type MapDetail = tuple[float, float, float, float]
 
 
 def _detail_bounds(detail: MapDetail) -> tuple[float, float, float, float]:
-    latitude, longitude, radius = detail
+    latitude, longitude, radius, _ = detail
     latitude_margin = radius / 110
     longitude_scale = cos(radians(min(90, abs(latitude) + latitude_margin)))
-    longitude_margin = min(180, latitude_margin / longitude_scale)
+    longitude_margin = (
+        180
+        if abs(latitude) + latitude_margin >= 90
+        else min(180, latitude_margin / longitude_scale)
+    )
     return (
         max(-90, latitude - latitude_margin),
         min(90, latitude + latitude_margin),
         longitude,
         longitude_margin,
     )
-
-
-def _detail_route(
-    connection: Connection,
-    activity_id: str,
-    bounds: tuple[float, float, float, float],
-    point_limit: int,
-    has_matches: bool,
-) -> tuple[list[list[Coordinate]], bool]:
-    south, north, longitude, margin = bounds
-    input_limit = min(12_000, point_limit * 4)
-    # Also keep adjacent edges whose bounds cross the viewport without a point in it.
-    rows = connection.execute(
-        """
-        WITH visible AS MATERIALIZED (
-            SELECT point.track_index, point.segment_index, point.point_index
-            FROM activity_point AS point
-            WHERE point.activity_id = :activity
-                AND (NOT :has_matches OR NOT EXISTS (
-                    SELECT 1 FROM activity_road_match AS matched
-                    WHERE matched.activity_id = point.activity_id
-                        AND matched.track_index = point.track_index
-                        AND matched.segment_index = point.segment_index
-                ))
-                AND (
-                    (point.latitude BETWEEN :south AND :north
-                        AND (abs(point.longitude - :longitude) <= :margin
-                             OR abs(point.longitude - :longitude) >= 360 - :margin))
-                    OR EXISTS (
-                        SELECT 1 FROM activity_point AS next
-                        WHERE next.activity_id = point.activity_id
-                            AND next.track_index = point.track_index
-                            AND next.segment_index = point.segment_index
-                            AND next.point_index = point.point_index + 1
-                            AND max(point.latitude, next.latitude) >= :south
-                            AND min(point.latitude, next.latitude) <= :north
-                            AND CASE WHEN abs(point.longitude - next.longitude) > 180
-                                THEN (
-                                    :west - 360 <= min(point.longitude, next.longitude)
-                                    AND :east >= max(point.longitude, next.longitude)
-                                ) OR (
-                                    :west <= min(point.longitude, next.longitude)
-                                    AND :east + 360 >=
-                                        max(point.longitude, next.longitude)
-                                )
-                                ELSE (
-                                    :west <= max(point.longitude, next.longitude)
-                                    AND :east >= min(point.longitude, next.longitude)
-                                ) OR (
-                                    :west - 360 <= max(point.longitude, next.longitude)
-                                    AND :east - 360 >=
-                                        min(point.longitude, next.longitude)
-                                ) OR (
-                                    :west + 360 <= max(point.longitude, next.longitude)
-                                    AND :east + 360 >=
-                                        min(point.longitude, next.longitude)
-                                )
-                            END
-                    )
-                )
-            ORDER BY point.track_index, point.segment_index, point.point_index
-            LIMIT :limit
-        ),
-        neighbors AS (
-            SELECT * FROM visible
-            UNION SELECT track_index, segment_index, point_index - 1 FROM visible
-            UNION SELECT track_index, segment_index, point_index + 1 FROM visible
-        )
-        SELECT point.track_index, point.segment_index, point.point_index,
-               point.latitude, point.longitude
-        FROM neighbors
-        JOIN activity_point AS point USING (track_index, segment_index, point_index)
-        WHERE point.activity_id = :activity
-        ORDER BY point.track_index, point.segment_index, point.point_index
-        LIMIT :limit
-        """,
-        {
-            "activity": activity_id,
-            "south": south,
-            "north": north,
-            "longitude": longitude,
-            "margin": margin,
-            "west": longitude - margin,
-            "east": longitude + margin,
-            "has_matches": has_matches,
-            "limit": input_limit + 1,
-        },
-    ).fetchall()
-    segments: list[list[Coordinate]] = []
-    previous = None
-    for track, segment, point, lat, lon in rows[:input_limit]:
-        if previous != (track, segment, point - 1):
-            segments.append([])
-        segments[-1].append((lat, lon))
-        previous = (track, segment, point)
-    bounded, _ = _bounded_paths(segments, point_limit)
-    return bounded, len(bounded) < len(segments) or len(rows) > input_limit
 
 
 def _visible_road_paths(
@@ -543,24 +453,6 @@ def _visible_road_paths(
             run_indices = [index for _, index in run]
             visible.append(path[run_indices[0] : run_indices[-1] + 2])
     return visible
-
-
-def _bounded_paths(
-    paths: list[list[Coordinate]], limit: int
-) -> tuple[list[list[Coordinate]], bool]:
-    total = sum(map(len, paths))
-    if total <= limit:
-        return paths, False
-    stride = max(1, ceil(total / max(1, limit - len(paths))))
-    bounded = []
-    remaining = limit
-    for path in paths:
-        kept = path[:-1:stride] + path[-1:]
-        if len(kept) > remaining:
-            break
-        bounded.append(kept)
-        remaining -= len(kept)
-    return bounded, True
 
 
 def _library_month_bounds(connection: Connection, zone: tzinfo) -> list[str] | None:
@@ -616,20 +508,6 @@ def library_map(
     }
     files = _activity_files(connection, rows, zone)
     result["files"] = files
-    if heatmap and detail is None:
-        sampled = activity_heatmap(
-            connection,
-            [row[1] for row in rows],
-            sum(distance),
-            (lambda activity_id: read_road_matches(connection, activity_id))
-            if use_road_matches
-            else None,
-        )
-        if not sampled["truncated"]:
-            result.update(sampled)
-            return result
-        # Simplify each route across its full length if sampling stopped early.
-
     points_per_activity = min(
         DETAIL_POINTS_PER_ACTIVITY if detail else MAP_POINTS_PER_ACTIVITY,
         MAP_POINT_LIMIT // max(1, len(files)),
@@ -681,67 +559,51 @@ def activity_map(
     """Read bounded display geometry without exporting source bytes or timestamps."""
     routes = {}
     truncated = False
+    remaining_input = MAP_INPUT_LIMIT
     bounds = _detail_bounds(detail) if detail else None
+    tolerance = detail[3] if detail else 100.0
     for file in files:
+        if remaining_input <= 0:
+            truncated = True
+            break
         activity_id = file["id"]
         matches = read_road_matches(connection, activity_id) if use_road_matches else {}
-        matched = [path for paths in matches.values() for path in paths]
-        if bounds is not None:
-            recorded, incomplete = _detail_route(
-                connection, activity_id, bounds, point_limit, bool(matches)
-            )
-            visible = [*_visible_road_paths(matched, bounds), *recorded]
-            local_paths, _ = _bounded_paths(visible, point_limit)
-            if not incomplete and len(local_paths) == len(visible):
-                if local_paths:
-                    routes[activity_id] = local_paths
-                continue
-            # Keep full route coverage when the close-zoom query could only
-            # read a prefix or the point budget cannot keep all visible runs.
-            truncated = True
-
-        # Give matched and recorded stretches a shared budget so one source
-        # cannot consume all available points before the other is considered.
-        recorded, limited = _overview_route(
-            connection, activity_id, point_limit, bool(matches)
+        paths = []
+        for matched in matches.values():
+            for path in matched:
+                available = path[:remaining_input]
+                if available:
+                    paths.append(available)
+                remaining_input -= len(available)
+                truncated |= len(available) < len(path)
+        # Read original vertices, not every nth point: a discarded bend cannot
+        # be recovered by simplifying the already sampled line at a finer zoom.
+        points = connection.execute(
+            """
+            SELECT track_index, segment_index, latitude, longitude
+            FROM activity_point AS point
+            WHERE activity_id = ? AND (NOT ? OR NOT EXISTS (
+                SELECT 1 FROM activity_road_match AS matched
+                WHERE matched.activity_id = point.activity_id
+                    AND matched.track_index = point.track_index
+                    AND matched.segment_index = point.segment_index
+            ))
+            ORDER BY track_index, segment_index, point_index LIMIT ?
+            """,
+            (activity_id, bool(matches), remaining_input + 1),
+        ).fetchall()
+        truncated |= len(points) > remaining_input
+        accepted = points[:remaining_input]
+        remaining_input -= len(accepted)
+        paths.extend(
+            [(lat, lon) for _, _, lat, lon in segment]
+            for _, segment in groupby(accepted, key=lambda point: point[:2])
         )
-        paths, reduced = _bounded_paths([*matched, *recorded], point_limit)
-        routes[activity_id] = paths
-        truncated |= limited or reduced
+        # Clip before allocating the output budget. Out-of-view portions must
+        # not force visible road bends back to a coarse whole-track overview.
+        visible = _visible_road_paths(paths, bounds)
+        simplified, limited = simplify_paths(visible, tolerance, point_limit)
+        if simplified:
+            routes[activity_id] = simplified
+        truncated |= limited
     return {"routes": routes, "truncated": truncated}
-
-
-def _overview_route(
-    connection: Connection, activity_id: str, point_limit: int, has_matches: bool
-) -> tuple[list[list[Coordinate]], bool]:
-    (count,) = connection.execute(
-        "SELECT count(*) FROM activity_point WHERE activity_id = ?", (activity_id,)
-    ).fetchone()
-    stride = max(1, ceil(count / max(1, point_limit // 2)))
-    points = connection.execute(
-        """
-        SELECT track_index, segment_index, latitude, longitude
-        FROM activity_point AS point
-        WHERE activity_id = ?
-        AND (NOT ? OR NOT EXISTS (
-            SELECT 1 FROM activity_road_match AS matched
-            WHERE matched.activity_id = point.activity_id
-                AND matched.track_index = point.track_index
-                AND matched.segment_index = point.segment_index
-        ))
-        AND (point_index % ? = 0 OR NOT EXISTS (
-            SELECT 1 FROM activity_point AS following
-            WHERE following.activity_id = point.activity_id
-                AND following.track_index = point.track_index
-                AND following.segment_index = point.segment_index
-                AND following.point_index = point.point_index + 1
-        ))
-        ORDER BY track_index, segment_index, point_index
-        LIMIT ?
-        """,
-        (activity_id, has_matches, stride, point_limit + 1),
-    ).fetchall()
-    return [
-        [(lat, lon) for _, _, lat, lon in segment]
-        for _, segment in groupby(points[:point_limit], key=lambda point: point[:2])
-    ], len(points) > point_limit
