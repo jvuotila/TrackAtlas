@@ -429,7 +429,7 @@ def _detail_bounds(detail: MapDetail) -> tuple[float, float, float, float]:
     )
 
 
-def _visible_road_paths(
+def _visible_paths(
     paths: list[list[Coordinate]], bounds: tuple[float, float, float, float] | None
 ) -> list[list[Coordinate]]:
     if bounds is None:
@@ -437,21 +437,42 @@ def _visible_road_paths(
     south, north, longitude, margin = bounds
     visible = []
     for path in paths:
-        indices = []
-        for index, (start, end) in enumerate(zip(path, path[1:], strict=False)):
-            if max(start[0], end[0]) < south or min(start[0], end[0]) > north:
-                continue
-            start_lon = (start[1] - longitude + 180) % 360 - 180
-            end_lon = start_lon + (end[1] - start[1] + 180) % 360 - 180
-            west, east = sorted((start_lon, end_lon))
-            if any(
-                west <= offset + margin and east >= offset - margin
-                for offset in (-360, 0, 360)
+        run_start = None
+        for index in range(len(path) - 1):
+            start_lat, start_lon = path[index]
+            end_lat, end_lon = path[index + 1]
+            intersects = False
+            if not (start_lat < south and end_lat < south) and not (
+                start_lat > north and end_lat > north
             ):
-                indices.append(index)
-        for _, run in groupby(enumerate(indices), key=lambda item: item[1] - item[0]):
-            run_indices = [index for _, index in run]
-            visible.append(path[run_indices[0] : run_indices[-1] + 2])
+                if margin == 180:
+                    intersects = True
+                else:
+                    # Only calculate longitude for edges that can cross this latitude
+                    # band. Test adjacent world copies for antimeridian crossings.
+                    longitude_delta = (end_lon - start_lon + 180) % 360 - 180
+                    start_lon = (start_lon - longitude + 180) % 360 - 180
+                    end_lon = start_lon + longitude_delta
+                    west, east = (
+                        (start_lon, end_lon)
+                        if start_lon <= end_lon
+                        else (end_lon, start_lon)
+                    )
+                    intersects = (
+                        west <= margin
+                        and east >= -margin
+                        or west <= margin - 360
+                        and east >= -margin - 360
+                        or west <= margin + 360
+                        and east >= -margin + 360
+                    )
+            if intersects and run_start is None:
+                run_start = index
+            elif not intersects and run_start is not None:
+                visible.append(path[run_start : index + 1])
+                run_start = None
+        if run_start is not None:
+            visible.append(path[run_start:])
     return visible
 
 
@@ -517,7 +538,14 @@ def library_map(
     )
     result["truncated"] = geometry["truncated"]
     if heatmap:
-        result["heat"] = list(geometry["routes"].values())
+        heat = []
+        for paths in geometry["routes"].values():
+            moving_paths = [
+                path for path in paths if any(point != path[0] for point in path[1:])
+            ]
+            if moving_paths:
+                heat.append(moving_paths)
+        result["heat"] = heat
         return result
 
     result["routes"] = geometry["routes"]
@@ -601,7 +629,7 @@ def activity_map(
         )
         # Clip before allocating the output budget. Out-of-view portions must
         # not force visible road bends back to a coarse whole-track overview.
-        visible = _visible_road_paths(paths, bounds)
+        visible = _visible_paths(paths, bounds)
         simplified, limited = simplify_paths(visible, tolerance, point_limit)
         if simplified:
             routes[activity_id] = simplified

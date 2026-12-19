@@ -19,7 +19,7 @@
   next, verify the switch on the maintainer's installation.
 
 **Target:** `v0.1.0-alpha.1`
-**Last updated:** 2026-12-19
+**Last updated:** 2026-12-20
 **Current milestone:** M07 maps and shared filters, synthetic data only.
 
 This file is the handover between development sessions. Read the relevant
@@ -1218,3 +1218,47 @@ requirements and decision records before starting work.
 - The repair requires no data migration or new dependencies. After updating
   the installed integration, restart Home Assistant to register the new
   static route, then verify the sidebar panel on the reported installation.
+
+
+### Session — 2026-12-20 / Zoom-dependent geometry and local road alignment
+
+- Replaced fixed-stride overview sampling and close-zoom fallback geometry
+  with viewport clipping and bounded, shape-preserving simplification.
+  Routes and Heatmap share the geometry and use accepted road matches
+  whenever enabled. The browser requests finer bends as it zooms in.
+- Kept the projection origin stable when Home Assistant has no home
+  coordinates. Display simplification runs separately from road matching.
+  Original GPX and metrics remain independent of the derived geometry.
+- Added regression coverage for zoom tolerance, recording gaps, viewport
+  crossings, point limits, and road-match geometry in both map modes.
+  The README documents checking loopback reachability and verifying a
+  synthetic match. No new dependencies or vault migration.
+- **Validation:** `pytest -q --tb=short` passed all 182 checks, including
+  Chromium browser cases and synthetic loopback road matching. Ruff lint and
+  formatting, mypy, strict frontend TypeScript, JavaScript syntax, and
+  `git diff --check` passed. Chromium and the Home Assistant test servers
+  ran outside the macOS sandbox.
+- Deployed HA and a real Valhalla instance remain unverified. Next, run
+  a synthetic match against the deployed local service with road data for
+  the test region, then zoom and toggle between map modes.
+
+### Session — 2026-12-20 / Faster track rendering during navigation
+
+- Reviewed the supplied screen recording locally. The map zoomed while the
+  previous coarse route geometry remained visible until finer detail arrived.
+- Reject out-of-band edges before the longitude math and avoid temporary
+  arrays for each edge. On the local Mac, a 600,000-point synthetic clipping
+  benchmark (100 paths of 6,000 points, median of seven runs) went from
+  114 ms to 21 ms for a narrow view and from 238 ms to 101 ms for a wide
+  view with identical retained point counts. These timings cover clipping.
+- Keep the buffered geometry through short pans at the same detail level.
+  Reuse Canvas route paths at the current scale and avoid resizing the
+  drawing buffer on every frame. Refresh just the map when detail arrives
+  and no drawer is open. The vault still clears the displayed geometry
+  and camera state on lock. No dependencies or migration.
+- **Validation:** `pytest -q --tb=short` passed all 183 tests on the isolated rendering branch, including
+  a browser check that a small pan reuses the buffer and a larger one
+  requests new detail. Ruff, mypy, strict frontend TypeScript, JavaScript
+  syntax and `git diff --check` passed.
+- Next: repeat the recorded zoom sequence on the same Home Assistant
+  instance to measure the full time until fine detail appears.

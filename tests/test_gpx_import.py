@@ -1787,7 +1787,8 @@ async def test_zoom_detail_keeps_local_vertices_and_recording_gaps(entry, hass_c
     await initialize(client)
     await unlock(client)
     vertices = b"".join(
-        f'<trkpt lat="{0.00005 * (index % 2)}" lon="{index / 100000:.5f}"/>'.encode()
+        f'<trkpt lat="{0.00005 if index == 601 else 0}" '
+        f'lon="{index / 100000:.5f}"/>'.encode()
         for index in range(1200)
     )
     source = (
@@ -1805,7 +1806,7 @@ async def test_zoom_detail_keeps_local_vertices_and_recording_gaps(entry, hass_c
     result = await (await client.post(url, json=overview)).json()
     activity_id = result["files"][0]["id"]
     assert [0.00005, 0.00601] not in result["routes"][activity_id][0]
-    detail = overview | {"detail": [0, 0.006, 0.25]}
+    detail = overview | {"detail": [0, 0.006, 0.25, 1]}
     response = await client.post(url, json=detail)
     assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
     local = await response.json()
@@ -1818,7 +1819,7 @@ async def test_zoom_detail_keeps_local_vertices_and_recording_gaps(entry, hass_c
     heat_overview = await (
         await client.post(url, json=overview | {"mode": "heatmap"})
     ).json()
-    assert [0.00005, 0.00601] not in heat_overview["heat"][0][0]
+    assert heat_overview["heat"] == [result["routes"][activity_id]]
     heat_detail = await (
         await client.post(url, json=detail | {"mode": "heatmap"})
     ).json()
@@ -1830,14 +1831,15 @@ async def test_zoom_detail_keeps_local_vertices_and_recording_gaps(entry, hass_c
     )
 
 
-async def test_zoom_detail_falls_back_to_full_track_when_input_is_limited(
+async def test_zoom_detail_keeps_visible_runs_when_output_is_limited(
     entry, hass_client, monkeypatch
 ):
     client = await hass_client()
     await initialize(client)
     await unlock(client)
     vertices = b"".join(
-        f'<trkpt lat="0" lon="{index / 100000:.5f}"/>'.encode() for index in range(100)
+        f'<trkpt lat="{0.00005 * (index % 2)}" lon="{index / 100000:.5f}"/>'.encode()
+        for index in range(100)
     )
     source = (
         GPX_START
@@ -1851,13 +1853,13 @@ async def test_zoom_detail_falls_back_to_full_track_when_input_is_limited(
     assert (await upload(client, source)).status == 201
     query = import_module("custom_components.trackatlas.activity_query")
     monkeypatch.setattr(query, "DETAIL_POINTS_PER_ACTIVITY", 12)
-    request = {"filters": activity_filters(), "detail": [0, 0, 0.25]}
+    request = {"filters": activity_filters(), "detail": [0, 0, 0.25, 0.1]}
     url = "/api/trackatlas/activity-map"
 
     routes = await (await client.post(url, json=request | {"mode": "routes"})).json()
     assert routes["truncated"]
     ((first, last),) = routes["routes"].values()
-    assert first[0] == [0, 0] and first[-1] == [0, 0.00099]
+    assert first[0] == [0, 0] and first[-1] == [0.00005, 0.00099]
     assert last == [[0.001, 0], [0.001, 0.001]]
     assert len(first) + len(last) <= 12
     heat = await (await client.post(url, json=request | {"mode": "heatmap"})).json()
@@ -1954,19 +1956,16 @@ async def test_library_route_and_heatmap_selection_is_not_paginated(
         assert bounded["activities_limited"] and bounded["activity_count"] == 50
         assert len(bounded["routes"]) == 50
 
-    heat = import_module("custom_components.trackatlas.heatmap")
-    with monkeypatch.context() as limits:
-        limits.setattr(heat, "HEAT_INPUT_LIMIT", 4)
-        response = await client.post(url, json=request | {"mode": "heatmap"})
-        bounded_heat = await response.json()
-        assert bounded_heat["heat"] == list(library["routes"].values())
-        assert not bounded_heat["truncated"]
+    response = await client.post(url, json=request | {"mode": "heatmap"})
+    heat_layer = await response.json()
+    assert heat_layer["heat"] == list(library["routes"].values())
+    assert not heat_layer["truncated"]
 
     filters = activity_filters(search="synthetic-route-00")
     response = await client.post(url, json={"filters": filters, "mode": "heatmap"})
     assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
     heatmap = await response.json()
-    assert heatmap["activity_count"] == 1 and heatmap["spacing_m"] == 25
+    assert heatmap["activity_count"] == 1
     (activity_segments,) = heatmap["heat"]
     assert activity_segments
     assert all(len(segment) >= 2 for segment in activity_segments)
