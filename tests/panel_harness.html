@@ -97,6 +97,7 @@
     let idleMinutes = 15;
     let mapRadius = 300;
     let mapFit = false;
+    let mapQuality = "balanced";
     let roadMatching = false;
     panel.hass = {
       language: params.get("language") ?? "en",
@@ -436,6 +437,7 @@
           lock: () => { state = "locked"; },
           set_idle: () => { idleMinutes = body.minutes; },
           set_map_framing: () => { mapRadius = body.radius_km; mapFit = body.fit; },
+          set_map_quality: () => { mapQuality = body.quality; },
           set_road_matching: () => { roadMatching = body.enabled; },
           set_osm_consent: () => { osmAllowed = body.allow_osm === true; },
           set_local_http: () => {
@@ -452,7 +454,7 @@
           resolve(Response.json({
             state, idle_minutes: idleMinutes, transport, local_http_enabled: localHttpEnabled,
             osm_allowed: osmAllowed,
-            map_radius_km: mapRadius, map_fit: mapFit,
+            map_radius_km: mapRadius, map_fit: mapFit, map_quality: mapQuality,
             ...(params.has("roadMatching") && {road_matching_enabled: roadMatching}),
           }));
         };

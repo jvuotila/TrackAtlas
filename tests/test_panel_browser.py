@@ -1470,6 +1470,17 @@ def test_map_framing_settings_and_zoom_request_details(chromium):
         "overview => window.mapDetails.at(-1)?.[3] < overview",
         arg=overview_tolerance,
     )
+    zoomed_detail = page.evaluate("window.mapDetails.at(-1)")
+    settings.click()
+    quality = page.get_by_role("combobox", name="Map detail", exact=True)
+    expect(quality).to_have_value("balanced")
+    requests = page.evaluate("window.mapRequests")
+    quality.select_option("fast")
+    page.wait_for_function("count => window.mapRequests > count", arg=requests)
+    expect(quality).to_have_value("fast")
+    assert page.evaluate("window.mapDetails.at(-1)") == zoomed_detail
+    drawer_header.get_by_role("button", name="Close panel").click()
+
     requests = page.evaluate("window.mapRequests")
     page.get_by_role("button", name="Heatmap", exact=True).click()
     page.wait_for_function(

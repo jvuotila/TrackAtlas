@@ -1262,3 +1262,27 @@ requirements and decision records before starting work.
   syntax and `git diff --check` passed.
 - Next: repeat the recorded zoom sequence on the same Home Assistant
   instance to measure the full time until fine detail appears.
+
+### Session — 2026-12-20 / Map detail preference
+
+- Added localised Fast, Balanced and High choices under Integration
+  settings. The owner preference saves with the existing vault options
+  and applies to Routes and Heatmap without reframing the map. Existing
+  vaults use Balanced unless the owner chooses a different level.
+- Balanced keeps the existing tolerance and 60,000-vertex layer budget.
+  Fast uses four times the tolerance and a 20,000-vertex layer budget.
+  High halves the tolerance and retains the 60,000-vertex budget. All
+  levels preserve the existing input and per-activity limits. No new
+  dependencies or vault migration.
+- **Validation:** `pytest -q --tb=short` passed the combined workspace tests, including
+  browser preference changes without reframing, vault reload and lock
+  behavior, and geometry checks for Fast and High. Ruff, mypy, strict
+  frontend TypeScript, JavaScript syntax, and the diff check passed.
+- Synthetic profiling showed why detail alone may not resolve the delay.
+  For a 600,000-point input, regional detail returned about 46,000
+  vertices and took 1.31 s in the geometry query. The same fixture returned
+  about 240 vertices at close zoom but still took about 245 ms to read
+  and clip it. The benchmark used in-memory SQLite and excluded the network,
+  debounce and Home Assistant. Fast reduced the regional layer to about
+  18,000 vertices and the geometry query to 1.13 s. Next: test Fast on the
+  deployed map before adding a coarser level or precomputing geometry.

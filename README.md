@@ -243,6 +243,13 @@ The repository uses the HACS custom integration layout. Home Assistant Core
 [validation record](docs/PROGRESS.md) for what has actually been tested before
 choosing a deployment. There is no published M01 release.
 
+### Map detail
+
+Under **Integration settings**, choose **Fast**, **Balanced**, or **High**
+under **Map detail**. Fast draws fewer points, Balanced keeps the default
+detail, and High keeps finer bends where the drawing budget allows. The
+setting applies to Routes and Heatmap and saves per vault.
+
 ### Optional local road matching
 
 Run [Valhalla](https://valhalla.github.io/valhalla/) with road data for your area

@@ -12,6 +12,7 @@ from homeassistant.components.http.const import KEY_HASS_USER
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
 from .activity_query import (
+    MAP_QUALITY_LEVELS,
     MAX_DELETE_SELECTION,
     ActivityFilters,
     BulkDeleteRequest,
@@ -189,6 +190,14 @@ class VaultView(HomeAssistantView):
                         await vault.async_set_map_framing(
                             user_id, transport, radius, fit
                         ),
+                        transport,
+                    )
+
+            if action == "set_map_quality" and data.keys() == {"action", "quality"}:
+                quality = data["quality"]
+                if isinstance(quality, str) and quality in MAP_QUALITY_LEVELS:
+                    return self._status(
+                        await vault.async_set_map_quality(user_id, transport, quality),
                         transport,
                     )
 

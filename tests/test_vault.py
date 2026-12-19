@@ -212,10 +212,15 @@ async def test_map_framing_preferences_persist_in_the_owners_vault(
     response = await owner.post(URL, json=action)
     status = await response.json()
     assert status["map_radius_km"] == 75 and status["map_fit"] is True
+    quality = {"action": "set_map_quality", "quality": "fast"}
+    assert (await owner.post(URL, json=quality | {"quality": "ultra"})).status == 400
+    assert (await (await owner.post(URL, json=quality)).json())["map_quality"] == "fast"
     assert await hass.config_entries.async_reload(entry.entry_id)
     status = await (await owner.get(URL)).json()
     assert status["map_radius_km"] == 75 and status["map_fit"] is True
     assert status["state"] == "locked"
+    assert status["map_quality"] == "fast"
+    assert (await owner.post(URL, json=quality | {"quality": "high"})).status == 409
 
 
 async def test_osm_consent_is_per_owner_and_survives_reload(

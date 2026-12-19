@@ -673,3 +673,12 @@ Superseded for account eligibility and vault selection by ADR-017.
   bounded chunks of recorded vertices to the configured loopback
   Valhalla service following an explicit owner action. Display
   simplification happens after matching and requires no schema migration.
+
+### Owner-selectable map detail
+
+- Save Fast, Balanced, and High as a per-vault display preference. Apply it
+  to both map modes after authorization. Balanced keeps the existing tolerance
+  and budget. Fast uses four times the tolerance and a 20,000-vertex layer
+  budget. High halves the tolerance and retains the existing 60,000-vertex
+  ceiling. Preserve the existing input bounds and use the same camera when
+  reloading geometry after a change.

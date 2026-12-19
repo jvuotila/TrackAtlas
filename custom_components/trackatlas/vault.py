@@ -17,6 +17,7 @@ from homeassistant.util import dt as dt_util
 
 from .activity_metrics import GPXPreview, preview_gpx
 from .activity_query import (
+    MAP_QUALITY_LEVELS,
     ActivityFilters,
     BulkDeleteError,
     BulkDeleteRequest,
@@ -94,6 +95,7 @@ class VaultStatus(TypedDict):
     road_matching_enabled: NotRequired[bool]
     map_radius_km: NotRequired[int]
     map_fit: NotRequired[bool]
+    map_quality: NotRequired[str]
 
 
 class Vault:
@@ -195,6 +197,9 @@ class Vault:
             status["map_radius_km"] = radius
         if options.get("map_fit") is True:
             status["map_fit"] = True
+        quality = options.get("map_quality")
+        if isinstance(quality, str) and quality in MAP_QUALITY_LEVELS:
+            status["map_quality"] = quality
         if ROAD_MATCH_PORT in self.hass.data:
             status["road_matching_enabled"] = (
                 self._options().get("use_road_matches") is True
@@ -352,6 +357,20 @@ class Vault:
             options = self._options()
             options["map_radius_km"] = radius
             options["map_fit"] = fit
+            self._store_options(options)
+            return self._status()
+
+    async def async_set_map_quality(
+        self, user_id: str, transport: Transport, quality: str
+    ) -> VaultStatus:
+        """Save the owner's display detail preference."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            options = self._options()
+            options["map_quality"] = quality
             self._store_options(options)
             return self._status()
 
@@ -571,6 +590,10 @@ class Vault:
                 filters, heatmap = self._map_view
             zone = await dt_util.async_get_time_zone(self.hass.config.time_zone) or UTC
             try:
+                options = self._options()
+                quality = options.get("map_quality")
+                if not isinstance(quality, str) or quality not in MAP_QUALITY_LEVELS:
+                    quality = "balanced"
                 result = await self.hass.async_add_executor_job(
                     library_map,
                     self._database,
@@ -579,10 +602,9 @@ class Vault:
                     dt_util.now(zone).date(),
                     heatmap,
                     detail,
-                    (
-                        ROAD_MATCH_PORT in self.hass.data
-                        and self._options().get("use_road_matches") is True
-                    ),
+                    ROAD_MATCH_PORT in self.hass.data
+                    and options.get("use_road_matches") is True,
+                    quality,
                 )
             except STORAGE_ERRORS:
                 raise VaultError("list_failed", 503) from None
