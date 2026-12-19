@@ -25,7 +25,7 @@ const clockIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 /** @typedef {{files: GPXFile[], activity_count: number, activities_limited: boolean,
  * distance_m: number | null, elapsed_us: number | null, truncated: boolean,
  * routes?: import("./activity-map.js").Routes, route_colors?: Record<string, string>,
- * heat?: import("./activity-map.js").HeatTracks, spacing_m?: number, month_bounds?: [string, string] | null}} LibraryMap */
+ * heat?: import("./activity-map.js").HeatTracks, month_bounds?: [string, string] | null}} LibraryMap */
 /** @typedef {{name: string | null, tracks: number, segments: number, points: number,
  * distance_m: number | null, elapsed_us: number | null, gpx_year: string | null}} GPXPreview */
 
@@ -59,7 +59,6 @@ const messages = {
     mapHeatLegend: "1 track",
     mapHeatMore: "{count}+ tracks",
     mapHeatScale: "Overlapping tracks",
-    mapSampleSpacing: "Sample spacing",
     mapHeatEmpty: "No movement to show in the heatmap.",
     mapFailed: "Could not load the activity map.",
     mapTitle: "Activity map",
@@ -333,7 +332,6 @@ const messages = {
     mapHeatLegend: "1 reitti",
     mapHeatMore: "{count}+ reittiä",
     mapHeatScale: "Päällekkäiset reitit",
-    mapSampleSpacing: "Näyteväli",
     mapHeatEmpty: "Lämpökartalla ei ole näytettävää liikettä.",
     mapFailed: "Aktiviteettikarttaa ei voitu ladata.",
     mapTitle: "Aktiviteettikartta",
@@ -750,7 +748,8 @@ class TrackAtlasPanel extends HTMLElement {
   /** @type {AbortController | undefined} */
   #mapAbort;
   #mapDetailTimer = 0;
-  #mapDetailKey = "";
+  /** @type {import("./activity-map.js").MapDetail | undefined} */
+  #mapDetail;
   #initialRadius = 300;
   #fitTracks = false;
   #framingPending = false;
@@ -2419,7 +2418,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#roadProgress = undefined;
     this.#framingPending = false;
     window.clearTimeout(this.#mapDetailTimer);
-    this.#mapDetailKey = "";
+    this.#mapDetail = undefined;
     this.#closeMapFilter();
     this.#mapFilters = emptyFilters();
     this.#mapMonthBounds = undefined;
@@ -2771,8 +2770,8 @@ class TrackAtlasPanel extends HTMLElement {
   #queueMapDetail() {
     window.clearTimeout(this.#mapDetailTimer);
     if (!this.#mapResult || this.#mapAbort) return;
-    const key = this.#map.detail?.join(",") ?? "";
-    if (key !== this.#mapDetailKey) {
+    const detail = this.#map.detail(this.#mapDetail);
+    if (detail?.join(",") !== this.#mapDetail?.join(",")) {
       this.#mapDetailTimer = window.setTimeout(() => {
         if (!this.#mapAbort) void this.#loadLibraryMap(undefined, true);
       }, 240);
@@ -2788,8 +2787,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#mapAbort = controller;
     window.clearTimeout(this.#mapDetailTimer);
     const frame = view === "restore" || this.#framingPending;
-    const detail = frame ? undefined : this.#map.detail;
-    this.#mapDetailKey = detail?.join(",") ?? "";
+    const detail = frame ? undefined : this.#map.detail(this.#mapDetail);
+    this.#mapDetail = detail;
     if (!cameraRefresh) {
       this.#map.clear();
       this.#mapResult = undefined;
@@ -2817,7 +2816,7 @@ class TrackAtlasPanel extends HTMLElement {
       }
       // A pan or zoom during the fetch must not replace the visible layer with
       // obsolete detail. The finally block queues the current viewport next.
-      if (cameraRefresh && (this.#map.detail?.join(",") ?? "") !== this.#mapDetailKey) return;
+      if (cameraRefresh && this.#map.detail(detail)?.join(",") !== detail?.join(",")) return;
       if (view === "restore" && result.view) {
         this.#mapMode = result.view.mode;
         this.#mapFilters = result.view.filters;
@@ -2841,7 +2840,13 @@ class TrackAtlasPanel extends HTMLElement {
       if (!controller.signal.aborted) {
         this.#mapAbort = undefined;
         if (!this.#filesAbort && !this.#findActivity(this.#selectedId)) this.#selectedId = undefined;
-        this.#render(false);
+        if (cameraRefresh && !this.#drawerSide && this.#state === "unlocked" &&
+            !this.#closingVault && this.#transportPermitted()) {
+          const language = this.#hass?.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en";
+          this.#renderMap(messages[language], true);
+        } else {
+          this.#render(false);
+        }
         this.#queueMapDetail();
       }
     }
@@ -4118,13 +4123,7 @@ class TrackAtlasPanel extends HTMLElement {
       less.textContent = text.mapHeatLegend;
       more.textContent = text.mapHeatMore.replace("{count}", String(heatColors.length));
       if (scale) {
-        const spacing = result?.spacing_m;
-        const formattedSpacing = spacing === undefined ? "" : new Intl.NumberFormat(language, {
-          style: "unit", unit: "meter", maximumFractionDigits: 1,
-        }).format(spacing);
-        scale.textContent = result?.heat?.length
-          ? [text.mapHeatScale, formattedSpacing && `${text.mapSampleSpacing}: ${formattedSpacing}`]
-            .filter(Boolean).join(" · ")
+        scale.textContent = result?.heat?.length ? text.mapHeatScale
           : text.mapHeatEmpty;
       }
     }

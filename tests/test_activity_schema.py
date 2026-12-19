@@ -337,6 +337,9 @@ def test_display_geometry_has_a_deterministic_bound(storage, tmp_path):
         assert len(segment) <= query.MAP_POINTS_PER_ACTIVITY
         assert segment[0] == (0, 0)
         assert segment[-1] == (0, 2.499)
-        assert segment[1] == (0, 0.005)
+        repeated = query.list_activities(
+            db, filters, None, UTC, date(2026, 12, 18), include_map=True
+        )
+        assert repeated["map"] == page["map"]
         assert page["map"]["truncated"] is False
         assert db.execute("SELECT COUNT(*) FROM activity_point").fetchone() == (2500,)

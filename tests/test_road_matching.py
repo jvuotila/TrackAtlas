@@ -50,7 +50,7 @@ async def test_loopback_matching_drives_both_map_modes_preserving_originals(
     activity_id = (await saved_activities(client))[0]["id"]
     road_url = "/api/trackatlas/road-match"
     road_request = {"id": activity_id, "profile": "auto"}
-    road = [(0.0, 0.0), (0.0, 0.0005), (0.0, 0.001)]
+    road = [(0.0, 0.0), (0.00005, 0.0005), (0.0, 0.001)]
     calls = []
 
     async def trace(request):
@@ -98,13 +98,20 @@ async def test_loopback_matching_drives_both_map_modes_preserving_originals(
         route_query = {"filters": activity_filters(), "mode": "routes"}
         for query in (
             route_query,
-            route_query | {"detail": [0, 0, 1]},
+            route_query | {"detail": [0, 0, 1, 100]},
             route_query | {"mode": "heatmap"},
-            route_query | {"mode": "heatmap", "detail": [0, 0, 1]},
+            route_query | {"mode": "heatmap", "detail": [0, 0, 1, 100]},
         ):
             layer = await (await client.post(map_url, json=query)).json()
             geometry = (
                 layer["heat"][0] if "heat" in layer else layer["routes"][activity_id]
+            )
+            assert geometry == [[list(road[0]), list(road[-1])]]
+        for mode in ("routes", "heatmap"):
+            close = route_query | {"mode": mode, "detail": [0, 0, 0.25, 0.5]}
+            layer = await (await client.post(map_url, json=close)).json()
+            geometry = (
+                layer["heat"][0] if mode == "heatmap" else layer["routes"][activity_id]
             )
             assert geometry == [[list(point) for point in road]]
         assert (

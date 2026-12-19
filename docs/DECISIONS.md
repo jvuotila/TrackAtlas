@@ -655,3 +655,21 @@ Superseded for account eligibility and vault selection by ADR-017.
 - Monthly summaries count matching activities once, sum known measurements,
   and show coverage for partial totals. Display elapsed time using the existing
   localized day/hour/minute formatter. Recorded calendar grouping is unchanged.
+
+
+### Zoom-dependent geometry for both map modes
+
+- Keep the buffered viewport query and include a quantized ground-space
+  tolerance based on the canvas scale. The panel targets approximately
+  half a CSS pixel and keeps the previous layer while requesting detail.
+- Read recorded vertices and accepted local road matches before clipping.
+  Simplify each visible run using Douglas–Peucker in Earth-centered
+  meters. Preserve run endpoints and prioritize the largest deviations
+  within the vertex and work budgets. Surface the existing geometry
+  limit notice if a cap prevents full detail.
+- Routes and Heatmap share the resulting paths. Heatmap ignores stationary
+  paths and still counts each activity at most once per pixel. This replaces
+  the fixed distance resampling in the overview. Road matching sends
+  bounded chunks of recorded vertices to the configured loopback
+  Valhalla service following an explicit owner action. Display
+  simplification happens after matching and requires no schema migration.

@@ -3,7 +3,8 @@ import { routeColor } from "./route-colors.js";
 /** @typedef {[number, number]} Coordinate Latitude and longitude in degrees. */
 /** @typedef {[number, number]} Point East and north in kilometers. */
 /** @typedef {Record<string, Coordinate[][]>} Routes Separate segments for each activity. */
-/** @typedef {Coordinate[][][]} HeatTracks Distance-resampled segments grouped by activity. */
+/** @typedef {Coordinate[][][]} HeatTracks Display paths grouped by activity. */
+/** @typedef {[number, number, number, number]} MapDetail Center, buffered radius in km, tolerance in m. */
 
 const DEFAULT_RANGE_KM = 300;
 const MIN_RANGE_KM = 0.1;
@@ -78,7 +79,11 @@ export class ActivityMap {
   #canvas;
   #context;
   #observer;
+  /** @type {Map<string, Path2D>} */
   #drawn = new Map();
+  #pathScale = 0;
+  #drawCenterX = 0;
+  #drawCenterY = 0;
   /** @type {string | undefined} */
   #selection;
   #tiles;
@@ -194,7 +199,7 @@ export class ActivityMap {
    * @param {Record<string, string>} colors */
   setRoutes(routes, home, colors = {}) {
     this.#routeColors = colors;
-    const origin = home ?? Object.values(routes).find((route) => route.length)?.[0]?.[0];
+    const origin = home ?? this.#origin ?? Object.values(routes).find((route) => route.length)?.[0]?.[0];
     this.#origin = origin;
     this.#home = home;
     this.#heat = [];
@@ -208,7 +213,7 @@ export class ActivityMap {
 
   /** @param {HeatTracks} tracks @param {Coordinate | undefined} home */
   setHeat(tracks, home) {
-    const origin = home ?? tracks[0]?.[0]?.[0];
+    const origin = home ?? this.#origin ?? tracks[0]?.[0]?.[0];
     this.#origin = origin;
     this.#home = home;
     this.#routes = {};
@@ -230,6 +235,7 @@ export class ActivityMap {
   }
 
   #updateProjection() {
+    this.#pathScale = 0;
     this.#mercator = undefined;
     const home = this.#home;
     if (!this.#osmEnabled || !home || !supportsBasemap(home)) {
@@ -273,6 +279,7 @@ export class ActivityMap {
     this.#routeColors = {};
     this.#heat = [];
     this.#drawn.clear();
+    this.#pathScale = 0;
     this.#drag = undefined;
     this.#heatCanvas.width = this.#heatCanvas.height = 0;
     if (!resetBasemap) {
@@ -316,8 +323,8 @@ export class ActivityMap {
     return [latitude, normalized];
   }
 
-  /** @returns {[number, number, number, number] | undefined} */
-  get detail() {
+  /** @param {MapDetail | undefined} previous @returns {MapDetail | undefined} */
+  detail(previous) {
     const center = this.center;
     const size = Math.min(this.#canvas.clientWidth, this.#canvas.clientHeight);
     if (!center || !size) return;
@@ -336,6 +343,17 @@ export class ActivityMap {
     const metersPerPixel = 1000 * scale / this.#scale();
     const tolerance = Math.max(.01, Math.min(100000,
       2 ** Math.floor(Math.log2(metersPerPixel / 2))));
+    if (previous && previous[2] === bucket && previous[3] === tolerance) {
+      // Reuse the buffered result while the new viewport stays well inside it.
+      // Compare longitude across the seam and use the same local scale as the
+      // center quantization. Leave half the spare radius for projection error.
+      const longitudeDelta = ((longitude - previous[1] + 540) % 360) - 180;
+      const latitudeKm = Math.abs(latitude - previous[0]) * 111;
+      const longitudeKm = Math.abs(longitudeDelta) * Math.cos(latitude * RAD) * 111;
+      if (Math.max(latitudeKm, longitudeKm) <= (bucket - radius / 1.65) / 2) {
+        return previous;
+      }
+    }
     return [lat, lon, bucket, tolerance];
   }
 
@@ -425,9 +443,17 @@ export class ActivityMap {
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     let picked;
-    for (const [id, path] of [...this.#drawn].reverse()) {
+    const selected = this.#selection;
+    const ids = [...this.#drawn.keys()].reverse();
+    if (selected && this.#drawn.has(selected)) {
+      ids.splice(ids.indexOf(selected), 1);
+      ids.unshift(selected);
+    }
+    for (const id of ids) {
+      const path = this.#drawn.get(id);
+      if (!path) continue;
       ctx.lineWidth = id === this.#selection ? SELECTED_OUTLINE_WIDTH : ROUTE_OUTLINE_WIDTH;
-      if (ctx.isPointInStroke(path, x, y)) {
+      if (ctx.isPointInStroke(path, x - this.#drawCenterX, y - this.#drawCenterY)) {
         picked = id;
         break;
       }
@@ -560,14 +586,19 @@ export class ActivityMap {
     const height = canvas.clientHeight;
     if (!ctx || !width || !height) return;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = width * ratio;
-    canvas.height = height * ratio;
+    const pixelWidth = Math.round(width * ratio);
+    const pixelHeight = Math.round(height * ratio);
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+    }
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, pixelWidth, pixelHeight);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     const scale = this.#scale();
     const centerX = width / 2 - this.#east * scale;
     const centerY = height / 2 + this.#north * scale;
     this.#drawTiles(width, height, centerX, centerY, scale);
-    this.#drawn.clear();
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
     // OSM route tiles stay light even when the Home Assistant theme is dark.
@@ -581,28 +612,41 @@ export class ActivityMap {
       darkMap = red * 0.2126 + green * 0.7152 + blue * 0.0722 < 128;
     }
     if (this.#heat.length) this.#drawHeat(ctx, centerX, centerY, scale, width, height);
-    const routes = this.#mercator?.routes ?? this.#routes;
-    const routeIds = Object.keys(routes);
+    if (this.#pathScale !== scale) {
+      // Paths stay relative to the projection origin, so pans can reuse them.
+      this.#pathScale = scale;
+      this.#drawn.clear();
+      const routes = this.#mercator?.routes ?? this.#routes;
+      for (const [id, segments] of Object.entries(routes)) {
+        const path = new Path2D();
+        for (const segment of segments) {
+          for (const [index, [east, north]] of segment.entries()) {
+            const x = east * scale;
+            const y = -north * scale;
+            if (segment.length === 1) {
+              path.moveTo(x + 2.5, y);
+              path.arc(x, y, 2.5, 0, Math.PI * 2);
+            } else if (index === 0 || (this.#mercator &&
+              Math.abs(east - segment[index - 1][0]) > this.#mercator.worldSize / 2)) path.moveTo(x, y);
+            else path.lineTo(x, y);
+          }
+        }
+        this.#drawn.set(id, path);
+      }
+    }
+    this.#drawCenterX = centerX;
+    this.#drawCenterY = centerY;
+    const routeIds = [...this.#drawn.keys()];
     const selected = this.#selection;
-    if (selected && Object.hasOwn(routes, selected)) {
+    if (selected && this.#drawn.has(selected)) {
       routeIds.splice(routeIds.indexOf(selected), 1);
       routeIds.push(selected);
     }
+    ctx.save();
+    ctx.translate(centerX, centerY);
     for (const id of routeIds) {
-      const path = new Path2D();
-      for (const segment of routes[id]) {
-        for (const [index, [east, north]] of segment.entries()) {
-          const x = centerX + east * scale;
-          const y = centerY - north * scale;
-          if (segment.length === 1) {
-            path.moveTo(x + 2.5, y);
-            path.arc(x, y, 2.5, 0, Math.PI * 2);
-          } else if (index === 0 || (this.#mercator &&
-            Math.abs(east - segment[index - 1][0]) > this.#mercator.worldSize / 2)) path.moveTo(x, y);
-          else path.lineTo(x, y);
-        }
-      }
-      this.#drawn.set(id, path);
+      const path = this.#drawn.get(id);
+      if (!path) continue;
       const highlighted = id === selected;
       ctx.lineWidth = highlighted ? SELECTED_OUTLINE_WIDTH : ROUTE_OUTLINE_WIDTH;
       ctx.strokeStyle = darkMap ? "#161B22" : "#FFFFFF";
@@ -613,6 +657,7 @@ export class ActivityMap {
       ctx.strokeStyle = routeColor(this.#routeColors[id]);
       ctx.stroke(path);
     }
+    ctx.restore();
     if (this.#home) {
       ctx.beginPath();
       ctx.arc(centerX, centerY, 6, 0, Math.PI * 2);

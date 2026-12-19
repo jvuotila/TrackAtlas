@@ -1018,6 +1018,7 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
         activities.get_by_role("button", name="View activity another-synthetic.gpx")
     ).to_be_visible()
     expect(summary.locator("dd")).to_have_text(["51", "16 km", "1 min"])
+    page.wait_for_function("window.mapDetails.at(-1)?.length === 4")
     map_requests = page.evaluate("window.mapRequests")
     page.get_by_role("button", name="Close panel").click()
     open_import(page)
@@ -1047,14 +1048,12 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     heatmap = page.get_by_role("button", name="Heatmap", exact=True)
     heatmap.click()
     expect(heatmap).to_have_attribute("aria-pressed", "true")
-    expect(track_map.get_by_text("Sample spacing: 25 m", exact=False)).to_be_visible()
+    expect(track_map.get_by_text("Overlapping tracks", exact=False)).to_be_visible()
     expect(summary.locator("dd")).to_have_text(["1", "1 km", "1 min"])
     routes = page.get_by_role("button", name="Routes", exact=True)
     routes.click()
     expect(routes).to_have_attribute("aria-pressed", "true")
-    expect(
-        track_map.get_by_text("Sample spacing: 25 m", exact=False)
-    ).not_to_be_visible()
+    expect(track_map.get_by_text("Overlapping tracks", exact=False)).not_to_be_visible()
 
     page.set_viewport_size({"width": 320, "height": 568})
     card_box = summary.bounding_box()
@@ -1128,7 +1127,7 @@ def test_basemap_requests_tiles_only_after_explicit_consent(chromium):
         assert request.header_value("referer") == f"{ORIGIN}/"
 
     page.get_by_role("button", name="Heatmap", exact=True).click()
-    expect(page.get_by_text("Sample spacing: 25 m", exact=False)).to_be_visible()
+    expect(page.get_by_text("Overlapping tracks", exact=False)).to_be_visible()
     expect(attribution).to_be_visible()
 
     page.get_by_role("button", name="Activity list").click()
@@ -1216,7 +1215,7 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     expect(detail).not_to_be_visible()
 
     page.get_by_role("button", name="Heatmap", exact=True).click()
-    expect(page.get_by_text("Sample spacing: 25 m", exact=False)).to_be_visible()
+    expect(page.get_by_text("Overlapping tracks", exact=False)).to_be_visible()
     assert page.evaluate(far_overlay)
     page.get_by_role("button", name="Reset map view").click()
     assert not page.evaluate(far_overlay)
@@ -1462,10 +1461,15 @@ def test_map_framing_settings_and_zoom_request_details(chromium):
     expect(radius).to_have_value("301")
     drawer_header.get_by_role("button", name="Close panel").click()
 
+    page.wait_for_function("window.mapDetails.at(-1)?.length === 4")
+    overview_tolerance = page.evaluate("window.mapDetails.at(-1)[3]")
     zoom = page.get_by_role("button", name="Zoom in")
     for _ in range(7):
         zoom.click()
-    page.wait_for_function("window.mapDetails.some(detail => detail !== null)")
+    page.wait_for_function(
+        "overview => window.mapDetails.at(-1)?.[3] < overview",
+        arg=overview_tolerance,
+    )
     requests = page.evaluate("window.mapRequests")
     page.get_by_role("button", name="Heatmap", exact=True).click()
     page.wait_for_function(
@@ -1473,7 +1477,45 @@ def test_map_framing_settings_and_zoom_request_details(chromium):
         arg=requests,
     )
     page.get_by_role("button", name="Reset map view").click()
-    page.wait_for_function("window.mapDetails.at(-1) === null")
+    page.wait_for_function(
+        "overview => window.mapDetails.at(-1)?.[3] === overview",
+        arg=overview_tolerance,
+    )
+    assert not unexpected
+
+
+def test_map_reuses_buffered_geometry_for_a_short_pan(chromium):
+    page = chromium.new_page(viewport={"width": 1000, "height": 800})
+    unexpected = serve_panel(page)
+    page.clock.install()
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    page.get_by_label("Vault passphrase").fill("synthetic map buffer test")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    zoom = page.get_by_role("button", name="Zoom in")
+    for _ in range(7):
+        zoom.click()
+    page.clock.run_for(300)
+    page.wait_for_function("window.mapDetails.at(-1)?.[2] <= 64")
+
+    center = page.locator(".map-summary-home strong")
+    original_center = center.inner_text()
+    window_count = page.evaluate("window.mapRequests")
+    page.mouse.move(500, 400)
+    page.mouse.down()
+    page.mouse.move(540, 430)
+    page.mouse.up()
+    page.clock.run_for(300)
+    expect(center).not_to_have_text(original_center)
+    assert page.evaluate("window.mapRequests") == window_count
+
+    page.mouse.move(500, 400)
+    page.mouse.down()
+    page.mouse.move(950, 710)
+    page.mouse.move(985, 780)
+    page.mouse.up()
+    page.clock.run_for(300)
+    page.wait_for_function("count => window.mapRequests > count", arg=window_count)
     assert not unexpected
 
 
