@@ -155,7 +155,7 @@
                   [[[0, 1.75], [0, 2]]],
                   [[[0, 1.75], [0, 2]]],
                 ] : Object.values(routes),
-                spacing_m: 25,
+                ...(!query.detail && {spacing_m: 25}),
               } : {routes, route_colors: routeColors}),
             }));
             return;

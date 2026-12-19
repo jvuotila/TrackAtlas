@@ -1814,10 +1814,43 @@ async def test_zoom_detail_keeps_local_vertices_and_recording_gaps(entry, hass_c
     assert len(first) < 1200
     assert second == [[0, 0.006], [0.0005, 0.00601]]
     assert local["activity_count"] == 1
+
+    heat_overview = await (
+        await client.post(url, json=overview | {"mode": "heatmap"})
+    ).json()
+    assert [0.00005, 0.00601] not in heat_overview["heat"][0][0]
+    heat_detail = await (
+        await client.post(url, json=detail | {"mode": "heatmap"})
+    ).json()
+    assert heat_detail["heat"] == [[first, second]]
+    assert "spacing_m" not in heat_detail
     assert (await client.post(url, json=detail | {"detail": [91, 0, 1]})).status == 400
     assert (
         await (await client.post(EXPORT_URL, json={"id": activity_id})).read() == source
     )
+
+
+async def test_zoom_detail_keeps_sparse_crossings(entry, hass_client):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    crossing = [[0, -0.02], [0, 0.02]]
+    source = timed_gpx(b'<trkpt lat="0" lon="-0.02"/><trkpt lat="0" lon="0.02"/>')
+    assert (await upload(client, source)).status == 201
+    request = {"filters": activity_filters(), "detail": [0, 0, 0.25]}
+    url = "/api/trackatlas/activity-map"
+
+    routes = await (await client.post(url, json=request | {"mode": "routes"})).json()
+    assert list(routes["routes"].values()) == [[crossing]]
+    heat = await (await client.post(url, json=request | {"mode": "heatmap"})).json()
+    assert heat["heat"] == [[crossing]]
+
+    outside = await (
+        await client.post(
+            url, json=request | {"mode": "routes", "detail": [1, 0, 0.25]}
+        )
+    ).json()
+    assert outside["routes"] == {}
 
 
 async def test_map_view_survives_reload_until_the_vault_locks(
@@ -1886,6 +1919,14 @@ async def test_library_route_and_heatmap_selection_is_not_paginated(
         bounded = await response.json()
         assert bounded["activities_limited"] and bounded["activity_count"] == 50
         assert len(bounded["routes"]) == 50
+
+    heat = import_module("custom_components.trackatlas.heatmap")
+    with monkeypatch.context() as limits:
+        limits.setattr(heat, "HEAT_INPUT_LIMIT", 4)
+        response = await client.post(url, json=request | {"mode": "heatmap"})
+        bounded_heat = await response.json()
+        assert bounded_heat["heat"] == list(library["routes"].values())
+        assert not bounded_heat["truncated"]
 
     filters = activity_filters(search="synthetic-route-00")
     response = await client.post(url, json={"filters": filters, "mode": "heatmap"})

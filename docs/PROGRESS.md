@@ -1099,3 +1099,19 @@ requirements and decision records before starting work.
   matching controls, and the full-height icon. A deployed Valhalla
   instance has not been tested. Local Playwright Chromium was blocked
   at startup by the sandbox.
+
+### Session — 2026-12-19 / Heatmap detail and coverage
+
+- Heatmap now fetches the same viewport detail as Routes at close zoom,
+  including accepted road matches and recorded geometry for unmatched stretches.
+- If the overview reaches its sampling cap, Heatmap uses the bounded Routes
+  overview so the sampler cannot leave a partial track or skip later activities.
+  The heatmap still counts each activity once per rendered pixel.
+- Viewport filtering retains adjacent track points when their connecting
+  line crosses the visible area. Separate GPX segments remain separate.
+- **Validation:** 123 non-browser tests passed with synthetic fixtures,
+  including an exhausted heatmap budget, sparse viewport crossings, and
+  accepted loopback road matches. Ruff, mypy, and frontend type checks
+  passed. The in-app browser verified switching to Heatmap at close zoom
+  and returning to the sampled overview. Standalone Playwright Chromium
+  could not launch in the local sandbox.

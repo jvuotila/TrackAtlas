@@ -1409,6 +1409,12 @@ def test_map_framing_settings_and_zoom_request_details(chromium):
     for _ in range(7):
         zoom.click()
     page.wait_for_function("window.mapDetails.some(detail => detail !== null)")
+    requests = page.evaluate("window.mapRequests")
+    page.get_by_role("button", name="Heatmap", exact=True).click()
+    page.wait_for_function(
+        "count => window.mapRequests > count && window.mapDetails.at(-1) !== null",
+        arg=requests,
+    )
     page.get_by_role("button", name="Reset map view").click()
     page.wait_for_function("window.mapDetails.at(-1) === null")
     assert not unexpected
