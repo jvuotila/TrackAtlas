@@ -19,7 +19,7 @@
   next, verify the switch on the maintainer's installation.
 
 **Target:** `v0.1.0-alpha.1`
-**Last updated:** 2026-12-18
+**Last updated:** 2026-12-19
 **Current milestone:** M07 maps and shared filters, synthetic data only.
 
 This file is the handover between development sessions. Read the relevant
@@ -1148,3 +1148,30 @@ requirements and decision records before starting work.
   verified category selection and reset, calendar groups, activity detail
   and editing, and a four-file drop with three previews initially visible
   and year badges.
+
+### Session — 2026-12-19 / Shared route palette and picker
+
+- Added the ordered 12-color palette and a shared Blue default in
+  `frontend/route-colors.js`. The category picker uses a compact 6×2 grid,
+  localized accessible labels, selected checkmark, keyboard navigation and
+  visible focus. New categories preselect Blue; existing colors outside the
+  palette remain valid. Missing route colors render Blue without rotation.
+- Reused encrypted category metadata and associations with no schema migration
+  or dependencies. Route strokes are 4 px with 6 px outlines, round joins/caps,
+  and opacity 1/0.9. The actual map appearance selects the outline color;
+  selection widens the outline while preserving the route color. Geometry is
+  shared between strokes and hit testing.
+- Added browser coverage for palette order, Blue selection, save/reopen,
+  keyboard navigation, square two-row layout at phone/tablet/desktop widths,
+  legacy/invalid colors, light/dark outlines and light OSM in a dark host.
+- **Validation:** `pytest --ignore=tests/test_panel_browser.py -q`: 124 passed.
+  `pytest tests/test_panel_browser.py -q`: 58 passed on the combined workspace,
+  including concurrent camera and monthly-summary changes. `ruff check .`,
+  `ruff format --check .`, `mypy`, `npm run check`, `npm run build`, and
+  `git diff --check` passed. Used the existing development tools in `/tmp`;
+  no dependency changes. Browser and backend tests required execution outside
+  the sandbox because Chromium startup and localhost server binding were
+  denied inside it. The initial browser run also exposed the obsolete
+  selected-color assertion, which now checks retained color and wider outline.
+- Real-device and Home Assistant Companion App verification remains pending.
+  Next: verify the picker and map contrast in the deployed HA panel.

@@ -628,3 +628,20 @@ Superseded for account eligibility and vault selection by ADR-017.
   immutable GPX. Low-confidence, disconnected and implausible matches
   fall back to recorded geometry. The heatmap uses shared matched geometry
   and still counts each activity at most once per rendered pixel.
+
+### ADR-038 — Shared route palette and map-style outlines
+
+- Replace the category swatch chart with the ordered 12-color route palette in
+  `frontend/route-colors.js`. Its first entry defines the shared default Blue.
+  Reuse category color persistence and normalized category-name precedence;
+  introduce no per-activity field or migration. A missing or invalid color
+  renders Blue. Valid legacy colors remain supported without palette coercion.
+- The category picker preselects Blue for new entries and preserves existing
+  values while editing. Reset continues to clear the category override.
+  Accessible labels are localized in English and Finnish.
+- Keep the existing Canvas 2D path for the route, outline and hit testing.
+  Determine the outline from the actual map appearance, independent of HA's
+  card theme. Sample the neutral grid CSS background on a separate one-pixel
+  canvas to avoid reading back the route rendering canvas. OSM Routes tiles
+  are light. Selected routes keep their assigned color with a wider outline,
+  superseding ADR-037's separate selected-route color.

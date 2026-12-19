@@ -1,3 +1,4 @@
+import { routeColors, DEFAULT_ROUTE_COLOR, routeColor } from "./route-colors.js";
 import { ActivityMap, heatColors, supportsBasemap } from "./activity-map.js";
 
 /** @typedef {{language: string, user?: {id: string}, config?: {latitude?: number, longitude?: number, location_name?: string}, fetchWithAuth(path: string, options?: RequestInit): Promise<Response>}} HomeAssistant */
@@ -16,19 +17,7 @@ const uploadIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 const clockIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
   <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
 </svg>`;
-const categoryColors = {
-  Aqua: "#00FFFF", Aquamarine: "#7FFFD4", Black: "#000000", Blue: "#0000FF",
-  Chartreuse: "#7FFF00", Coral: "#FF7F50", Crimson: "#DC143C", Cyan: "#00FFFF",
-  DarkGreen: "#006400", DarkOrange: "#FF8C00", DarkTurquoise: "#00CED1",
-  DeepPink: "#FF1493", DarkViolet: "#9400D3", DeepSkyBlue: "#00BFFF",
-  FloralWhite: "#FFFAF0", FireBrick: "#B22222", GhostWhite: "#F8F8FF",
-  ForestGreen: "#228B22", Fuchsia: "#FF00FF", Gold: "#FFD700", GreenYellow: "#ADFF2F",
-  HotPink: "#FF69B4", LightCyan: "#E0FFFF", LightGoldenRodYellow: "#FAFAD2",
-  LightGreen: "#90EE90", LightSalmon: "#FFA07A", Lime: "#00FF00", Magenta: "#FF00FF",
-  MediumBlue: "#0000CD", MediumSeaGreen: "#3CB371", MistyRose: "#FFE4E1",
-  NavajoWhite: "#FFDEAD", OrangeRed: "#FF4500", PaleGreen: "#98FB98", Red: "#FF0000",
-  Tomato: "#FF6347", Turquoise: "#40E0D0", Violet: "#EE82EE", Yellow: "#FFFF00",
-};
+
 /** @typedef {{id: string, filename: string, name?: string, revision: number, metrics_ready: boolean,
  * distance_m: number | null, elapsed_us: number | null, gpx_date?: string | null, effective_date?: string | null,
  * rating?: number | null, favorite?: boolean, labels?: Record<ClassificationKind, string[]>}} GPXFile */
@@ -232,6 +221,7 @@ const messages = {
     labelName: "Name",
     saveClassification: "Save classification",
     categoryColor: "Track color",
+    routeColorNames: "Blue,Red,Orange,Purple,Green,Pink,Cyan,Yellow,Indigo,Teal,Lime,Copper",
     mapFraming: "Starting map view",
     mapRadius: "Starting radius",
     mapFit: "Fit to screen",
@@ -507,6 +497,7 @@ const messages = {
     labelName: "Nimi",
     saveClassification: "Tallenna luokitus",
     categoryColor: "Reitin väri",
+    routeColorNames: "Sininen,Punainen,Oranssi,Violetti,Vihreä,Pinkki,Syaani,Keltainen,Indigo,Turkoosi,Limenvihreä,Kupari",
     mapFraming: "Kartan aloitusnäkymä",
     mapRadius: "Aloitussäde",
     mapFit: "Sovita näytölle",
@@ -1344,32 +1335,37 @@ class TrackAtlasPanel extends HTMLElement {
         .category-color-chip {
           display: inline-block; flex: none; box-sizing: border-box;
           inline-size: 15px; block-size: 15px; border-radius: 4px;
-          background-color: var(--primary-color, #146e5e);
+          background-color: ${DEFAULT_ROUTE_COLOR};
           border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
         }
         .category-color-panel {
           position: absolute; z-index: 1; inset: calc(100% + 4px) auto auto 0;
-          width: min(100%, 22rem); box-sizing: border-box; padding: 8px;
+          width: min(100%, 19rem); box-sizing: border-box; padding: 8px;
           background: var(--card-background-color, Canvas);
           border: 1px solid var(--divider-color, ButtonBorder); border-radius: 10px;
           box-shadow: var(--ha-card-box-shadow, 0 6px 20px rgb(0 0 0 / 18%));
         }
         .category-swatches {
-          display: grid; grid-template-columns: repeat(8, minmax(0, 1fr));
+          display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
           gap: 4px; margin-bottom: 8px;
         }
         .category-swatches button {
-          min-height: 30px; padding: 0; border-radius: 5px;
+          min-height: 0; min-width: 0; aspect-ratio: 1; padding: 0; margin: 0; border-radius: 5px;
           border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
         }
         .category-swatches button[aria-pressed="true"] {
           box-shadow: inset 0 0 0 2px var(--card-background-color, Canvas);
           border-color: currentColor;
         }
+        .category-swatches button[aria-pressed="true"]::after {
+          content: "✓"; color: white; font-size: 24px; font-weight: bold;
+          text-shadow: 0 1px 2px black, 0 -1px 2px black, 1px 0 2px black, -1px 0 2px black;
+        }
+        .category-swatches button:focus-visible { outline-offset: 2px; }
         .classification-list li strong { display: flex; gap: 8px; align-items: center; }
         @media (pointer: coarse) {
           .category-swatches { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-          .category-swatches button, .category-color-picker > summary { min-height: 44px; }
+          .category-color-picker > summary { min-height: 44px; }
         }
         .settings-policy:has(#transport:not([hidden])) { margin-block-start: 18px; }
         .framing-settings, .road-settings { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--divider-color, ButtonBorder); }
@@ -3596,8 +3592,7 @@ class TrackAtlasPanel extends HTMLElement {
     const chip = document.createElement("span");
     chip.className = "category-color-chip";
     chip.setAttribute("aria-hidden", "true");
-    const value = document.createElement("span");
-    trigger.append(chip, value);
+    trigger.append(chip);
     const panel = document.createElement("div");
     panel.className = "category-color-panel";
     const swatches = document.createElement("div");
@@ -3605,12 +3600,13 @@ class TrackAtlasPanel extends HTMLElement {
     const reset = this.#button("default-color", text.categoryDefaultColor);
     reset.type = "button";
     let color = initialColor ?? null;
+    const names = text.routeColorNames.split(",");
     const update = () => {
-      chip.style.backgroundColor = color ?? "";
-      value.textContent = color ?? text.categoryDefaultColor;
-      trigger.setAttribute("aria-label", text.categoryColor + " · " + value.textContent);
+      const displayed = routeColor(color);
+      chip.style.backgroundColor = displayed;
+      trigger.setAttribute("aria-label", text.categoryColor + " · " + displayed);
       for (const swatch of swatches.querySelectorAll("button")) {
-        swatch.setAttribute("aria-pressed", String(swatch.value === color));
+        swatch.setAttribute("aria-pressed", String(swatch.value.toUpperCase() === displayed.toUpperCase()));
       }
     };
     /** @param {string | null} selected */
@@ -3620,12 +3616,21 @@ class TrackAtlasPanel extends HTMLElement {
       picker.open = false;
       trigger.focus();
     };
-    for (const [name, hex] of Object.entries(categoryColors)) {
+    for (const [index, hex] of routeColors.entries()) {
+      const name = names[index];
       const swatch = this.#button(hex, "");
       swatch.type = "button";
       swatch.style.backgroundColor = hex;
       swatch.setAttribute("aria-label", name);
-      swatch.title = name;
+      swatch.addEventListener("keydown", (event) => {
+        const offsets = {ArrowRight: 1, ArrowLeft: -1, ArrowDown: 6, ArrowUp: -6};
+        const offset = offsets[/** @type {keyof typeof offsets} */ (event.key)];
+        if (offset === undefined && event.key !== "Home" && event.key !== "End") return;
+        event.preventDefault();
+        const next = event.key === "Home" ? 0 : event.key === "End" ? routeColors.length - 1
+          : (index + offset + routeColors.length) % routeColors.length;
+        swatches.querySelectorAll("button")[next].focus();
+      });
       swatch.addEventListener("click", () => choose(hex));
       swatches.append(swatch);
     }
@@ -3683,7 +3688,7 @@ class TrackAtlasPanel extends HTMLElement {
       const actions = document.createElement("div");
       actions.className = "detail-actions";
       actions.append(save, cancel);
-      const picker = kind === "category" ? this.#categoryColorPicker(text, current?.color) : undefined;
+      const picker = kind === "category" ? this.#categoryColorPicker(text, current ? current.color : DEFAULT_ROUTE_COLOR) : undefined;
       editor.replaceChildren(label, ...(picker ? [picker.field] : []), actions);
       editor.hidden = false;
       this.#labelForm.onsubmit = (event) => {
@@ -3703,7 +3708,7 @@ class TrackAtlasPanel extends HTMLElement {
       if (item.color) {
         const chip = document.createElement("span");
         chip.className = "category-color-chip";
-        chip.style.backgroundColor = item.color;
+        chip.style.backgroundColor = routeColor(item.color);
         chip.setAttribute("aria-hidden", "true");
         name.prepend(chip);
       }

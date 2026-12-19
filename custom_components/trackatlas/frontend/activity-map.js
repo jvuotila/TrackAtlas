@@ -1,3 +1,5 @@
+import { routeColor } from "./route-colors.js";
+
 /** @typedef {[number, number]} Coordinate Latitude and longitude in degrees. */
 /** @typedef {[number, number]} Point East and north in kilometers. */
 /** @typedef {Record<string, Coordinate[][]>} Routes Separate segments for each activity. */
@@ -97,6 +99,7 @@ export class ActivityMap {
   /** @type {Point[][][]} */
   #heat = [];
   #heatCanvas = document.createElement("canvas");
+  #backgroundCanvas = document.createElement("canvas");
   #frame = 0;
   #range = DEFAULT_RANGE_KM;
   #defaultRange = DEFAULT_RANGE_KM;
@@ -117,6 +120,7 @@ export class ActivityMap {
    * @param {() => void} viewChanged
    */
   constructor(canvas, tiles, attribution, select, viewChanged) {
+    this.#backgroundCanvas.width = this.#backgroundCanvas.height = 1;
     this.#tiles = tiles;
     this.#attribution = attribution;
     this.#canvas = canvas;
@@ -560,9 +564,19 @@ export class ActivityMap {
     const centerY = height / 2 + this.#north * scale;
     this.#drawTiles(width, height, centerX, centerY, scale);
     this.#drawn.clear();
-    if (this.#heat.length) this.#drawHeat(ctx, centerX, centerY, scale, width, height);
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
+    // OSM route tiles stay light even when the Home Assistant theme is dark.
+    // For the local grid, sample its actual CSS background (including color-mix).
+    let darkMap = this.#tiles.parentElement?.dataset.mode === "heatmap";
+    const background = this.#backgroundCanvas.getContext("2d", {willReadFrequently: true});
+    if (!this.#mercator && this.#canvas.parentElement && background) {
+      background.fillStyle = getComputedStyle(this.#canvas.parentElement).backgroundColor;
+      background.fillRect(0, 0, 1, 1);
+      const [red, green, blue] = background.getImageData(0, 0, 1, 1).data;
+      darkMap = red * 0.2126 + green * 0.7152 + blue * 0.0722 < 128;
+    }
+    if (this.#heat.length) this.#drawHeat(ctx, centerX, centerY, scale, width, height);
     const routes = this.#mercator?.routes ?? this.#routes;
     const routeIds = Object.keys(routes);
     const selected = this.#selection;
@@ -587,11 +601,12 @@ export class ActivityMap {
       this.#drawn.set(id, path);
       const highlighted = id === selected;
       ctx.lineWidth = highlighted ? SELECTED_OUTLINE_WIDTH : ROUTE_OUTLINE_WIDTH;
-      ctx.strokeStyle = this.#palette.getPropertyValue("--card-background-color").trim() || "#fff";
+      ctx.strokeStyle = darkMap ? "#161B22" : "#FFFFFF";
+      ctx.globalAlpha = 0.9;
       ctx.stroke(path);
-      ctx.lineWidth = highlighted ? 5 : 3;
-      ctx.strokeStyle = highlighted ? "#b45309"
-        : this.#routeColors[id] || this.#palette.getPropertyValue("--primary-color").trim() || "#146e5e";
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = routeColor(this.#routeColors[id]);
       ctx.stroke(path);
     }
     if (this.#home) {

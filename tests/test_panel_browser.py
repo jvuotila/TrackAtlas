@@ -75,6 +75,7 @@ def serve_panel(page, tile_requests=None):
             "/": HARNESS,
             "/panel.js": PANEL,
             "/activity-map.js": PANEL.with_name("activity-map.js"),
+            "/route-colors.js": PANEL.with_name("route-colors.js"),
             "/trackatlas-icon.png": PANEL.parents[1] / "brand" / "icon.png",
         }
         if url.netloc == "trackatlas.test" and url.path in files:
@@ -604,17 +605,17 @@ def test_manage_classifications_and_assign_multiple_labels(chromium):
     name.fill("Synthetic renamed outing")
     color_field = page.locator(".category-color-picker summary")
     color_field.click()
-    page.get_by_role("button", name="DeepPink", exact=True).click()
-    expect(color_field).to_contain_text("#FF1493")
+    page.get_by_role("button", name="Pink", exact=True).click()
+    expect(color_field).to_have_attribute("aria-label", "Track color · #EC4899")
     save.click()
     expect(page.get_by_text("Classification saved.", exact=True)).to_be_visible()
     page.get_by_role(
         "button", name="Edit classification Synthetic renamed outing"
     ).click()
-    expect(color_field).to_contain_text("#FF1493")
+    expect(color_field).to_have_attribute("aria-label", "Track color · #EC4899")
     color_field.click()
     page.get_by_role("button", name="Use default color", exact=True).click()
-    expect(color_field).to_contain_text("Use default color")
+    expect(color_field).to_have_attribute("aria-label", "Track color · #2563EB")
     save.click()
     expect(page.get_by_text("Classification saved.", exact=True)).to_be_visible()
     remove = page.get_by_role(
@@ -1153,9 +1154,12 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
         return Array.from(pixel.data);
     }"""
     route_color = page.evaluate(pixel)
+    outline_pixel = pixel.replace("400 * scale", "403 * scale")
+    outline_before = page.evaluate(outline_pixel)
     page.mouse.click(603, 400)
     expect(detail).to_be_visible()
-    assert page.evaluate(pixel) != route_color
+    assert page.evaluate(pixel) == route_color
+    assert page.evaluate(outline_pixel) != outline_before
     expect(detail.get_by_text("Original file", exact=True)).to_be_visible()
     expect(detail.get_by_role("button")).to_have_count(1)
     expect(page.get_by_role("list", name="Imported GPX files")).not_to_be_visible()
@@ -1529,3 +1533,105 @@ def test_heatmap_colors_count_distinct_activities_and_cap_at_five(chromium):
     page.get_by_role("button", name="Routes", exact=True).click()
     expect(tiles).to_have_css("filter", "none")
     assert tile_requests and not unexpected
+
+
+@pytest.mark.parametrize("width,dark", [(320, False), (768, True), (1440, True)])
+def test_route_picker_palette_keyboard_and_legacy_color(chromium, width, dark):
+    page = chromium.new_page(viewport={"width": width, "height": 900})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&metadata" + ("&dark" if dark else ""))
+    page.get_by_label("Vault passphrase").fill("synthetic palette test")
+    unlock_and_open_activities(page)
+    open_classifications(page)
+    page.get_by_role("button", name="Add category", exact=True).click()
+    trigger = page.locator(".category-color-picker summary")
+    trigger.click()
+    swatches = page.locator(".category-swatches button")
+    assert swatches.evaluate_all("items => items.map(item => item.value)") == [
+        "#2563EB",
+        "#E53935",
+        "#F57C00",
+        "#9333EA",
+        "#16A34A",
+        "#EC4899",
+        "#06B6D4",
+        "#EAB308",
+        "#4338CA",
+        "#00897B",
+        "#84CC16",
+        "#B45329",
+    ]
+    expect(swatches.nth(0)).to_have_attribute("aria-pressed", "true")
+    assert swatches.evaluate_all("items => items.every(item => !item.textContent)")
+    boxes = [swatch.bounding_box() for swatch in swatches.all()]
+    assert len({round(box["y"]) for box in boxes}) == 2
+    assert all(abs(box["width"] - box["height"]) < 1 for box in boxes)
+    swatches.nth(0).focus()
+    page.keyboard.press("ArrowDown")
+    expect(swatches.nth(6)).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(swatches.nth(7)).to_be_focused()
+    page.keyboard.press("End")
+    expect(swatches.nth(11)).to_be_focused()
+    page.keyboard.press("Home")
+    page.keyboard.press("ArrowLeft")
+    expect(swatches.nth(11)).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(trigger).to_be_focused()
+    expect(trigger).to_have_attribute("aria-label", "Track color · #B45329")
+    page.get_by_role("textbox", name="Name", exact=True).fill("Synthetic copper")
+    page.get_by_role("button", name="Save classification").click()
+    expect(page.get_by_text("Classification saved.", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Edit classification Synthetic copper").click()
+    expect(trigger).to_have_attribute("aria-label", "Track color · #B45329")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    # Old colors remain valid and are never coerced into the replacement palette.
+    assert page.evaluate("""async () => {
+      const {routeColor} = await import('/route-colors.js');
+      return [routeColor('#FF1493'), routeColor('#abcdef'), routeColor(null),
+              routeColor('red'), routeColor('#123')];
+    }""") == ["#FF1493", "#abcdef", "#2563EB", "#2563EB", "#2563EB"]
+    assert not unexpected
+
+
+def test_route_strokes_keep_colors_and_follow_actual_map_background(chromium):
+    page = chromium.new_page(viewport={"width": 800, "height": 800})
+    unexpected = serve_panel(page, [])
+    page.goto(f"{ORIGIN}/?locked&dark")
+    result = page.evaluate("""async () => {
+      const {ActivityMap} = await import('/activity-map.js');
+      const surface = document.createElement('div');
+      surface.style.backgroundColor = '#161B22';
+      const canvas = document.createElement('canvas');
+      canvas.style.width = '400px'; canvas.style.height = '400px';
+      const tiles = document.createElement('div');
+      const attribution = document.createElement('div');
+      surface.append(canvas, tiles, attribution); document.body.append(surface);
+      const ctx = canvas.getContext('2d');
+      const strokes = [];
+      const stroke = ctx.stroke.bind(ctx);
+      ctx.stroke = path => {
+        strokes.push([ctx.strokeStyle, ctx.lineWidth, ctx.globalAlpha,
+                      ctx.lineCap, ctx.lineJoin]);
+        stroke(path);
+      };
+      const map = new ActivityMap(canvas, tiles, attribution, () => {}, () => {});
+      map.setRoutes({route: [[[0, 0], [1, 1]]]}, [0, 0]);
+      const dark = strokes.slice(-2);
+      surface.style.backgroundColor = '#eeeeee'; map.draw();
+      const light = strokes.slice(-2);
+      map.setRoutes({route: [[[0, 0], [1, 1]]]}, [0, 0], {route: '#FF1493'});
+      const legacy = strokes.slice(-2);
+      map.setRoutes({route: [[[0, 0], [1, 1]]]}, [0, 0]);
+      surface.style.backgroundColor = '#161B22'; map.setBasemap(true);
+      const osm = strokes.slice(-2);
+      map.disconnect(); surface.remove();
+      return {dark, light, legacy, osm};
+    }""")
+    for mode in ("dark", "light", "osm"):
+        assert result[mode][1] == ["#2563eb", 4, 1, "round", "round"]
+        expected_outline = "#161b22" if mode == "dark" else "#ffffff"
+        assert result[mode][0][:2] == [expected_outline, 6]
+        assert result[mode][0][2] == pytest.approx(0.9)
+    assert result["legacy"][1][0] == "#ff1493"
+    assert not unexpected

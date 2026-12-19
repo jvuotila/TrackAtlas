@@ -42,3 +42,24 @@ Representative browser test sizes: 320x568, 390x844, 844x390, 768x1024, 1024x768
 ## Acceptance
 
 All core functions must be available on both mobile and desktop: setup/unlock, GPX import, map/heatmap, date and metadata filtering, activity details/editing, category/equipment/tag management, statistics, export/delete and settings. Test viewport sizes in CI as described in `TESTING.md`; document manual verification on real devices, HA Companion App and browsers, with unverified support clearly stated. No release with a core flow that requires switching to desktop mode or an inaccessible primary control.
+
+## Route colors
+
+- `frontend/route-colors.js` is the shared source for the ordered 12-color
+  palette and its Blue default. New imports and routes without a valid stored
+  category color render Blue. Colors are never rotated or randomized.
+- The category editor reuses the existing encrypted category color and activity
+  associations. New categories preselect Blue. Existing six-digit HEX colors,
+  including colors outside the palette, remain unchanged unless replaced or
+  reset. Reset clears the category override, retaining existing category
+  precedence when an activity has multiple categories.
+- The picker has six columns and two rows of square, rounded swatches, with a
+  checkmark for the selected palette color. Names are accessible labels only;
+  no visible HEX/name text accompanies the swatches. Tab, arrow keys, Home/End,
+  Enter/Space and Escape support keyboard operation.
+- Route strokes retain their color in all map appearances and on selection.
+  Normal strokes are 4 px at full opacity over a 6 px outline at 0.9 opacity,
+  with round caps and joins. Selection widens the outline to 9 px. Light maps
+  use a white outline and dark maps use `#161B22`. OSM Routes imagery remains
+  light independently of the HA theme; the local grid uses its actual rendered
+  background. Both strokes reuse the same canvas path and hit-test geometry.

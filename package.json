@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "check": "tsc --noEmit --allowJs --checkJs --strict --target ES2022 --module ES2022 custom_components/trackatlas/frontend/panel.js",
-    "build": "node --check custom_components/trackatlas/frontend/panel.js && node --check custom_components/trackatlas/frontend/activity-map.js"
+    "build": "node --check custom_components/trackatlas/frontend/panel.js && node --check custom_components/trackatlas/frontend/activity-map.js && node --check custom_components/trackatlas/frontend/route-colors.js"
   },
   "devDependencies": {
     "typescript": "5.9.3"
