@@ -1,6 +1,10 @@
 # TrackAtlas — security architecture
 
-**Status:** Required security design and verification gates for `0.1.0-alpha.1`. No encryption backend, implementation, compatibility result or security audit is claimed by this document. Read with [SECURITY.md](../SECURITY.md), [SPECIFICATION.md](SPECIFICATION.md), [ARCHITECTURE.md](ARCHITECTURE.md) and [TESTING.md](TESTING.md). The requirements below take precedence over provisional security choices in other project documents. Resolve conflicts with the maintainer, never by weakening protection.
+Security requirements and verification gates for `0.1.0-alpha.1`. Read the
+sections relevant to the task. [DECISIONS.md](DECISIONS.md) records accepted
+implementation choices and [PROGRESS.md](PROGRESS.md) records verification
+evidence. These requirements take precedence over provisional security choices.
+Resolve conflicts with the maintainer without weakening protection.
 
 ## 1. Threat model and boundaries
 
@@ -92,6 +96,9 @@ results do not satisfy the private-data gate. See ADR-012 in
 
 ## 9. M02 vault slice
 
+Historical evidence for the initial vault implementation. Later import and
+recovery verification is tracked in [PROGRESS.md](PROGRESS.md).
+
 The TrackAtlas sidebar uses an authenticated Home Assistant HTTP endpoint for
 vault setup, status, lock and unlock. An active user explicitly creates a
 vault for their own HA account and confirms a passphrase. The endpoint
@@ -148,6 +155,6 @@ worked and retained its saved setting after a synthetic HA OS Supervisor restore
 on Proxmox. A subsequent Supervisor backup taken with both synthetic per-user
 vaults unlocked restored both vaults in a locked state, with their original
 passphrases and settings intact. Backup consistency during activity writes
-and HA OS archive contents remain unverified. No real activity data, GPX import, or owner transfer is supported. Loss of the passphrase has no recovery path in
-TrackAtlas. See [DECISIONS.md](DECISIONS.md) and [PROGRESS.md](PROGRESS.md)
+and HA OS archive contents were outside those M02 checks. TrackAtlas has no
+owner transfer or passphrase recovery workflow. See [PROGRESS.md](PROGRESS.md)
 for the remaining gates.

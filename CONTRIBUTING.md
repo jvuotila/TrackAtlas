@@ -6,7 +6,7 @@ TrackAtlas is in early development. Contributions should prioritize security, pr
 
 ## Before contributing
 
-Read [AGENTS.md](AGENTS.md), [SECURITY.md](SECURITY.md), [LICENSE](LICENSE), [the architecture](docs/ARCHITECTURE.md), and [the roadmap](docs/ROADMAP.md). Consult the specification and other project documentation when available.
+Start with [AGENTS.md](AGENTS.md) and [PROGRESS.md](docs/PROGRESS.md). Use the task guide in AGENTS.md to select any additional reading.
 
 TrackAtlas is source-available under the PolyForm Noncommercial License 1.0.0. Contributions and redistribution must comply with the applicable license terms. Do not contribute code or assets you are not entitled to submit. Preserve required third-party notices and identify any new dependencies and their licenses. Ask the maintainer before introducing a dependency with unclear licensing or distribution compatibility.
 

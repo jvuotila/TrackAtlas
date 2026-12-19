@@ -1,8 +1,10 @@
 # TrackAtlas Architecture
 
-**Status:** Proposed architecture, pending technical validation and maintainer approval.
-
-This document describes the intended architecture, not an implemented or audited system. Mandatory requirements are defined in [AGENTS.md](../AGENTS.md) and [SECURITY.md](../SECURITY.md). Product behavior belongs in SPECIFICATION.md; implementation milestones are defined in [ROADMAP.md](ROADMAP.md). Record significant decisions and their rationale in the repository as they are made.
+This document contains the original design proposals and future architecture
+ideas. See [DECISIONS.md](DECISIONS.md) for accepted implementation choices
+and [PROGRESS.md](PROGRESS.md) for the current system and validation record.
+Use the [Specification](SPECIFICATION.md) for product requirements and
+[Security architecture](SECURITY_ARCHITECTURE.md) for security requirements.
 
 ## 1. Goals and constraints
 

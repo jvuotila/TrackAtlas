@@ -1,56 +1,22 @@
 # TrackAtlas — architecture decision log
 
-This log records decisions and evidence, not implementation progress. Read [SPECIFICATION.md](SPECIFICATION.md), [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Product requirements below summarize the agreed direction; technical proposals are not approved or verified merely by appearing here.
+Use this log for accepted decisions and their rationale. Read only the entries
+relevant to the task. [PROGRESS.md](PROGRESS.md) tracks current implementation,
+verification, and open work. Early decisions describe their original milestone.
+Where an entry is superseded, follow the linked newer decision.
 
-## Baseline requirements
+| Topic | Decisions |
+| --- | --- |
+| HA integration and development baseline | [ADR-011](#adr-011--foundation-panel-and-config-entry), ADR-014 |
+| Encryption, vaults, transport, and migrations | [ADR-012](#adr-012--sqlcipher-backend-and-packaging), ADR-015–018, ADR-039 |
+| GPX ingest, originals, metrics, and duplicate handling | [ADR-019](#adr-019--receive-one-raw-gpx-file-and-commit-it-atomically) through ADR-024, ADR-035 |
+| Library, metadata, classification, and bulk actions | [ADR-025](#adr-025--edit-activity-metadata-with-a-revision-check) through ADR-029, ADR-035, ADR-037, ADR-041 |
+| Maps, filters, geometry, and external services | [ADR-030](#adr-030--local-route-map-and-bounded-activity-geometry) through ADR-036, ADR-038–040 |
 
-| ID | Decision / requirement | Rationale |
-| --- | --- | --- |
-| D001 | Local-first HA custom integration, domain `trackatlas`; HACS-compatible layout | Fit the existing HA environment and avoid mandatory cloud accounts. |
-| D002 | Mandatory encryption at rest for all private persisted data; no plaintext fallback | Location history can reveal private routines, home locations and periods of absence. |
-| D003 | Alpha: one vault, explicitly selected active admin owner; manual unlock after restart, idle/manual locking | Minimize access scope and avoid stored usable unlocking secrets. |
-| D004 | Original GPX bytes and recorded geometry immutable; editable metadata separate; derived data recalculable | Preserve data provenance and support flexible organization. |
-| D005 | User-defined categories, equipment and tags; multi-association without double counting | Avoid activity-specific assumptions. |
-| D006 | Dedicated map panel, no default external map requests; explicit opt-in basemap | Preserve privacy and avoid unsupported native map modifications. |
-| D007 | Mobile-first, responsive desktop, EN/FI, HA light/dark theme, accessible controls | All users must be able to complete core flows on phones and larger screens. |
-| D008 | Meaningful risk-based tests, real encryption tests and explicit validation evidence | Coverage percentages and mocks alone do not establish correctness or security. |
-| D009 | Initial scope is GPX and personal history; defer additional providers, road discovery and planning | Deliver a manageable first version without speculative abstractions. |
-| D010 | No automatic commits, pushes, releases or tags; preserve existing licensing and branding | Maintainer retains control of repository changes and distribution. |
-
-## Pending technical decisions
-
-| ID | Question | Candidate / direction | Required evidence before acceptance |
-| --- | --- | --- | --- |
-| P001 | HA minimum version and supported platforms | HA 2026.4+ proposed; amd64 and arm64 candidates | Reproducible installation and tests on each declared target, with exact versions and runtime. |
-| P002 | Encrypted storage and native packaging | SQLCipher or equivalent maintained implementation | Real encrypted read/write/reopen, wrong-key rejection, journal/temp protection, dependency installation on HA targets, license review. |
-| P003 | Passphrase handling and lock implementation | Documented library KDF/key interface; in-memory unlocking material | Reviewed configuration, attempt limits, no persisted usable key, concurrency and lock tests. |
-| P004 | Authenticated API and upload transport | Supported HA HTTP/WebSocket mechanisms | Owner identity verified server-side; bounded requests, no plaintext upload spooling, lock race tests. |
-| P005 | Frontend implementation and build | TypeScript or modern JS; Lit if justified | Working custom panel, packaged local assets, maintainability and responsive tests. |
-| P006 | Map engine | MapLibre GL JS or supported HA extension point | Local blank map, heatmap capability, mobile touch, licensing, bundle/performance checks; no private HA frontend hooks. |
-| P007 | GPX parser, size and point limits | Hardened maintained parser, bounded imports | Malformed XML and resource-limit tests, reliable timestamps/segments, documented safe limits. |
-| P008 | Database schema, migrations and backup | Small relational schema, transactions and explicit migration versions | Integrity/rollback, encrypted backup/restore and migration tests. |
-| P009 | Heatmap implementation | Distance-based samples; 25 m candidate spacing | Deterministic output, no stationary oversampling or segment bridging, measured rendering performance. |
-| P010 | Exact tooling and CI | pytest, HA test utilities, frontend tests, browser runner candidates | Compatible dependency versions, reproducible commands, meaningful passing checks. |
-
-All pending entries are unverified at initialization. Do not select a candidate simply to avoid investigating an alternative. A failed gate is a blocker, not permission to reduce privacy or security.
-
-## Decision record template
-
-Add entries when decisions are made; avoid duplicating routine implementation notes.
-
-### ADR-NNN — Short title
-
-- Date:
-- Status: Proposed / Accepted / Rejected / Superseded
-- Context and requirement:
-- Alternatives considered:
-- Decision and rationale:
-- Privacy, security, compatibility, licensing and maintenance impact:
-- Evidence: commands, test results, references and environments actually verified
-- Limitations and follow-up:
-- Maintainer approval (where required):
-
-Never include real activity data, credentials or sensitive diagnostics in this log.
+For a new decision, record the context, choice, rationale, and relevant
+compatibility or security consequences. Link to evidence when it is useful.
+For a change in direction, identify the earlier decision it supersedes.
+Keep private data and secrets out of the log.
 
 ### ADR-011 — Foundation panel and config entry
 
@@ -76,54 +42,25 @@ Never include real activity data, credentials or sensitive diagnostics in this l
   Browser checks used the actual asset with a controlled host. Full HA browser
   navigation and Companion App behavior remain to be verified.
 
-### ADR-012 — SQLCipher is a storage candidate
+### ADR-012 — SQLCipher backend and packaging
 
-- Status: Candidate with an x86-64 HA OS runtime pass (2026-12-16).
-- Evaluated `sqlcipher3==0.6.5` (zlib binding license; bundled SQLCipher
-  Community uses BSD-3-Clause) against Python 3.14.2 alongside the locked
-  Core 2026.4.0 test dependencies. On macOS ARM64, the wheel reported SQLCipher
-  4.20.0 community and passed encrypted write/reopen, wrong-passphrase and
-  ordinary SQLite rejection, rollback, and the cipher integrity check. The
-  scan covered a live rollback journal and a separate WAL run including SHM.
-  The probe set and read back `temp_store=MEMORY`; this did not prove the
-  absence of every possible plaintext temporary artifact. See the probe and
-  [SQLCipher design](https://www.zetetic.net/sqlcipher/design/).
-- Candidate wheel listing includes CPython 3.14 wheels for both x86-64 and
-  aarch64 on musllinux 1.2 and manylinux 2.28. This is packaging evidence.
-  It does not show that the HA requirements installer selects or loads them
-  inside HA OS. The optional group is for experiments, outside the HA manifest.
-  Review the final native dependency, bundled cryptography and notices before
-  adopting a wheel for distribution.
-- M02 checked the downloaded CPython 3.14 musllinux 1.2 wheels against
-  [PyPI's published digests](https://pypi.org/project/sqlcipher3/0.6.5/#files),
-  verified the x86-64 and ARM64 ELF headers, and passed the isolated probe
-  on Core 2026.4.0/macOS with the already-installed wheel. The
-  [HA OS startup probe](../experiments/haos/README.md) passed on the
-  maintainer's Home Assistant OS 18.4 x86-64 instance (Core 2026.12.2, Python 3.14.10,
-  `cp314-cp314-musllinux_1_2_x86_64`, SQLCipher 4.20.0 Community).
-  Rollback journal and WAL cases both passed. The log confirms the native
-  wheel ran in Core on that installation.
-- Ordinary SQLite is ruled out for private persistence. A separately managed
-  encrypted storage service would add deployment and trust boundaries. Keep
-  the in-process candidate open pending the remaining HA OS checks, encrypted backup
-  restore, temp spill verification, key lifecycle, and security review.
-
-- The M02 candidate uses the
-  [Home Assistant manifest requirements](https://contributors.home-assistant.io/core/integrations/manifest/#requirements)
-  for automatic installation. The existing config flow remains unchanged.
-  An opt-in test started with a clean Core 2026.4.0 environment on macOS ARM64
-  and showed that opening TrackAtlas's UI flow installed 0.6.5, the entry
-  loaded, and the synthetic storage probe passed. In a separate clean Proxmox
-  HA OS VM, Core reported the package absent before TrackAtlas installation
-  and version 0.6.5 after UI setup. The maintainer then created, locked and
-  unlocked a synthetic vault through the panel, confirming installation and
-  basic runtime operation on that VM. ARM64 HA OS runtime and release
-  verification remain open. See [PROGRESS.md](PROGRESS.md) for deployment
-  evidence.
+- Adopt `sqlcipher3==0.6.5` as the in-process encrypted storage backend and
+  pin it in the HA integration manifest for automatic installation. The
+  binding uses the zlib license and bundles SQLCipher Community under
+  BSD-3-Clause. Keeping the database in the integration avoids a separately
+  managed storage service and its deployment and trust boundaries.
+- The [storage probe](../experiments/sqlcipher_probe.py) verified encrypted
+  write and reopen, wrong-key rejection, ordinary SQLite rejection, and
+  integrity for the observed synthetic DB and journal/WAL scenarios.
+  The [HA OS startup probe](../experiments/haos/README.md) passed on x86-64
+  HA OS 18.4, Core 2026.12.2, Python 3.14.10, and SQLCipher 4.20.0 Community
+  with the CPython 3.14 musllinux 1.2 wheel. This identifies the probe
+  environment. [PROGRESS.md](PROGRESS.md) tracks install and recovery
+  evidence and supported-platform checks.
 
 ### ADR-013 — MapLibre feasibility and no default basemap
 
-- Status: Candidate pending map milestone (2026-12-16).
+- Status: Standalone feasibility result (2026-12-16). ADR-030 selects the shipped Canvas 2D renderer.
 - `maplibre-gl@5.24.0` (BSD-3-Clause) rendered a local route and heatmap over a
   neutral background in the Codex in-app browser, using a handwritten in-memory
   style and synthetic GeoJSON. No tile, glyph, sprite, or style requests were
@@ -253,6 +190,9 @@ Superseded for account eligibility and vault selection by ADR-017.
 
 ### ADR-019 — Receive one raw GPX file and commit it atomically
 
+ADR-020 replaces the original tree builder. ADR-023 adds normalized duplicate
+detection alongside the original byte digest.
+
 - Send the file as a raw same-origin binary HTTP body with a declared
   length. TrackAtlas reads only that bounded body and never calls
   aiohttp's multipart/form reader, which can create temporary files.
@@ -290,8 +230,8 @@ Superseded for account eligibility and vault selection by ADR-017.
 
 - Raise the panel selection cap to 100. Preview and import still send
   one file at a time with the existing per-file and server concurrency
-  limits. Oversized selections are rejected at the picker, and the user
-  can clear the selection or pending preview without reopening the panel.
+  limits. Oversized selections are rejected before preview. Selecting a new
+  batch replaces the previous preview.
 
 ### ADR-021 — Stream explicitly requested original GPX bytes
 
@@ -438,6 +378,9 @@ Superseded for account eligibility and vault selection by ADR-017.
 
 ### ADR-030 — Local route map and bounded activity geometry
 
+The Canvas 2D choice still applies. ADR-031 replaces page-bound library
+geometry. ADR-033 and ADR-038 replace the 500 km display radius.
+
 - The M07 route workspace uses a local Canvas 2D layer so the first
   deployed layout can draw the normalized GPX data without a new runtime
   dependency, tile provider or native Home Assistant map hooks. The
@@ -466,6 +409,9 @@ Superseded for account eligibility and vault selection by ADR-017.
   remain open.
 
 ### ADR-031 — Filtered library map and distance-weighted heatmap
+
+The shared query and geometry budgets still apply. ADR-036 replaces the
+blur and relative intensity. ADR-038 defines detail and fallback behavior.
 
 - Use the same SQL activity selection for the paginated list and map
   layers. The map query starts at the newest filtered activity
@@ -527,6 +473,9 @@ Superseded for account eligibility and vault selection by ADR-017.
 
 ### ADR-033 — Initial view, map-center readout and route selection
 
+ADR-035 replaces the separate action for opening details. ADR-038 adds
+saved home-radius and Fit to screen settings.
+
 - The 300 km radius is an initial zoom around Home Assistant's home
   coordinates. Reset map view returns to that center and zoom. The home
   pin returns to the center at the current zoom. Filter and layer changes
@@ -549,8 +498,8 @@ Superseded for account eligibility and vault selection by ADR-017.
   accepts the disclosure once. Keep the neutral background available
   while consent is pending or when map imagery is unavailable.
 - Store only the consent boolean in the existing per-vault Home
-  Assistant options. The owner can revoke it from Vault settings.
-  No coordinates, images, activity data or unlocking material enter
+  Assistant options. The owner can revoke it from Integration settings.
+  Activity data, coordinates, images, and unlocking material stay out of
   the options. Older vaults start with consent unset, and each user
   makes their own choice. The existing vault lifecycle clears imagery
   on lock and account changes.
@@ -613,18 +562,64 @@ Superseded for account eligibility and vault selection by ADR-017.
   in the same transaction. Increment affected activity revisions so
   an open editor cannot restore a deleted association with stale data.
 
+### ADR-038 — Shared zoom detail and bounded overview fallbacks
 
-### Zoom detail and optional local road matching
+- Both map modes request buffered, quantized viewport detail at close zoom
+  while retaining the previous overlay during the camera refresh. Retain
+  adjacent recorded edges that cross the area and preserve GPX segment
+  boundaries. Both modes use the same path source for detailed rendering.
+- Keep the 200-activity and 60,000-coordinate library bounds. Matched and
+  recorded geometry share the per-activity allowance. If detail can read
+  only a prefix or cannot retain every visible run, return the affected
+  activity's bounded overview. If overview heat sampling exceeds its cap,
+  use the Routes overview paths for the filtered selection. Reuse the
+  existing limits instead of increasing the work for every zoom change.
+- The owner can save a 1–1,000 km starting radius, with 300 km as the
+  default, or fit the filtered geometry. The radius controls the camera.
+  Routes beyond the starting view remain eligible. The framing and idle
+  settings save on change in per-vault HA options.
 
-- Routes fetch a buffered, bounded area when the map is zoomed in. The
-  overview stays visible during the request. Detailed runs keep original
-  vertices and stay separate across GPX segments and out-of-view spans.
-- The owner can choose a 1–1,000 km starting radius or fit the filtered
-  geometry. These map preferences and the idle timeout save on change.
-- Optional road matching uses Valhalla on the Home Assistant process's
-  loopback interface and requires an administrator-configured port plus an
-  explicit owner action. Requests send coordinates in the POST body over
-  loopback. Matched geometry is version-4 vault data, separate from the
-  immutable GPX. Low-confidence, disconnected and implausible matches
-  fall back to recorded geometry. The heatmap uses shared matched geometry
-  and still counts each activity at most once per rendered pixel.
+### ADR-039 — Optional loopback road matching and vault schema v4
+
+- The standard installation remains UI-based. For matching, the administrator
+  configures `trackatlas.road_match_port` and the owner explicitly enables
+  matching and requests it for the filtered library. The fixed Valhalla
+  `/trace_attributes` destination is IPv4 loopback on the HA host.
+  Use bounded POST requests without redirects, cookies, or environment proxies.
+  This keeps matching separate from OSM tile delivery.
+- Store derived matches in the encrypted v4 activity schema. Reuse matches
+  for the same profile. Reject unsuitable results and retain recorded
+  coordinates for rejected or unprocessed stretches. Both map modes can
+  draw accepted matches. GPX bytes, normalized points, and GPX-derived
+  metrics retain their existing source of truth.
+- Release the vault mutex during matcher I/O. Recheck owner, transport,
+  session database, and opt-in before saving. Locking or disabling matching
+  cancels outstanding work. The readiness and real-service checks are
+  tracked in [PROGRESS.md](PROGRESS.md).
+
+### ADR-040 — Keep map filter state in the unlocked vault session
+
+- Remember map filters and Routes/Heatmap mode in the per-account HA
+  runtime. Restore them after a browser reload while that vault is
+  unlocked, and discard them on lock or integration unload. Filter choices
+  can contain private selections, so they stay out of persistent browser
+  storage and HA options.
+- List filters are independent. The map uses the shared activity query for
+  both map layers and their totals. Map category, equipment, and tag choices
+  apply immediately. Dual-handle controls use vault-wide effective months
+  and a rating range of 0–5, with unrated activities at 0. Unselected
+  classification groups impose no constraint.
+
+### ADR-041 — Adapt workspace styling in the packaged panel
+
+- Apply the Lovable design references in the existing custom element and
+  local CSS. Keep the existing logo, the calendar rules in ADR-035, and
+  TrackAtlas's translated labels and actual edit and import behavior.
+- Keep distinct entry points for import, activity library, classifications,
+  integration settings, and lock. The map's read-only route card remains
+  separate from the library editor. The file picker and drop zone enter
+  the same automatic preview and validation path, with explicit import
+  confirmation and three preview rows visible initially.
+- Keep map choices in their ribbon dropdowns. Use stacked category choices,
+  responsive equipment choices, and tag chips. Apply styling without adding
+  a frontend framework, a remote font, or a new runtime dependency.

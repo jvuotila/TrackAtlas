@@ -185,34 +185,17 @@ Core workflows should be usable on both small and large screens, including:
 
 ## Development Status
 
-TrackAtlas is in an early stage.
-
-At this stage, the repository is focused on:
-
-- project structure
-- architecture
-- security requirements
-- data model design
-- testing strategy
-- initial implementation planning
-
-This repository may contain documentation and specifications before all features are implemented.
+The current alpha development build includes per-account encrypted vaults,
+GPX import and export, activity management, and Routes and Heatmap views.
+Use synthetic data for development testing. See the [current status and
+verification record](docs/PROGRESS.md) for supported workflows and open work.
 
 ---
 
 ## Documentation
 
-Project documentation may include:
-
-- [AGENTS.md](AGENTS.md)
-- [SECURITY.md](SECURITY.md)
-- `docs/SPECIFICATION.md`
-- `docs/ARCHITECTURE.md`
-- `docs/TESTING.md`
-- `docs/UI_GUIDELINES.md`
-- `docs/ROADMAP.md`
-
-These documents define the intended behavior, architecture, quality requirements, and security expectations of the project.
+Start with the [task guide](AGENTS.md) and read the documents relevant to the
+work. The [decision log](docs/DECISIONS.md) records implementation rationale.
 
 ---
 
@@ -224,24 +207,21 @@ Restart Home Assistant. As an administrator, go to **Settings → Devices &
 services → Add integration → TrackAtlas**, confirm the setup, and open
 **TrackAtlas** in the sidebar. The standard setup requires no YAML configuration.
 
-Each active Home Assistant user can open the TrackAtlas panel and set up
-their own vault. Choose a test passphrase, confirm it, and select
-**Create encrypted vault** while signed in to that account. HTTPS is the default. On a direct private-LAN HTTP
-connection, the panel offers **Allow vault access over local HTTP** with a
-warning. Confirming it lets you enter the passphrase. Anyone who can
-intercept or alter that HTTP connection can capture your vault passphrase
-or Home Assistant session. SQLCipher still encrypts the database on disk.
-Avoid enabling this on a network you do not trust. The owner can select
-**Require HTTPS again** to disable local HTTP and lock the vault. Unlock explicitly with the passphrase. The
-vault locks after restart or according to its idle policy. The owner
-binding and vault persist if the integration is removed. Copying or
-retaining a passphrase is the owner's responsibility; TrackAtlas has no
-password reset. Activity import remains unavailable.
+Each eligible active Home Assistant user can create their own vault in the
+sidebar. HTTPS is the default. On an eligible direct-LAN HTTP connection,
+review the warning before enabling **Allow local HTTP access**. HTTP exposes
+the passphrase, session, and data in transit. Turning the switch off requires
+HTTPS again and locks the vault.
+
+Unlock explicitly with the vault's passphrase. The vault locks after restart
+or according to its idle policy. Removing the integration preserves the vault
+and owner binding. Keep the passphrase separately. TrackAtlas has no password
+reset. After unlocking, open **Import GPX** to preview and import synthetic tracks.
 
 The repository uses the HACS custom integration layout. Home Assistant Core
 2026.4.0 is the development baseline and HACS minimum. See the
 [validation record](docs/PROGRESS.md) for what has actually been tested before
-choosing a deployment. There is no published M01 release.
+choosing a deployment.
 
 ### Optional local road matching
 
@@ -271,13 +251,6 @@ of these display geometries. Use synthetic data for this development preview.
 ## Contributing
 
 See the [development commands](CONTRIBUTING.md#development-commands) to run the foundation checks.
-
-Before contributing, please read:
-
-- [AGENTS.md](AGENTS.md)
-- [SECURITY.md](SECURITY.md)
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow.
 
 ---
 

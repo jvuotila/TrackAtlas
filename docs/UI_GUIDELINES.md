@@ -36,8 +36,6 @@ Representative browser test sizes: 320x568, 390x844, 844x390, 768x1024, 1024x768
   turn off **Allow local HTTP access** to require HTTPS again. Skip the full warning and
   confirmation on later unlocks. Show the warning again if the owner revokes
   the choice and later opts in again.
-- Apply these presentation requirements when building the final UI. The
-  M02 synthetic-test panel keeps its existing layout.
 
 ## Acceptance
 
