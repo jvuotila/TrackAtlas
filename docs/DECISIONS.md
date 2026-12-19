@@ -588,11 +588,12 @@ Superseded for account eligibility and vault selection by ADR-017.
   limits also apply to this geometry.
 - Draw continuous lines on the local canvas. Each activity contributes
   at most once to each rendered location, including GPX recordings
-  that double back within one activity. Use ten discrete colors from
-  white for one activity to red for ten or more. Counts reflect
+  that double back within one activity. Use five discrete colors from
+  light gray (RGB 204, 209, 209) for one activity to red for five or
+  more. Counts reflect
   overlapping GPX lines at the current zoom. The overlay has no
   dependency on map-provider data.
-- Darken the existing basemap when Heatmap is active so white lines
+- Darken the existing basemap when Heatmap is active so lighter lines
   stand out. The tile source, consent and attribution are shared with
   Routes, which uses the original appearance. This supersedes the
   viewport-normalized blur in ADR-031.

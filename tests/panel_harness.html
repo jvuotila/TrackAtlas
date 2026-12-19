@@ -28,6 +28,7 @@
     const transport = params.get("transport") ?? "secure";
     window.vaultRequests = [];
     window.importYearOptions = [];
+    window.mapRequests = 0;
     const importedSources = new Map();
     if (params.has("delayFiles") || params.has("legacyMetrics") || params.has("metadata") || params.has("bulk")) {
       importedSources.set("seeded", {
@@ -93,7 +94,13 @@
             resolve(Response.json({error: "vault_locked"}, {status: 409}));
             return;
           }
-          const {filters, before, mode, recorded_calendar: recordedCalendar} = JSON.parse(options.body);
+          const query = JSON.parse(options.body);
+          const {before, view, recorded_calendar: recordedCalendar} = query;
+          let {filters, mode} = query;
+          if (path === "/api/trackatlas/activity-map" && view === "restore" && params.has("restoreMap")) {
+            filters = {...filters, rating_range: [5, 5]};
+            mode = "heatmap";
+          }
           const term = filters.search.toLowerCase();
           let files = Array.from(importedSources.values()).reverse().filter((row) => {
             const metadata = metadataById.get(row.id);
@@ -101,6 +108,7 @@
               value?.toLowerCase().includes(term));
           });
           if (path === "/api/trackatlas/activity-map") {
+            window.mapRequests += 1;
             const dates = [...importedSources.values()].map((row) =>
               metadataById.get(row.id)?.date_override || row.gpx_date
             ).filter(Boolean).sort();
@@ -122,6 +130,7 @@
             const durations = files.flatMap((file) => file.elapsed_us === null ? [] : [file.elapsed_us]);
             resolve(Response.json({
               files, activity_count: count, activities_limited: false, truncated: false,
+              ...(view === "restore" && {view: {mode, filters}}),
               month_bounds: dates.length ? [dates[0].slice(0, 7), dates.at(-1).slice(0, 7)] : null,
               distance_m: files.reduce((total, file) => total + (file.distance_m ?? 0), 0),
               elapsed_us: durations.length ? durations.reduce((total, duration) => total + duration, 0) : null,
@@ -349,6 +358,7 @@
             resolve(Response.json({preview: {
               name: "Synthetic preview", tracks: 2, segments: 3, points: 4,
               distance_m: 110.574, elapsed_us: null,
+              gpx_year: source.match(/<time>([0-9]{4})-/)?.[1] ?? null,
             }}));
           });
           return;

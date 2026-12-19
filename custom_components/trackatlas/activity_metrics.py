@@ -1,11 +1,12 @@
 """Derive distance and elapsed duration from normalized GPX samples."""
 
 from collections.abc import Iterable
+from datetime import tzinfo
 from typing import NamedTuple, TypedDict
 
 from homeassistant.util.location import vincenty
 
-from .gpx import Point, parse_gpx
+from .gpx import Point, parse_gpx, recorded_date
 
 ALGORITHM_VERSION = 1
 
@@ -69,9 +70,10 @@ class GPXPreview(TypedDict):
     points: int
     distance_m: float | None
     elapsed_us: int | None
+    gpx_year: str | None
 
 
-def preview_gpx(content: bytes) -> GPXPreview:
+def preview_gpx(content: bytes, zone: tzinfo) -> GPXPreview:
     """Parse and summarize a selected file without opening a database."""
     gpx = parse_gpx(content)
     segments = [segment for track in gpx.tracks for segment in track]
@@ -83,4 +85,9 @@ def preview_gpx(content: bytes) -> GPXPreview:
         "points": sum(len(segment) for segment in segments),
         "distance_m": metrics.distance_m,
         "elapsed_us": metrics.elapsed_us,
+        "gpx_year": (
+            recorded_date(metrics.recorded_start_us, zone)[:4]
+            if metrics.recorded_start_us is not None
+            else None
+        ),
     }

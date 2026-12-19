@@ -1031,3 +1031,34 @@ requirements and decision records before starting work.
   0–5, including unrated tracks at 0. The activity list keeps its own
   filters. The map summary displays count, distance and elapsed time
   for the same filtered activities as the active map layer.
+- Reduced the heatmap to five colors from white for one activity to red
+  for five or more. Verified the updated legend and rendered heatmap
+  in the in-app browser with synthetic tracks. The heatmap sampling
+  tests passed. Local Playwright Chromium was blocked at startup by
+  the sandbox.
+- Category, equipment, and tag dropdowns now widen with their contents
+  and wrap compact badges inside the available map width. Badges have
+  distinct unselected, selected, and hover styles. The date slider
+  displays and announces month values as MM/YYYY.
+- **Validation:** Checked synthetic equipment badges in a 428 px
+  preview and a 1440 px layout, where the 920 px dropdown extends past
+  the 731 px ribbon. Verified selecting and clearing a badge and the
+  Finnish date readout and slider labels. Frontend type checks and Ruff
+  passed. The sandbox blocked local Playwright Chromium at startup.
+- GPX import options and the confirmation button now sit above the
+  preview. Each file has a title, status, and separate metrics. Three
+  items appear initially, with a count on the button for the remainder.
+  The prefix help uses an information icon. The year-tag option
+  previews badges from the recorded start in Home Assistant's time zone.
+- Drawer and list-only actions keep the map layer in place. Refreshes
+  that need new geometry retain the visible OSM tiles. The five-step
+  heatmap now starts at RGB (204, 209, 209) and ends at red.
+- The owner’s active filters and layer mode survive a browser reload
+  while their Home Assistant vault is unlocked. The runtime keeps
+  these choices in memory and clears them on lock or integration unload.
+- **Validation:** All 115 non-browser tests passed with synthetic data,
+  including map view restoration and the GPX year across a local
+  New Year boundary. Type and lint checks passed. The in-app preview
+  verified the three-row view, expansion, prefix help, distinct year
+  badges, and application of the restored map mode and rating.
+  The sandbox blocked local Playwright Chromium at startup.

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from datetime import UTC
+from datetime import UTC, tzinfo
 from enum import StrEnum
 from pathlib import Path
 from sqlite3 import Connection
@@ -108,6 +108,7 @@ class Vault:
         self._generation = 0
         self._retry_after = 0.0
         self._upload_pending = False
+        self._map_view: tuple[ActivityFilters, bool] | None = None
 
     async def async_load(self) -> None:
         """Load the public owner binding. A damaged vault remains unavailable."""
@@ -344,25 +345,27 @@ class Vault:
                 if self._database is None or generation != self._generation:
                     raise VaultError("import_interrupted", 409)
                 try:
+                    zone: tzinfo = UTC
+                    if preview or tag_by_year:
+                        zone = (
+                            await dt_util.async_get_time_zone(
+                                self.hass.config.time_zone
+                            )
+                            or UTC
+                        )
                     if preview:
                         result: (
                             ImportResult | GPXPreview
-                        ) = await self.hass.async_add_executor_job(preview_gpx, content)
+                        ) = await self.hass.async_add_executor_job(
+                            preview_gpx, content, zone
+                        )
                     elif tag_by_year or display_name is not None:
-                        zone = None
-                        if tag_by_year:
-                            zone = (
-                                await dt_util.async_get_time_zone(
-                                    self.hass.config.time_zone
-                                )
-                                or UTC
-                            )
                         result = await self.hass.async_add_executor_job(
                             import_gpx,
                             self._database,
                             filename,
                             content,
-                            zone,
+                            zone if tag_by_year else None,
                             display_name,
                         )
                     else:
@@ -439,6 +442,9 @@ class Vault:
         transport: Transport,
         filters: ActivityFilters,
         heatmap: bool,
+        *,
+        restore: bool = False,
+        remember: bool = False,
     ) -> dict[str, object]:
         """Read bounded library geometry under the same authorization as the list."""
         async with self._mutex:
@@ -446,6 +452,8 @@ class Vault:
             self._require_transport(transport)
             if self._database is None:
                 raise VaultError("vault_locked", 409)
+            if restore and self._map_view is not None:
+                filters, heatmap = self._map_view
             zone = await dt_util.async_get_time_zone(self.hass.config.time_zone) or UTC
             try:
                 result = await self.hass.async_add_executor_job(
@@ -459,6 +467,23 @@ class Vault:
             except STORAGE_ERRORS:
                 raise VaultError("list_failed", 503) from None
             await self._authorize(user_id)
+            if remember:
+                self._map_view = filters, heatmap
+            if restore:
+                result["view"] = {
+                    "mode": "heatmap" if heatmap else "routes",
+                    "filters": {
+                        **filters,
+                        "missing": sorted(filters["missing"]),
+                        "anchor": filters["anchor"].isoformat()
+                        if filters["anchor"]
+                        else None,
+                        "start": filters["start"].isoformat()
+                        if filters["start"]
+                        else None,
+                        "end": filters["end"].isoformat() if filters["end"] else None,
+                    },
+                }
             return result
 
     async def async_calculate_gpx_metrics(
@@ -551,6 +576,10 @@ class Vault:
                         item_id,
                         confirmed_usage,
                     )
+                    if self._map_view is not None:
+                        selected = self._map_view[0]["groups"][kind]
+                        if item_id in selected:
+                            selected.remove(item_id)
                     result = None
             except ClassificationError as error:
                 code = str(error)
@@ -697,6 +726,7 @@ class Vault:
             self._cancel_idle = async_call_later(self.hass, minutes * 60, expire)
 
     async def _close(self) -> None:
+        self._map_view = None
         self._generation += 1
         if self._cancel_idle:
             self._cancel_idle()

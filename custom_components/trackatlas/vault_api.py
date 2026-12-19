@@ -908,19 +908,32 @@ class ActivityMapView(HomeAssistantView):
         data = await _read_json(request, 32 * 1024)
         if (
             data is None
-            or data.keys() != {"filters", "mode"}
+            or not {"filters", "mode"} <= data.keys() <= {"filters", "mode", "view"}
+            or data.get("view") not in (None, "restore", "remember")
             or data["mode"] not in ("routes", "heatmap")
             or not isinstance(data["filters"], dict)
             or (filters := _parse_filters(data["filters"])) is None
         ):
             return _response({"error": "filters_invalid"}, 400)
         task = request.app[KEY_HASS].async_create_task(
-            self._map(request, filters, data["mode"] == "heatmap")
+            self._map(
+                request,
+                filters,
+                data["mode"] == "heatmap",
+                restore=data.get("view") == "restore",
+                remember=data.get("view") == "remember",
+            )
         )
         return await asyncio.shield(task)
 
     async def _map(
-        self, request: web.Request, filters: ActivityFilters, heatmap: bool
+        self,
+        request: web.Request,
+        filters: ActivityFilters,
+        heatmap: bool,
+        *,
+        restore: bool,
+        remember: bool,
     ) -> web.Response:
         try:
             vault = await _vault(request)
@@ -929,6 +942,8 @@ class ActivityMapView(HomeAssistantView):
                 _classify_transport(request),
                 filters,
                 heatmap,
+                restore=restore,
+                remember=remember,
             )
             return _response(result)
         except VaultError as error:
