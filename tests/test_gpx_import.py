@@ -685,6 +685,7 @@ async def test_v2_upgrade_finds_legacy_match_without_replacing_source(
             db,
         ):
             db.execute("BEGIN IMMEDIATE")
+            db.execute("DROP TABLE activity_road_match")
             db.execute("DROP TABLE activity_gpx_fingerprint")
             db.execute("DROP INDEX activity_gpx_first_point")
             db.execute("PRAGMA user_version = 2")
@@ -1006,6 +1007,57 @@ async def test_name_only_classifications_confirm_detach_and_preserve_activities(
     final = await (await client.post(METADATA_URL, json=payload)).json()
     assert final["associations"] == expected_links | {"tag": [second_tag["id"]]}
     assert final["revision"] == 3
+
+
+async def test_category_track_color_overrides_default_and_survives_reload(
+    hass, entry, hass_client
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    assert (await upload(client, FIXTURE.read_bytes())).status == 201
+    activity_id = (await saved_activities(client))[0]["id"]
+    selection = {"id": activity_id}
+    metadata = await (await client.post(METADATA_URL, json=selection)).json()
+    alpha = await create_classification(client, "category", "Alpine", color="#be123c")
+    second = await create_classification(
+        client, "category", "Woodland", color="#047857"
+    )
+    for kind, color in (("tag", "#123456"), ("category", "red")):
+        invalid = classification(kind, "Invalid color", color=color)
+        assert (await client.post(CLASSIFICATIONS_URL, json=invalid)).status == 400
+    assert (
+        await client.put(
+            METADATA_URL,
+            json=metadata
+            | selection
+            | {
+                "associations": {
+                    "category": [second["id"], alpha["id"]],
+                    "equipment": [],
+                    "tag": [],
+                }
+            },
+        )
+    ).status == 200
+    # Name-only updates from older clients preserve the color.
+    rename = {"kind": "category", "id": alpha["id"], "name": "Alpine ride"}
+    assert (await client.post(CLASSIFICATIONS_URL, json=rename)).status == 200
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await unlock(client)
+
+    url = "/api/trackatlas/activity-map"
+    query = {"filters": activity_filters(), "mode": "routes"}
+    routes = await (await client.post(url, json=query)).json()
+    assert routes["route_colors"] == {activity_id: "#BE123C"}
+    heat = await (await client.post(url, json=query | {"mode": "heatmap"})).json()
+    assert "route_colors" not in heat
+    for category, expected in ((rename, {activity_id: "#047857"}), (second, None)):
+        assert (
+            await client.post(CLASSIFICATIONS_URL, json=category | {"color": None})
+        ).status == 200
+        routes = await (await client.post(url, json=query)).json()
+        assert routes.get("route_colors") == expected
 
 
 async def test_association_rollback_and_classification_vault_isolation(
@@ -1728,6 +1780,44 @@ async def test_map_geometry_uses_filtered_unlocked_activity_page(
     ).status == 400
     assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
     assert (await client.post(ACTIVITY_LIST_URL, json=request)).status == 409
+
+
+async def test_zoom_detail_keeps_local_vertices_and_recording_gaps(entry, hass_client):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    vertices = b"".join(
+        f'<trkpt lat="{0.00005 * (index % 2)}" lon="{index / 100000:.5f}"/>'.encode()
+        for index in range(1200)
+    )
+    source = (
+        GPX_START
+        + b"<trk><trkseg>"
+        + vertices
+        + b"</trkseg><trkseg>"
+        + b'<trkpt lat="0.0000" lon="0.00600"/><trkpt lat="0.0005" lon="0.00601"/>'
+        + b"</trkseg></trk>"
+        + GPX_END
+    )
+    assert (await upload(client, source)).status == 201
+    url = "/api/trackatlas/activity-map"
+    overview = {"mode": "routes", "filters": activity_filters()}
+    result = await (await client.post(url, json=overview)).json()
+    activity_id = result["files"][0]["id"]
+    assert [0.00005, 0.00601] not in result["routes"][activity_id][0]
+    detail = overview | {"detail": [0, 0.006, 0.25]}
+    response = await client.post(url, json=detail)
+    assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
+    local = await response.json()
+    first, second = local["routes"][activity_id]
+    assert [0.00005, 0.00601] in first
+    assert len(first) < 1200
+    assert second == [[0, 0.006], [0.0005, 0.00601]]
+    assert local["activity_count"] == 1
+    assert (await client.post(url, json=detail | {"detail": [91, 0, 1]})).status == 400
+    assert (
+        await (await client.post(EXPORT_URL, json={"id": activity_id})).read() == source
+    )
 
 
 async def test_map_view_survives_reload_until_the_vault_locks(

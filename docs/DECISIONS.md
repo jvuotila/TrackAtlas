@@ -598,13 +598,33 @@ Superseded for account eligibility and vault selection by ADR-017.
   Routes, which uses the original appearance. This supersedes the
   viewport-normalized blur in ADR-031.
 
-### ADR-037 — Name-only classifications and confirmed detachment
+### ADR-037 — Classification editing and confirmed detachment
 
 - Categories, equipment and tags each use unique normalized names.
   The panel sorts by the Home Assistant frontend locale. Previously
   stored auxiliary fields remain in the encrypted schema for compatibility.
-  They are no longer part of classification editing or assignment.
+  Category editing exposes the optional route color. Equipment and tags
+  remain name-only. Other auxiliary fields are excluded from editing.
+- Route mode uses the first linked category with a valid color in normalized
+  name order. Categories share a local swatch chart and can use the default
+  map color. Heatmap and selected-route highlighting use their own palettes.
 - Show a warning for labels attached to tracks. Require the reviewed
   link count before deleting a used label, and remove its associations
   in the same transaction. Increment affected activity revisions so
   an open editor cannot restore a deleted association with stale data.
+
+
+### Zoom detail and optional local road matching
+
+- Routes fetch a buffered, bounded area when the map is zoomed in. The
+  overview stays visible during the request. Detailed runs keep original
+  vertices and stay separate across GPX segments and out-of-view spans.
+- The owner can choose a 1–1,000 km starting radius or fit the filtered
+  geometry. These map preferences and the idle timeout save on change.
+- Optional road matching uses Valhalla on the Home Assistant process's
+  loopback interface and requires an administrator-configured port plus an
+  explicit owner action. Requests send coordinates in the POST body over
+  loopback. Matched geometry is version-4 vault data, separate from the
+  immutable GPX. Low-confidence, disconnected and implausible matches
+  fall back to recorded geometry. The heatmap uses shared matched geometry
+  and still counts each activity at most once per rendered pixel.

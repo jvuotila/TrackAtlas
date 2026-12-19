@@ -11,7 +11,12 @@ from aiohttp import web
 from homeassistant.components.http.const import KEY_HASS_USER
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
-from .activity_query import MAX_DELETE_SELECTION, ActivityFilters, BulkDeleteRequest
+from .activity_query import (
+    MAX_DELETE_SELECTION,
+    ActivityFilters,
+    BulkDeleteRequest,
+    MapDetail,
+)
 from .classifications import (
     MAX_ACTIVITY_LINKS,
     MAX_BULK_ACTIVITIES,
@@ -19,8 +24,10 @@ from .classifications import (
     BulkClassificationEdit,
     BulkOperation,
     ClassificationKind,
+    category_color,
 )
 from .gpx import MAX_GPX_BYTES
+from .road_matching import ROAD_PROFILES
 from .storage import MAX_SOURCE_ROWID, ActivityMetadata, ImportResult
 from .vault import IDLE_MINUTES, Transport, Vault, VaultError, VaultRuntime, VaultStatus
 
@@ -164,6 +171,34 @@ class VaultView(HomeAssistantView):
                 if isinstance(allowed, bool):
                     return self._status(
                         await vault.async_set_osm_consent(user_id, transport, allowed),
+                        transport,
+                    )
+
+            if action == "set_map_framing" and data.keys() == {
+                "action",
+                "radius_km",
+                "fit",
+            }:
+                radius, fit = data["radius_km"], data["fit"]
+                if (
+                    type(radius) is int
+                    and 1 <= radius <= 1000
+                    and isinstance(fit, bool)
+                ):
+                    return self._status(
+                        await vault.async_set_map_framing(
+                            user_id, transport, radius, fit
+                        ),
+                        transport,
+                    )
+
+            if action == "set_road_matching" and data.keys() == {"action", "enabled"}:
+                enabled = data["enabled"]
+                if isinstance(enabled, bool):
+                    return self._status(
+                        await vault.async_set_road_matching(
+                            user_id, transport, enabled
+                        ),
                         transport,
                     )
 
@@ -531,14 +566,30 @@ class ClassificationsView(HomeAssistantView):
                 return _response({"error": "classification_invalid"}, 400)
             return await self._process(request, kind, item_id, None, usage)
         name = data.get("name")
+        required = {"kind", "id", "name"}
+        raw_color = data.get("color")
+        color = category_color(raw_color)
         if (
-            data.keys() != {"kind", "id", "name"}
+            not required <= data.keys() <= required | {"color"}
+            or (
+                "color" in data
+                and (
+                    kind != ClassificationKind.CATEGORY
+                    or (raw_color is not None and color is None)
+                )
+            )
             or not isinstance(name, str)
             or not name.strip()
             or not _editable_text(name, 100)
         ):
             return _response({"error": "classification_invalid"}, 400)
-        return await self._process(request, kind, item_id, name)
+        return await self._process(
+            request,
+            kind,
+            item_id,
+            name,
+            color=(color or "") if "color" in data else None,
+        )
 
     async def _tag_years(self, request: web.Request) -> web.Response:
         try:
@@ -557,9 +608,11 @@ class ClassificationsView(HomeAssistantView):
         item_id: str | None,
         name: str | None,
         confirmed_usage: int = 0,
+        *,
+        color: str | None = None,
     ) -> web.Response:
         task = request.app[KEY_HASS].async_create_task(
-            self._apply(request, kind, item_id, name, confirmed_usage)
+            self._apply(request, kind, item_id, name, confirmed_usage, color=color)
         )
         return await asyncio.shield(task)
 
@@ -570,6 +623,8 @@ class ClassificationsView(HomeAssistantView):
         item_id: str | None,
         name: str | None,
         confirmed_usage: int = 0,
+        *,
+        color: str | None = None,
     ) -> web.Response:
         try:
             vault = await _vault(request)
@@ -580,6 +635,7 @@ class ClassificationsView(HomeAssistantView):
                 item_id,
                 name,
                 confirmed_usage,
+                color=color,
             )
             if isinstance(result, list):
                 return _response({"items": result})
@@ -897,6 +953,22 @@ class ActivityBulkDeleteView(HomeAssistantView):
             return _response({"error": error.code}, error.status)
 
 
+def _parse_map_detail(value: object) -> MapDetail | None:
+    if not isinstance(value, list) or len(value) != 3:
+        return None
+    latitude, longitude, radius = value
+    if (
+        type(latitude) not in (int, float)
+        or type(longitude) not in (int, float)
+        or type(radius) not in (int, float)
+        or not -90 <= latitude <= 90
+        or not -180 <= longitude <= 180
+        or not 0.1 <= radius <= 160
+    ):
+        return None
+    return latitude, longitude, radius
+
+
 class ActivityMapView(HomeAssistantView):
     """Serve the filtered library's bounded route or distance-sample layer."""
 
@@ -908,12 +980,17 @@ class ActivityMapView(HomeAssistantView):
         data = await _read_json(request, 32 * 1024)
         if (
             data is None
-            or not {"filters", "mode"} <= data.keys() <= {"filters", "mode", "view"}
+            or not {"filters", "mode"}
+            <= data.keys()
+            <= {"filters", "mode", "view", "detail"}
             or data.get("view") not in (None, "restore", "remember")
             or data["mode"] not in ("routes", "heatmap")
             or not isinstance(data["filters"], dict)
             or (filters := _parse_filters(data["filters"])) is None
         ):
+            return _response({"error": "filters_invalid"}, 400)
+        detail = _parse_map_detail(data.get("detail"))
+        if "detail" in data and detail is None:
             return _response({"error": "filters_invalid"}, 400)
         task = request.app[KEY_HASS].async_create_task(
             self._map(
@@ -922,6 +999,7 @@ class ActivityMapView(HomeAssistantView):
                 data["mode"] == "heatmap",
                 restore=data.get("view") == "restore",
                 remember=data.get("view") == "remember",
+                detail=detail,
             )
         )
         return await asyncio.shield(task)
@@ -934,6 +1012,7 @@ class ActivityMapView(HomeAssistantView):
         *,
         restore: bool,
         remember: bool,
+        detail: MapDetail | None,
     ) -> web.Response:
         try:
             vault = await _vault(request)
@@ -944,8 +1023,47 @@ class ActivityMapView(HomeAssistantView):
                 heatmap,
                 restore=restore,
                 remember=remember,
+                detail=detail,
             )
             return _response(result)
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
+
+
+class RoadMatchingView(HomeAssistantView):
+    """Match one explicitly selected activity against the host-local service."""
+
+    url = "/api/trackatlas/road-match"
+    name = "api:trackatlas:road-match"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:
+        data = await _read_json(request, MAX_REQUEST_BYTES)
+        if (
+            data is None
+            or data.keys() != {"id", "profile"}
+            or (activity_id := _activity_id(data["id"])) is None
+            or not isinstance(profile := data["profile"], str)
+            or profile not in ROAD_PROFILES
+        ):
+            return _response({"error": "invalid_request"}, 400)
+        task = request.app[KEY_HASS].async_create_task(
+            self._match(request, activity_id, profile)
+        )
+        return await asyncio.shield(task)
+
+    async def _match(
+        self, request: web.Request, activity_id: str, profile: str
+    ) -> web.Response:
+        try:
+            vault = await _vault(request)
+            outcome = await vault.async_match_activity(
+                request[KEY_HASS_USER].id,
+                _classify_transport(request),
+                activity_id,
+                profile,
+            )
+            return _response({"result": outcome})
         except VaultError as error:
             return _response({"error": error.code}, error.status)
 

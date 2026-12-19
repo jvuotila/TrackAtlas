@@ -199,6 +199,25 @@ async def test_accounts_have_isolated_vaults(
     await get_state(owner, "locked")
 
 
+async def test_map_framing_preferences_persist_in_the_owners_vault(
+    hass, entry, hass_client
+):
+    owner = await hass_client()
+    await initialize(owner)
+    action = {"action": "set_map_framing", "radius_km": 75, "fit": True}
+    assert (await owner.post(URL, json=action)).status == 409
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    invalid = action | {"radius_km": 0}
+    assert (await owner.post(URL, json=invalid)).status == 400
+    response = await owner.post(URL, json=action)
+    status = await response.json()
+    assert status["map_radius_km"] == 75 and status["map_fit"] is True
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    status = await (await owner.get(URL)).json()
+    assert status["map_radius_km"] == 75 and status["map_fit"] is True
+    assert status["state"] == "locked"
+
+
 async def test_osm_consent_is_per_owner_and_survives_reload(
     hass, entry, hass_client, hass_read_only_access_token
 ):
@@ -265,7 +284,7 @@ async def test_upgrade_preserves_legacy_vault(
             db.execute("PRAGMA cipher_compatibility = 4")
             return db.execute("PRAGMA user_version").fetchone()
 
-    assert await hass.async_add_executor_job(check_schema_version) == (3,)
+    assert await hass.async_add_executor_job(check_schema_version) == (4,)
     await get_state(regular, "uninitialized")
     assert (await initialize(regular)).status == 200
     assert (await (await regular.get(URL)).json())["local_http_enabled"] is False

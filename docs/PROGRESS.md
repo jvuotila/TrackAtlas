@@ -1062,3 +1062,40 @@ requirements and decision records before starting work.
   verified the three-row view, expansion, prefix help, distinct year
   badges, and application of the restored map mode and rating.
   The sandbox blocked local Playwright Chromium at startup.
+- Categories can override the default route color through a local chart
+  of 24 bright swatches. The first colored category in normalized name
+  order supplies the route color. The existing vault column stores the
+  setting, and clearing it restores the default when no other category
+  supplies a color.
+- Closing the activity drawer with its close button, Escape, or a map
+  click discards unsaved editor state. The drawer stays open during
+  active requests that could save changes.
+- **Validation:** All 116 non-browser tests passed with synthetic data,
+  including category color persistence, precedence, and reset. The
+  in-app preview verified selecting a bright swatch and closing the
+  bulk editor with the close button and by clicking the map.
+
+### Session — 2026-12-19 / Zoom detail, local matching, and settings
+
+- Routes fetch finer GPX geometry within a buffered area at close zoom
+  and keep the previous layer visible while loading it. GPX segment
+  boundaries remain separate. The latest visual preview demonstrates
+  overview and detail levels using synthetic tracks.
+- Optional Valhalla matching uses an explicitly configured Home Assistant
+  loopback port and an owner action for the filtered library. The encrypted
+  v4 schema stores derived paths. Routes and Heatmap can use those paths
+  and preserve recorded geometry for rejected or unprocessed stretches.
+  Original GPX exports remain byte-for-byte identical.
+- The lock timeout and starting map framing save on change. The starting
+  radius is adjustable, and Fit to screen disables the radius slider and
+  frames the filtered layer. Drawer titles share the close button's row.
+- The category picker now uses the requested 39 named colors. The brand
+  icon fills its badge vertically, with just the badge border at its edge.
+- **Validation:** 122 non-browser tests passed with synthetic fixtures,
+  including zoom detail, real HTTP transport to a synthetic loopback
+  matcher, preservation of GPX bytes, migration, and saved framing
+  preferences. Ruff, mypy, and frontend checks passed. The in-app
+  preview verified auto-save, the disabled fit slider, the simulated
+  matching controls, and the full-height icon. A deployed Valhalla
+  instance has not been tested. Local Playwright Chromium was blocked
+  at startup by the sandbox.

@@ -2,7 +2,7 @@
 
 from sqlite3 import Connection
 
-ACTIVITY_SCHEMA_VERSION = 3
+ACTIVITY_SCHEMA_VERSION = 4
 
 _STATEMENTS = (
     """
@@ -162,6 +162,24 @@ def create_gpx_fingerprint_schema(connection: Connection) -> None:
         CREATE INDEX activity_gpx_first_point
         ON activity_point(recorded_at_us, latitude, longitude, activity_id)
         WHERE track_index = 0 AND segment_index = 0 AND point_index = 0
+        """
+    )
+    connection.execute("PRAGMA user_version = 3")
+
+
+def create_road_matching_schema(connection: Connection) -> None:
+    """Store optional derived geometry separately from the immutable GPX."""
+    connection.execute(
+        """
+        CREATE TABLE activity_road_match (
+            activity_id TEXT NOT NULL
+                REFERENCES activity_source(activity_id) ON DELETE CASCADE,
+            track_index INTEGER NOT NULL,
+            segment_index INTEGER NOT NULL,
+            profile TEXT NOT NULL,
+            geometry TEXT NOT NULL,
+            PRIMARY KEY (activity_id, track_index, segment_index)
+        ) STRICT
         """
     )
     connection.execute(f"PRAGMA user_version = {ACTIVITY_SCHEMA_VERSION}")

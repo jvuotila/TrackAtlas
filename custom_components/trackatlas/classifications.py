@@ -2,8 +2,9 @@
 
 from datetime import tzinfo
 from enum import StrEnum
+from re import fullmatch
 from sqlite3 import Connection
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 from unicodedata import normalize
 from uuid import uuid4
 
@@ -29,19 +30,28 @@ class Classification(TypedDict):
     kind: ClassificationKind
     name: str
     usage_count: int
+    color: NotRequired[str]
 
 
 class ClassificationError(ValueError):
     """A classification operation could not be completed safely."""
 
 
+def category_color(value: object) -> str | None:
+    """Accept opaque six-digit RGB values, including those from older vaults."""
+    if isinstance(value, str) and fullmatch(r"#[0-9a-fA-F]{6}", value):
+        return value.upper()
+    return None
+
+
 def list_classifications(connection: Connection) -> list[Classification]:
     """List the owner's labels and count their existing associations."""
     items: list[Classification] = []
     for kind in ClassificationKind:
-        for item_id, name, usage_count in connection.execute(
+        color_column = "label.color" if kind == ClassificationKind.CATEGORY else "NULL"
+        for item_id, name, usage_count, raw_color in connection.execute(
             f"""
-            SELECT label.id, label.name, COALESCE(usage.count, 0)
+            SELECT label.id, label.name, COALESCE(usage.count, 0), {color_column}
             FROM {kind} AS label
             LEFT JOIN (
                 SELECT {kind}_id AS id, count(*) AS count
@@ -51,9 +61,15 @@ def list_classifications(connection: Connection) -> list[Classification]:
             """,
             (MAX_CLASSIFICATIONS,),
         ):
-            items.append(
-                {"kind": kind, "id": item_id, "name": name, "usage_count": usage_count}
-            )
+            item: Classification = {
+                "kind": kind,
+                "id": item_id,
+                "name": name,
+                "usage_count": usage_count,
+            }
+            if color := category_color(raw_color):
+                item["color"] = color
+            items.append(item)
     return items
 
 
@@ -62,8 +78,9 @@ def save_classification(
     kind: ClassificationKind,
     item_id: str | None,
     name: str,
+    color: str | None = None,
 ) -> str:
-    """Create or rename a label while preserving its existing links."""
+    """Save a label and its optional category color while preserving links."""
     name = " ".join(name.split())
     key = " ".join(normalize("NFKC", name).casefold().split())
     with connection:
@@ -79,8 +96,13 @@ def save_classification(
                 (name, key, item_id),
             ).rowcount:
                 raise ClassificationError("classification_missing")
-            return item_id
-        return _insert_classification(connection, kind, name, key)
+        else:
+            item_id = _insert_classification(connection, kind, name, key)
+        if kind == ClassificationKind.CATEGORY and color is not None:
+            connection.execute(
+                "UPDATE category SET color = ? WHERE id = ?", (color or None, item_id)
+            )
+        return item_id
 
 
 def _insert_classification(

@@ -1,6 +1,6 @@
 """Bounded distance sampling of the original normalized GPX segments."""
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from itertools import chain, groupby
 from math import asin, cos, isfinite, radians, sin, sqrt
 from sqlite3 import Connection
@@ -14,7 +14,7 @@ type Coordinate = tuple[float, float]
 type Sample = tuple[float, float, float]
 
 
-def _leg_m(start: Coordinate, end: Coordinate) -> float:
+def leg_m(start: Coordinate, end: Coordinate) -> float:
     lat1, lat2 = radians(start[0]), radians(end[0])
     delta_lon = radians(end[1] - start[1])
     half_angle = sin((lat2 - lat1) / 2) ** 2 + (
@@ -33,7 +33,7 @@ def distance_samples(
         if previous is None:
             previous = point
             continue
-        length = _leg_m(previous, point)
+        length = leg_m(previous, point)
         if length == 0:
             previous = point
             continue
@@ -52,7 +52,11 @@ def distance_samples(
 
 
 def activity_heatmap(
-    connection: Connection, activity_ids: list[str], known_distance_m: float
+    connection: Connection,
+    activity_ids: list[str],
+    known_distance_m: float,
+    road_matches: Callable[[str], dict[tuple[int, int], list[list[Coordinate]]]]
+    | None = None,
 ) -> dict[str, object]:
     """Return bounded resampled segments grouped by activity for line rendering."""
     # Increase the common spacing when known distance would exhaust the budget.
@@ -78,7 +82,20 @@ def activity_heatmap(
             rows = rows[:remaining]
         remaining -= len(rows)
         segments: list[list[Coordinate]] = []
-        for _, segment in groupby(rows, key=lambda row: row[:2]):
+        matched = road_matches(activity_id) if road_matches else {}
+        for paths in matched.values():
+            for path in paths:
+                available = HEAT_SAMPLE_LIMIT - vertex_count
+                if len(path) > available:
+                    truncated = True
+                    path = path[:available]
+                if len(path) > 1:
+                    segments.append(path)
+                    vertex_count += len(path)
+        # Exact shared road geometry keeps repeated trips on the same road aligned.
+        for key, segment in groupby(rows, key=lambda row: row[:2]):
+            if key in matched:
+                continue
             points = ((lat, lon) for _, _, lat, lon in segment)
             start = next(points)
             vertices = [(round(start[0], 6), round(start[1], 6))]
