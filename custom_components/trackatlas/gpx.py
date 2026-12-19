@@ -196,5 +196,5 @@ def parse_gpx(content: bytes) -> ParsedGPX:
         return cast(ParsedGPX, parser.close())
     except GPXError:
         raise
-    except ET.ParseError, ValueError, OverflowError, LookupError:
+    except (ET.ParseError, ValueError, OverflowError, LookupError):
         raise GPXError from None

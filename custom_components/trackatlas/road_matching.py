@@ -215,7 +215,7 @@ async def _match_chunk(
                 if len(content) > _MAX_RESPONSE_BYTES:
                     return []
             return matched_path(json.loads(content), samples)
-    except ClientError, TimeoutError, ValueError, RecursionError:
+    except (ClientError, TimeoutError, ValueError, RecursionError):
         raise RoadMatcherUnavailable from None
 
 

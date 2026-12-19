@@ -344,7 +344,7 @@ class GPXImportView(HomeAssistantView):
             )
         except VaultError as error:
             return _response({"error": error.code}, error.status)
-        except asyncio.IncompleteReadError, ConnectionError, TimeoutError:
+        except (asyncio.IncompleteReadError, ConnectionError, TimeoutError):
             return _response({"error": "import_interrupted"}, 400)
         finally:
             self._active_uploads -= 1
@@ -368,7 +368,7 @@ async def _read_json(request: web.Request, limit: int) -> dict[str, object] | No
     try:
         async with asyncio.timeout(5):
             data = json.loads(await request.content.readexactly(length))
-    except ValueError, RecursionError, asyncio.IncompleteReadError, TimeoutError:
+    except (ValueError, RecursionError, asyncio.IncompleteReadError, TimeoutError):
         return None
     return data if isinstance(data, dict) else None
 
@@ -1212,7 +1212,7 @@ class GPXExportView(HomeAssistantView):
             )
         except VaultError as error:
             return _response({"error": error.code}, error.status)
-        except ConnectionError, TimeoutError:
+        except (ConnectionError, TimeoutError):
             if not stream.prepared:
                 return _response({"error": "export_failed"}, 503)
             if request.transport is not None:

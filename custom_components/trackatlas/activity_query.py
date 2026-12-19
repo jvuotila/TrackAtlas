@@ -61,7 +61,7 @@ def _window_end(period: str, start: date) -> date | None:
                 return start.replace(year=start.year + 1, month=1)
             return start.replace(month=start.month + 1)
         return start + timedelta(days=7 if period == "week" else 1)
-    except OverflowError, ValueError:
+    except (OverflowError, ValueError):
         return None
 
 
