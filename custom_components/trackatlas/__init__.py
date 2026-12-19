@@ -62,6 +62,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 cache_headers=False,
             ),
             StaticPathConfig(
+                "/trackatlas-assets/route-colors.js",
+                str(frontend_path / "route-colors.js"),
+                cache_headers=False,
+            ),
+            StaticPathConfig(
                 "/trackatlas-assets/trackatlas-icon.png",
                 str(frontend_path.parent / "brand" / "icon.png"),
                 cache_headers=False,

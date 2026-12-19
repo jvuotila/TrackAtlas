@@ -63,6 +63,9 @@ async def test_first_ui_setup_and_lifecycle(
     map_asset = await client.get("/trackatlas-assets/activity-map.js")
     assert map_asset.status == 200 and "javascript" in map_asset.content_type
     assert "class ActivityMap" in await map_asset.text()
+    palette_asset = await client.get("/trackatlas-assets/route-colors.js")
+    assert palette_asset.status == 200 and "javascript" in palette_asset.content_type
+    assert "export const routeColors" in await palette_asset.text()
     logo = await client.get("/trackatlas-assets/trackatlas-icon.png")
     assert logo.status == 200 and logo.content_type == "image/png"
 

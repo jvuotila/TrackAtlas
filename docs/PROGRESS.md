@@ -1205,3 +1205,16 @@ requirements and decision records before starting work.
   JavaScript syntax checks, Ruff and diff whitespace checks passed.
 - Real-device/Companion App behavior and very large library performance remain
   unverified. Next: smoke-test scrolling and monthly summaries in deployed HA.
+
+### Session — 2026-12-20 / Home Assistant panel load repair
+
+- Commit `56193ad` added a shared route palette as a JavaScript module.
+  Home Assistant served the entry module and activity map, but had no
+  static route for the palette. Register the palette alongside the two
+  existing modules and check its JavaScript response through Home
+  Assistant's HTTP server after UI setup.
+- The repair branch preserves `main`'s existing monthly totals fix and the
+  shared close controls.
+- The repair requires no data migration or new dependencies. After updating
+  the installed integration, restart Home Assistant to register the new
+  static route, then verify the sidebar panel on the reported installation.
