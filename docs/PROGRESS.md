@@ -1115,3 +1115,18 @@ requirements and decision records before starting work.
   passed. The in-app browser verified switching to Heatmap at close zoom
   and returning to the sampled overview. Standalone Playwright Chromium
   could not launch in the local sandbox.
+
+### Session — 2026-12-19 / Workspace styling and zoom coverage
+
+- Adapted the supplied design references for the GPX import drawer, map
+  filter choices, activity rows, details, and edit fields. The import drop
+  zone and file picker share the existing immediate preview and validation.
+  The library retains its nested year/month accordions.
+- When the detailed map query exhausts its geometry budget, both map modes
+  use a bounded overview for the affected activity. Matched and recorded
+  stretches share the geometry budget.
+- **Validation:** 124 non-browser tests passed with synthetic fixtures.
+  Ruff, mypy, and frontend checks passed. The in-app Finnish preview
+  verified category selection and reset, calendar groups, activity detail
+  and editing, and a four-file drop with three previews initially visible
+  and year badges.

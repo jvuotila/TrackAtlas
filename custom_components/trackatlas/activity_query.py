@@ -515,8 +515,8 @@ def _detail_route(
             segments.append([])
         segments[-1].append((lat, lon))
         previous = (track, segment, point)
-    bounded, limited = _bounded_paths(segments, point_limit)
-    return bounded, limited or len(rows) > input_limit
+    bounded, _ = _bounded_paths(segments, point_limit)
+    return bounded, len(bounded) < len(segments) or len(rows) > input_limit
 
 
 def _visible_road_paths(
@@ -685,26 +685,29 @@ def activity_map(
     for file in files:
         activity_id = file["id"]
         matches = read_road_matches(connection, activity_id) if use_road_matches else {}
-        matched = _visible_road_paths(
-            [path for paths in matches.values() for path in paths], bounds
-        )
-        matched_paths, limited = _bounded_paths(matched, point_limit)
-        truncated |= limited
-        remaining = point_limit - sum(map(len, matched_paths))
-        if not remaining:
-            routes[activity_id] = matched_paths
-            continue
+        matched = [path for paths in matches.values() for path in paths]
         if bounds is not None:
-            segments, limited = _detail_route(
-                connection, activity_id, bounds, remaining, bool(matches)
+            recorded, incomplete = _detail_route(
+                connection, activity_id, bounds, point_limit, bool(matches)
             )
-        else:
-            segments, limited = _overview_route(
-                connection, activity_id, remaining, bool(matches)
-            )
-        if bounds is None or matched_paths or segments:
-            routes[activity_id] = [*matched_paths, *segments]
-        truncated |= limited
+            visible = [*_visible_road_paths(matched, bounds), *recorded]
+            local_paths, _ = _bounded_paths(visible, point_limit)
+            if not incomplete and len(local_paths) == len(visible):
+                if local_paths:
+                    routes[activity_id] = local_paths
+                continue
+            # Keep full route coverage when the close-zoom query could only
+            # read a prefix or the point budget cannot keep all visible runs.
+            truncated = True
+
+        # Give matched and recorded stretches a shared budget so one source
+        # cannot consume all available points before the other is considered.
+        recorded, limited = _overview_route(
+            connection, activity_id, point_limit, bool(matches)
+        )
+        paths, reduced = _bounded_paths([*matched, *recorded], point_limit)
+        routes[activity_id] = paths
+        truncated |= limited or reduced
     return {"routes": routes, "truncated": truncated}
 
 

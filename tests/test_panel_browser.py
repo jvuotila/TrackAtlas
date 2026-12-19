@@ -335,7 +335,7 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
     page.get_by_role("button", name="Activity list", exact=True).click()
     expect(picker).not_to_be_visible()
     saved = page.get_by_role("list", name="Imported GPX files")
-    expect(saved.locator("li span")).to_have_text(["last.gpx", "first.gpx"])
+    expect(saved.locator(".row-name")).to_have_text(["last.gpx", "first.gpx"])
     expect(saved.locator(".row-meta")).to_have_text(
         ["Undated · Distance: 110.57 m · Elapsed duration: Unknown"] * 2
     )
@@ -442,7 +442,7 @@ def test_saved_filenames_return_on_unlock_and_ignore_late_response(chromium):
     unlock_and_open_activities(page)
     page.wait_for_function("() => typeof window.finishFiles === 'function'")
     page.evaluate("window.finishFiles()")
-    expect(saved.locator("li span")).to_have_text(["previously-imported.gpx"])
+    expect(saved.locator(".row-name")).to_have_text(["previously-imported.gpx"])
     assert not unexpected
 
 
@@ -457,9 +457,9 @@ def test_calculate_metrics_for_a_previously_imported_file(chromium):
     expect(calculate).to_be_visible()
     calculate.click()
 
-    expect(
-        page.get_by_text("Distance: 1.2 km · Elapsed duration: 00:01:05", exact=True)
-    ).to_be_visible()
+    metrics = page.locator(".activity-detail .detail-metrics")
+    expect(metrics.locator("dt")).to_have_text(["Distance", "Elapsed duration"])
+    expect(metrics.locator("dd")).to_have_text(["1.2 km", "00:01:05"])
     expect(calculate).to_have_count(0)
     assert not unexpected
 
@@ -476,13 +476,14 @@ def test_changing_file_selection_invalidates_preview(chromium):
     picker.set_input_files(fixture)
     confirm = page.get_by_role("button", name="Import files")
     expect(confirm).to_be_visible()
-    picker.set_input_files(
-        {
-            "name": "replacement.gpx",
-            "mimeType": "application/gpx+xml",
-            "buffer": b"invalid",
-        }
+    transfer = page.evaluate_handle(
+        """() => {
+            const transfer = new DataTransfer();
+            transfer.items.add(new File(["invalid"], "replacement.gpx"));
+            return transfer;
+        }"""
     )
+    page.locator(".gpx-drop").dispatch_event("drop", {"dataTransfer": transfer})
     expect(confirm).to_have_count(0)
     results = page.get_by_role("list", name="GPX preview results")
     expect(results.get_by_text("replacement.gpx", exact=True)).to_be_visible()
@@ -1018,7 +1019,7 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     assert card_box["x"] + card_box["width"] < zoom_box["x"]
 
     page.get_by_role("button", name="Import GPX").click()
-    expect(page.get_by_label("Synthetic GPX files")).to_be_visible()
+    expect(page.get_by_role("button", name="Browse files")).to_be_visible()
     page.get_by_role("button", name="Lock vault").click()
     expect(track_map).to_have_count(0)
     assert page.locator("canvas").evaluate("(canvas) => canvas.width") == 0
@@ -1360,7 +1361,7 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
     assert abs(popup_box["y"] - filter_box["y"] - filter_box["height"]) <= 2
     if width == 1440:
         assert popup_box["width"] > filter_box["width"]
-        assert abs(first_box["y"] - second_box["y"]) <= 1
+        assert first_box["y"] + first_box["height"] <= second_box["y"]
 
     first.click()
     expect(first).to_have_attribute("aria-pressed", "true")
