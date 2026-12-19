@@ -92,11 +92,15 @@ export class ActivityMap {
   #mercator;
   /** @type {Record<string, Point[][]>} */
   #routes = {};
+  /** @type {Record<string, string>} */
+  #routeColors = {};
   /** @type {Point[][][]} */
   #heat = [];
   #heatCanvas = document.createElement("canvas");
   #frame = 0;
   #range = DEFAULT_RANGE_KM;
+  #defaultRange = DEFAULT_RANGE_KM;
+  #fitTracks = false;
   #east = 0;
   #north = 0;
   #palette;
@@ -182,8 +186,10 @@ export class ActivityMap {
     this.clear(true);
   }
 
-  /** @param {Routes} routes @param {Coordinate | undefined} home */
-  setRoutes(routes, home) {
+  /** @param {Routes} routes @param {Coordinate | undefined} home
+   * @param {Record<string, string>} colors */
+  setRoutes(routes, home, colors = {}) {
+    this.#routeColors = colors;
     const origin = home ?? Object.values(routes).find((route) => route.length)?.[0]?.[0];
     this.#origin = origin;
     this.#home = home;
@@ -202,6 +208,7 @@ export class ActivityMap {
     this.#origin = origin;
     this.#home = home;
     this.#routes = {};
+    this.#routeColors = {};
     this.#selection = undefined;
     this.#heat = origin ? tracks.map((activity) =>
       activity.map((segment) => segment.map((point) => projectFromHome(point, origin)))
@@ -229,10 +236,11 @@ export class ActivityMap {
     const worldSize = WORLD_KM * Math.cos(home[0] * RAD);
     /** @param {Point} point */
     const project = (point) => projectForTiles(point, home, center, worldSize);
-    // Keep a 300 km starting radius visible despite Mercator's latitude distortion.
-    const north = project([0, DEFAULT_RANGE_KM])[1];
-    const south = project([0, -DEFAULT_RANGE_KM])[1];
-    const scaleAdjustment = Math.max(DEFAULT_RANGE_KM, north, -south) / DEFAULT_RANGE_KM;
+    // Keep the starting radius visible despite Mercator's latitude distortion.
+    const radius = this.#defaultRange;
+    const north = project([0, radius])[1];
+    const south = project([0, -radius])[1];
+    const scaleAdjustment = Math.max(radius, north, -south) / radius;
     this.#mercator = {
       center, worldSize, scaleAdjustment,
       routes: Object.fromEntries(Object.entries(this.#routes).map(([id, segments]) =>
@@ -258,6 +266,7 @@ export class ActivityMap {
     cancelAnimationFrame(this.#frame);
     this.#frame = 0;
     this.#routes = {};
+    this.#routeColors = {};
     this.#heat = [];
     this.#drawn.clear();
     this.#drag = undefined;
@@ -303,6 +312,25 @@ export class ActivityMap {
     return [latitude, normalized];
   }
 
+  /** @returns {[number, number, number] | undefined} */
+  get detail() {
+    const center = this.center;
+    const size = Math.min(this.#canvas.clientWidth, this.#canvas.clientHeight);
+    if (!center || !size || this.#range > 40) return;
+    const [latitude, longitude] = center;
+    const aspect = Math.max(this.#canvas.clientWidth, this.#canvas.clientHeight) / size;
+    const scale = this.#mercator ? Math.cos(latitude * RAD) / Math.cos((this.#home?.[0] ?? 0) * RAD) : 1;
+    // Buffer the visible area and quantize its center so small pans reuse it.
+    const radius = Math.max(.25, this.#range * aspect * scale * 1.65);
+    const bucket = Math.min(160, 2 ** Math.ceil(Math.log2(radius)));
+    if (radius > bucket) return;
+    const latStep = bucket / 555;
+    const lonStep = latStep / Math.max(.01, Math.cos(latitude * RAD));
+    const lat = Math.max(-90, Math.min(90, Math.round(latitude / latStep) * latStep));
+    const lon = ((Math.round(longitude / lonStep) * lonStep + 540) % 360) - 180;
+    return [lat, lon, bucket];
+  }
+
   /** @param {number} east @param {number} north */
   #moveCenter(east, north) {
     if (this.#mercator) {
@@ -316,9 +344,47 @@ export class ActivityMap {
     }
   }
 
+  /** @param {number} radius @param {boolean} fit */
+  setFraming(radius, fit) {
+    if (radius === this.#defaultRange && fit === this.#fitTracks) return;
+    this.#defaultRange = radius;
+    this.#fitTracks = fit;
+    this.#updateProjection();
+  }
+
   resetView() {
-    this.#range = DEFAULT_RANGE_KM;
-    this.centerHome();
+    this.#range = this.#defaultRange;
+    if (this.#fitTracks && this.#fitVisibleTracks()) {
+      this.draw();
+    } else {
+      this.centerHome();
+    }
+  }
+
+  #fitVisibleTracks() {
+    const width = this.#canvas.clientWidth;
+    const height = this.#canvas.clientHeight;
+    if (!width || !height) return false;
+    const routes = this.#mercator?.routes ?? this.#routes;
+    const heat = this.#mercator?.heat ?? this.#heat;
+    const tracks = heat.length ? heat : Object.values(routes);
+    let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+    for (const track of tracks) {
+      for (const segment of track) {
+        for (const [x, y] of segment) {
+          west = Math.min(west, x);
+          east = Math.max(east, x);
+          south = Math.min(south, y);
+          north = Math.max(north, y);
+        }
+      }
+    }
+    if (!Number.isFinite(west)) return false;
+    this.#moveCenter((west + east) / 2, (south + north) / 2);
+    const span = Math.max((east - west) / width, (north - south) / height);
+    const range = span * Math.min(width, height) * 0.6 / (this.#mercator?.scaleAdjustment ?? 1);
+    this.#range = Math.max(MIN_RANGE_KM, Math.min(WORLD_KM / 2, range));
+    return true;
   }
 
   centerHome() {
@@ -525,7 +591,7 @@ export class ActivityMap {
       ctx.stroke(path);
       ctx.lineWidth = highlighted ? 5 : 3;
       ctx.strokeStyle = highlighted ? "#b45309"
-        : this.#palette.getPropertyValue("--primary-color").trim() || "#146e5e";
+        : this.#routeColors[id] || this.#palette.getPropertyValue("--primary-color").trim() || "#146e5e";
       ctx.stroke(path);
     }
     if (this.#home) {

@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.auth import EVENT_USER_REMOVED, EVENT_USER_UPDATED
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
@@ -13,9 +14,9 @@ from homeassistant.components.websocket_api.decorators import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
+from .road_matching import ROAD_MATCH_PORT
 from .vault import VaultRuntime
 from .vault_api import (
     ActivityBulkDeleteView,
@@ -27,16 +28,28 @@ from .vault_api import (
     GPXExportView,
     GPXFilesView,
     GPXImportView,
+    RoadMatchingView,
     VaultView,
 )
 
 DOMAIN = "trackatlas"
-CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+CONFIG_SCHEMA = vol.Schema(
+    {
+        vol.Optional(DOMAIN): {
+            vol.Optional("road_match_port"): vol.All(
+                vol.Coerce(int), vol.Range(min=1024, max=65535)
+            ),
+        }
+    },
+    extra=vol.ALLOW_EXTRA,
+)
 PANEL_MODULE_URL = "/trackatlas-assets/panel.js"
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register process-wide resources once, including when added via the UI."""
+    if port := config.get(DOMAIN, {}).get("road_match_port"):
+        hass.data[ROAD_MATCH_PORT] = port
     frontend_path = Path(__file__).parent / "frontend"
     await hass.http.async_register_static_paths(
         [
@@ -62,6 +75,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.http.register_view(ActivityListView)
     hass.http.register_view(ActivityBulkDeleteView)
     hass.http.register_view(ActivityMapView)
+    hass.http.register_view(RoadMatchingView)
     hass.http.register_view(BulkActivityView)
     hass.http.register_view(ClassificationsView)
     hass.http.register_view(GPXExportView)

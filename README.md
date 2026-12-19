@@ -222,7 +222,7 @@ For development testing, copy the `custom_components/trackatlas` directory
 into the `custom_components` folder of an isolated Home Assistant config.
 Restart Home Assistant. As an administrator, go to **Settings → Devices &
 services → Add integration → TrackAtlas**, confirm the setup, and open
-**TrackAtlas** in the sidebar. TrackAtlas requires no YAML configuration.
+**TrackAtlas** in the sidebar. The standard setup requires no YAML configuration.
 
 Each active Home Assistant user can open the TrackAtlas panel and set up
 their own vault. Choose a test passphrase, confirm it, and select
@@ -242,6 +242,29 @@ The repository uses the HACS custom integration layout. Home Assistant Core
 2026.4.0 is the development baseline and HACS minimum. See the
 [validation record](docs/PROGRESS.md) for what has actually been tested before
 choosing a deployment. There is no published M01 release.
+
+### Optional local road matching
+
+Run [Valhalla](https://valhalla.github.io/valhalla/) with road data for your area
+and make it reachable on IPv4 loopback from the Home Assistant process. Add
+its port to Home Assistant's `configuration.yaml`, then restart Home Assistant.
+
+```yaml
+trackatlas:
+  road_match_port: 8002
+```
+
+Open **Integration settings**, enable **Use road-matched geometry**, select a
+travel profile, and choose **Match filtered tracks**. The batch uses the current
+map filters and processes the loaded activities one at a time. TrackAtlas sends
+coordinates in POST bodies only to `127.0.0.1` on the configured port. Configure
+Valhalla and any local proxy to keep request bodies out of logs.
+
+Accepted matches are stored as derived geometry in the encrypted vault and
+used in both Routes and Heatmap. Unmatched stretches retain their recorded
+geometry. Disabling the option displays the recorded tracks again. Imports,
+exports, original GPX bytes, and GPX-derived activity metrics stay independent
+of these display geometries. Use synthetic data for this development preview.
 
 ---
 

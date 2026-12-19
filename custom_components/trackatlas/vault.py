@@ -8,7 +8,7 @@ from datetime import UTC, tzinfo
 from enum import StrEnum
 from pathlib import Path
 from sqlite3 import Connection
-from typing import TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant
@@ -20,6 +20,7 @@ from .activity_query import (
     ActivityFilters,
     BulkDeleteError,
     BulkDeleteRequest,
+    MapDetail,
     bulk_delete_activities,
     library_map,
     list_activities,
@@ -36,6 +37,14 @@ from .classifications import (
     save_classification,
 )
 from .gpx import GPXError, GPXLimitError
+from .road_matching import (
+    ROAD_MATCH_PORT,
+    RoadMatcherUnavailable,
+    async_match_roads,
+    has_road_match,
+    road_source,
+    save_road_matches,
+)
 from .storage import (
     STORAGE_ERRORS,
     ActivityMetadata,
@@ -82,6 +91,9 @@ class VaultStatus(TypedDict):
     idle_minutes: int
     local_http_enabled: bool
     osm_allowed: bool
+    road_matching_enabled: NotRequired[bool]
+    map_radius_km: NotRequired[int]
+    map_fit: NotRequired[bool]
 
 
 class Vault:
@@ -109,6 +121,7 @@ class Vault:
         self._retry_after = 0.0
         self._upload_pending = False
         self._map_view: tuple[ActivityFilters, bool] | None = None
+        self._road_task: asyncio.Task[Any] | None = None
 
     async def async_load(self) -> None:
         """Load the public owner binding. A damaged vault remains unavailable."""
@@ -170,12 +183,23 @@ class Vault:
             state = "locked"
         else:
             state = "unlocked"
-        return {
+        status: VaultStatus = {
             "state": state,
             "idle_minutes": self._idle_minutes(),
             "local_http_enabled": self._local_http_enabled(),
             "osm_allowed": self._options().get("allow_osm") is True,
         }
+        options = self._options()
+        radius = options.get("map_radius_km")
+        if type(radius) is int and 1 <= radius <= 1000:
+            status["map_radius_km"] = radius
+        if options.get("map_fit") is True:
+            status["map_fit"] = True
+        if ROAD_MATCH_PORT in self.hass.data:
+            status["road_matching_enabled"] = (
+                self._options().get("use_road_matches") is True
+            )
+        return status
 
     def _local_http_enabled(self) -> bool:
         return (
@@ -316,6 +340,96 @@ class Vault:
             self._store_options(options)
             return self._status()
 
+    async def async_set_map_framing(
+        self, user_id: str, transport: Transport, radius: int, fit: bool
+    ) -> VaultStatus:
+        """Save the owner's starting camera preference."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            options = self._options()
+            options["map_radius_km"] = radius
+            options["map_fit"] = fit
+            self._store_options(options)
+            return self._status()
+
+    async def async_set_road_matching(
+        self, user_id: str, transport: Transport, enabled: bool
+    ) -> VaultStatus:
+        """Enable or disable use of the explicitly configured local matcher."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            if ROAD_MATCH_PORT not in self.hass.data:
+                raise VaultError("roadMatchUnavailable", 503)
+            options = self._options()
+            if enabled:
+                options["use_road_matches"] = True
+            else:
+                options.pop("use_road_matches", None)
+                if self._road_task:
+                    self._road_task.cancel()
+            self._store_options(options)
+            return self._status()
+
+    async def async_match_activity(
+        self, user_id: str, transport: Transport, activity_id: str, profile: str
+    ) -> str:
+        """Match one activity without holding the vault lock during network I/O."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            database = self._database
+            if database is None:
+                raise VaultError("vault_locked", 409)
+            port = self.hass.data.get(ROAD_MATCH_PORT)
+            if port is None or self._options().get("use_road_matches") is not True:
+                raise VaultError("roadMatchUnavailable", 503)
+            if self._road_task is not None:
+                raise VaultError("roadMatchBusy", 409)
+            try:
+                if await self.hass.async_add_executor_job(
+                    has_road_match, database, activity_id, profile
+                ):
+                    return "cached"
+                routes = await self.hass.async_add_executor_job(
+                    road_source, database, activity_id
+                )
+            except STORAGE_ERRORS:
+                raise VaultError("roadMatchFailed", 503) from None
+            if not routes:
+                raise VaultError("file_not_found", 404)
+            task = asyncio.current_task()
+            self._road_task = task
+        try:
+            matches = await async_match_roads(port, routes, profile)
+            async with self._mutex:
+                await self._authorize(user_id)
+                self._require_transport(transport)
+                if self._database is not database:
+                    raise VaultError("vault_locked", 409)
+                if self._options().get("use_road_matches") is not True:
+                    raise VaultError("roadMatchUnavailable", 503)
+                if not matches:
+                    return "unmatched"
+                if not await self.hass.async_add_executor_job(
+                    save_road_matches, database, activity_id, profile, matches
+                ):
+                    raise VaultError("file_not_found", 404)
+                self._schedule_idle()
+                return "matched"
+        except RoadMatcherUnavailable:
+            raise VaultError("roadMatchUnavailable", 503) from None
+        except STORAGE_ERRORS:
+            raise VaultError("roadMatchFailed", 503) from None
+        finally:
+            if self._road_task is task:
+                self._road_task = None
+
     async def async_upload_gpx(
         self,
         user_id: str,
@@ -445,6 +559,7 @@ class Vault:
         *,
         restore: bool = False,
         remember: bool = False,
+        detail: MapDetail | None = None,
     ) -> dict[str, object]:
         """Read bounded library geometry under the same authorization as the list."""
         async with self._mutex:
@@ -463,6 +578,11 @@ class Vault:
                     zone,
                     dt_util.now(zone).date(),
                     heatmap,
+                    detail,
+                    (
+                        ROAD_MATCH_PORT in self.hass.data
+                        and self._options().get("use_road_matches") is True
+                    ),
                 )
             except STORAGE_ERRORS:
                 raise VaultError("list_failed", 503) from None
@@ -550,6 +670,8 @@ class Vault:
         item_id: str | None,
         name: str | None,
         confirmed_usage: int = 0,
+        *,
+        color: str | None = None,
     ) -> list[Classification] | str | None:
         """List or change labels only within the caller's unlocked vault."""
         async with self._mutex:
@@ -565,7 +687,7 @@ class Vault:
                     )
                 elif name is not None:
                     result = await self.hass.async_add_executor_job(
-                        save_classification, self._database, kind, item_id, name
+                        save_classification, self._database, kind, item_id, name, color
                     )
                 else:
                     assert item_id is not None
@@ -727,6 +849,8 @@ class Vault:
 
     async def _close(self) -> None:
         self._map_view = None
+        if self._road_task and self._road_task is not asyncio.current_task():
+            self._road_task.cancel()
         self._generation += 1
         if self._cancel_idle:
             self._cancel_idle()

@@ -169,12 +169,15 @@ def test_owner_can_create_unlock_and_lock_in_ui(chromium):
             "Never lock on inactivity",
         ]
     )
+    expect(page.get_by_role("button", name="Save idle policy")).to_have_count(0)
     idle_choice.select_option("43200")
-    page.get_by_role("button", name="Save idle policy").click()
+    expect(idle_choice).to_be_enabled()
     expect(idle_choice).to_have_value("43200")
+    assert page.evaluate("window.vaultRequests.at(-1).action") == "set_idle"
     idle_choice.select_option("0")
-    page.get_by_role("button", name="Save idle policy").click()
+    expect(idle_choice).to_be_enabled()
     expect(idle_choice).to_have_value("0")
+    assert page.evaluate("window.vaultRequests.at(-1).action") == "set_idle"
     toggle = drawer.get_by_role("switch", name="Allow local HTTP access")
     expect(toggle).to_be_disabled()
     drawer.get_by_role(
@@ -598,6 +601,19 @@ def test_manage_classifications_and_assign_multiple_labels(chromium):
     page.get_by_role("button", name="Categories", exact=True).click()
     page.get_by_role("button", name="Edit classification Synthetic outings").click()
     name.fill("Synthetic renamed outing")
+    color_field = page.locator(".category-color-picker summary")
+    color_field.click()
+    page.get_by_role("button", name="DeepPink", exact=True).click()
+    expect(color_field).to_contain_text("#FF1493")
+    save.click()
+    expect(page.get_by_text("Classification saved.", exact=True)).to_be_visible()
+    page.get_by_role(
+        "button", name="Edit classification Synthetic renamed outing"
+    ).click()
+    expect(color_field).to_contain_text("#FF1493")
+    color_field.click()
+    page.get_by_role("button", name="Use default color", exact=True).click()
+    expect(color_field).to_contain_text("Use default color")
     save.click()
     expect(page.get_by_text("Classification saved.", exact=True)).to_be_visible()
     remove = page.get_by_role(
@@ -644,8 +660,23 @@ def test_bulk_edit_confirmation_and_reopened_associations(chromium):
     first = page.get_by_role("checkbox", name="previously-imported.gpx", exact=True)
     second = page.get_by_role("checkbox", name="another-synthetic.gpx", exact=True)
 
+    close = page.get_by_role("button", name="Close panel", exact=True)
+    activities = page.get_by_role("button", name="Activity list", exact=True)
     start_bulk.click()
     expect(apply).to_be_disabled()
+    first.check()
+    close.click()
+    expect(activities).to_be_focused()
+    expect(apply).to_have_count(0)
+    activities.click()
+    start_bulk.click()
+    expect(first).not_to_be_checked()
+    first.check()
+    page.locator("canvas").click(position={"x": 4, "y": 4})
+    expect(close).not_to_be_visible()
+    activities.click()
+    start_bulk.click()
+    expect(first).not_to_be_checked()
     first.check()
     second.check()
     page.get_by_role("checkbox", name="Synthetic hills").check()
@@ -898,8 +929,11 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     logo_box = brand_card.bounding_box()
     import_box = track_map.get_by_role("button", name="Import GPX").bounding_box()
     map_box = track_map.bounding_box()
-    assert logo_box and import_box and map_box and heading_box
+    icon_box = brand_card.locator(".brand-icon").bounding_box()
+    assert logo_box and import_box and map_box and heading_box and icon_box
     assert logo_box["height"] > 54
+    assert logo_box["height"] - icon_box["height"] <= 2
+    assert icon_box["x"] - logo_box["x"] <= 1
     assert (
         abs(
             logo_box["y"]
@@ -1341,6 +1375,42 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
     expect(popover.get_by_role("slider", name="Loppukuukausi")).to_have_attribute(
         "aria-valuetext", "02/2026"
     )
+    assert not unexpected
+
+
+def test_map_framing_settings_and_zoom_request_details(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack&roadMatching")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX framing test")
+    page.get_by_role("button", name="Unlock vault").click()
+    settings = page.get_by_role("button", name="Integration settings", exact=True)
+    settings.click()
+    drawer_header = page.locator(".drawer-header")
+    expect(
+        drawer_header.get_by_role("heading", name="Integration settings")
+    ).to_be_visible()
+    expect(drawer_header.get_by_role("button", name="Close panel")).to_be_visible()
+
+    radius = page.get_by_role("slider", name=re.compile("Starting radius"))
+    expect(radius).to_have_value("300")
+    radius.press("ArrowRight")
+    expect(radius).to_have_value("301")
+    expect(radius).to_be_enabled()
+    fit = page.get_by_role("checkbox", name="Fit to screen")
+    fit.check()
+    expect(radius).to_be_disabled()
+    fit.uncheck()
+    expect(radius).to_be_enabled()
+    expect(radius).to_have_value("301")
+    drawer_header.get_by_role("button", name="Close panel").click()
+
+    zoom = page.get_by_role("button", name="Zoom in")
+    for _ in range(7):
+        zoom.click()
+    page.wait_for_function("window.mapDetails.some(detail => detail !== null)")
+    page.get_by_role("button", name="Reset map view").click()
+    page.wait_for_function("window.mapDetails.at(-1) === null")
     assert not unexpected
 
 

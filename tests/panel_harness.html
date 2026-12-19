@@ -29,6 +29,7 @@
     window.vaultRequests = [];
     window.importYearOptions = [];
     window.mapRequests = 0;
+    window.mapDetails = [];
     const importedSources = new Map();
     if (params.has("delayFiles") || params.has("legacyMetrics") || params.has("metadata") || params.has("bulk")) {
       importedSources.set("seeded", {
@@ -83,6 +84,9 @@
       }
     }
     let idleMinutes = 15;
+    let mapRadius = 300;
+    let mapFit = false;
+    let roadMatching = false;
     panel.hass = {
       language: params.get("language") ?? "en",
       config: params.has("coordinates")
@@ -109,6 +113,7 @@
           });
           if (path === "/api/trackatlas/activity-map") {
             window.mapRequests += 1;
+            window.mapDetails.push(query.detail ?? null);
             const dates = [...importedSources.values()].map((row) =>
               metadataById.get(row.id)?.date_override || row.gpx_date
             ).filter(Boolean).sort();
@@ -125,6 +130,12 @@
             const routes = Object.fromEntries(files.map((file, index) => {
               const longitude = params.has("farTrack") && file.id === "seeded" ? 6 : 0;
               return [file.id, [[[0.001 * index, longitude + 0.02], [0.001 * index, longitude + (longitude ? 0.2 : 0.05)]]]];
+            }));
+            const routeColors = Object.fromEntries(files.flatMap((file) => {
+              const categories = metadataById.get(file.id)?.associations.category ?? [];
+              const color = categories.map(id => classifications.get(id))
+                .filter(item => item?.color).sort((a, b) => a.name.localeCompare(b.name))[0]?.color;
+              return color ? [[file.id, color]] : [];
             }));
             const count = files.length;
             const durations = files.flatMap((file) => file.elapsed_us === null ? [] : [file.elapsed_us]);
@@ -145,7 +156,7 @@
                   [[[0, 1.75], [0, 2]]],
                 ] : Object.values(routes),
                 spacing_m: 25,
-              } : {routes}),
+              } : {routes, route_colors: routeColors}),
             }));
             return;
           }
@@ -393,6 +404,11 @@
           });
           return;
         }
+        if (path === "/api/trackatlas/road-match" && params.has("roadMatching")) {
+          resolve(roadMatching ? Response.json({result: "matched"}) :
+            Response.json({error: "roadMatchUnavailable"}, {status: 503}));
+          return;
+        }
         if (path !== "/api/trackatlas/vault") {
           resolve(Response.json({error: "not_loaded"}, {status: 404}));
           return;
@@ -409,6 +425,8 @@
           unlock: () => { state = "unlocked"; },
           lock: () => { state = "locked"; },
           set_idle: () => { idleMinutes = body.minutes; },
+          set_map_framing: () => { mapRadius = body.radius_km; mapFit = body.fit; },
+          set_road_matching: () => { roadMatching = body.enabled; },
           set_osm_consent: () => { osmAllowed = body.allow_osm === true; },
           set_local_http: () => {
             state = "locked";
@@ -424,6 +442,8 @@
           resolve(Response.json({
             state, idle_minutes: idleMinutes, transport, local_http_enabled: localHttpEnabled,
             osm_allowed: osmAllowed,
+            map_radius_km: mapRadius, map_fit: mapFit,
+            ...(params.has("roadMatching") && {road_matching_enabled: roadMatching}),
           }));
         };
         if (!params.has("wait")) window.finishStatus();
