@@ -2624,7 +2624,7 @@ class TrackAtlasPanel extends HTMLElement {
 
   #queueMapDetail() {
     window.clearTimeout(this.#mapDetailTimer);
-    if (!this.#mapResult || this.#mapMode !== "routes" || this.#mapAbort) return;
+    if (!this.#mapResult || this.#mapAbort) return;
     const key = this.#map.detail?.join(",") ?? "";
     if (key !== this.#mapDetailKey) {
       this.#mapDetailTimer = window.setTimeout(() => {
@@ -2642,7 +2642,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#mapAbort = controller;
     window.clearTimeout(this.#mapDetailTimer);
     const frame = view === "restore" || this.#framingPending || (view === "remember" && this.#fitTracks);
-    const detail = !frame && this.#mapMode === "routes" ? this.#map.detail : undefined;
+    const detail = frame ? undefined : this.#map.detail;
     this.#mapDetailKey = detail?.join(",") ?? "";
     if (!cameraRefresh) {
       this.#map.clear();
@@ -3957,10 +3957,13 @@ class TrackAtlasPanel extends HTMLElement {
       less.textContent = text.mapHeatLegend;
       more.textContent = text.mapHeatMore.replace("{count}", String(heatColors.length));
       if (scale) {
-        const spacing = new Intl.NumberFormat(language, {
+        const spacing = result?.spacing_m;
+        const formattedSpacing = spacing === undefined ? "" : new Intl.NumberFormat(language, {
           style: "unit", unit: "meter", maximumFractionDigits: 1,
-        }).format(result?.spacing_m ?? 25);
-        scale.textContent = result?.heat?.length ? `${text.mapHeatScale} · ${text.mapSampleSpacing}: ${spacing}`
+        }).format(spacing);
+        scale.textContent = result?.heat?.length
+          ? [text.mapHeatScale, formattedSpacing && `${text.mapSampleSpacing}: ${formattedSpacing}`]
+            .filter(Boolean).join(" · ")
           : text.mapHeatEmpty;
       }
     }

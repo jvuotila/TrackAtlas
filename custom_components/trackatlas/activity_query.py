@@ -431,21 +431,57 @@ def _detail_route(
 ) -> tuple[list[list[Coordinate]], bool]:
     south, north, longitude, margin = bounds
     input_limit = min(12_000, point_limit * 4)
+    # Also keep adjacent edges whose bounds cross the viewport without a point in it.
     rows = connection.execute(
         """
         WITH visible AS MATERIALIZED (
-            SELECT track_index, segment_index, point_index
-            FROM activity_point AS candidate
-            WHERE activity_id = ? AND latitude BETWEEN ? AND ?
-                AND (abs(longitude - ?) <= ? OR abs(longitude - ?) >= 360 - ?)
-                AND (NOT ? OR NOT EXISTS (
+            SELECT point.track_index, point.segment_index, point.point_index
+            FROM activity_point AS point
+            WHERE point.activity_id = :activity
+                AND (NOT :has_matches OR NOT EXISTS (
                     SELECT 1 FROM activity_road_match AS matched
-                    WHERE matched.activity_id = candidate.activity_id
-                        AND matched.track_index = candidate.track_index
-                        AND matched.segment_index = candidate.segment_index
+                    WHERE matched.activity_id = point.activity_id
+                        AND matched.track_index = point.track_index
+                        AND matched.segment_index = point.segment_index
                 ))
-            ORDER BY track_index, segment_index, point_index
-            LIMIT ?
+                AND (
+                    (point.latitude BETWEEN :south AND :north
+                        AND (abs(point.longitude - :longitude) <= :margin
+                             OR abs(point.longitude - :longitude) >= 360 - :margin))
+                    OR EXISTS (
+                        SELECT 1 FROM activity_point AS next
+                        WHERE next.activity_id = point.activity_id
+                            AND next.track_index = point.track_index
+                            AND next.segment_index = point.segment_index
+                            AND next.point_index = point.point_index + 1
+                            AND max(point.latitude, next.latitude) >= :south
+                            AND min(point.latitude, next.latitude) <= :north
+                            AND CASE WHEN abs(point.longitude - next.longitude) > 180
+                                THEN (
+                                    :west - 360 <= min(point.longitude, next.longitude)
+                                    AND :east >= max(point.longitude, next.longitude)
+                                ) OR (
+                                    :west <= min(point.longitude, next.longitude)
+                                    AND :east + 360 >=
+                                        max(point.longitude, next.longitude)
+                                )
+                                ELSE (
+                                    :west <= max(point.longitude, next.longitude)
+                                    AND :east >= min(point.longitude, next.longitude)
+                                ) OR (
+                                    :west - 360 <= max(point.longitude, next.longitude)
+                                    AND :east - 360 >=
+                                        min(point.longitude, next.longitude)
+                                ) OR (
+                                    :west + 360 <= max(point.longitude, next.longitude)
+                                    AND :east + 360 >=
+                                        min(point.longitude, next.longitude)
+                                )
+                            END
+                    )
+                )
+            ORDER BY point.track_index, point.segment_index, point.point_index
+            LIMIT :limit
         ),
         neighbors AS (
             SELECT * FROM visible
@@ -456,23 +492,21 @@ def _detail_route(
                point.latitude, point.longitude
         FROM neighbors
         JOIN activity_point AS point USING (track_index, segment_index, point_index)
-        WHERE point.activity_id = ?
+        WHERE point.activity_id = :activity
         ORDER BY point.track_index, point.segment_index, point.point_index
-        LIMIT ?
+        LIMIT :limit
         """,
-        (
-            activity_id,
-            south,
-            north,
-            longitude,
-            margin,
-            longitude,
-            margin,
-            has_matches,
-            input_limit + 1,
-            activity_id,
-            input_limit + 1,
-        ),
+        {
+            "activity": activity_id,
+            "south": south,
+            "north": north,
+            "longitude": longitude,
+            "margin": margin,
+            "west": longitude - margin,
+            "east": longitude + margin,
+            "has_matches": has_matches,
+            "limit": input_limit + 1,
+        },
     ).fetchall()
     segments: list[list[Coordinate]] = []
     previous = None
@@ -493,17 +527,21 @@ def _visible_road_paths(
     south, north, longitude, margin = bounds
     visible = []
     for path in paths:
-        indices = (
-            index
-            for index, (lat, lon) in enumerate(path)
-            if south <= lat <= north
-            and abs((lon - longitude + 180) % 360 - 180) <= margin
-        )
+        indices = []
+        for index, (start, end) in enumerate(zip(path, path[1:], strict=False)):
+            if max(start[0], end[0]) < south or min(start[0], end[0]) > north:
+                continue
+            start_lon = (start[1] - longitude + 180) % 360 - 180
+            end_lon = start_lon + (end[1] - start[1] + 180) % 360 - 180
+            west, east = sorted((start_lon, end_lon))
+            if any(
+                west <= offset + margin and east >= offset - margin
+                for offset in (-360, 0, 360)
+            ):
+                indices.append(index)
         for _, run in groupby(enumerate(indices), key=lambda item: item[1] - item[0]):
             run_indices = [index for _, index in run]
-            start = max(0, run_indices[0] - 1)
-            end = min(len(path), run_indices[-1] + 2)
-            visible.append(path[start:end])
+            visible.append(path[run_indices[0] : run_indices[-1] + 2])
     return visible
 
 
@@ -578,48 +616,59 @@ def library_map(
     }
     files = _activity_files(connection, rows, zone)
     result["files"] = files
+    if heatmap and detail is None:
+        sampled = activity_heatmap(
+            connection,
+            [row[1] for row in rows],
+            sum(distance),
+            (lambda activity_id: read_road_matches(connection, activity_id))
+            if use_road_matches
+            else None,
+        )
+        if not sampled["truncated"]:
+            result.update(sampled)
+            return result
+        # Simplify each route across its full length if sampling stopped early.
+
+    points_per_activity = min(
+        DETAIL_POINTS_PER_ACTIVITY if detail else MAP_POINTS_PER_ACTIVITY,
+        MAP_POINT_LIMIT // max(1, len(files)),
+    )
+    geometry = activity_map(
+        connection, files, points_per_activity, detail, use_road_matches
+    )
+    result["truncated"] = geometry["truncated"]
     if heatmap:
-        result.update(
-            activity_heatmap(
-                connection,
-                [row[1] for row in rows],
-                sum(distance),
-                (lambda activity_id: read_road_matches(connection, activity_id))
-                if use_road_matches
-                else None,
-            )
+        result["heat"] = list(geometry["routes"].values())
+        return result
+
+    result["routes"] = geometry["routes"]
+    colors: dict[str, str] = {}
+    for file in files:
+        activity_id = file["id"]
+        candidates = connection.execute(
+            """
+            SELECT category.color
+            FROM activity_category AS link
+            JOIN category ON category.id = link.category_id
+            WHERE link.activity_id = ? AND category.color IS NOT NULL
+            ORDER BY category.name_key, category.id
+            """,
+            (activity_id,),
         )
-    else:
-        points_per_activity = min(
-            DETAIL_POINTS_PER_ACTIVITY if detail else MAP_POINTS_PER_ACTIVITY,
-            MAP_POINT_LIMIT // max(1, len(files)),
-        )
-        result.update(
-            activity_map(
-                connection, files, points_per_activity, detail, use_road_matches
-            )
-        )
-        colors: dict[str, str] = {}
-        for file in files:
-            activity_id = file["id"]
-            candidates = connection.execute(
-                """
-                SELECT category.color
-                FROM activity_category AS link
-                JOIN category ON category.id = link.category_id
-                WHERE link.activity_id = ? AND category.color IS NOT NULL
-                ORDER BY category.name_key, category.id
-                """,
-                (activity_id,),
-            )
-            for (value,) in candidates:
-                if color := category_color(value):
-                    colors[activity_id] = color
-                    break
-            candidates.close()
-        if colors:
-            result["route_colors"] = colors
+        for (value,) in candidates:
+            if color := category_color(value):
+                colors[activity_id] = color
+                break
+        candidates.close()
+    if colors:
+        result["route_colors"] = colors
     return result
+
+
+class RouteGeometry(TypedDict):
+    routes: dict[str, list[list[Coordinate]]]
+    truncated: bool
 
 
 def activity_map(
@@ -628,7 +677,7 @@ def activity_map(
     point_limit: int = MAP_POINTS_PER_ACTIVITY,
     detail: MapDetail | None = None,
     use_road_matches: bool = False,
-) -> dict[str, object]:
+) -> RouteGeometry:
     """Read bounded display geometry without exporting source bytes or timestamps."""
     routes = {}
     truncated = False

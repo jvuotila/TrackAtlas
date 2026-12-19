@@ -100,6 +100,7 @@ async def test_loopback_matching_drives_both_map_modes_preserving_originals(
             route_query,
             route_query | {"detail": [0, 0, 1]},
             route_query | {"mode": "heatmap"},
+            route_query | {"mode": "heatmap", "detail": [0, 0, 1]},
         ):
             layer = await (await client.post(map_url, json=query)).json()
             geometry = (
