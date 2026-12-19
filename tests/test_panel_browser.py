@@ -1360,8 +1360,10 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
     assert 0 <= popup_box["x"] <= width - popup_box["width"]
     assert abs(popup_box["y"] - filter_box["y"] - filter_box["height"]) <= 2
     if width == 1440:
-        assert popup_box["width"] > filter_box["width"]
-        assert first_box["y"] + first_box["height"] <= second_box["y"]
+        assert 420 <= popup_box["width"] <= 920
+    assert first_box["y"] + first_box["height"] <= second_box["y"]
+    assert abs(first_box["x"] - second_box["x"]) <= 1
+    assert abs(first_box["width"] - second_box["width"]) <= 1
 
     first.click()
     expect(first).to_have_attribute("aria-pressed", "true")
