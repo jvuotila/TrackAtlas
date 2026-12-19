@@ -23,7 +23,7 @@ Product identity: TrackAtlas; domain `trackatlas`; target `0.1.0-alpha.1`. Engli
 - Keep recorded timestamps immutable. Allow a separate user-editable activity date (override) for missing or incorrect dates; never rewrite GPX. If date is missing, ask for a date or allow undated. Never silently use import date as recorded date.
 
 ### F03 — Activity management
-- Paginated list sorted by effective activity date descending by default, with search, filters, date, name, category, equipment, distance, duration and rating. Undated items explicitly identified. Select an activity to show its track and details.
+- Scrollable list grouped by recorded year and month, newest groups first and earliest recordings first within each month, with search, filters, date, name, category, equipment, distance, duration and rating. Undated items explicitly identified. Select an activity to show its track and details.
 - Editable after any import: name, optional rating (integer 1–5 or null), notes (plain text), multiple categories, multiple equipment items, multiple tags, favorite, optional activity-date override. All are optional except a non-empty display name (default generated from GPX name or filename). No restriction on activity type.
 - Original bytes, recorded timestamps, coordinate sequence, recorded elevations, original source identifiers and derived metrics are not editable. Recalculation changes only derived results. No geometry editor, snapping modifications or track trimming in alpha.
 - Save/cancel and clear validation feedback. Atomic metadata updates. Use revision/version to reject stale writes where practical; never silently overwrite user changes. Bulk edit categories, equipment and tags with explicit add/remove/replace semantics and confirmation for destructive changes.
@@ -56,7 +56,7 @@ Product identity: TrackAtlas; domain `trackatlas`; target `0.1.0-alpha.1`. Engli
 
 1. Locked / first-time setup.
 2. Map: heatmap, tracks, combined filters, summary and route selection.
-3. Activities: searchable/paginated list, import, details, edit, bulk edit, delete, export.
+3. Activities: searchable/scrollable list, import, details, edit, bulk edit, delete, export.
 4. Categories, Equipment and Tags: reusable management and statistics.
 5. Settings: lock controls, basemap configuration, backup instructions and version/about.
 

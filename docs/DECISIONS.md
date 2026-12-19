@@ -645,3 +645,13 @@ Superseded for account eligibility and vault selection by ADR-017.
   canvas to avoid reading back the route rendering canvas. OSM Routes tiles
   are light. Selected routes keep their assigned color with a wider outline,
   superseding ADR-037's separate selected-route color.
+
+### Scrollable activity library and monthly summaries
+
+- The maintainer requested a continuous scrollable library instead of paging.
+  Keep bounded authenticated API requests and follow cursors in memory; expose
+  the complete list only after loading finishes so monthly totals are complete.
+  Existing cancellation and lock clearing also apply between requests.
+- Monthly summaries count matching activities once, sum known measurements,
+  and show coverage for partial totals. Display elapsed time using the existing
+  localized day/hour/minute formatter. Recorded calendar grouping is unchanged.

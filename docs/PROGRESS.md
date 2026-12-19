@@ -1175,3 +1175,19 @@ requirements and decision records before starting work.
   selected-color assertion, which now checks retained color and wider outline.
 - Real-device and Home Assistant Companion App verification remains pending.
   Next: verify the picker and map contrast in the deployed HA panel.
+
+
+### Session — 2026-12-19 / Scrollable activity list and monthly totals
+
+- Removed list paging controls. The panel follows the existing bounded API
+  cursors and publishes the complete filtered list with monthly activity count,
+  distance, and localized day/hour/minute totals. Unknown measurements stay
+  unknown; partial totals include measurement coverage. Undated rows share a
+  corresponding summary. No new dependencies or storage migrations.
+- Validation: 13 targeted Playwright cases passed for monthly totals in EN/FI
+  at 320, 768, and 1440 px, missing durations, calendar groups, filtering,
+  deletion, map/list consistency, and late responses after locking. Chromium
+  required execution outside the sandbox. Strict frontend TypeScript checking,
+  JavaScript syntax checks, Ruff and diff whitespace checks passed.
+- Real-device/Companion App behavior and very large library performance remain
+  unverified. Next: smoke-test scrolling and monthly summaries in deployed HA.

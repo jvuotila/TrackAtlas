@@ -725,13 +725,12 @@ def test_bulk_edit_confirmation_and_reopened_associations(chromium):
     assert not unexpected
 
 
-def test_confirmed_activity_delete_refreshes_previous_page(chromium):
+def test_confirmed_activity_delete_refreshes_scrollable_list(chromium):
     page = chromium.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&bulk&deletePaging")
     page.get_by_label("Vault passphrase").fill("synthetic GPX deletion test")
     unlock_and_open_activities(page)
-    page.get_by_role("button", name="Next page").click()
     open_activity(page, "another-synthetic.gpx")
     delete = page.get_by_role("button", name="Delete activity", exact=True)
     delete.click()
@@ -967,10 +966,9 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     expect(activities).to_have_count(0)
     expect(summary.locator("dd")).to_have_text(["51", "16 km", "1 min"])
     launcher.click()
-    expect(
-        activities.get_by_role("button", name="View activity another-synthetic.gpx")
-    ).to_have_count(0)
-    page.get_by_role("button", name="Next page").click()
+    expect(activities.locator(".activity-row")).to_have_count(51)
+    expect(page.get_by_role("button", name="Next page")).to_have_count(0)
+    activities.locator('details[data-period=""] > summary').click()
     expect(
         activities.get_by_role("button", name="View activity another-synthetic.gpx")
     ).to_be_visible()
@@ -1217,10 +1215,17 @@ def test_gpx_calendar_accordions_and_auto_tagging(chromium):
 
     listing = page.get_by_role("list", name="Imported GPX files")
     expect(listing.locator("summary")).to_have_text(
-        ["2026", "February", "January", "2025", "March", "Undated"]
+        [
+            "2026",
+            "February | (2) · Unknown · Unknown",
+            "January | (1) · Unknown · Unknown",
+            "2025",
+            "March | (1) · Unknown · Unknown",
+            "Undated | (1) · Unknown · Unknown",
+        ]
     )
     expect(listing.locator("details[open] > summary")).to_have_text(
-        ["2026", "February"]
+        ["2026", "February | (2) · Unknown · Unknown"]
     )
     february = listing.locator('details[data-period="2026-02"]')
     expect(february.locator(".row-name")).to_have_text(
@@ -1301,7 +1306,7 @@ def test_import_prefix_live_preview_supports_both_date_formats(chromium):
     assert not unexpected
 
 
-def test_bulk_delete_select_all_reviews_hidden_pages_and_requires_confirmation(
+def test_bulk_delete_select_all_reviews_full_list_and_requires_confirmation(
     chromium,
 ):
     page = chromium.new_page()
@@ -1634,4 +1639,45 @@ def test_route_strokes_keep_colors_and_follow_actual_map_background(chromium):
         assert result[mode][0][:2] == [expected_outline, 6]
         assert result[mode][0][2] == pytest.approx(0.9)
     assert result["legacy"][1][0] == "#ff1493"
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 768, 1440])
+@pytest.mark.parametrize("language", ["en", "fi-FI"])
+def test_month_totals_include_all_api_pages_without_paging(chromium, width, language):
+    page = chromium.new_page(viewport={"width": width, "height": 900})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&monthTotals&deletePaging&language={language}")
+    page.locator('input[type="password"]').fill("synthetic monthly totals")
+    page.get_by_role(
+        "button",
+        name="Avaa holvin lukitus" if language == "fi-FI" else "Unlock vault",
+        exact=True,
+    ).click()
+    page.get_by_role(
+        "button",
+        name="Aktiviteettiluettelo" if language == "fi-FI" else "Activity list",
+        exact=True,
+    ).click()
+    listing = page.locator(".activity-list")
+    expect(listing.locator(".activity-row")).to_have_count(3)
+    heading = listing.locator(".activity-month > summary")
+    if language == "fi-FI":
+        expect(heading).to_have_text("marraskuu | (3) · 2 307 km · 1 pv 10 t 19 min")
+    else:
+        expect(heading).to_have_text("November | (3) · 2,307 km · 1 day 10 hr 19 min")
+    expect(page.locator(".previous, .next")).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
+
+def test_month_duration_marks_missing_measurements(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&monthTotals&partialTotals&deletePaging")
+    page.get_by_label("Vault passphrase").fill("synthetic partial totals")
+    unlock_and_open_activities(page)
+    expect(page.locator(".activity-month > summary")).to_have_text(
+        "November | (3) · 2,307 km · 1 day 10 hr 19 min (2/3)"
+    )
     assert not unexpected

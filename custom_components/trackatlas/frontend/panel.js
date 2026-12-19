@@ -194,11 +194,11 @@ const messages = {
     clearDeleteSelection: "Clear selection",
     deleteSelected: "Delete selected tracks",
     confirmBulkDelete: "Permanently delete {count} selected tracks and their original GPX files?",
-    confirmAllDelete: "Permanently delete all {count} tracks matching the current filters, including tracks on other pages?",
+    confirmAllDelete: "Permanently delete all {count} tracks matching the current filters, across the activity library?",
     bulk_delete_done: "Selected tracks deleted.",
     delete_match_limit: "More than 10,000 tracks match. Narrow the filter before deleting.",
     delete_selection_limit: "Select up to 200 tracks individually or use Select all matching tracks.",
-    bulkActivities: "Activities on this page",
+    bulkActivities: "Matching activities",
     bulkLabels: "Classifications",
     bulkOperation: "Change",
     add: "Add selected labels",
@@ -284,8 +284,6 @@ const messages = {
     filesLoading: "Loading imported files…",
     filesEmpty: "No GPX files imported yet.",
     list_failed: "Could not load imported files. Reopen TrackAtlas to try again.",
-    previousFiles: "Previous page",
-    nextFiles: "Next page",
     importWaiting: "Waiting to import",
     importSkipped: "Not attempted",
     import_batch_too_large: `Select no more than ${MAX_BATCH_FILES} GPX files at a time.`,
@@ -470,11 +468,11 @@ const messages = {
     clearDeleteSelection: "Tyhjennä valinta",
     deleteSelected: "Poista valitut reitit",
     confirmBulkDelete: "Poistetaanko {count} valittua reittiä ja niiden alkuperäiset GPX-tiedostot pysyvästi?",
-    confirmAllDelete: "Poistetaanko kaikki {count} nykyisiä suodattimia vastaavaa reittiä pysyvästi, myös muilla sivuilla olevat?",
+    confirmAllDelete: "Poistetaanko kaikki {count} nykyisiä suodattimia vastaavaa reittiä pysyvästi?",
     bulk_delete_done: "Valitut reitit poistettiin.",
     delete_match_limit: "Haku vastaa yli 10 000 reittiä. Rajaa hakua ennen poistamista.",
     delete_selection_limit: "Valitse enintään 200 reittiä yksitellen tai valitse kaikki hakua vastaavat reitit.",
-    bulkActivities: "Tämän sivun aktiviteetit",
+    bulkActivities: "Hakua vastaavat aktiviteetit",
     bulkLabels: "Luokitukset",
     bulkOperation: "Muutos",
     add: "Lisää valitut luokitukset",
@@ -560,8 +558,6 @@ const messages = {
     filesLoading: "Ladataan tuotuja tiedostoja…",
     filesEmpty: "GPX-tiedostoja ei ole vielä tuotu.",
     list_failed: "Tuotuja tiedostoja ei voitu ladata. Avaa TrackAtlas uudelleen.",
-    previousFiles: "Edellinen sivu",
-    nextFiles: "Seuraava sivu",
     importWaiting: "Odottaa tuontia",
     importSkipped: "Tuontia ei yritetty",
     import_batch_too_large: `Valitse kerralla enintään ${MAX_BATCH_FILES} GPX-tiedostoa.`,
@@ -846,17 +842,11 @@ class TrackAtlasPanel extends HTMLElement {
   #fileActionAbort;
   /** @type {"" | keyof typeof messages.en} */
   #fileActionStatus = "";
-  #previousFiles;
-  #nextFiles;
   /** @type {GPXFile[]} */
   #files = [];
   /** @type {Set<string>} */
   /** @type {Map<string, boolean>} */
   #periodOverrides = new Map();
-  /** @type {(string | null)[]} */
-  #fileCursors = [null];
-  /** @type {string | null} */
-  #nextFileCursor = null;
   /** @type {"" | "filesLoading" | "filesEmpty" | "filteredEmpty" | "list_failed" | "filters_invalid"} */
   #filesStatus = "";
   /** @type {AbortController | undefined} */
@@ -1283,7 +1273,8 @@ class TrackAtlasPanel extends HTMLElement {
         .activity-list li > input[type="checkbox"] { justify-self: center; width: 20px; height: 20px; }
         .delete-selection-tools { margin-top: 8px; }
         .delete-selection-tools button { max-width: 100%; }
-        .activity-month > summary { text-transform: capitalize; }
+        .activity-month > summary { overflow-wrap: anywhere; }
+        .activity-month > summary::first-letter { text-transform: uppercase; }
         .activity-row {
           display: grid; gap: 5px; text-align: start; inline-size: 100%; padding: 10px 12px;
           border-radius: 8px; overflow-wrap: anywhere; white-space: normal;
@@ -1753,10 +1744,6 @@ class TrackAtlasPanel extends HTMLElement {
                 </div>
                 <p class="files-message" aria-live="polite"></p>
                 <ul class="activity-list" role="list" aria-labelledby="saved-files-heading"></ul>
-                <div class="page-controls">
-                  <button type="button" class="previous"></button>
-                  <button type="button" class="next"></button>
-                </div>
               </div>
             </div>
             <section class="work-card activity-detail" aria-labelledby="detail-heading">
@@ -1973,7 +1960,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#clearFilterButton.addEventListener("click", () => {
       this.#clearDeleteSelection();
       this.#filters = emptyFilters();
-      void this.#loadFiles([null], "", false);
+      void this.#loadFiles("", false);
     });
     this.#classificationChoices = [...root.querySelectorAll("button.classification-collection")]
       .filter((element) => element instanceof HTMLButtonElement);
@@ -2082,14 +2069,6 @@ class TrackAtlasPanel extends HTMLElement {
     this.#deleteForm = /** @type {HTMLFormElement} */ (root.querySelector("#delete-editor"));
     this.#fileList = /** @type {HTMLUListElement} */ (root.querySelector(".activity-list"));
     this.#fileActionMessage = /** @type {HTMLParagraphElement} */ (root.querySelector(".file-action-message"));
-    this.#previousFiles = /** @type {HTMLButtonElement} */ (this.#filesSection.querySelector(".previous"));
-    this.#nextFiles = /** @type {HTMLButtonElement} */ (this.#filesSection.querySelector(".next"));
-    this.#previousFiles.addEventListener("click", () => {
-      if (this.#fileCursors.length > 1) void this.#loadFiles(this.#fileCursors.slice(0, -1), "", false);
-    });
-    this.#nextFiles.addEventListener("click", () => {
-      if (this.#nextFileCursor) void this.#loadFiles([...this.#fileCursors, this.#nextFileCursor], "", false);
-    });
     for (const form of [this.#form, this.#settingsForm]) {
       form.addEventListener("submit", (event) => {
         event.preventDefault();
@@ -2266,7 +2245,7 @@ class TrackAtlasPanel extends HTMLElement {
               previousLocalHttp !== this.#localHttpEnabled) {
             this.#refreshFilesPending = false;
             const restore = previousState !== "unlocked";
-            void this.#loadFiles([null], "", !restore);
+            void this.#loadFiles("", !restore);
             if (restore) void this.#loadLibraryMap("restore");
           } else if (previousRoad !== this.#roadEnabled || this.#framingPending) {
             void this.#loadLibraryMap();
@@ -2419,8 +2398,6 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesAbort?.abort();
     this.#filesAbort = undefined;
     this.#files = [];
-    this.#fileCursors = [null];
-    this.#nextFileCursor = null;
     this.#filesStatus = "";
   }
 
@@ -2855,9 +2832,9 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
-  /** @param {(string | null)[]} cursors @param {"" | "activity_deleted" | "metadata_saved" | "bulk_saved" | "bulk_unchanged" | "bulk_delete_done"} actionStatus
+  /** @param {"" | "activity_deleted" | "metadata_saved" | "bulk_saved" | "bulk_unchanged" | "bulk_delete_done"} actionStatus
    * @param {boolean} refreshMap */
-  async #loadFiles(cursors = [null], actionStatus = "", refreshMap = true) {
+  async #loadFiles(actionStatus = "", refreshMap = true) {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" || !this.#transportPermitted()) return;
     this.#clearFiles();
@@ -2865,38 +2842,41 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesAbort = controller;
     this.#filesStatus = "filesLoading";
     this.#render(false);
-    const before = cursors.at(-1);
+    /** @type {string | null} */
+    let before = null;
+    /** @type {GPXFile[]} */
+    const files = [];
     const mapRequest = refreshMap ? this.#loadLibraryMap() : undefined;
     try {
-      const response = await hass.fetchWithAuth("/api/trackatlas/activity-list", {
-        method: "POST",
-        cache: "no-store",
-        signal: controller.signal,
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({filters: this.#filters, before, recorded_calendar: true}),
-      });
-      const result = await response.json().catch(() => undefined);
-      if (controller.signal.aborted) return;
-      if (response.ok && Array.isArray(result?.files)) {
-        if (!result.files.length && cursors.length > 1) {
-          await this.#loadFiles(cursors.slice(0, -1), actionStatus, false);
-          await mapRequest;
+      do {
+        const response = await hass.fetchWithAuth("/api/trackatlas/activity-list", {
+          method: "POST",
+          cache: "no-store",
+          signal: controller.signal,
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({filters: this.#filters, before, recorded_calendar: true}),
+        });
+        const result = await response.json().catch(() => undefined);
+        if (controller.signal.aborted) return;
+        if (response.ok && Array.isArray(result?.files)) {
+          files.push(...result.files);
+          before = result.next_cursor;
+          this.#calendar = result.calendar;
+          this.#filters.anchor ??= this.#calendar?.anchor ?? null;
+        } else if (result?.error === "vault_locked") {
+          this.#resetSession();
+          void this.#load();
+          return;
+        } else {
+          this.#filesStatus = result?.error === "filters_invalid" ? "filters_invalid" : "list_failed";
           return;
         }
-        this.#fileActionStatus = actionStatus;
-        this.#files = result.files;
-        this.#fileCursors = cursors;
-        this.#nextFileCursor = result.next_cursor;
-        this.#calendar = result.calendar;
-        this.#filters.anchor ??= this.#calendar?.anchor ?? null;
-        this.#filesStatus = this.#files.length ? ""
-          : this.#hasFilters() ? "filteredEmpty" : "filesEmpty";
-      } else if (result?.error === "vault_locked") {
-        this.#resetSession();
-        void this.#load();
-      } else {
-        this.#filesStatus = result?.error === "filters_invalid" ? "filters_invalid" : "list_failed";
-      }
+      } while (before);
+      // Publish only the complete list so monthly totals never describe a partial page.
+      this.#files = files;
+      this.#fileActionStatus = actionStatus;
+      this.#filesStatus = files.length ? ""
+        : this.#hasFilters() ? "filteredEmpty" : "filesEmpty";
     } catch {
       if (!controller.signal.aborted) this.#filesStatus = "list_failed";
     } finally {
@@ -2939,7 +2919,7 @@ class TrackAtlasPanel extends HTMLElement {
           : !calculate && response.status === 429 ? "export_busy" : failure;
       } else if (calculate) {
         this.#fileActionAbort = undefined;
-        await this.#loadFiles(this.#fileCursors);
+        await this.#loadFiles();
       } else {
         const original = await response.blob();
         if (controller.signal.aborted) return;
@@ -2980,7 +2960,7 @@ class TrackAtlasPanel extends HTMLElement {
     if (!anchor) return;
     this.#clearDeleteSelection();
     this.#filters.anchor = anchor;
-    void this.#loadFiles([null], "", false);
+    void this.#loadFiles("", false);
   }
 
   async #openFilters() {
@@ -3139,7 +3119,7 @@ class TrackAtlasPanel extends HTMLElement {
         groups: selectedGroups,
         missing: classificationKinds.filter((kind) => missing.get(kind)?.checked),
       };
-      void this.#loadFiles([null], "", false);
+      void this.#loadFiles("", false);
     };
     search.focus();
   }
@@ -3185,7 +3165,7 @@ class TrackAtlasPanel extends HTMLElement {
       } else if (!review && result?.deleted === count) {
         this.#clearDeleteSelection();
         this.#fileActionAbort = undefined;
-        await this.#loadFiles([null], "bulk_delete_done");
+        await this.#loadFiles("bulk_delete_done");
         this.#filesHeading.focus();
       } else {
         this.#fileActionStatus = "delete_failed";
@@ -3243,7 +3223,7 @@ class TrackAtlasPanel extends HTMLElement {
         .includes(this.#fileActionStatus);
       this.#clearDeleteForm();
       this.#fileActionStatus = "";
-      if (refresh) void this.#loadFiles(this.#fileCursors);
+      if (refresh) void this.#loadFiles();
       else {
         this.#render(false);
         const button = this.#detailContent.querySelector('[data-delete-id="' + CSS.escape(file.id) + '"]');
@@ -3287,7 +3267,7 @@ class TrackAtlasPanel extends HTMLElement {
       if (controller.signal.aborted) return;
       if (response.ok && result?.result === "deleted") {
         this.#fileActionAbort = undefined;
-        await this.#loadFiles(this.#fileCursors, "activity_deleted");
+        await this.#loadFiles("activity_deleted");
         if (this.#state === "unlocked" && this.#area === "activities") this.#filesHeading.focus();
       } else if ([401, 403].includes(response.status) ||
         ["vault_locked", "secure_transport", "not_loaded", "vault_unavailable"].includes(result?.error)) {
@@ -3348,7 +3328,7 @@ class TrackAtlasPanel extends HTMLElement {
         this.#requireClassificationResponse(response, result);
         this.#bulkAbort = undefined;
         await this.#loadFiles(
-          this.#fileCursors, result.changed.length ? "bulk_saved" : "bulk_unchanged"
+          result.changed.length ? "bulk_saved" : "bulk_unchanged"
         );
       } else {
         const items = await this.#loadClassificationItems(hass, controller.signal);
@@ -3453,7 +3433,7 @@ class TrackAtlasPanel extends HTMLElement {
         this.#fileActionStatus === "classification_unavailable";
       this.#clearBulkEdit();
       this.#fileActionStatus = "";
-      if (refresh) void this.#loadFiles(this.#fileCursors);
+      if (refresh) void this.#loadFiles();
       else this.#render(false);
       this.#bulkButton.focus();
     });
@@ -3791,7 +3771,7 @@ class TrackAtlasPanel extends HTMLElement {
           : response.status === 404 ? "file_not_found" : "metadata_failed";
       } else if (update) {
         this.#metadataAbort = undefined;
-        await this.#loadFiles(this.#fileCursors, "metadata_saved");
+        await this.#loadFiles("metadata_saved");
       } else {
         const items = await this.#loadClassificationItems(hass, controller.signal);
         if (controller.signal.aborted) return;
@@ -4011,7 +3991,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#selectedId = undefined;
     this.#fileActionStatus = "";
     this.#clearDeleteSelection();
-    if (refresh) void this.#loadFiles(this.#fileCursors, "", false);
+    if (refresh) void this.#loadFiles("", false);
     else this.#render(false);
     const heading = area === "settings" ? this.#settingsHeading
       : area === "classifications" ? this.#classificationHeading
@@ -4251,12 +4231,6 @@ class TrackAtlasPanel extends HTMLElement {
 
     this.#renderDeleteSelection(text, activityOperation);
     this.#renderActivityList(text, language, activityOperation);
-    this.#previousFiles.textContent = text.previousFiles;
-    this.#previousFiles.hidden = this.#fileCursors.length <= 1;
-    this.#previousFiles.disabled = activityOperation;
-    this.#nextFiles.textContent = text.nextFiles;
-    this.#nextFiles.hidden = !this.#nextFileCursor;
-    this.#nextFiles.disabled = activityOperation;
     this.#detailClose.disabled = filtering || bulkEditing || busy || Boolean(this.#metadataAbort);
     this.#renderDetail(selected, text, language, activityOperation);
   }
@@ -4302,6 +4276,22 @@ class TrackAtlasPanel extends HTMLElement {
       const row = document.createElement("li");
       const accordion = document.createElement("details");
       accordion.dataset.period = key;
+    /** @type {Map<string, {count: number, distance: number, elapsed: number, distances: number, durations: number}>} */
+    const totals = new Map();
+    for (const file of this.#files) {
+      const month = file.gpx_date?.slice(0, 7) ?? "";
+      const total = totals.get(month) ?? {count: 0, distance: 0, elapsed: 0, distances: 0, durations: 0};
+      total.count += 1;
+      if (file.distance_m != null) {
+        total.distance += file.distance_m;
+        total.distances += 1;
+      }
+      if (file.elapsed_us != null) {
+        total.elapsed += file.elapsed_us;
+        total.durations += 1;
+      }
+      totals.set(month, total);
+    }
       const openByDefault = key === latestYear || key === latestMonth;
       accordion.open = this.#periodOverrides.get(key) ?? openByDefault;
       accordion.addEventListener("toggle", () => {
@@ -4344,6 +4334,17 @@ class TrackAtlasPanel extends HTMLElement {
         checkbox.addEventListener("change", () => {
           if (checkbox.checked && this.#deleteSelection.size >= 200) {
             checkbox.checked = false;
+        const total = totals.get(month);
+        const heading = monthList.parentElement?.querySelector("summary");
+        if (total && heading) {
+          const distance = total.distances ? formatDistance(total.distance, language, 0) : text.unknown;
+          const duration = total.durations ? formatMapDuration(total.elapsed, language) : text.unknown;
+          const distanceCoverage = total.distances && total.distances < total.count
+            ? ` (${total.distances}/${total.count})` : "";
+          const durationCoverage = total.durations && total.durations < total.count
+            ? ` (${total.durations}/${total.count})` : "";
+          heading.textContent += ` | (${total.count}) · ${distance}${distanceCoverage} · ${duration}${durationCoverage}`;
+        }
             this.#fileActionStatus = "delete_selection_limit";
             this.#render(false);
             return;

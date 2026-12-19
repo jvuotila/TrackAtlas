@@ -83,6 +83,17 @@
         importedSources.set(filename, {id: filename, filename, gpx_date: date, metrics_ready: false});
       }
     }
+    if (params.has("monthTotals")) {
+      for (let index = 0; index < 3; index++) {
+        const id = "monthly-" + index;
+        importedSources.set(id, {
+          id, filename: id + ".gpx", gpx_date: "2026-11-02", revision: 1,
+          metrics_ready: true, distance_m: 769000,
+          elapsed_us: params.has("partialTotals") && index === 2 ? null
+            : index === 0 ? 123540000000 : 0,
+        });
+      }
+    }
     let idleMinutes = 15;
     let mapRadius = 300;
     let mapFit = false;
