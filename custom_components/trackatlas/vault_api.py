@@ -30,7 +30,17 @@ from .classifications import (
 from .gpx import MAX_GPX_BYTES
 from .road_matching import ROAD_PROFILES
 from .storage import MAX_SOURCE_ROWID, ActivityMetadata, ImportResult
-from .vault import IDLE_MINUTES, Transport, Vault, VaultError, VaultRuntime, VaultStatus
+from .vault import (
+    IDLE_MINUTES,
+    Transport,
+    Vault,
+    VaultError,
+    VaultRuntime,
+    VaultStatus,
+    parse_heatmap_style,
+    parse_track_highlight,
+    valid_top_speed_limit,
+)
 
 MAX_REQUEST_BYTES = 4096
 MAX_PASSPHRASE_BYTES = 256
@@ -200,6 +210,50 @@ class VaultView(HomeAssistantView):
                 if isinstance(quality, str) and quality in MAP_QUALITY_LEVELS:
                     return self._status(
                         await vault.async_set_map_quality(user_id, transport, quality),
+                        transport,
+                    )
+
+            if action == "set_heatmap_style" and data.keys() == {
+                "action",
+                "start",
+                "end",
+                "steps",
+            }:
+                style = parse_heatmap_style(data["start"], data["end"], data["steps"])
+                if style is not None:
+                    return self._status(
+                        await vault.async_set_heatmap_style(user_id, transport, style),
+                        transport,
+                    )
+
+            if action == "set_track_highlight" and data.keys() == {
+                "action",
+                "color",
+                "thickness",
+                "shadow_radius",
+            }:
+                highlight = parse_track_highlight(
+                    data["color"], data["thickness"], data["shadow_radius"]
+                )
+                if highlight is not None:
+                    return self._status(
+                        await vault.async_set_track_highlight(
+                            user_id, transport, highlight
+                        ),
+                        transport,
+                    )
+
+            if action == "set_top_speed_limit" and data.keys() == {
+                "action",
+                "limit_kmh",
+                "enabled",
+            }:
+                limit, enabled = data["limit_kmh"], data["enabled"]
+                if valid_top_speed_limit(limit) and isinstance(enabled, bool):
+                    return self._status(
+                        await vault.async_set_top_speed_limit(
+                            user_id, transport, limit, enabled
+                        ),
                         transport,
                     )
 
@@ -770,7 +824,9 @@ def _optional_date(value: object) -> date | None:
     return date.fromisoformat(value)
 
 
-def _parse_filters(data: dict[str, object]) -> ActivityFilters | None:
+def _parse_filters(
+    data: dict[str, object], *, allow_speed: bool = False
+) -> ActivityFilters | None:
     required = {
         "search",
         "groups",
@@ -782,7 +838,10 @@ def _parse_filters(data: dict[str, object]) -> ActivityFilters | None:
         "start",
         "end",
     }
-    if not required <= data.keys() <= required | {"rating_range"}:
+    allowed = required | {"rating_range"}
+    if allow_speed:
+        allowed.add("speed_range")
+    if not required <= data.keys() <= allowed:
         return None
     search, missing, rating, favorite, period = (
         data["search"],
@@ -844,6 +903,16 @@ def _parse_filters(data: dict[str, object]) -> ActivityFilters | None:
         ):
             return None
         filters["rating_range"] = (bounds[0], bounds[1])
+    if "speed_range" in data:
+        speeds = data["speed_range"]
+        if (
+            not isinstance(speeds, list)
+            or len(speeds) != 2
+            or any(type(value) is not int for value in speeds)
+            or not 0 <= speeds[0] <= speeds[1] <= 2**53 - 1
+        ):
+            return None
+        filters["speed_range"] = (speeds[0], speeds[1])
     return filters
 
 
@@ -1027,11 +1096,13 @@ class ActivityMapView(HomeAssistantView):
             data is None
             or not {"filters", "mode"}
             <= data.keys()
-            <= {"filters", "mode", "view", "detail"}
+            <= {"filters", "mode", "view", "detail", "speed_bounds"}
+            or ("speed_bounds" in data and data["speed_bounds"] is not True)
+            or (data.get("speed_bounds") and ("view" in data or "detail" in data))
             or data.get("view") not in (None, "restore", "remember")
             or data["mode"] not in ("routes", "heatmap")
             or not isinstance(data["filters"], dict)
-            or (filters := _parse_filters(data["filters"])) is None
+            or (filters := _parse_filters(data["filters"], allow_speed=True)) is None
         ):
             return _response({"error": "filters_invalid"}, 400)
         detail = _parse_map_detail(data.get("detail"))
@@ -1045,6 +1116,7 @@ class ActivityMapView(HomeAssistantView):
                 restore=data.get("view") == "restore",
                 remember=data.get("view") == "remember",
                 detail=detail,
+                speed_bounds=data.get("speed_bounds") is True,
             )
         )
         return await asyncio.shield(task)
@@ -1058,6 +1130,7 @@ class ActivityMapView(HomeAssistantView):
         restore: bool,
         remember: bool,
         detail: MapDetail | None,
+        speed_bounds: bool,
     ) -> web.Response:
         try:
             vault = await _vault(request)
@@ -1069,6 +1142,7 @@ class ActivityMapView(HomeAssistantView):
                 restore=restore,
                 remember=remember,
                 detail=detail,
+                speed_bounds=speed_bounds,
             )
             return _response(result)
         except VaultError as error:
@@ -1135,12 +1209,15 @@ class GPXFilesView(HomeAssistantView):
         return await asyncio.shield(task)
 
     async def post(self, request: web.Request) -> web.Response:
-        """Calculate metrics for an existing import without reading its source."""
-        activity_id = await _read_activity_id(request)
-        if activity_id is None:
+        """Calculate activity metrics or read its speed summary."""
+        data = await _read_json(request, 128)
+        if data is None or (activity_id := _activity_id(data.get("id"))) is None:
+            return _response({"error": "invalid_request"}, 400)
+        speed_only = data.keys() == {"id", "speed"} and data["speed"] is True
+        if not speed_only and data.keys() != {"id"}:
             return _response({"error": "invalid_request"}, 400)
         task = request.app[KEY_HASS].async_create_task(
-            self._calculate_metrics(request, activity_id)
+            self._calculate_metrics(request, activity_id, speed_only)
         )
         return await asyncio.shield(task)
 
@@ -1177,13 +1254,17 @@ class GPXFilesView(HomeAssistantView):
             return _response({"error": error.code}, error.status)
 
     async def _calculate_metrics(
-        self, request: web.Request, activity_id: str
+        self, request: web.Request, activity_id: str, speed_only: bool
     ) -> web.Response:
         try:
             vault = await _vault(request)
-            await vault.async_calculate_gpx_metrics(
-                request[KEY_HASS_USER].id, _classify_transport(request), activity_id
-            )
+            user_id = request[KEY_HASS_USER].id
+            transport = _classify_transport(request)
+            if speed_only:
+                return _response(
+                    await vault.async_activity_speeds(user_id, transport, activity_id)
+                )
+            await vault.async_calculate_gpx_metrics(user_id, transport, activity_id)
             return _response({"result": "calculated"})
         except VaultError as error:
             return _response({"error": error.code}, error.status)

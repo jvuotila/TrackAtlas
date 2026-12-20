@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Ajolasipossu kieltomerkissä</title>
+  <circle cx="32" cy="32" r="31" fill="#b51d2d"/>
+  <circle cx="32" cy="32" r="28.5" fill="#df283b" stroke="#fff" stroke-width="1.5"/>
+  <rect x="7" y="26" width="50" height="12" rx="1.5" fill="#fff"/>
+
+  <g stroke="#64243a" stroke-width="2" stroke-linejoin="round">
+    <path d="M20 30c-4-4-5-9-3-15 6 0 10 3 12 8m15 7c4-4 5-9 3-15-6 0-10 3-12 8" fill="#f589a1"/>
+    <path d="M32 20c9 0 16 6 16 15s-7 14-16 14-16-5-16-14 7-15 16-15Z" fill="#ffb5c5"/>
+    <ellipse cx="32" cy="39" rx="9" ry="6" fill="#f589a1"/>
+  </g>
+  <g fill="#64243a">
+    <ellipse cx="29" cy="39" rx="1.25" ry="1.7"/>
+    <ellipse cx="35" cy="39" rx="1.25" ry="1.7"/>
+  </g>
+
+  <path d="M16 28l4 2h24l4-2" fill="none" stroke="#1b2535" stroke-width="3" stroke-linecap="round"/>
+  <g fill="#344b65" stroke="#1b2535" stroke-width="2">
+    <rect x="18" y="25" width="12" height="9" rx="4"/>
+    <rect x="34" y="25" width="12" height="9" rx="4"/>
+  </g>
+  <path d="m22 29 2-1m14 1 2-1" fill="none" stroke="#c6edff" stroke-width="1.6" stroke-linecap="round"/>
+</svg>

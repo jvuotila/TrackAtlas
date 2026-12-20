@@ -76,6 +76,7 @@ def serve_panel(page, tile_requests=None):
             "/panel.js": PANEL,
             "/activity-map.js": PANEL.with_name("activity-map.js"),
             "/route-colors.js": PANEL.with_name("route-colors.js"),
+            "/ajolasipossu.svg": PANEL.with_name("ajolasipossu.svg"),
             "/trackatlas-icon.png": PANEL.parents[1] / "brand" / "icon.png",
         }
         if url.netloc == "trackatlas.test" and url.path in files:
@@ -504,8 +505,12 @@ def test_calculate_metrics_for_a_previously_imported_file(chromium):
     calculate.click()
 
     metrics = page.locator(".activity-detail .detail-metrics")
-    expect(metrics.locator("dt")).to_have_text(["Distance", "Elapsed duration"])
-    expect(metrics.locator("dd")).to_have_text(["1.2 km", "00:01:05"])
+    expect(metrics.locator("dt")).to_have_text(
+        ["Distance", "Elapsed duration", "Moving average speed", "Top speed"]
+    )
+    expect(metrics.locator("dd")).to_have_text(
+        ["1.2 km", "00:01:05", "57.2 km/h", "100.1 km/h"]
+    )
     expect(calculate).to_have_count(0)
     assert not unexpected
 
@@ -858,7 +863,7 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     unlock_and_open_activities(page)
     assert page.locator(".map-filters button[data-map]").evaluate_all(
         "items => items.map(button => button.dataset.map)"
-    ) == ["category", "equipment", "tag", "rating", "date"]
+    ) == ["category", "equipment", "tag", "rating", "date", "speed"]
     accordion = page.locator("#activity-filters")
     summary = accordion.locator("summary")
     clear = page.get_by_role("button", name="Clear filters", exact=True)
@@ -952,6 +957,39 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     unlock_and_open_activities(page)
     expect(search).to_have_value("")
     expect(listing.locator(".row-name")).to_have_count(2)
+    assert not unexpected
+
+
+def test_map_speed_slider_requests_bounds_without_reloading_and_clears(chromium):
+    page = chromium.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk")
+    page.get_by_label("Vault passphrase").fill("synthetic map speed test")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    assert page.evaluate("window.speedBoundsRequests") == 0
+    requests = page.evaluate("window.mapRequests")
+    speed = page.get_by_role("button", name="Filter by speed")
+    speed.click()
+    popover = page.get_by_role("region", name="Speed", exact=True)
+    minimum = popover.get_by_role("slider", name="Minimum speed")
+    maximum = popover.get_by_role("slider", name="Maximum speed")
+    expect(maximum).to_have_value("110")
+    assert page.evaluate("window.mapRequests") == requests
+    assert page.evaluate("window.speedBoundsRequests") == 1
+    minimum.press("End")
+    expect(minimum).to_have_value("110")
+    expect(speed.locator(".map-filter-count")).to_have_text("1")
+    page.wait_for_function("JSON.stringify(window.lastMapSpeedRange) === '[110,110]'")
+    minimum.press("Home")
+    page.wait_for_function("window.lastMapSpeedRange == null")
+    expect(speed.locator(".map-filter-count")).to_be_hidden()
+    maximum.press("Home")
+    expect(
+        page.get_by_text("No track sections match this speed range.")
+    ).to_be_visible()
+    page.get_by_role("button", name="Clear all map filters").click()
+    expect(speed.locator(".map-filter-count")).to_be_hidden()
     assert not unexpected
 
 
@@ -1402,11 +1440,16 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     }"""
     route_color = page.evaluate(pixel)
     outline_pixel = pixel.replace("400 * scale", "403 * scale")
-    outline_before = page.evaluate(outline_pixel)
+    halo_pixel = pixel.replace("400 * scale", "407 * scale")
+    halo_before = page.evaluate(halo_pixel)
     page.mouse.click(603, 400)
     expect(detail).to_be_visible()
+    expect(detail.locator("[data-speed=average]")).to_have_text("57.2 km/h")
+    expect(detail.locator("[data-speed=top]")).to_have_text("100.1 km/h")
     assert page.evaluate(pixel) == route_color
-    assert page.evaluate(outline_pixel) != outline_before
+    assert page.evaluate(outline_pixel) == [227, 38, 54, 255]
+    halo = page.evaluate(halo_pixel)
+    assert halo[0] > halo[1] and 0 < halo[3] < 255
     expect(detail.get_by_text("Original file", exact=True)).to_be_visible()
     expect(detail.get_by_role("button")).to_have_count(1)
     expect(page.get_by_role("list", name="Imported GPX files")).not_to_be_visible()
@@ -1414,16 +1457,106 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     expect(page.get_by_role("button", name="View selected activity")).to_have_count(0)
     page.mouse.click(100, 400)
     expect(detail).not_to_be_visible()
+    assert page.evaluate(halo_pixel) == halo_before
     page.mouse.click(603, 400)
     expect(detail).to_be_visible()
     detail.get_by_role("button", name="Close activity details").click()
     expect(detail).not_to_be_visible()
+    page.get_by_role("button", name="Integration settings").click()
+    settings = page.get_by_role("form", name="Selected track")
+    preview = settings.locator("canvas")
+    original_preview = preview.evaluate("canvas => canvas.toDataURL()")
+    settings.get_by_label("Border color · #E32636").click()
+    settings.get_by_role("button", name="Purple", exact=True).click()
+    settings.get_by_role("slider", name="Border thickness").press("ArrowRight")
+    expect(settings.get_by_role("slider", name="Border thickness")).to_have_attribute(
+        "aria-valuetext", "3 px"
+    )
+    settings.get_by_role("slider", name="Shadow radius").press("Home")
+    assert preview.evaluate("canvas => canvas.toDataURL()") != original_preview
+    settings.get_by_role("button", name="Save selected track style").click()
+    expect(settings.get_by_role("status")).to_have_text("Selected track style saved.")
+    page.get_by_role("button", name="Close panel").click()
+    page.mouse.click(603, 400)
+    expect(detail).to_be_visible()
+    assert page.evaluate(outline_pixel) == [147, 51, 234, 255]
+    assert page.evaluate(halo_pixel) == halo_before
+    detail.get_by_role("button", name="Close activity details").click()
 
     page.get_by_role("button", name="Heatmap", exact=True).click()
     expect(page.get_by_text("Overlapping tracks", exact=False)).to_be_visible()
     assert page.evaluate(far_overlay)
     page.get_by_role("button", name="Reset map view").click()
     assert not page.evaluate(far_overlay)
+    assert not unexpected
+
+
+def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
+    page = chromium.new_page(viewport={"width": 800, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack&highSpeed")
+    page.get_by_label("Vault passphrase").fill("synthetic speed display test")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    page.get_by_role("button", name="Integration settings").click()
+    limit = page.get_by_role("spinbutton", name="Top speed display limit (km/h)")
+    expect(limit).to_have_value("120")
+    toggle = page.get_by_role("switch", name="Hide top speed above the limit")
+    expect(toggle).to_have_attribute("aria-checked", "true")
+    page.get_by_role("button", name="Close panel").click()
+
+    page.mouse.move(400, 400)
+    page.mouse.wheel(0, 300)
+    page.mouse.wheel(0, 300)
+    page.wait_for_function("""() => {
+      const root = document.querySelector("trackatlas-panel").shadowRoot;
+      const canvas = root.querySelector("canvas");
+      const scale = canvas.width / canvas.clientWidth;
+      const ctx = canvas.getContext("2d");
+      const pixel = ctx.getImageData(603 * scale, 400 * scale, 1, 1);
+      return pixel.data[3] > 0;
+    }""")
+    page.mouse.click(603, 400)
+    popup = page.get_by_role("dialog", name="previously-imported.gpx")
+    reveal = popup.get_by_role("button", name="Show top speed")
+    expect(popup.locator("[data-speed=average]")).to_have_text("135.4 km/h")
+    expect(popup.get_by_text("168 km/h")).to_have_count(0)
+    expect(reveal.locator("img")).to_have_attribute(
+        "src", re.compile(r"/ajolasipossu.svg$")
+    )
+    reveal.press("Enter")
+    expect(popup.locator("[data-speed=top]")).to_have_text("168 km/h")
+    expect(reveal).to_have_count(0)
+    popup.get_by_role("button", name="Close activity details").click()
+
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    open_activity(page, "previously-imported.gpx")
+    detail = page.locator(".activity-detail")
+    expect(detail.get_by_role("button", name="Show top speed")).to_be_visible()
+    expect(detail.locator("[data-speed=average]")).to_have_text("135.4 km/h")
+    assert detail.locator("[data-speed=average] button").count() == 0
+    detail.get_by_role("button", name="Show top speed").click()
+    expect(detail.locator("[data-speed=top]")).to_have_text("168 km/h")
+    page.get_by_role("button", name="Integration settings").click()
+    limit.fill("168")
+    page.get_by_role("button", name="Save display limit").click()
+    settings = page.get_by_role("form", name="Activity details")
+    expect(settings.get_by_role("status")).to_have_text("Display limit saved.")
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    open_activity(page, "previously-imported.gpx")
+    expect(detail.locator("[data-speed=top]")).to_have_text("168 km/h")
+    expect(detail.get_by_role("button", name="Show top speed")).to_have_count(0)
+    page.get_by_role("button", name="Integration settings").click()
+    limit.fill("120")
+    toggle.click()
+    expect(limit).to_be_disabled()
+    page.get_by_role("button", name="Save display limit").click()
+    expect(toggle).to_have_attribute("aria-checked", "false")
+    expect(limit).to_have_value("120")
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    open_activity(page, "previously-imported.gpx")
+    expect(detail.locator("[data-speed=top]")).to_have_text("168 km/h")
+    expect(detail.get_by_role("button", name="Show top speed")).to_have_count(0)
     assert not unexpected
 
 
@@ -1977,7 +2110,7 @@ def test_heatmap_colors_count_distinct_activities_and_cap_at_five(chromium):
     expect(page.get_by_text("Overlapping tracks", exact=False)).to_be_visible()
     expect(page.get_by_text("5+ tracks", exact=True)).to_be_visible()
     expect(tiles).to_have_css("filter", re.compile(r"invert"))
-    levels, gap, beside = page.evaluate("""
+    sample_heatmap = """
         () => {
           const panel = document.querySelector("trackatlas-panel");
           const canvas = panel.shadowRoot.querySelector("canvas");
@@ -1994,7 +2127,8 @@ def test_heatmap_colors_count_distinct_activities_and_cap_at_five(chromium):
             .map(lon => sample(400 + lon * scale * 111.195, 400));
           return [levels, sample(340, 400), sample(200, 412)];
         }
-    """)
+    """
+    levels, gap, beside = page.evaluate(sample_heatmap)
     assert levels == [
         [204, 209, 209, 255],
         [217, 157, 157, 255],
@@ -2004,6 +2138,29 @@ def test_heatmap_colors_count_distinct_activities_and_cap_at_five(chromium):
         [255, 0, 0, 255],
     ]
     assert gap[3] == beside[3] == 0
+    page.get_by_role("button", name="Integration settings").click()
+    settings = page.get_by_role("form", name="Heatmap colors")
+    preview = settings.locator("canvas")
+    default_preview = preview.evaluate("canvas => canvas.toDataURL()")
+    settings.get_by_label("Start color · #CCD1D1").click()
+    settings.get_by_role("button", name="Blue", exact=True).click()
+    settings.get_by_label("End color · #FF0000").click()
+    settings.get_by_role("button", name="Green", exact=True).click()
+    settings.get_by_label("Intermediate color steps").select_option("2")
+    assert preview.evaluate("canvas => canvas.toDataURL()") != default_preview
+    settings.get_by_role("button", name="Save heatmap colors").click()
+    expect(settings.get_by_role("status")).to_have_text("Heatmap colors saved.")
+    page.get_by_role("button", name="Close panel").click()
+    expect(page.get_by_text("4+ tracks", exact=True)).to_be_visible()
+    custom_levels, _, _ = page.evaluate(sample_heatmap)
+    assert custom_levels == [
+        [37, 99, 235, 255],
+        [32, 120, 181, 255],
+        [27, 142, 128, 255],
+        [22, 163, 74, 255],
+        [22, 163, 74, 255],
+        [22, 163, 74, 255],
+    ]
     page.get_by_role("button", name="Routes", exact=True).click()
     expect(tiles).to_have_css("filter", "none")
     assert tile_requests and not unexpected
@@ -2018,9 +2175,9 @@ def test_route_picker_palette_keyboard_and_legacy_color(chromium, width, dark):
     unlock_and_open_activities(page)
     open_classifications(page)
     page.get_by_role("button", name="Add category", exact=True).click()
-    trigger = page.locator(".category-color-picker summary")
+    trigger = page.locator("#classification-editor .category-color-picker summary")
     trigger.click()
-    swatches = page.locator(".category-swatches button")
+    swatches = page.locator("#classification-editor .category-swatches button")
     assert swatches.evaluate_all("items => items.map(item => item.value)") == [
         "#2563EB",
         "#E53935",

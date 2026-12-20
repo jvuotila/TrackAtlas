@@ -19,6 +19,34 @@
     import "/panel.js";
 
     const params = new URLSearchParams(location.search);
+    function syntheticSpeedRoutes(routes, range) {
+      const speeds = [110, 75, 120, 45, 168, 93];
+      let maximum = null;
+      const filtered = {};
+      for (const [id, paths] of Object.entries(routes)) {
+        let edge = 0;
+        const runs = [];
+        for (const path of paths) {
+          let run;
+          for (let index = 1; index < path.length; index++) {
+            const speed = speeds[edge++ % speeds.length];
+            maximum = Math.max(maximum ?? 0, speed);
+            if (!range || speed < range[0] || speed > range[1]) {
+              run = undefined;
+              continue;
+            }
+            if (!run) {
+              run = [path[index - 1]];
+              runs.push(run);
+            }
+            run.push(path[index]);
+          }
+        }
+        if (runs.length) filtered[id] = runs;
+      }
+      return {maximum, filtered};
+    }
+
     document.body.classList.toggle("dark", params.has("dark"));
     const panel = document.querySelector("trackatlas-panel");
     panel.narrow = innerWidth < 768;
@@ -29,6 +57,7 @@
     window.vaultRequests = [];
     window.importYearOptions = [];
     window.mapRequests = 0;
+    window.speedBoundsRequests = 0;
     window.mapDetails = [];
     const importedSources = new Map();
     if (params.has("delayFiles") || params.has("legacyMetrics") || params.has("metadata") || params.has("bulk")) {
@@ -112,6 +141,10 @@
     let mapRadius = 300;
     let mapFit = false;
     let mapQuality = "balanced";
+    let heatmapStyle;
+    let trackHighlight;
+    let topSpeedLimit = 120;
+    let topSpeedLimitEnabled = true;
     let roadMatching = params.has("roadHistory");
     const roadStatus = params.has("roadHistory")
       ? {seeded: {auto: "matched"}, other: {auto: "unmatched"}} : {};
@@ -141,8 +174,6 @@
               value?.toLowerCase().includes(term));
           });
           if (path === "/api/trackatlas/activity-map") {
-            window.mapRequests += 1;
-            window.mapDetails.push(query.detail ?? null);
             const dates = [...importedSources.values()].map((row) =>
               metadataById.get(row.id)?.date_override || row.gpx_date
             ).filter(Boolean).sort();
@@ -156,10 +187,20 @@
                 && Object.entries(filters.groups).every(([kind, ids]) =>
                   !ids.length || ids.some(id => metadata?.associations?.[kind]?.includes(id)));
             });
-            const routes = Object.fromEntries(files.map((file, index) => {
+            let routes = Object.fromEntries(files.map((file, index) => {
               const longitude = params.has("farTrack") && file.id === "seeded" ? 6 : 0;
               return [file.id, [[[0.001 * index, longitude + 0.02], [0.001 * index, longitude + (longitude ? 0.2 : 0.05)]]]];
             }));
+            if (query.speed_bounds) {
+              window.speedBoundsRequests += 1;
+              const {maximum} = syntheticSpeedRoutes(routes);
+              resolve(Response.json({speed_max: maximum, truncated: false}));
+              return;
+            }
+            window.mapRequests += 1;
+            window.mapDetails.push(query.detail ?? null);
+            window.lastMapSpeedRange = filters.speed_range;
+            if (filters.speed_range) routes = syntheticSpeedRoutes(routes, filters.speed_range).filtered;
             const routeColors = Object.fromEntries(files.flatMap((file) => {
               const categories = metadataById.get(file.id)?.associations.category ?? [];
               const color = categories.map(id => classifications.get(id))
@@ -285,10 +326,19 @@
               resolve(Response.json({result: "deleted"}));
             }
           } else if (options.method === "POST") {
-            const id = JSON.parse(options.body).id;
+            const {id, speed} = JSON.parse(options.body);
             const file = files.find((candidate) => candidate.id === id);
             if (!file) {
               resolve(Response.json({error: "file_not_found"}, {status: 404}));
+              return;
+            }
+            if (speed) {
+              if (params.has("highSpeed")) {
+                resolve(Response.json({moving_average_kmh: 135.4, top_speed_kmh: 168}));
+                return;
+              }
+              const maximum = file.route ? syntheticSpeedRoutes({[id]: file.route}).maximum : 100.1;
+              resolve(Response.json({moving_average_kmh: file.route ? 92.4 : 57.2, top_speed_kmh: maximum}));
               return;
             }
             Object.assign(file, {metrics_ready: true, distance_m: 1200, elapsed_us: 65000000});
@@ -496,6 +546,14 @@
           set_idle: () => { idleMinutes = body.minutes; },
           set_map_framing: () => { mapRadius = body.radius_km; mapFit = body.fit; },
           set_map_quality: () => { mapQuality = body.quality; },
+          set_heatmap_style: () => { heatmapStyle = {start: body.start, end: body.end, steps: body.steps}; },
+          set_track_highlight: () => {
+            trackHighlight = {color: body.color, thickness: body.thickness, shadow_radius: body.shadow_radius};
+          },
+          set_top_speed_limit: () => {
+            topSpeedLimit = body.limit_kmh;
+            topSpeedLimitEnabled = body.enabled;
+          },
           set_road_matching: () => { roadMatching = body.enabled; },
           set_osm_consent: () => { osmAllowed = body.allow_osm === true; },
           set_local_http: () => {
@@ -513,6 +571,9 @@
             state, idle_minutes: idleMinutes, transport, local_http_enabled: localHttpEnabled,
             osm_allowed: osmAllowed,
             map_radius_km: mapRadius, map_fit: mapFit, map_quality: mapQuality,
+            heatmap_style: heatmapStyle, track_highlight: trackHighlight,
+            top_speed_display_limit_kmh: topSpeedLimit,
+            top_speed_display_limit_enabled: topSpeedLimitEnabled,
             ...((params.has("roadMatching") || params.has("roadHistory")) && {road_matching_enabled: roadMatching}),
           }));
         };

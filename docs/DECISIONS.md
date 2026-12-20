@@ -731,6 +731,43 @@ Superseded for account eligibility and vault selection by ADR-017.
 - Show a broom next to the accordion when filters are active. Its badge counts
   active choices. Clearing keeps the accordion state and separate name search.
 
+### Map speed filter
+
+- Read speed bounds only when the speed popover opens. Use the same activity
+  selection as the map, ignoring the speed range and viewport so the scale is
+  stable while the user adjusts it. Round the fastest measured speed up to a
+  whole km/h and disclose when the existing map point budget limits the scan.
+- When the speed range is active, use timed recorded GPS legs for both map
+  modes. Form separate runs for matching legs before clipping and simplifying.
+  The existing unfiltered rendering path does not read timestamps for speed
+  calculations. Valhalla paths have no point timestamps and are used again
+  when the speed filter clears. Keep the range in the unlocked map-view state.
+
+### Activity speed cards
+
+- Compute speeds when the owner opens saved activity details. Reuse the speed
+  filter’s definition of a GPS leg and do not read timestamps for map or list
+  rendering. Calculate moving average by weighting eligible leg speeds by
+  elapsed time. The 1 km/h minimum suppresses GPS drift at a stop and the
+  60-second interval limit avoids treating long recording gaps as movement.
+- Share the same speed cards in the map popup and the activity drawer. The
+  bounded read returns only the derived speeds and changes no activity data.
+- The per-vault top-speed display limit defaults to 120 km/h and is enabled
+  by default. Replace higher values with the bundled `ajolasipossu.svg` until
+  the user activates the image button. Close or change the activity to reset
+  the reveal. Disabling the preference shows all top speeds and retains the
+  configured limit. Moving average speed remains visible in either mode.
+
+### Map appearance preferences
+
+- Save heatmap colors and the selected-track border and shadow as per-vault
+  display options. They contain no activity data and require the unlocked owner
+  to change them. Existing vaults keep the original heatmap ramp by default.
+- Reuse the route palette. Interpolate custom heatmap endpoints in RGB over the
+  selected number of intermediate steps. Each step represents one overlapping
+  activity, capped at the final color. The selected-track shadow uses the border
+  color; zero pixels disables it. Settings samples update before saving.
+
 ### Road-match status and coverage
 
 - Keep rejected attempts in a separate encrypted table keyed by activity and
