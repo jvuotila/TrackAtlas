@@ -1,4 +1,4 @@
-import { routeColors, DEFAULT_ROUTE_COLOR, routeColor } from "./route-colors.js";
+import { routeColors, DEFAULT_ROUTE_COLOR, RED_ROUTE_COLOR, routeColor } from "./route-colors.js";
 import { ActivityMap, DEFAULT_HEATMAP_END, DEFAULT_HEATMAP_START, DEFAULT_HEATMAP_STYLE, DEFAULT_TRACK_BORDER_COLOR, DEFAULT_TRACK_HIGHLIGHT, heatmapPalette, strokeSelectedTrack, supportsBasemap } from "./activity-map.js";
 
 /** @typedef {{language: string, user?: {id: string}, config?: {latitude?: number, longitude?: number, location_name?: string}, fetchWithAuth(path: string, options?: RequestInit): Promise<Response>}} HomeAssistant */
@@ -6,6 +6,7 @@ import { ActivityMap, DEFAULT_HEATMAP_END, DEFAULT_HEATMAP_START, DEFAULT_HEATMA
 const MAX_GPX_BYTES = 16 * 1024 * 1024;
 const MAX_BATCH_FILES = 100;
 const VISIBLE_IMPORT_FILES = 3;
+const SPEED_FILTER_STEP_KMH = 5;
 const DEFAULT_TOP_SPEED_DISPLAY_LIMIT = 120;
 const topSpeedRevealImage = new URL("./ajolasipossu.svg", import.meta.url).href;
 const routeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
@@ -3056,7 +3057,9 @@ class TrackAtlasPanel extends HTMLElement {
       return;
     }
     const floor = dates && bounds ? monthIndex(bounds[0]) : 0;
-    const ceiling = dates && bounds ? monthIndex(bounds[1]) : speeds ? speedMax ?? 0 : 5;
+    const step = speeds ? SPEED_FILTER_STEP_KMH : 1;
+    const ceiling = dates && bounds ? monthIndex(bounds[1])
+      : speeds ? Math.ceil((speedMax ?? 0) / step) * step : 5;
     const filters = this.#mapFilters;
     const saved = dates
       ? (filters.start && filters.end ? [monthIndex(filters.start), monthIndex(filters.end)] : undefined)
@@ -3092,6 +3095,7 @@ class TrackAtlasPanel extends HTMLElement {
       input.type = "range";
       input.min = String(floor);
       input.max = String(ceiling);
+      input.step = String(step);
       input.value = String(Math.max(floor, Math.min(ceiling, saved?.[index] ?? (index ? ceiling : floor))));
       input.disabled = floor === ceiling;
       input.id = `map-filter-${kind}-${index}`;
@@ -3142,7 +3146,7 @@ class TrackAtlasPanel extends HTMLElement {
       if (floor === ceiling) return;
       const rect = rail.getBoundingClientRect();
       const fraction = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-      const value = Math.round(floor + fraction * (ceiling - floor));
+      const value = floor + Math.round(fraction * (ceiling - floor) / step) * step;
       const [start, end] = entries.map((input) => Number(input.value));
       const handle = value <= (start + end) / 2 ? entries[0] : entries[1];
       handle.value = String(value);
@@ -3467,6 +3471,7 @@ class TrackAtlasPanel extends HTMLElement {
       this.#mapFailed = false;
       this.#render(false);
     }
+    let filteredBySpeed = this.#mapFilters.speed_range !== undefined;
     try {
       const response = await hass.fetchWithAuth("/api/trackatlas/activity-map", {
         method: "POST",
@@ -3492,6 +3497,7 @@ class TrackAtlasPanel extends HTMLElement {
       if (view === "restore" && result.view) {
         this.#mapMode = result.view.mode;
         this.#mapFilters = result.view.filters;
+        filteredBySpeed = this.#mapFilters.speed_range !== undefined;
       }
       this.#mapResult = result;
       const bounds = result.month_bounds ?? null;
@@ -3501,7 +3507,13 @@ class TrackAtlasPanel extends HTMLElement {
       }
       const home = this.#homeLocation();
       if (this.#mapMode === "heatmap") this.#map.setHeat(result.heat ?? [], home);
-      else this.#map.setRoutes(result.routes ?? {}, home, result.route_colors);
+      else {
+        const routes = result.routes ?? {};
+        const colors = filteredBySpeed
+          ? Object.fromEntries(Object.keys(routes).map((id) => [id, RED_ROUTE_COLOR]))
+          : result.route_colors;
+        this.#map.setRoutes(routes, home, colors);
+      }
       if (frame) {
         this.#framingPending = false;
         this.#map.resetView();

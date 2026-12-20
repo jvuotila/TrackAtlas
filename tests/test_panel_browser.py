@@ -960,13 +960,33 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     assert not unexpected
 
 
-def test_map_speed_slider_requests_bounds_without_reloading_and_clears(chromium):
-    page = chromium.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+@pytest.mark.parametrize("width", [390, 1024])
+def test_map_speed_slider_steps_and_red_routes(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 844}, has_touch=True)
     unexpected = serve_panel(page)
+    page.add_init_script("""
+        window.mapStrokes = [];
+        const context = CanvasRenderingContext2D.prototype;
+        const {clearRect, stroke} = context;
+        const mapCanvas = () => document.querySelector("trackatlas-panel")
+            ?.shadowRoot?.querySelector("canvas");
+        context.clearRect = function (...args) {
+            if (this.canvas === mapCanvas()) window.mapStrokes = [];
+            return clearRect.apply(this, args);
+        };
+        context.stroke = function (...args) {
+            if (this.canvas === mapCanvas()) window.mapStrokes.push(this.strokeStyle);
+            return stroke.apply(this, args);
+        };
+    """)
     page.goto(f"{ORIGIN}/?locked&bulk")
     page.get_by_label("Vault passphrase").fill("synthetic map speed test")
     page.get_by_role("button", name="Unlock vault").click()
     expect(page.locator(".map-summary dd").first).to_have_text("2")
+    track_color_visible = "(color) => window.mapStrokes.includes(color)"
+    default_blue = "#2563eb"
+    filtered_red = "#e53935"
+    page.wait_for_function(track_color_visible, arg=default_blue)
     assert page.evaluate("window.speedBoundsRequests") == 0
     requests = page.evaluate("window.mapRequests")
     speed = page.get_by_role("button", name="Filter by speed")
@@ -974,22 +994,28 @@ def test_map_speed_slider_requests_bounds_without_reloading_and_clears(chromium)
     popover = page.get_by_role("region", name="Speed", exact=True)
     minimum = popover.get_by_role("slider", name="Minimum speed")
     maximum = popover.get_by_role("slider", name="Maximum speed")
+    # The fixture's fastest interval is 108 km/h.
     expect(maximum).to_have_value("110")
     assert page.evaluate("window.mapRequests") == requests
     assert page.evaluate("window.speedBoundsRequests") == 1
     minimum.press("End")
-    expect(minimum).to_have_value("110")
+    minimum.press("ArrowLeft")
+    expect(minimum).to_have_value("105")
     expect(speed.locator(".map-filter-count")).to_have_text("1")
-    page.wait_for_function("JSON.stringify(window.lastMapSpeedRange) === '[110,110]'")
-    minimum.press("Home")
-    page.wait_for_function("window.lastMapSpeedRange == null")
-    expect(speed.locator(".map-filter-count")).to_be_hidden()
-    maximum.press("Home")
+    page.wait_for_function("JSON.stringify(window.lastMapSpeedRange) === '[105,110]'")
+    page.wait_for_function(track_color_visible, arg=filtered_red)
+    assert not page.evaluate(track_color_visible, default_blue)
+    maximum.press("ArrowLeft")
+    expect(maximum).to_have_value("105")
+    page.wait_for_function("JSON.stringify(window.lastMapSpeedRange) === '[105,105]'")
     expect(
         page.get_by_text("No track sections match this speed range.")
     ).to_be_visible()
     page.get_by_role("button", name="Clear all map filters").click()
+    page.wait_for_function("window.lastMapSpeedRange == null")
+    page.wait_for_function(track_color_visible, arg=default_blue)
     expect(speed.locator(".map-filter-count")).to_be_hidden()
+    assert not page.evaluate(track_color_visible, filtered_red)
     assert not unexpected
 
 
