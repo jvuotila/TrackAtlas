@@ -4,12 +4,17 @@
 
 - Show a filter-count broom beside the activity filter accordion only when
   filters are active. Clearing preserves the accordion state and name search.
+- The map toolbar broom adds up the active choices across all map filters.
+  Its light red badge is covered at phone and desktop widths.
+- The OpenStreetMap zoom stack shows only zoom in and out. Reset view is
+  available on the local map.
 - Hide bulk edit and delete when the selection is empty. Select All includes
-  every search or filter result across pages. Each bulk edit or deletion is
-  atomic and bounded at 1,000 activities.
+  every activity in the calendar or every matching result across pages. Each
+  bulk edit or deletion is atomic and bounded at 1,000 activities.
 - Regression checks cover open and closed accordions at phone and desktop
-  widths, bulk edit and deletion for 66 browser results and 201 API targets,
-  and the 1,000-target request boundary.
+  widths, bulk editing the full 68-activity calendar, deleting 66 search
+  results, editing and deleting 201 API targets, and the 1,000-target request
+  boundary.
 - No dependencies or migrations. Deployed Home Assistant verification is
   pending.
 

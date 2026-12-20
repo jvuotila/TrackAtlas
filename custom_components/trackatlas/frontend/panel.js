@@ -197,6 +197,7 @@ const messages = {
     clearFilters: "Clear filters",
     searchActivityNames: "Search activity names",
     noActivityNames: "No activity names match your search.",
+    selectAllActivities: "Select all activities",
     selectAllSearchResults: "Select all search results",
     bulkActionLimit: "Bulk actions support up to {count} activities at a time. Deselect some activities to continue.",
     selectActivity: "Select activity",
@@ -478,6 +479,7 @@ const messages = {
     clearFilters: "Tyhjennä suodattimet",
     searchActivityNames: "Hae aktiviteetin nimellä",
     noActivityNames: "Hakua vastaavia aktiviteetteja ei ole.",
+    selectAllActivities: "Valitse kaikki aktiviteetit",
     selectAllSearchResults: "Valitse kaikki hakutulokset",
     bulkActionLimit: "Joukkomuutokset voi tehdä enintään {count} aktiviteetille kerrallaan. Jatka poistamalla osa valinnoista.",
     selectActivity: "Valitse aktiviteetti",
@@ -806,6 +808,7 @@ class TrackAtlasPanel extends HTMLElement {
   #coordinateFormat = new Intl.NumberFormat("en", {maximumFractionDigits: 5, useGrouping: false});
   #mapActions;
   #mapClearFiltersButton;
+  #mapClearFiltersCount;
   #drawerClose;
   /** @type {HTMLElement | undefined} */
   #drawerOpener;
@@ -873,9 +876,9 @@ class TrackAtlasPanel extends HTMLElement {
   #filesMessage;
   #fileList;
   #activitySearch;
-  #searchSelection;
-  #selectAllSearchResults;
-  #searchSelectionLabel;
+  #selectAllControl;
+  #selectAllCheckbox;
+  #selectAllLabel;
   /** @type {Set<string>} */
   #activitySelection = new Set();
   #fileActionMessage;
@@ -1116,7 +1119,7 @@ class TrackAtlasPanel extends HTMLElement {
           border: 1px solid var(--workspace-border); border-radius: 999px;
           overflow-wrap: anywhere; background: var(--workspace-inset);
         }
-        .map-filter-badges button[hidden], label.search-selection[hidden] { display: none; }
+        .map-filter-badges button[hidden], label.activity-select-all[hidden] { display: none; }
         .map-filter-badges[data-filter="category"],
         .map-filter-badges[data-filter="equipment"] {
           display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
@@ -1410,6 +1413,7 @@ class TrackAtlasPanel extends HTMLElement {
         .map-filter-count, .activity-filter-count {
           background: var(--workspace-action); pointer-events: none; z-index: 1;
         }
+        .map-clear-filters .map-filter-count { background: #f8c5bd; color: #6d2119; }
         .activity-month > summary { overflow-wrap: anywhere; }
         .activity-month > summary::first-letter { text-transform: uppercase; }
         .activity-group-totals { font-weight: normal; }
@@ -1831,6 +1835,7 @@ class TrackAtlasPanel extends HTMLElement {
                 </button>
                 <button type="button" class="map-clear-filters" hidden>
                   ${broomIcon}
+                  <span class="map-filter-count" aria-hidden="true"></span>
                 </button>
               </div>
               <div class="map-ribbon map-layers" role="group">
@@ -1938,7 +1943,7 @@ class TrackAtlasPanel extends HTMLElement {
                     <span class="activity-filter-count" aria-hidden="true"></span>
                   </button>
                 </div>
-                <label class="consent search-selection" hidden>
+                <label class="consent activity-select-all" hidden>
                   <input type="checkbox">
                   <span></span>
                 </label>
@@ -2182,12 +2187,12 @@ class TrackAtlasPanel extends HTMLElement {
     this.#bulkDeleteButton.addEventListener("click", () => void this.#requestBulkDelete());
     this.#activitySearch = /** @type {HTMLInputElement} */ (root.querySelector(".activity-search"));
     this.#activitySearch.addEventListener("input", () => this.#render(false));
-    this.#searchSelection = /** @type {HTMLLabelElement} */ (root.querySelector(".search-selection"));
-    this.#searchSelectionLabel = /** @type {HTMLSpanElement} */ (this.#searchSelection.querySelector("span"));
-    this.#selectAllSearchResults = /** @type {HTMLInputElement} */ (this.#searchSelection.querySelector("input"));
-    this.#selectAllSearchResults.addEventListener("change", () => {
+    this.#selectAllControl = /** @type {HTMLLabelElement} */ (root.querySelector(".activity-select-all"));
+    this.#selectAllLabel = /** @type {HTMLSpanElement} */ (this.#selectAllControl.querySelector("span"));
+    this.#selectAllCheckbox = /** @type {HTMLInputElement} */ (this.#selectAllControl.querySelector("input"));
+    this.#selectAllCheckbox.addEventListener("change", () => {
       for (const file of this.#matchingActivityNames()) {
-        if (this.#selectAllSearchResults.checked) this.#activitySelection.add(file.id);
+        if (this.#selectAllCheckbox.checked) this.#activitySelection.add(file.id);
         else this.#activitySelection.delete(file.id);
       }
       this.#render(false);
@@ -2279,6 +2284,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#mapActions = [...root.querySelectorAll("button[data-map]")]
       .filter((button) => button instanceof HTMLButtonElement);
     this.#mapClearFiltersButton = /** @type {HTMLButtonElement} */ (root.querySelector(".map-clear-filters"));
+    this.#mapClearFiltersCount = /** @type {HTMLElement} */ (this.#mapClearFiltersButton.querySelector(".map-filter-count"));
     this.#mapClearFiltersButton.addEventListener("click", () => {
       this.#closeMapFilter();
       this.#mapFilters = emptyFilters();
@@ -4336,8 +4342,11 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {typeof messages.en} text @param {boolean} unlocked */
   #renderBasemap(text, unlocked) {
     const available = supportsBasemap(this.#homeLocation());
-    this.#map.setBasemap(unlocked && available && this.#osmAllowed);
-    this.#basemapConsent.hidden = !unlocked || (available && this.#osmAllowed);
+    const showBasemap = unlocked && available && this.#osmAllowed;
+    this.#map.setBasemap(showBasemap);
+    this.#basemapConsent.hidden = !unlocked || showBasemap;
+    const resetView = this.#mapActions.find((button) => button.dataset.map === "reset-view");
+    if (resetView) resetView.hidden = showBasemap;
     const warning = this.#basemapConsent.querySelector("p");
     const enable = this.#basemapConsent.querySelector("button");
     if (warning) warning.textContent = available ? text.basemapWarning : text.basemapUnavailable;
@@ -4425,7 +4434,7 @@ class TrackAtlasPanel extends HTMLElement {
       "zoom-in": "mapZoomIn", "zoom-out": "mapZoomOut", "reset-view": "mapReset", home: "mapCenterHome",
       routes: "mapRoutes", heatmap: "mapHeatmap",
     });
-    let hasMapFilters = false;
+    let totalMapFilters = 0;
     for (const button of this.#mapActions) {
       const action = button.dataset.map ?? "";
       const filter = filterKeys[/** @type {keyof typeof filterKeys} */ (action)];
@@ -4437,7 +4446,7 @@ class TrackAtlasPanel extends HTMLElement {
         const filterCount = action === "date" ? Number(this.#mapFilters.period !== "all")
           : action === "rating" ? Number(this.#mapFilters.rating_range !== undefined)
           : this.#mapFilters.groups[/** @type {ClassificationKind} */ (action)].length;
-        hasMapFilters ||= filterCount > 0;
+        totalMapFilters += filterCount;
         const counter = button.querySelector(".map-filter-count");
         if (counter instanceof HTMLElement) {
           const count = String(filterCount);
@@ -4470,11 +4479,15 @@ class TrackAtlasPanel extends HTMLElement {
         button.setAttribute("aria-expanded", String(!this.#workspace.hidden && this.#drawerOpener === button));
       }
     }
+    const hasMapFilters = totalMapFilters > 0;
     const broomVisibilityChanged = this.#mapClearFiltersButton.hidden === hasMapFilters;
     this.#mapClearFiltersButton.hidden = !hasMapFilters;
     if (broomVisibilityChanged) this.#positionMapFilter();
     this.#mapClearFiltersButton.title = text.mapClearFilters;
     this.#mapClearFiltersButton.setAttribute("aria-label", text.mapClearFilters);
+    const total = String(totalMapFilters);
+    this.#mapClearFiltersCount.textContent = total;
+    this.#mapClearFiltersButton.setAttribute("aria-description", text.filterSelectionCount.replace("{count}", total));
   }
 
   /** @param {typeof messages.en} text @param {string} language */
@@ -4552,7 +4565,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#activitySearch.disabled = activityOperation;
     this.#activitySearch.placeholder = text.searchActivityNames;
     this.#activitySearch.setAttribute("aria-label", text.searchActivityNames);
-    this.#renderSearchSelection(matchingFiles, text, activityOperation, flatResults);
+    this.#renderSelectAll(matchingFiles, text, activityOperation, flatResults);
     this.#filesMessage.textContent = this.#filesStatus ? text[this.#filesStatus]
       : !matchingFiles.length && this.#activitySearch.value.trim() ? text.noActivityNames : "";
     this.#filesMessage.hidden = !this.#filesMessage.textContent;
@@ -4576,15 +4589,16 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   /** @param {GPXFile[]} files @param {typeof messages.en} text @param {boolean} busy @param {boolean} flatResults */
-  #renderSearchSelection(files, text, busy, flatResults) {
-    const visible = flatResults && files.length > 0;
+  #renderSelectAll(files, text, busy, flatResults) {
+    const visible = files.length > 0;
     const selected = this.#activitySelection;
     const selectedMatches = files.filter((file) => selected.has(file.id)).length;
-    this.#searchSelection.hidden = !visible;
-    this.#selectAllSearchResults.checked = visible && selectedMatches === files.length;
-    this.#selectAllSearchResults.indeterminate = visible && selectedMatches > 0 && selectedMatches < files.length;
-    this.#selectAllSearchResults.disabled = !visible || busy;
-    this.#searchSelectionLabel.textContent = `${text.selectAllSearchResults} (${files.length})`;
+    this.#selectAllControl.hidden = !visible;
+    this.#selectAllCheckbox.checked = visible && selectedMatches === files.length;
+    this.#selectAllCheckbox.indeterminate = visible && selectedMatches > 0 && selectedMatches < files.length;
+    this.#selectAllCheckbox.disabled = !visible || busy;
+    const label = flatResults ? text.selectAllSearchResults : text.selectAllActivities;
+    this.#selectAllLabel.textContent = `${label} (${files.length})`;
   }
 
   /** @param {GPXFile[]} files @param {typeof messages.en} text @param {string} language

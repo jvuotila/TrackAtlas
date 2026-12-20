@@ -702,7 +702,8 @@ Superseded for account eligibility and vault selection by ADR-017.
   to clear a collection and the existing remove/replace confirmation.
 - The trash button shows the shared selection count and requests confirmation
   before deleting the selected IDs and reviewed revisions. Select All selects
-  every result, including across loaded pages. Bulk actions appear when at
+  every activity in the calendar or every matching result when filtered,
+  including across loaded pages. Bulk actions appear when at
   least one activity is selected. Bulk edits and both deletion modes use a
   1,000-activity bound and bounded request bodies. Each action stays atomic.
   The backend retains its filtered deletion and single-collection edit
@@ -729,7 +730,6 @@ Superseded for account eligibility and vault selection by ADR-017.
   the latest selection. Clear the panel and filter choices on vault lock.
 - Show a broom next to the accordion when filters are active. Its badge counts
   active choices. Clearing keeps the accordion state and separate name search.
-=======
 
 ### Road-match status and coverage
 
