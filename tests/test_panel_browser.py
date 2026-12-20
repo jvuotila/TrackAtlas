@@ -568,7 +568,12 @@ def test_edit_activity_metadata_save_cancel_and_lock(chromium, width):
 
     name.fill("<b>Synthetic display name</b>")
     page.get_by_label("Notes").fill("Synthetic notes")
-    page.get_by_role("combobox", name="Rating", exact=True).select_option("5")
+    ratings = editor.get_by_role("group", name="Rating", exact=True)
+    five_stars = ratings.get_by_role("button", name="5 out of 5 stars", exact=True)
+    five_stars.click()
+    five_stars.click()
+    expect(ratings.get_by_role("button", pressed=True)).to_have_count(0)
+    five_stars.click()
     page.get_by_label("Favorite").check()
     page.get_by_label("Activity date override").fill("2024-02-29")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
@@ -577,10 +582,17 @@ def test_edit_activity_metadata_save_cancel_and_lock(chromium, width):
     expect(
         page.get_by_role("heading", name="<b>Synthetic display name</b>", exact=True)
     ).to_be_visible()
+    renamed_row = page.locator(".activity-row").filter(
+        has_text="<b>Synthetic display name</b>"
+    )
+    expect(renamed_row).to_have_count(1)
+    expect(
+        renamed_row.get_by_text("previously-imported.gpx", exact=True)
+    ).to_have_count(0)
     expect(name).to_have_count(0)
     edit.click()
     expect(page.get_by_label("Notes")).to_have_value("Synthetic notes")
-    expect(page.get_by_role("combobox", name="Rating", exact=True)).to_have_value("5")
+    expect(five_stars).to_have_attribute("aria-pressed", "true")
     expect(page.get_by_label("Favorite")).to_be_checked()
     expect(page.get_by_label("Activity date override")).to_have_value("2024-02-29")
     expect(editor.get_by_text("2024-01-02", exact=True)).to_be_visible()
@@ -641,7 +653,7 @@ def test_manage_classifications_and_assign_multiple_labels(chromium):
         "Synthetic bicycle",
         "<b>Synthetic label</b>",
     ):
-        page.get_by_role("checkbox", name=label, exact=True).check()
+        page.get_by_role("button", name=label, exact=True).click()
     page.get_by_role("button", name="Save activity").click()
     expect(page.get_by_text("Activity saved.", exact=True)).to_be_visible()
     open_classifications(page)
@@ -682,12 +694,16 @@ def test_manage_classifications_and_assign_multiple_labels(chromium):
     page.get_by_role("button", name="Activity list", exact=True).click()
     open_activity(page, "previously-imported.gpx")
     edit.click()
-    expect(page.get_by_role("checkbox", name="Synthetic renamed outing")).to_have_count(
-        0
+    expect(page.get_by_role("button", name="Synthetic renamed outing")).to_have_count(0)
+    expect(page.get_by_role("button", name="Synthetic hills")).to_have_attribute(
+        "aria-pressed", "true"
     )
-    expect(page.get_by_role("checkbox", name="Synthetic hills")).to_be_checked()
-    expect(page.get_by_role("checkbox", name="Synthetic bicycle")).to_be_checked()
-    expect(page.get_by_role("checkbox", name="<b>Synthetic label</b>")).to_be_checked()
+    expect(page.get_by_role("button", name="Synthetic bicycle")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(page.get_by_role("button", name="<b>Synthetic label</b>")).to_have_attribute(
+        "aria-pressed", "true"
+    )
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
 
     page.get_by_role("button", name="Lock vault").click()
@@ -704,64 +720,92 @@ def test_bulk_edit_confirmation_and_reopened_associations(chromium):
     unlock_and_open_activities(page)
     start_bulk = page.get_by_role("button", name="Bulk edit classifications")
     apply = page.get_by_role("button", name="Apply to selected activities")
-    first = page.get_by_role("checkbox", name="previously-imported.gpx", exact=True)
-    second = page.get_by_role("checkbox", name="another-synthetic.gpx", exact=True)
-
+    first = page.get_by_role("checkbox", name="Select activity previously-imported.gpx")
+    second = page.get_by_role("checkbox", name="Select activity another-synthetic.gpx")
+    search = page.get_by_role("searchbox", name="Search activity names")
     close = page.get_by_role("button", name="Close panel", exact=True)
     activities = page.get_by_role("button", name="Activity list", exact=True)
-    start_bulk.click()
-    expect(apply).to_be_disabled()
+    hills = page.get_by_role("button", name="Synthetic hills", exact=True)
+
+    expect(start_bulk).to_be_disabled()
+    search.fill("previously")
     first.check()
+    start_bulk.click()
+    hills.click()
     close.click()
     expect(activities).to_be_focused()
     expect(apply).to_have_count(0)
     activities.click()
-    start_bulk.click()
-    expect(first).not_to_be_checked()
+    expect(start_bulk).to_be_disabled()
+    search.fill("previously")
     first.check()
-    page.locator("canvas").click(position={"x": 4, "y": 4})
-    expect(close).not_to_be_visible()
-    activities.click()
-    start_bulk.click()
-    expect(first).not_to_be_checked()
-    first.check()
+    search.fill("another")
     second.check()
-    page.get_by_role("checkbox", name="Synthetic hills").check()
+    start_bulk.click()
+    expect(hills).to_have_attribute("aria-pressed", "false")
+    mark = hills.locator(".map-filter-choice-mark")
+    mark.scroll_into_view_if_needed()
+    for pressed in ("true", "false", "true"):
+        box = mark.bounding_box()
+        assert box
+        page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+        expect(hills).to_have_attribute("aria-pressed", pressed)
+    page.get_by_role("button", name="Synthetic bicycle", exact=True).click()
+    page.get_by_role("button", name="Synthetic weekend", exact=True).click()
     apply.click()
     expect(page.get_by_text("Classification changes saved.")).to_be_visible()
 
-    start_bulk.click()
+    search.fill("previously")
     first.check()
-    second.check()
-    page.get_by_role("combobox", name="Change", exact=True).select_option("replace")
+    start_bulk.click()
+    operations = page.get_by_role("group", name="Change", exact=True)
+    radios = operations.get_by_role("radio")
+    expect(radios).to_have_count(3)
+    assert radios.evaluate_all("items => items.map(item => item.value)") == [
+        "add",
+        "replace",
+        "remove",
+    ]
+    add = operations.get_by_role("radio", name="Add", exact=True)
+    replace = operations.get_by_role("radio", name="Replace", exact=True)
+    expect(add).to_be_checked()
+    add.press("ArrowRight")
+    expect(replace).to_be_checked()
     confirmation = page.get_by_role(
         "checkbox",
         name="Confirm removing or replacing links on the selected activities",
     )
     expect(apply).to_be_disabled()
-    confirmation.check()
-    second.uncheck()
-    expect(confirmation).not_to_be_checked()
+    categories = page.locator("#bulk-editor").get_by_role(
+        "group", name="Categories", exact=True
+    )
+    categories.get_by_role("button", name="Clear collection").click()
     expect(apply).to_be_disabled()
     confirmation.check()
     apply.click()
     expect(page.get_by_text("Classification changes saved.")).to_be_visible()
+    search.clear()
 
     edit = page.get_by_role("button", name="Edit activity", exact=True)
     back = page.get_by_role("button", name="Close activity details", exact=True)
     open_activity(page, "previously-imported.gpx")
     edit.click()
-    expect(page.get_by_role("checkbox", name="Synthetic hills")).not_to_be_checked()
+    expect(page.get_by_role("button", name="Synthetic hills")).to_have_attribute(
+        "aria-pressed", "false"
+    )
     page.get_by_role("button", name="Cancel", exact=True).click()
     back.click()
     open_activity(page, "another-synthetic.gpx")
     edit.click()
-    expect(page.get_by_role("checkbox", name="Synthetic hills")).to_be_checked()
+    expect(page.get_by_role("button", name="Synthetic hills")).to_have_attribute(
+        "aria-pressed", "true"
+    )
     page.get_by_role("button", name="Cancel", exact=True).click()
     back.click()
 
-    start_bulk.click()
+    search.fill("previously")
     first.check()
+    start_bulk.click()
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     page.get_by_role("button", name="Lock vault").click()
     expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
@@ -803,44 +847,95 @@ def test_confirmed_activity_delete_refreshes_scrollable_list(chromium):
     assert not unexpected
 
 
-def test_activity_search_clear_and_lock_at_phone_width(chromium):
+def test_live_activity_filter_badges_apply_clear_and_lock_at_phone_width(chromium):
     page = chromium.new_page(viewport={"width": 320, "height": 750}, has_touch=True)
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&bulk")
+    page.goto(f"{ORIGIN}/?locked&bulk&liveFilters")
     page.get_by_label("Vault passphrase").fill("synthetic GPX filtering test")
     unlock_and_open_activities(page)
-    open_filters = page.get_by_role("button", name="Filter activities")
-    open_filters.click()
-    search = page.get_by_label("Search names and notes")
-    search.fill("another-synthetic")
+    assert page.locator(".map-filters button[data-map]").evaluate_all(
+        "items => items.map(button => button.dataset.map)"
+    ) == ["category", "equipment", "tag", "rating", "date"]
+    accordion = page.locator("#activity-filters")
+    summary = accordion.locator("summary")
+    expect(accordion).not_to_have_attribute("open", "")
+    summary.click()
+    panel = page.get_by_role("region", name="Filter activities", exact=True)
+    expect(panel.get_by_role("searchbox")).to_have_count(0)
+    expect(panel.get_by_role("combobox")).to_have_count(0)
+    expect(panel.get_by_role("button", name="Apply filters")).to_have_count(0)
+    ratings = panel.get_by_role("group", name="Minimum rating")
+    expect(panel.locator("legend")).to_have_text(
+        ["Categories", "Equipment", "Tags", "Minimum rating", "Favorite"]
+    )
+    expect(ratings.get_by_role("button", name="Any rating")).to_have_count(0)
+    rating = ratings.get_by_role("button", name="At least 4 stars")
+    rating.click()
+    expect(rating).to_have_attribute("aria-pressed", "true")
+    listing = page.get_by_role("list", name="Imported GPX files")
+    expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
+    expect(listing.locator("summary")).to_have_count(0)
+    select_results = page.get_by_role("checkbox", name="Select all search results (1)")
+    select_results.check()
+    expect(listing.get_by_role("checkbox", checked=True)).to_have_count(1)
+    select_results.uncheck()
+    summary.press("Enter")
+    expect(panel).not_to_be_visible()
+    expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
+    summary.press("Enter")
+    expect(rating).to_have_attribute("aria-pressed", "true")
+    rating.click()
+    expect(ratings.get_by_role("button", pressed=True)).to_have_count(0)
+    expect(listing.locator(".row-name")).to_have_count(2)
+    expect(listing.locator("summary").first).to_be_visible()
+    rating.click()
+    expect(panel).to_be_visible()
+    for group, name in (
+        ("Categories", "Synthetic hills"),
+        ("Equipment", "Synthetic bicycle"),
+        ("Tags", "Synthetic weekend"),
+    ):
+        badge = panel.get_by_role("group", name=group, exact=True).get_by_role(
+            "button", name=name
+        )
+        badge.click()
+        expect(badge).to_have_attribute("aria-pressed", "true")
+        expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
+    missing = panel.get_by_role("group", name="Categories", exact=True).get_by_role(
+        "button", name="Uncategorized"
+    )
+    missing.click()
+    expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
+    panel.get_by_role("button", name="Synthetic hills").click()
+    expect(page.get_by_text("No activities match your filters.")).to_be_visible()
+    clear = panel.get_by_role("button", name="Clear filters", exact=True)
+    clear.click()
+    expect(clear).to_be_disabled()
+    expect(ratings.get_by_role("button", pressed=True)).to_have_count(0)
+    expect(missing).to_have_attribute("aria-pressed", "false")
+    search = page.get_by_role("searchbox", name="Search activity names")
+    search.fill("another")
+    expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
+    rating.click()
+    expect(listing.locator("summary")).to_have_count(0)
+    expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
+    search.clear()
+    expect(listing.locator("summary")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
-    page.get_by_role("button", name="Apply filters").click()
-    list_region = page.get_by_role("list", name="Imported GPX files")
-    expect(list_region.get_by_text("another-synthetic.gpx", exact=True)).to_be_visible()
-    expect(
-        list_region.get_by_text("previously-imported.gpx", exact=True)
-    ).to_have_count(0)
-    page.get_by_role("button", name="Clear filters").click()
-    expect(
-        list_region.get_by_text("previously-imported.gpx", exact=True)
-    ).to_be_visible()
-    open_filters.click()
-    search.fill("synthetic unsaved search")
     page.get_by_role("button", name="Lock vault").click()
     expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
-    expect(search).to_have_count(0)
+    expect(panel).to_have_count(0)
     page.get_by_label("Vault passphrase").fill("synthetic GPX filtering test")
     unlock_and_open_activities(page)
-    expect(
-        list_region.get_by_text("previously-imported.gpx", exact=True)
-    ).to_be_visible()
+    expect(search).to_have_value("")
+    expect(listing.locator(".row-name")).to_have_count(2)
     assert not unexpected
 
 
 def test_add_category_repeats_creation_and_search_keeps_assignments(chromium):
     page = chromium.new_page(viewport={"width": 320, "height": 750}, has_touch=True)
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&metadata&assignmentSearch")
+    page.goto(f"{ORIGIN}/?locked&metadata&assignmentSearch&equipmentLabels")
     page.get_by_label("Vault passphrase").fill("synthetic GPX category test")
     unlock_and_open_activities(page)
     open_classifications(page)
@@ -861,26 +956,48 @@ def test_add_category_repeats_creation_and_search_keeps_assignments(chromium):
     edit.click()
     categories = page.get_by_role("group", name="Categories", exact=True)
     search = categories.get_by_role("searchbox", name="Find in this group")
-    orchard = categories.get_by_role("checkbox", name="Synthetic orchard")
-    river = categories.get_by_role("checkbox", name="Synthetic river")
-    orchard.check()
+    orchard = categories.get_by_role("button", name="Synthetic orchard")
+    river = categories.get_by_role("button", name="Synthetic river")
+    orchard.click()
     search.fill("river")
     expect(orchard).to_have_count(0)
-    river.check()
-    expect(categories.get_by_text("2 selected", exact=True)).to_be_visible()
+    river.click()
+    expect(categories.get_by_text("2 selected", exact=True)).to_have_count(0)
+    equipment = page.get_by_role("group", name="Equipment", exact=True)
+    expect(equipment.get_by_role("searchbox")).to_have_count(0)
+    expect(equipment.get_by_role("button")).to_have_count(9)
+    equipment.get_by_role("button", name="Synthetic gear 9", exact=True).click()
+    expect(page.locator("#activity-editor .assignment-group > legend")).to_have_text(
+        ["Categories", "Equipment", "Rating"]
+    )
     page.get_by_role("button", name="Save activity").click()
     expect(page.get_by_text("Activity saved.", exact=True)).to_be_visible()
+    badges = page.locator(".activity-detail .detail-badges > span")
+    expect(badges).to_have_text(
+        ["Synthetic orchard", "Synthetic river", "Synthetic gear 9"]
+    )
     edit.click()
-    expect(orchard).to_be_checked()
-    expect(river).to_be_checked()
+    expect(orchard).to_have_attribute("aria-pressed", "true")
+    expect(river).to_have_attribute("aria-pressed", "true")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert not unexpected
 
 
-@pytest.mark.parametrize(("width", "split"), [(320, False), (1440, True)])
-def test_activity_workspace_navigation_and_detail_layout(chromium, width, split):
+@pytest.mark.parametrize(
+    ("width", "split", "reduced_motion"),
+    [
+        (320, False, "no-preference"),
+        (1440, True, "no-preference"),
+        (2160, True, "reduce"),
+    ],
+)
+def test_activity_workspace_navigation_and_detail_layout(
+    chromium, width, split, reduced_motion
+):
     page = chromium.new_page(
-        viewport={"width": width, "height": 800}, has_touch=not split
+        viewport={"width": width, "height": 800},
+        has_touch=not split,
+        reduced_motion=reduced_motion,
     )
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&bulk")
@@ -888,6 +1005,11 @@ def test_activity_workspace_navigation_and_detail_layout(chromium, width, split)
     unlock_and_open_activities(page)
     activity_list = page.get_by_role("list", name="Imported GPX files")
     activities = page.get_by_role("button", name="Activity list", exact=True)
+    drawer = page.locator("#activity-drawer")
+    expect(drawer).to_have_css("width", f"{min(658, width - 24)}px")
+    expect(drawer).to_have_css(
+        "transition-duration", "0s" if reduced_motion == "reduce" else "0.32s"
+    )
     expect(activities).to_have_attribute("aria-expanded", "true")
     expect(activity_list).to_be_visible()
     detail_card = page.locator(".activity-detail")
@@ -904,9 +1026,12 @@ def test_activity_workspace_navigation_and_detail_layout(chromium, width, split)
         "button", name="View activity another-synthetic.gpx", exact=True
     )
     open_activity(page, "another-synthetic.gpx")
+    expect(drawer).to_have_css("width", f"{min(1316, width - 24)}px")
     heading = page.get_by_role("heading", name="another-synthetic.gpx", exact=True)
     expect(heading).to_be_focused()
     detail = page.get_by_role("region", name="another-synthetic.gpx")
+    expect(detail.locator("header")).to_have_css("padding-top", "12px")
+    expect(detail.get_by_role("img", name="5 out of 5 stars")).to_have_text("★★★★★")
     expect(detail.get_by_text("Original file", exact=True)).to_be_visible()
     expect(
         detail.get_by_role("button", name="Download original", exact=True)
@@ -914,10 +1039,21 @@ def test_activity_workspace_navigation_and_detail_layout(chromium, width, split)
     if split:
         expect(activity_list).to_be_visible()
         assert activity_list.bounding_box()["x"] < detail.bounding_box()["x"]
+        index_box = page.locator(".activity-index").bounding_box()
+        assert detail.bounding_box()["width"] == pytest.approx(
+            index_box["width"] * 2, abs=1
+        )
+        row.click()
+        expect(detail_card).to_be_hidden()
+        expect(row).to_be_focused()
+        expect(row).to_have_attribute("aria-expanded", "false")
+        expect(drawer).to_have_css("width", f"{min(658, width - 24)}px")
+        row.click()
+        expect(detail).to_be_visible()
     else:
         expect(activity_list).to_have_count(0)
     page.get_by_role("button", name="Edit activity", exact=True).click()
-    editor_name = page.get_by_label("Activity name")
+    editor_name = page.get_by_label("Activity name", exact=True)
     editor_name.fill("Unsaved synthetic edit")
     close_details = detail.get_by_role("button", name="Close activity details")
     expect(close_details).to_have_text("×")
@@ -925,6 +1061,7 @@ def test_activity_workspace_navigation_and_detail_layout(chromium, width, split)
     expect(editor_name).to_have_count(0)
     expect(row).to_be_focused()
     expect(detail_card).to_be_hidden()
+    expect(drawer).to_have_css("width", f"{min(658, width - 24)}px")
     restored_list = activity_list.bounding_box()
     assert restored_list and restored_list["width"] == full_list["width"]
 
@@ -951,6 +1088,34 @@ def test_activity_workspace_navigation_and_detail_layout(chromium, width, split)
     page.get_by_role("button", name="Lock vault").click()
     expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
     expect(heading).to_have_count(0)
+    assert not unexpected
+
+
+def test_activity_drawer_keeps_header_padding_when_opened_from_scrolled_results(
+    chromium,
+):
+    page = chromium.new_page(viewport={"width": 1440, "height": 600})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&mapLibrary")
+    page.get_by_label("Vault passphrase").fill("synthetic activity header test")
+    unlock_and_open_activities(page)
+    drawer = page.locator("#activity-drawer")
+    header = drawer.locator(".drawer-header")
+    title = header.get_by_role("heading", name="Imported GPX files")
+    initial_top = title.bounding_box()["y"] - drawer.bounding_box()["y"]
+    drawer.get_by_role("searchbox", name="Search activity names").fill("synthetic-map-")
+    row = drawer.locator(".activity-row").nth(20)
+    row.scroll_into_view_if_needed()
+    assert drawer.evaluate("drawer => drawer.scrollTop") > 0
+    assert title.bounding_box()["y"] - drawer.bounding_box()["y"] == pytest.approx(
+        initial_top, abs=1
+    )
+    row.click()
+    expect(drawer).to_have_css("width", "1316px")
+    expect(header).to_have_css("padding-top", "16px")
+    assert title.bounding_box()["y"] - drawer.bounding_box()["y"] == pytest.approx(
+        initial_top, abs=1
+    )
     assert not unexpected
 
 
@@ -1031,16 +1196,23 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     rating_button = page.get_by_role("button", name="Filter by rating")
     rating_button.click()
     expect(rating_button).to_have_attribute("aria-expanded", "true")
-    expect(page.locator(".map-filter-popover").get_by_role("heading")).to_have_count(0)
+    expect(
+        page.locator(".map-filter-popover").get_by_role("heading", name="Rating")
+    ).to_be_visible()
     expect(activities).to_have_count(0)
     minimum = page.get_by_role("slider", name="Lowest rating")
     expect(minimum).to_have_value("0")
+    expect(page.locator(".map-filter-range output .rating-stars")).to_have_text(
+        ["☆☆☆☆☆", "★★★★★"]
+    )
     expect(page.locator(".map-range-track input")).to_have_count(2)
-    expect(
-        page.get_by_role("button", name="Clear", exact=True).locator("svg")
-    ).to_be_visible()
+    expect(page.locator(".map-filter-popover").get_by_role("button")).to_have_count(1)
+    broom = page.get_by_role("button", name="Clear all map filters", exact=True)
+    expect(broom).to_have_count(0)
     minimum.press("End")
     expect(summary.locator("dd")).to_have_text(["1", "1 km", "1 min"])
+    expect(rating_button.locator(".map-filter-count")).to_have_text("1")
+    expect(broom).to_be_visible()
     minimum.press("Escape")
     expect(minimum).to_have_count(0)
     expect(activities).to_have_count(0)
@@ -1054,6 +1226,9 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     routes.click()
     expect(routes).to_have_attribute("aria-pressed", "true")
     expect(track_map.get_by_text("Overlapping tracks", exact=False)).not_to_be_visible()
+    broom.click()
+    expect(summary.locator("dd")).to_have_text(["51", "16 km", "1 min"])
+    expect(broom).to_have_count(0)
 
     page.set_viewport_size({"width": 320, "height": 568})
     card_box = summary.bounding_box()
@@ -1261,15 +1436,15 @@ def test_gpx_calendar_accordions_and_auto_tagging(chromium):
     expect(listing.locator("summary")).to_have_text(
         [
             "2026",
-            "February | (2) · Unknown · Unknown",
-            "January | (1) · Unknown · Unknown",
+            "February (2) · Unknown · Unknown",
+            "January (1) · Unknown · Unknown",
             "2025",
-            "March | (1) · Unknown · Unknown",
-            "Undated | (1) · Unknown · Unknown",
+            "March (1) · Unknown · Unknown",
+            "Undated (1) · Unknown · Unknown",
         ]
     )
     expect(listing.locator("details[open] > summary")).to_have_text(
-        ["2026", "February | (2) · Unknown · Unknown"]
+        ["2026", "February (2) · Unknown · Unknown"]
     )
     february = listing.locator('details[data-period="2026-02"]')
     expect(february.locator(".row-name")).to_have_text(
@@ -1350,36 +1525,49 @@ def test_import_prefix_live_preview_supports_both_date_formats(chromium):
     assert not unexpected
 
 
-def test_bulk_delete_select_all_reviews_full_list_and_requires_confirmation(
-    chromium,
-):
+def test_trash_count_tracks_search_selections_and_confirms_deletion(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&bulk&deletePaging")
+    page.goto(f"{ORIGIN}/?locked&bulk&gpxCalendar")
     page.get_by_label("Vault passphrase").fill("synthetic GPX bulk delete test")
     unlock_and_open_activities(page)
+    search = page.get_by_role("searchbox", name="Search activity names")
+    trash = page.get_by_role("button", name=re.compile(r"Delete selected tracks"))
+    expect(trash).to_be_disabled()
+    expect(trash.locator(".bulk-delete-count")).to_be_hidden()
+    search.fill("previously-imported")
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    expect(trash).to_have_accessible_name("Delete selected tracks (1)")
+    search.fill("-feb")
+    page.get_by_role("checkbox", name="Select all search results (2)").check()
+    expect(trash).to_have_accessible_name("Delete selected tracks (3)")
+    expect(trash.locator(".bulk-delete-count")).to_have_text("3")
 
-    page.get_by_role("button", name="Select tracks to delete").click()
-    page.get_by_role("checkbox", name="Select track previously-imported.gpx").check()
-    expect(
-        page.get_by_role("button", name="Delete selected tracks (1)")
-    ).to_be_enabled()
-    page.get_by_role("button", name="Select all matching tracks").click()
-    delete = page.get_by_role("button", name="Delete selected tracks (2)")
-    expect(delete).to_be_enabled()
-    page.once("dialog", lambda dialog: dialog.dismiss())
-    delete.click()
-    expect(delete).to_be_enabled()
+    def dismiss(dialog):
+        assert "3 selected tracks" in dialog.message
+        dialog.dismiss()
+
+    page.once("dialog", dismiss)
+    trash.click()
+    expect(trash).to_have_accessible_name("Delete selected tracks (3)")
     page.once("dialog", lambda dialog: dialog.accept())
-    delete.click()
+    trash.click()
     expect(page.get_by_text("Selected tracks deleted.")).to_be_visible()
-    expect(page.get_by_text("No GPX files imported yet.")).to_be_visible()
+    expect(page.get_by_text("No activity names match your search.")).to_be_visible()
+    search.fill("previously-imported")
+    expect(page.get_by_text("No activity names match your search.")).to_be_visible()
+    search.fill("another")
+    expect(
+        page.get_by_role("button", name="View activity another-synthetic.gpx")
+    ).to_be_visible()
+    expect(trash).to_be_disabled()
     assert not unexpected
 
 
 @pytest.mark.parametrize("width", [320, 1440])
 def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
-    page = chromium.new_page(viewport={"width": width, "height": 900})
+    height = 568 if width == 320 else 900
+    page = chromium.new_page(viewport={"width": width, "height": height})
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&bulk&assignmentSearch&gpxCalendar&language=fi-FI")
     page.get_by_label("Holvin tunnuslause").fill("synthetic GPX ribbon test")
@@ -1401,8 +1589,15 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
     else:
         assert layer_box["y"] >= filter_box["y"] + filter_box["height"]
     category = filters.get_by_role("button", name="Suodata luokan mukaan")
+    counter = category.locator(".map-filter-count")
+    broom = filters.get_by_role(
+        "button", name="Tyhjennä kaikki karttasuodattimet", exact=True
+    )
+    expect(broom).to_have_count(0)
+    expect(counter).to_be_hidden()
     category.click()
     popover = page.locator(".map-filter-popover")
+    expect(popover.get_by_role("heading", name="Kategoriat")).to_be_visible()
     first = popover.get_by_role("button", name="Synthetic category 1", exact=True)
     second = popover.get_by_role("button", name="Synthetic category 2", exact=True)
     expect(first).to_be_visible()
@@ -1411,7 +1606,22 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
     first_box, second_box = first.bounding_box(), second.bounding_box()
     assert popup_box and first_box and second_box
     assert 0 <= popup_box["x"] <= width - popup_box["width"]
-    assert abs(popup_box["y"] - filter_box["y"] - filter_box["height"]) <= 2
+    toolbar_box = page.locator(".map-toolbar").bounding_box()
+    assert popup_box["y"] == pytest.approx(
+        toolbar_box["y"] + toolbar_box["height"] + 12, abs=1
+    )
+    assert popup_box["y"] + popup_box["height"] <= height - 11
+    anchor_box = category.bounding_box()
+    centered_x = anchor_box["x"] + (anchor_box["width"] - popup_box["width"]) / 2
+    assert popup_box["x"] == pytest.approx(
+        max(
+            toolbar_box["x"],
+            min(
+                centered_x, toolbar_box["x"] + toolbar_box["width"] - popup_box["width"]
+            ),
+        ),
+        abs=1,
+    )
     if width == 1440:
         assert 420 <= popup_box["width"] <= 920
     assert first_box["y"] + first_box["height"] <= second_box["y"]
@@ -1420,10 +1630,30 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
 
     first.click()
     expect(first).to_have_attribute("aria-pressed", "true")
-    popover.get_by_role("button", name="Tyhjennä").click()
-    expect(first).to_have_attribute("aria-pressed", "false")
+    expect(counter).to_have_text("1")
+    second.click()
+    expect(counter).to_have_text("2")
+    expect(category).to_have_accessible_description("2 valittu")
+    expect(broom).to_be_visible()
+    bubble = counter.bounding_box()
+    for neighbor in filters.get_by_role("button").all()[1:]:
+        box = neighbor.bounding_box()
+        assert not (
+            bubble["x"] < box["x"] + box["width"]
+            and bubble["x"] + bubble["width"] > box["x"]
+            and bubble["y"] < box["y"] + box["height"]
+            and bubble["y"] + bubble["height"] > box["y"]
+        )
+    popover.get_by_role("button", name="Sulje suodatin").click()
+    expect(popover).to_be_hidden()
+    expect(counter).to_have_text("2")
+    expect(category).to_be_focused()
+    category.click()
+    expect(first).to_have_attribute("aria-pressed", "true")
+    expect(popover.get_by_role("button", name="Tyhjennä")).to_have_count(0)
 
-    filters.get_by_role("button", name="Suodata päivämäärän mukaan").click()
+    date_filter = filters.get_by_role("button", name="Suodata päivämäärän mukaan")
+    date_filter.click()
     expect(popover.locator("output")).to_have_text("01/2024 – 02/2026")
     expect(popover.get_by_role("slider", name="Alkukuukausi")).to_have_attribute(
         "aria-valuetext", "01/2024"
@@ -1760,10 +1990,12 @@ def test_month_totals_include_all_api_pages_without_paging(chromium, width, lang
     listing = page.locator(".activity-list")
     expect(listing.locator(".activity-row")).to_have_count(3)
     heading = listing.locator(".activity-month > summary")
+    expect(heading).to_have_css("font-weight", "600")
+    expect(heading.locator(".activity-group-totals")).to_have_css("font-weight", "400")
     if language == "fi-FI":
-        expect(heading).to_have_text("marraskuu | (3) · 2 307 km · 1 pv 10 t 19 min")
+        expect(heading).to_have_text("marraskuu (3) · 2 307 km · 1 pv 10 t 19 min")
     else:
-        expect(heading).to_have_text("November | (3) · 2,307 km · 1 day 10 hr 19 min")
+        expect(heading).to_have_text("November (3) · 2,307 km · 1 day 10 hr 19 min")
     expect(page.locator(".previous, .next")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert not unexpected
@@ -1776,6 +2008,161 @@ def test_month_duration_marks_missing_measurements(chromium):
     page.get_by_label("Vault passphrase").fill("synthetic partial totals")
     unlock_and_open_activities(page)
     expect(page.locator(".activity-month > summary")).to_have_text(
-        "November | (3) · 2,307 km · 1 day 10 hr 19 min (2/3)"
+        "November (3) · 2,307 km · 1 day 10 hr 19 min (2/3)"
     )
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_name_search_and_calendar_share_bulk_selection(chromium, width):
+    page = chromium.new_page(
+        viewport={"width": width, "height": 844}, has_touch=width == 390
+    )
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&gpxCalendar")
+    page.get_by_label("Vault passphrase").fill("synthetic activity selection")
+    unlock_and_open_activities(page)
+    search = page.get_by_role("searchbox", name="Search activity names")
+    listing = page.locator(".activity-list")
+    expect(listing.locator("summary").first).to_be_visible()
+    listing.locator('details[data-period="2024"] > summary').click()
+    listing.locator('details[data-period="2024-01"] > summary').click()
+    listing.get_by_role(
+        "checkbox", name="Select activity previously-imported.gpx"
+    ).check()
+
+    search.fill("  THER-SYN  ")
+    expect(listing.locator("summary")).to_have_count(0)
+    expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
+    listing.get_by_role(
+        "checkbox", name="Select activity another-synthetic.gpx"
+    ).check()
+    search.fill("%")
+    expect(page.get_by_text("No activity names match your search.")).to_be_visible()
+    expect(listing.locator(".activity-row")).to_have_count(0)
+    search.clear()
+    expect(listing.locator("summary").first).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+
+    page.get_by_role("button", name="Bulk edit classifications (2)").click()
+    expect(
+        page.locator("#bulk-editor").get_by_role("group", name="Selected activities")
+    ).to_have_count(0)
+    page.get_by_role("button", name="Synthetic bicycle", exact=True).click()
+    page.get_by_role("button", name="Apply to selected activities").click()
+    expect(page.get_by_text("Classification changes saved.")).to_be_visible()
+    expect(listing.get_by_role("checkbox", checked=True)).to_have_count(0)
+    for filename in ("previously-imported.gpx", "another-synthetic.gpx"):
+        open_activity(page, filename)
+        page.get_by_role("button", name="Edit activity", exact=True).click()
+        expect(page.get_by_role("button", name="Synthetic bicycle")).to_have_attribute(
+            "aria-pressed", "true"
+        )
+        page.get_by_role("button", name="Cancel", exact=True).click()
+        page.locator(".activity-detail .detail-close").click()
+    assert not unexpected
+
+
+def test_select_all_search_results_preserves_other_selections(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&gpxCalendar")
+    page.get_by_label("Vault passphrase").fill("synthetic select all search test")
+    unlock_and_open_activities(page)
+    search = page.get_by_role("searchbox", name="Search activity names")
+    listing = page.locator(".activity-list")
+    search.fill("previously-imported")
+    listing.get_by_role("checkbox").check()
+    search.fill("-feb")
+    select_all = page.get_by_role("checkbox", name="Select all search results (2)")
+    listing.get_by_role("checkbox").first.check()
+    expect(select_all).to_be_checked(indeterminate=True)
+    select_all.check()
+    expect(listing.get_by_role("checkbox", checked=True)).to_have_count(2)
+    select_all.uncheck()
+    expect(listing.get_by_role("checkbox", checked=True)).to_have_count(0)
+    expect(
+        page.get_by_role("button", name="Bulk edit classifications (1)")
+    ).to_be_visible()
+    select_all.check()
+    page.get_by_role("button", name="Bulk edit classifications (3)").click()
+    expect(
+        page.locator("#bulk-editor").get_by_role("group", name="Selected activities")
+    ).to_have_count(0)
+    page.get_by_role("button", name="Synthetic bicycle", exact=True).click()
+    page.get_by_role("button", name="Apply to selected activities").click()
+    expect(page.get_by_text("Classification changes saved.")).to_be_visible()
+    expect(select_all).not_to_be_checked()
+    assert not unexpected
+
+
+def test_select_all_search_results_explains_bulk_limit(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&mapLibrary&gpxCalendar")
+    page.get_by_label("Vault passphrase").fill("synthetic bulk selection limit")
+    unlock_and_open_activities(page)
+    search = page.get_by_role("searchbox", name="Search activity names")
+    search.fill("synthetic")
+    select_all = page.get_by_role("checkbox", name="Select all search results (55)")
+    expect(select_all).to_be_disabled()
+    expect(
+        page.get_by_text("Select up to 50 activities per edit.", exact=False)
+    ).to_be_visible()
+    search.fill("synthetic-map-")
+    select_all = page.get_by_role("checkbox", name="Select all search results (49)")
+    select_all.check()
+    expect(
+        page.get_by_role("button", name="Bulk edit classifications (49)")
+    ).to_be_visible()
+    assert not unexpected
+
+
+def test_category_icon_picker_updates_activity_and_filter(chromium):
+    page = chromium.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&assignmentSearch")
+    page.get_by_label("Vault passphrase").fill("synthetic category icon test")
+    unlock_and_open_activities(page)
+    open_classifications(page)
+    page.get_by_role("button", name="Edit classification Synthetic hills").click()
+    picker = page.get_by_role("group", name="Category icon", exact=True)
+    expect(picker.get_by_role("button")).to_have_count(14)
+    expect(picker.get_by_role("button", name="Default route")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    motorcycle = picker.get_by_role("button", name="Motorcycle")
+    motorcycle.click()
+    expect(motorcycle).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("button", name="Save classification").click()
+    expect(page.get_by_text("Classification saved.", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Close panel", exact=True).click()
+    page.get_by_role("button", name="Filter by category", exact=True).click()
+    badge = page.get_by_role("button", name="Synthetic hills", exact=True)
+    expect(badge.locator('svg[data-category-icon="motorcycle"]')).to_be_visible()
+
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    page.get_by_role("searchbox", name="Search activity names").fill("previously")
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    page.get_by_role("button", name="Bulk edit classifications (1)").click()
+    page.locator("#bulk-editor").get_by_role(
+        "button", name="Synthetic hills", exact=True
+    ).click()
+    page.locator("#bulk-editor").get_by_role(
+        "button", name="Synthetic category 1", exact=True
+    ).click()
+    page.get_by_role("button", name="Apply to selected activities").click()
+    expect(page.get_by_text("Classification changes saved.")).to_be_visible()
+    row = page.get_by_role("button", name="View activity previously-imported.gpx")
+    expect(row.locator('svg[data-category-icon="motorcycle"]')).to_be_visible()
+    row.click()
+    detail_badges = page.locator(".activity-detail .detail-badges > span")
+    expect(
+        detail_badges.filter(has_text="Synthetic hills").locator(
+            'svg[data-category-icon="motorcycle"]'
+        )
+    ).to_be_visible()
+    fallback = detail_badges.filter(has_text="Synthetic category 1").locator("svg")
+    expect(fallback).to_be_visible()
+    expect(fallback).not_to_have_attribute("data-category-icon", re.compile(".+"))
     assert not unexpected

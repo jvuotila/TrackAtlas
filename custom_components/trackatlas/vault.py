@@ -694,6 +694,7 @@ class Vault:
         confirmed_usage: int = 0,
         *,
         color: str | None = None,
+        icon: str | None = None,
     ) -> list[Classification] | str | None:
         """List or change labels only within the caller's unlocked vault."""
         async with self._mutex:
@@ -709,7 +710,13 @@ class Vault:
                     )
                 elif name is not None:
                     result = await self.hass.async_add_executor_job(
-                        save_classification, self._database, kind, item_id, name, color
+                        save_classification,
+                        self._database,
+                        kind,
+                        item_id,
+                        name,
+                        color,
+                        icon,
                     )
                 else:
                     assert item_id is not None

@@ -1023,6 +1023,13 @@ async def test_category_track_color_overrides_default_and_survives_reload(
     second = await create_classification(
         client, "category", "Woodland", color="#047857"
     )
+    for category, icon in ((alpha, "ski"), (second, "hiking")):
+        assert (
+            await client.post(CLASSIFICATIONS_URL, json=category | {"icon": icon})
+        ).status == 200
+    for kind, icon in (("tag", "ski"), ("category", "<svg>")):
+        invalid = classification(kind, "Invalid icon") | {"icon": icon}
+        assert (await client.post(CLASSIFICATIONS_URL, json=invalid)).status == 400
     for kind, color in (("tag", "#123456"), ("category", "red")):
         invalid = classification(kind, "Invalid color", color=color)
         assert (await client.post(CLASSIFICATIONS_URL, json=invalid)).status == 400
@@ -1045,6 +1052,18 @@ async def test_category_track_color_overrides_default_and_survives_reload(
     assert (await client.post(CLASSIFICATIONS_URL, json=rename)).status == 200
     assert await hass.config_entries.async_reload(entry.entry_id)
     await unlock(client)
+
+    activity = (await query_activities(client))["files"][0]
+    assert activity["category_icon"] == "ski"
+    assert activity["category_icons"] == {"Alpine ride": "ski", "Woodland": "hiking"}
+    for category, expected in ((rename, "hiking"), (second, None)):
+        assert (
+            await client.post(CLASSIFICATIONS_URL, json=category | {"icon": None})
+        ).status == 200
+        assert (await query_activities(client))["files"][0].get(
+            "category_icon"
+        ) == expected
+    assert "category_icons" not in (await query_activities(client))["files"][0]
 
     url = "/api/trackatlas/activity-map"
     query = {"filters": activity_filters(), "mode": "routes"}
@@ -1169,14 +1188,20 @@ async def test_bulk_add_remove_replace_preserves_other_links_and_original_gpx(
         "id"
     ]
 
-    for kind, label in (("category", category), ("equipment", equipment), ("tag", tag)):
-        payload = bulk_edit(selected, kind, "add", [label])
-        response = await client.post(BULK_URL, json=payload)
-        assert (
-            response.status == 200 and response.headers["Cache-Control"] == "no-store"
-        )
-        assert set((await response.json())["changed"]) == selected_ids
-        selected = (await saved_activities(client))[:2]
+    payload = {
+        "activities": {row["id"]: row["revision"] for row in selected},
+        "operation": "add",
+        "labels_by_kind": {
+            "category": [category],
+            "equipment": [equipment],
+            "tag": [tag],
+        },
+        "confirm": False,
+    }
+    response = await client.post(BULK_URL, json=payload)
+    assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
+    assert set((await response.json())["changed"]) == selected_ids
+    selected = (await saved_activities(client))[:2]
 
     no_change = await client.post(
         BULK_URL, json=bulk_edit(selected, "tag", "add", [tag])
@@ -1207,7 +1232,7 @@ async def test_bulk_add_remove_replace_preserves_other_links_and_original_gpx(
             "equipment": [],
             "tag": expected_tags,
         }
-        assert metadata["revision"] == (7 if expected_tags else 1)
+        assert metadata["revision"] == (5 if expected_tags else 1)
         assert (
             await (await client.post(EXPORT_URL, json=selection)).read()
         ) == sources[row["filename"]]
@@ -1230,28 +1255,37 @@ async def test_bulk_save_rolls_back_after_link_failure_and_rejects_stale(
     )
     assert response.status == 200
     current = await saved_activities(client)
+    gear = await create_classification(client, "equipment", "Synthetic gear")
     classifications = import_module("custom_components.trackatlas.classifications")
     write = classifications._write_links
 
-    def fail_second(connection, activity_id, kind, existing, links):
-        if activity_id == second["id"]:
+    def fail_equipment(connection, activity_id, kind, existing, links):
+        if kind == "equipment":
             raise classifications.ClassificationError("classification_unavailable")
         return write(connection, activity_id, kind, existing, links)
 
     with monkeypatch.context() as patch:
-        patch.setattr(classifications, "_write_links", fail_second)
+        patch.setattr(classifications, "_write_links", fail_equipment)
         refused = await client.post(
             BULK_URL,
-            json=bulk_edit(
-                current, "category", "replace", [target["id"]], confirm=True
-            ),
+            json={
+                "activities": {row["id"]: row["revision"] for row in current},
+                "operation": "replace",
+                "labels_by_kind": {
+                    "category": [target["id"]],
+                    "equipment": [gear["id"]],
+                },
+                "confirm": True,
+            },
         )
     assert refused.status == 409
     assert await refused.json() == {"error": "classification_unavailable"}
     assert await saved_activities(client) == current
     for row, expected in zip(current, (sorted(label_ids), []), strict=True):
         view = await client.post(METADATA_URL, json={"id": row["id"]})
-        assert (await view.json())["associations"]["category"] == expected
+        associations = (await view.json())["associations"]
+        assert associations["category"] == expected
+        assert associations["equipment"] == []
 
     stale = await client.post(
         BULK_URL,

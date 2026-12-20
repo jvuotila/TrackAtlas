@@ -63,6 +63,12 @@
         classifications.set(id, {kind: "category", id, name: "Synthetic category " + index});
       }
     }
+    if (params.has("equipmentLabels")) {
+      for (let index = 1; index <= 9; index++) {
+        const id = "gear-" + index;
+        classifications.set(id, {kind: "equipment", id, name: "Synthetic gear " + index});
+      }
+    }
     if (params.has("mapLibrary")) {
       for (let index = 0; index < 49; index++) {
         const id = "synthetic-map-" + index;
@@ -93,6 +99,13 @@
             : index === 0 ? 123540000000 : 0,
         });
       }
+    }
+    if (params.has("liveFilters")) {
+      const metadata = defaultMetadata();
+      metadata.rating = 5;
+      metadata.favorite = true;
+      metadata.associations = {category: ["hills"], equipment: ["bike"], tag: ["weekend"]};
+      metadataById.set("other", metadata);
     }
     let idleMinutes = 15;
     let mapRadius = 300;
@@ -171,6 +184,19 @@
             }));
             return;
           }
+          files = files.filter((row) => {
+            const metadata = metadataById.get(row.id);
+            const rating = metadata?.rating ?? row.rating ?? null;
+            return (filters.rating === "unrated" ? rating === null
+              : filters.rating === null || (rating !== null && rating >= filters.rating))
+              && (!filters.favorite || (metadata?.favorite ?? row.favorite))
+              && Object.entries(filters.groups).every(([kind, ids]) => {
+                const linked = metadata?.associations?.[kind] ?? [];
+                const includeMissing = filters.missing.includes(kind);
+                return (!ids.length && !includeMissing) || ids.some(id => linked.includes(id))
+                  || (includeMissing && !linked.length);
+              });
+          });
           if (recordedCalendar) {
             files.sort((a, b) => {
               const first = a.gpx_date ?? "";
@@ -191,9 +217,27 @@
             files = before ? files.slice(50) : files.slice(0, 50);
           }
           const result = () => resolve(Response.json({
-            files: files.map((row) => row.gpx_date === undefined ? row : ({
-              ...row, effective_date: metadataById.get(row.id)?.date_override || row.gpx_date,
-            })),
+            files: files.map((row) => {
+              const metadata = metadataById.get(row.id);
+              const categoriesWithIcons = (metadata?.associations.category ?? [])
+                .map((id) => classifications.get(id)).filter((item) => item?.icon)
+                .sort((first, second) => first.name.localeCompare(second.name));
+              return {
+                ...row,
+                ...(metadata && {
+                  rating: metadata.rating,
+                  favorite: metadata.favorite,
+                  labels: Object.fromEntries(Object.entries(metadata.associations).map(([kind, ids]) => [
+                    kind, ids.map(id => classifications.get(id)?.name).filter(Boolean).sort(),
+                  ])),
+                }),
+                ...(row.gpx_date !== undefined && {effective_date: metadata?.date_override || row.gpx_date}),
+                ...(categoriesWithIcons.length && {
+                  category_icon: categoriesWithIcons[0].icon,
+                  category_icons: Object.fromEntries(categoriesWithIcons.map(({name, icon}) => [name, icon])),
+                }),
+              };
+            }),
             next_cursor: cursor,
           }));
           if (params.has("delayFiles")) window.finishFiles = result;
@@ -334,7 +378,7 @@
             resolve(Response.json({error: "vault_locked"}, {status: 409}));
             return;
           }
-          const {activities, kind, operation, labels, confirm} = JSON.parse(options.body);
+          const {activities, operation, labels_by_kind, confirm} = JSON.parse(options.body);
           const files = Array.from(importedSources.values()).filter((row) => row.id in activities);
           if (files.length !== Object.keys(activities).length ||
               files.some((row) => row.revision !== activities[row.id])) {
@@ -348,11 +392,16 @@
           const changed = [];
           for (const file of files) {
             const metadata = metadataById.get(file.id) ?? defaultMetadata();
-            const previous = metadata.associations[kind];
-            const next = operation === "add" ? [...new Set([...previous, ...labels])]
-              : operation === "remove" ? previous.filter((id) => !labels.includes(id)) : labels;
-            if (next.length === previous.length && next.every((id) => previous.includes(id))) continue;
-            metadata.associations[kind] = next;
+            let activityChanged = false;
+            for (const [kind, labels] of Object.entries(labels_by_kind)) {
+              const previous = metadata.associations[kind];
+              const next = operation === "add" ? [...new Set([...previous, ...labels])]
+                : operation === "remove" ? previous.filter((id) => !labels.includes(id)) : labels;
+              if (next.length === previous.length && next.every((id) => previous.includes(id))) continue;
+              metadata.associations[kind] = next;
+              activityChanged = true;
+            }
+            if (!activityChanged) continue;
             metadata.revision += 1;
             file.revision = metadata.revision;
             metadataById.set(file.id, metadata);

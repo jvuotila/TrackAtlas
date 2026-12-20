@@ -1286,3 +1286,177 @@ requirements and decision records before starting work.
   debounce and Home Assistant. Fast reduced the regional layer to about
   18,000 vertices and the geometry query to 1.13 s. Next: test Fast on the
   deployed map before adding a coarser level or precomputing geometry.
+
+### Session — 2026-12-20 / Compact activity list, name search and bulk selection
+
+- Reduced accordion and activity row spacing while keeping a 44 px
+  minimum for accordion headings on touch screens. Added name search
+  above the calendar with flat results and a localized empty state.
+- Rows can be selected in the calendar and search results. The bulk
+  editor reviews those selections and uses the existing category,
+  equipment, and tag actions. No dependencies or schema changes.
+- **Validation:** All 63 Chromium cases passed in
+  `pytest tests/test_panel_browser.py -q --tb=short`, including mixed
+  calendar and search selection on phone and desktop and saving gear
+  to both selected activities. Strict frontend TypeScript, JavaScript
+  syntax, Ruff check/format, and `git diff --check` passed.
+- Next: verify list spacing and touch selection in deployed Home Assistant.
+
+### Session — 2026-12-20 / Select all activity search results
+
+- Added a checkbox to select or clear all activities matching the current
+  name search. Selections outside the results stay selected. The checkbox
+  shows a mixed state for partial selection and explains the existing
+  50-activity limit when the combined selection would exceed it.
+- Six targeted Chromium tests passed, including bulk gear assignment and
+  the limit. TypeScript, JavaScript syntax, Ruff, and the diff check passed.
+  Refreshed the standalone synthetic preview and verified the select-all
+  workflow and bulk save with Chromium offline.
+
+### Session — 2026-12-20 / Bulk badges and counted trash button
+
+- Removed the duplicate activity picker. Show categories, equipment, and tags
+  at once as badges, and apply changes across chosen collections atomically.
+- Use the activity list selection for a trash icon with a count. Keep the
+  permanent-delete confirmation and server revision checks. No schema change
+  or new dependencies.
+- The direct SQLCipher check passed for multi-collection saves, rollback,
+  revision increments and request parsing. Mypy, strict frontend TypeScript,
+  JavaScript syntax, Ruff and the diff check passed. Automatic approval review
+  could not launch the browser and Home Assistant regression tests because the
+  workspace was out of credits. Run these tests before pushing.
+
+### Session — 2026-12-20 / Category icons and refreshed preview
+
+- Added the default route icon and 13 selectable activity icons to the
+  category editor. Activity rows, category filter badges, and bulk category
+  badges reuse the icons. Reused the encrypted category icon field without
+  a schema migration or new dependencies.
+- Nine storage tests and 15 targeted Chromium and Home Assistant regression
+  cases passed, including icon selection, persistence, fallback, and the
+  bulk edit and counted trash workflows. Mypy, Ruff, strict frontend
+  TypeScript, JavaScript syntax, and the diff check passed.
+- Refreshed the standalone synthetic preview at the existing output path.
+  Verified offline that an icon selected in the editor appears in the
+  filter, can be assigned across search results, and shows on those rows.
+
+### Session — 2026-12-20 / Live activity filter badges
+
+- The activity filter panel has separate rating, favorites, category,
+  equipment and tag badge groups. Each choice takes effect immediately and
+  the panel stays open. Use the existing name search below the panel and
+  the map toolbar for date filtering. No backend or schema changes.
+- All 66 Chromium browser tests passed. The updated offline preview verified
+  immediate equipment filtering and clearing. Strict frontend TypeScript,
+  JavaScript syntax, Ruff and the diff check passed.
+
+### Session — 2026-12-20 / Expanding activity drawer and rating badges
+
+- The list drawer starts at up to 658 px and slides to up to 1,974 px
+  within the available panel width. The expanded desktop view gives one
+  third to the list and two thirds to details. Narrow layouts use one pane
+  at a time, and reduced-motion preferences disable the animation.
+- Activity cards show the display name and metrics. The original filename
+  remains in activity details. Clearing the selected rating badge shows all
+  ratings, so the redundant all-ratings badge is gone.
+- Ten targeted Chromium tests passed. The refreshed standalone preview
+  verified the actual width transition, pane proportions, compact rows, and
+  rating toggle. TypeScript, JavaScript syntax, Ruff and the diff check passed.
+
+### Session — 2026-12-20 / Collapsible activity filters
+
+- Moved the activity filter badges into a native accordion. Collapsing it
+  preserves active filters, and Clear filters sits at the bottom.
+- Six targeted Chromium tests passed, including keyboard collapse with an
+  active selection and clearing filters. Verified the same workflow in the
+  refreshed offline preview. Frontend TypeScript, JavaScript syntax, Ruff
+  and the diff check passed.
+
+### Session — 2026-12-20 / Compact activity details and badge editing
+
+- Clicking an open activity row closes its details on split layouts. The
+  expanded drawer now caps at 1,316 px, keeping the one-third list and
+  two-thirds details split and the existing reduced-motion behavior.
+- Edit a rating or assign categories, equipment, and tags with badges.
+  Keep label search for large collections. The borderless activity filter
+  accordion now sits below the name search with space before the list.
+- Replace the bulk operation dropdown with Add, Replace, and Remove radio
+  badges on one row. Keep confirmation for Replace and Remove.
+- The full browser suite passed all 67 cases after the drawer and editor
+  changes. Nine relevant cases passed across the final targeted run and
+  rerun. The refreshed offline preview verified filter spacing, the drawer
+  toggle, saved activity badges, and the bulk radio row. Frontend type checks,
+  JavaScript syntax, Ruff and the diff check passed.
+
+### Session — 2026-12-20 / Unified activity results layout
+
+- Use a flat result list for name search, activity filters, or both. The
+  calendar returns when neither is active. Select all applies to the
+  displayed results and keeps the existing selection limit.
+- Seven targeted Chromium tests passed. Verified filter-only results,
+  selection, and the calendar reset in the refreshed offline preview.
+  Frontend TypeScript, JavaScript syntax, Ruff and the diff check passed.
+
+### Session — 2026-12-20 / Activity detail badges and header spacing
+
+- Activity details display categories, equipment and tags as read-only
+  badges. The list filters and editor place classifications before rating.
+  The map toolbar places Date after Rating. Removed the editor's label
+  counters and the equipment search field.
+- Keep the activity drawer header pinned with its full padding when list
+  scrolling or details focus moves the drawer's scroll position.
+- All 67 browser tests passed for the badge and ordering changes. Ten
+  targeted tests passed after the header fix, including selection from a
+  scrolled list. The refreshed offline preview verified both changes.
+  Frontend TypeScript, JavaScript syntax, Ruff and the diff check passed.
+
+### Session — 2026-12-20 / Icons on activity category badges
+
+- Activity details show each linked category's own icon or the default
+  route symbol. The private activity response supplies the per-category
+  icons from existing vault data. No schema change or dependencies.
+- Four targeted Chromium and Home Assistant tests passed, including custom
+  and default badges and icon persistence. Verified the details badge in
+  the refreshed offline preview. Mypy, Ruff, frontend TypeScript,
+  JavaScript syntax, and the diff check passed.
+
+### Session — 2026-12-20 / Detached map filter panels
+
+- Center map filter panels below the toolbar with a 12 px gap. Show the
+  active filter name, clear and close actions, and a note that choices
+  apply immediately. Close returns focus to the filter button and keeps
+  the selected filters. On short screens the panel scrolls within the map.
+- Nine Chromium browser tests passed, including spacing at phone and
+  desktop widths, focus restoration, and continued filtering. Verified the
+  Finnish gear dropdown in the refreshed offline preview. Frontend
+  TypeScript, JavaScript syntax, Ruff and the diff check passed.
+
+### Session — 2026-12-20 / Map filter counters
+
+- Map toolbar bubbles count selected categories, equipment, and tags.
+  Date and Rating each show one when their range is set. Zero counts are
+  hidden; closed dropdowns retain their counts while filters are active.
+- Five targeted Chromium tests passed. The refreshed offline preview
+  verified circular gear counts and their alignment on phone and desktop.
+  Frontend TypeScript, JavaScript syntax, Ruff and the diff check passed.
+
+### Session — 2026-12-20 / Clear all map filters and space the counters
+
+- Replaced per-filter trash buttons with a single toolbar broom. It appears
+  only with active filters and clears all map filter choices in one action.
+- Increased the toolbar gaps so corner counters clear neighboring controls
+  on desktop and in wrapped layouts. Six targeted Chromium tests passed,
+  and the refreshed offline preview verified both changes.
+
+### Session — 2026-12-20 / Consistent rating stars and detail heading spacing
+
+- Added top padding above the open activity heading and included that space
+  when focusing the heading in the scrollable drawer.
+- Activity details, the editor, and map and list filters share a five-star
+  display. Details show the rating without a numeric fraction. Rating filters
+  retain their minimum or range semantics, and controls have localized
+  accessible labels. No storage or dependency changes.
+- All 190 tests passed in the isolated branch from current `main`, including
+  browser and Home Assistant cases. Ruff, mypy, strict frontend TypeScript,
+  JavaScript syntax, and the diff check passed. The refreshed offline preview
+  verified the padded heading and star display.
