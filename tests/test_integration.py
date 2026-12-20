@@ -1,5 +1,8 @@
 """Exercise TrackAtlas through Home Assistant's HTTP and WebSocket APIs."""
 
+from io import BytesIO
+from zipfile import ZipFile
+
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers.translation import async_get_translations
@@ -68,6 +71,31 @@ async def test_first_ui_setup_and_lifecycle(
     assert "export const routeColors" in await palette_asset.text()
     logo = await client.get("/trackatlas-assets/trackatlas-icon.png")
     assert logo.status == 200 and logo.content_type == "image/png"
+
+    setup = await client.get("/trackatlas-assets/valhalla-finland.zip")
+    assert setup.status == 200 and setup.content_type == "application/zip"
+    assert 'filename="valhalla-finland.zip"' in setup.headers["Content-Disposition"]
+    with ZipFile(BytesIO(await setup.read())) as archive:
+        assert set(archive.namelist()) == {
+            "valhalla_finland/config.yaml",
+            "valhalla_finland/Dockerfile",
+            "valhalla_finland/run.sh",
+        }
+        run_script = archive.read("valhalla_finland/run.sh")
+        assert b"download.geofabrik.de/europe/" in run_script
+        assert b"tcp://127.0.0.1:8002" in run_script
+
+    selected = await client.get(
+        "/trackatlas-assets/valhalla-finland.zip?countries=finland,sweden,estonia"
+    )
+    assert selected.status == 200
+    with ZipFile(BytesIO(await selected.read())) as archive:
+        config = archive.read("valhalla_finland/config.yaml")
+        assert b'countries: ["estonia", "finland", "sweden"]' in config
+    invalid = await client.get(
+        "/trackatlas-assets/valhalla-finland.zip?countries=other"
+    )
+    assert invalid.status == 400
 
     await websocket.send_json_auto_id({"type": STATUS_COMMAND})
     assert (await websocket.receive_json())["success"]

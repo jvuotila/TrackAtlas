@@ -36,13 +36,16 @@ def polyline6(points: list[tuple[float, float]]) -> str:
 
 
 async def test_loopback_matching_drives_both_map_modes_preserving_originals(
-    hass, entry, hass_client, hass_client_no_auth
+    hass, entry, hass_client, hass_client_no_auth, monkeypatch
 ):
     module = import_module("custom_components.trackatlas.road_matching")
     client = await hass_client()
     anonymous = await hass_client_no_auth()
     source = timed_gpx(
-        b'<trkpt lat="0.00010" lon="0"/><trkpt lat="0.00010" lon="0.001"/>'
+        b"".join(
+            f'<trkpt lat="0.00010" lon="{index / 1000}"/>'.encode()
+            for index in range(4)
+        )
     )
     await initialize(client)
     await unlock(client)
@@ -50,7 +53,7 @@ async def test_loopback_matching_drives_both_map_modes_preserving_originals(
     activity_id = (await saved_activities(client))[0]["id"]
     road_url = "/api/trackatlas/road-match"
     road_request = {"id": activity_id, "profile": "auto"}
-    road = [(0.0, 0.0), (0.00005, 0.0005), (0.0, 0.001)]
+    road = [(0.0, 0.0), (0.00005, 0.0015), (0.0, 0.003)]
     calls = []
 
     async def trace(request):
@@ -83,6 +86,7 @@ async def test_loopback_matching_drives_both_map_modes_preserving_originals(
         assert response.status == 200
         assert await response.json() == {"result": "matched"}
         assert len(calls) == 1 and calls[0]["costing"] == "auto"
+        assert [point["lon"] for point in calls[0]["shape"]] == [0, 0.001, 0.002, 0.003]
         cached = await client.post(road_url, json=road_request)
         assert await cached.json() == {"result": "cached"}
         assert len(calls) == 1
@@ -103,6 +107,9 @@ async def test_loopback_matching_drives_both_map_modes_preserving_originals(
             route_query | {"mode": "heatmap", "detail": [0, 0, 1, 100]},
         ):
             layer = await (await client.post(map_url, json=query)).json()
+            assert layer["road_status"] == {
+                activity_id: {"auto": "matched", "bicycle": "unmatched"}
+            }
             geometry = (
                 layer["heat"][0] if "heat" in layer else layer["routes"][activity_id]
             )
@@ -118,11 +125,44 @@ async def test_loopback_matching_drives_both_map_modes_preserving_originals(
             await (await client.post(EXPORT_URL, json={"id": activity_id})).read()
             == source
         )
+        # Importing a new track does not call Valhalla or mark it attempted.
+        new_track = timed_gpx(
+            b'<trkpt lat="0.002" lon="0"/><trkpt lat="0.002" lon="0.001"/>'
+        )
+        call_count = len(calls)
+        assert (await upload(client, new_track)).status == 201
+        assert len(calls) == call_count
+        new_id = next(
+            row["id"]
+            for row in await saved_activities(client)
+            if row["id"] != activity_id
+        )
+        query_module = import_module("custom_components.trackatlas.activity_query")
+        monkeypatch.setattr(query_module, "MAP_INPUT_LIMIT", 4)
+        for mode in ("routes", "heatmap"):
+            response = await client.post(map_url, json=route_query | {"mode": mode})
+            limited = await response.json()
+            assert limited["truncated"]
+            assert new_id not in limited["road_status"]
+            expected = [[0.002, 0], [0.002, 0.001]]
+            if mode == "routes":
+                assert limited["routes"][new_id] == [expected]
+                assert activity_id in limited["routes"]
+            else:
+                assert [expected] in limited["heat"]
+                assert len(limited["heat"]) == 2
+
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await unlock(client)
+        reloaded = await (await client.post(map_url, json=route_query)).json()
+        assert reloaded["road_status"][activity_id]["bicycle"] == "unmatched"
+        assert new_id in reloaded["routes"]
+
         assert (
             await client.post(VAULT_URL, json=preference | {"enabled": False})
         ).status == 200
         original = await (await client.post(map_url, json=route_query)).json()
-        assert original["routes"][activity_id] == [[[0.00010, 0], [0.00010, 0.001]]]
+        assert original["routes"][activity_id] == [[[0.00010, 0], [0.00010, 0.003]]]
 
 
 @pytest.mark.parametrize("reason", ["gap", "far", "invalid_shape"])

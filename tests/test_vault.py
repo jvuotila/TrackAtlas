@@ -289,7 +289,7 @@ async def test_upgrade_preserves_legacy_vault(
             db.execute("PRAGMA cipher_compatibility = 4")
             return db.execute("PRAGMA user_version").fetchone()
 
-    assert await hass.async_add_executor_job(check_schema_version) == (4,)
+    assert await hass.async_add_executor_job(check_schema_version) == (5,)
     await get_state(regular, "uninitialized")
     assert (await initialize(regular)).status == 200
     assert (await (await regular.get(URL)).json())["local_http_enabled"] is False

@@ -46,7 +46,7 @@ def legacy_vault(tmp_path):
     return directory
 
 
-def test_v1_migrates_in_place_and_reopens_as_v4(storage, legacy_vault):
+def test_v1_migrates_in_place_and_reopens_as_v5(storage, legacy_vault):
     database = legacy_vault / "vault.db"
     original_inode = database.stat().st_ino
     with pytest.raises(sqlcipher.DatabaseError):
@@ -55,11 +55,11 @@ def test_v1_migrates_in_place_and_reopens_as_v4(storage, legacy_vault):
         assert db.execute("PRAGMA user_version").fetchone() == (1,)
 
     with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (4,)
+        assert db.execute("PRAGMA user_version").fetchone() == (5,)
         assert db.execute("SELECT owner FROM vault").fetchone() == (OWNER,)
         assert db.execute("SELECT count(*) FROM activity").fetchone() == (0,)
     with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (4,)
+        assert db.execute("PRAGMA user_version").fetchone() == (5,)
     assert database.stat().st_ino == original_inode
 
 
@@ -86,7 +86,7 @@ def test_failed_migration_rolls_back_schema_and_version(storage, legacy_vault):
             db.execute("DROP TABLE activity_segment")
 
     with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (4,)
+        assert db.execute("PRAGMA user_version").fetchone() == (5,)
         assert db.execute("SELECT owner FROM vault").fetchone() == (OWNER,)
 
 
@@ -115,7 +115,7 @@ def test_failed_fingerprint_migration_leaves_v2_schema_intact(storage, legacy_va
         )
 
 
-@pytest.mark.parametrize("version", [0, 5])
+@pytest.mark.parametrize("version", [0, 6])
 def test_unsupported_version_leaves_encrypted_database_intact(
     storage, legacy_vault, version
 ):
@@ -146,7 +146,7 @@ def test_activity_schema_preserves_original_and_enforces_relationships(
     directory = tmp_path / "vault"
     storage.create_vault(directory, OWNER, PASSPHRASE)
     with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (4,)
+        assert db.execute("PRAGMA user_version").fetchone() == (5,)
         with db:
             db.execute("INSERT INTO activity (id, name) VALUES ('a', 'Synthetic')")
             db.execute(
