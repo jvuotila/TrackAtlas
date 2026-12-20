@@ -758,6 +758,25 @@ Superseded for account eligibility and vault selection by ADR-017.
   the reveal. Disabling the preference shows all top speeds and retains the
   configured limit. Moving average speed remains visible in either mode.
 
+### Adaptive GPX top speed
+
+- Analyze adjacent GPX points with horizontal Haversine distance. Retain the
+  recorded order and split at missing or non-increasing timestamps and gaps
+  over `SpeedConfig.max_gap_s` (60 seconds by default). Read optional dilution,
+  satellite count and fix quality from the encrypted original on demand. They
+  can make a local spike more suspect. GPX speed tags and elevation do not
+  enter the calculation. The map speed filter retains its per-leg semantics.
+- Detect one- or two-point round-trip excursions using their departure and
+  return speeds and direct displacement. Apply a local median/MAD speed check
+  to isolated high legs and retain short bursts supported by adjacent legs.
+  The physical guard at 12,000 m/s is above terrestrial travel speeds.
+- Report the highest rolling distance/time result over at least
+  `SpeedConfig.window_s` (3 seconds by default) and twice the median sample
+  interval. Use all available data for runs shorter than the window. Return
+  the raw peak before spike rejection, retained-leg p99, number of rejected
+  excursions or legs, retained run count and a sustained multi-regime flag.
+  Moving average uses the retained legs above the existing movement floor.
+
 ### Map appearance preferences
 
 - Save heatmap colors and the selected-track border and shadow as per-vault

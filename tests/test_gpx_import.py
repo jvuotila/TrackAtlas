@@ -2249,7 +2249,17 @@ async def test_activity_speeds_exclude_pauses_and_missing_times(entry, hass_clie
     assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
     speeds = await response.json()
     assert speeds["moving_average_kmh"] == pytest.approx(57.186, abs=0.01)
-    assert speeds["top_speed_kmh"] == pytest.approx(100.075, abs=0.01)
+    # The sparse recording needs a longer peak window than the fastest single leg.
+    assert speeds["top_speed_kmh"] == pytest.approx(20.215, abs=0.01)
+    diagnostics = speeds["diagnostics"]
+    assert diagnostics["raw_max_mps"] * 3.6 == pytest.approx(100.075, abs=0.01)
+    assert diagnostics["filtered_top_mps"] * 3.6 == pytest.approx(
+        speeds["top_speed_kmh"]
+    )
+    assert diagnostics["p99_mps"] > 0
+    assert diagnostics["segment_count"] == 1
+    assert diagnostics["dropped_spike_count"] == 0
+    assert diagnostics["multi_regime"] is False
     assert (await client.post(FILES_URL, json=request)).status == 404
     assert (await client.post(FILES_URL, json=request | {"speed": False})).status == 400
 
@@ -2258,7 +2268,11 @@ async def test_activity_speeds_exclude_pauses_and_missing_times(entry, hass_clie
     untimed_id = (await saved_activities(client))[0]["id"]
     response = await client.post(FILES_URL, json=request | {"id": untimed_id})
     assert response.status == 200
-    assert await response.json() == {"moving_average_kmh": None, "top_speed_kmh": None}
+    untimed_speeds = await response.json()
+    assert untimed_speeds["moving_average_kmh"] is None
+    assert untimed_speeds["top_speed_kmh"] is None
+    assert untimed_speeds["diagnostics"]["raw_max_mps"] is None
+    assert untimed_speeds["diagnostics"]["segment_count"] == 0
 
 
 async def test_speed_filter_uses_timed_edges_before_simplifying(entry, hass_client):

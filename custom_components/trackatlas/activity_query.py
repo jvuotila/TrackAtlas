@@ -14,11 +14,12 @@ from .classifications import (
     category_color,
     category_icon,
 )
-from .gpx import MAX_POINTS, recorded_date
+from .gpx import recorded_date
 from .heatmap import Coordinate, leg_m
 from .map_geometry import simplify_paths
 from .road_matching import read_road_matches, road_status
-from .storage import GPX_PAGE_SIZE, GPXFile
+from .speed_analysis import SpeedDiagnostics, analyze_gpx_speed
+from .storage import GPX_PAGE_SIZE, GPXFile, read_original_gpx
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -582,34 +583,21 @@ class ActivitySpeeds(TypedDict):
 
     moving_average_kmh: float | None
     top_speed_kmh: float | None
-
-
-MIN_MOVING_SPEED_KMH = 1.0
-MAX_MOVING_GAP_US = 60_000_000
+    diagnostics: SpeedDiagnostics
 
 
 def activity_speeds(connection: Connection, activity_id: str) -> ActivitySpeeds | None:
-    """Calculate an activity's speed cards from its original timed legs."""
-    exists = connection.execute(
-        "SELECT 1 FROM activity_source WHERE activity_id = ? AND format = 'gpx'",
-        (activity_id,),
-    ).fetchone()
-    if exists is None:
+    """Read the original inside the vault to include optional sample quality."""
+    original = read_original_gpx(connection, activity_id)
+    if original is None:
         return None
-    rows, truncated = _timed_map_points(connection, activity_id, MAX_POINTS)
-    peak = None
-    moving_time = 0
-    weighted_speed = 0.0
-    if not truncated:
-        for speed, elapsed in _timed_speeds(rows):
-            if peak is None or speed > peak:
-                peak = speed
-            if speed >= MIN_MOVING_SPEED_KMH and elapsed <= MAX_MOVING_GAP_US:
-                moving_time += elapsed
-                weighted_speed += speed * elapsed
+    analysis = analyze_gpx_speed(original)
+    average = analysis.moving_average_mps
+    top = analysis.diagnostics["filtered_top_mps"]
     return {
-        "moving_average_kmh": weighted_speed / moving_time if moving_time else None,
-        "top_speed_kmh": peak,
+        "moving_average_kmh": average * 3.6 if average is not None else None,
+        "top_speed_kmh": top * 3.6 if top is not None else None,
+        "diagnostics": analysis.diagnostics,
     }
 
 
