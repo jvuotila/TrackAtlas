@@ -26,6 +26,7 @@ from .classifications import (
     BulkOperation,
     ClassificationKind,
     category_color,
+    category_icon,
 )
 from .gpx import MAX_GPX_BYTES
 from .road_matching import ROAD_PROFILES
@@ -578,13 +579,22 @@ class ClassificationsView(HomeAssistantView):
         required = {"kind", "id", "name"}
         raw_color = data.get("color")
         color = category_color(raw_color)
+        raw_icon = data.get("icon")
+        icon = category_icon(raw_icon)
         if (
-            not required <= data.keys() <= required | {"color"}
+            not required <= data.keys() <= required | {"color", "icon"}
             or (
                 "color" in data
                 and (
                     kind != ClassificationKind.CATEGORY
                     or (raw_color is not None and color is None)
+                )
+            )
+            or (
+                "icon" in data
+                and (
+                    kind != ClassificationKind.CATEGORY
+                    or (raw_icon is not None and icon is None)
                 )
             )
             or not isinstance(name, str)
@@ -598,6 +608,7 @@ class ClassificationsView(HomeAssistantView):
             item_id,
             name,
             color=(color or "") if "color" in data else None,
+            icon=(icon or "") if "icon" in data else None,
         )
 
     async def _tag_years(self, request: web.Request) -> web.Response:
@@ -619,9 +630,12 @@ class ClassificationsView(HomeAssistantView):
         confirmed_usage: int = 0,
         *,
         color: str | None = None,
+        icon: str | None = None,
     ) -> web.Response:
         task = request.app[KEY_HASS].async_create_task(
-            self._apply(request, kind, item_id, name, confirmed_usage, color=color)
+            self._apply(
+                request, kind, item_id, name, confirmed_usage, color=color, icon=icon
+            )
         )
         return await asyncio.shield(task)
 
@@ -634,6 +648,7 @@ class ClassificationsView(HomeAssistantView):
         confirmed_usage: int = 0,
         *,
         color: str | None = None,
+        icon: str | None = None,
     ) -> web.Response:
         try:
             vault = await _vault(request)
@@ -645,6 +660,7 @@ class ClassificationsView(HomeAssistantView):
                 name,
                 confirmed_usage,
                 color=color,
+                icon=icon,
             )
             if isinstance(result, list):
                 return _response({"items": result})
@@ -656,25 +672,29 @@ class ClassificationsView(HomeAssistantView):
 
 
 def _parse_bulk_edit(data: dict[str, object]) -> BulkClassificationEdit | None:
-    if data.keys() != {"activities", "kind", "operation", "labels", "confirm"}:
+    common_keys = {"activities", "operation", "confirm"}
+    groups: object
+    if data.keys() == common_keys | {"kind", "labels"}:
+        kind = data["kind"]
+        if not isinstance(kind, str):
+            return None
+        groups = {kind: data["labels"]}
+    elif data.keys() == common_keys | {"labels_by_kind"}:
+        groups = data["labels_by_kind"]
+    else:
         return None
-    kind = data["kind"]
     operation = data["operation"]
     confirm = data["confirm"]
     activities = data["activities"]
-    labels = data["labels"]
     if (
-        not isinstance(kind, str)
-        or kind not in tuple(ClassificationKind)
-        or not isinstance(operation, str)
+        not isinstance(operation, str)
         or operation not in tuple(BulkOperation)
         or type(confirm) is not bool
         or (operation != BulkOperation.ADD and not confirm)
         or not isinstance(activities, dict)
         or not 1 <= len(activities) <= MAX_BULK_ACTIVITIES
-        or not isinstance(labels, list)
-        or len(labels) > MAX_ACTIVITY_LINKS
-        or (not labels and operation != BulkOperation.REPLACE)
+        or not isinstance(groups, dict)
+        or not 1 <= len(groups) <= len(ClassificationKind)
     ):
         return None
     revisions: dict[str, int] = {}
@@ -687,29 +707,39 @@ def _parse_bulk_edit(data: dict[str, object]) -> BulkClassificationEdit | None:
         ):
             return None
         revisions[activity_id] = revision
-    label_ids: set[str] = set()
-    for value in labels:
-        label_id = _activity_id(value)
-        if label_id is None or label_id in label_ids:
+    labels_by_kind: dict[ClassificationKind, set[str]] = {}
+    for kind, labels in groups.items():
+        if (
+            not isinstance(kind, str)
+            or kind not in tuple(ClassificationKind)
+            or not isinstance(labels, list)
+            or len(labels) > MAX_ACTIVITY_LINKS
+            or (not labels and operation != BulkOperation.REPLACE)
+        ):
             return None
-        label_ids.add(label_id)
+        label_ids: set[str] = set()
+        for value in labels:
+            label_id = _activity_id(value)
+            if label_id is None or label_id in label_ids:
+                return None
+            label_ids.add(label_id)
+        labels_by_kind[ClassificationKind(kind)] = label_ids
     return {
         "activities": revisions,
-        "kind": ClassificationKind(kind),
         "operation": BulkOperation(operation),
-        "labels": label_ids,
+        "labels_by_kind": labels_by_kind,
     }
 
 
 class BulkActivityView(HomeAssistantView):
-    """Apply one classification change to a reviewed set of vault activities."""
+    """Apply classification changes to a reviewed set of vault activities."""
 
     url = "/api/trackatlas/bulk-classifications"
     name = "api:trackatlas:bulk-classifications"
     requires_auth = True
 
     async def post(self, request: web.Request) -> web.Response:
-        data = await _read_json(request, 8 * 1024)
+        data = await _read_json(request, 16 * 1024)
         edit = _parse_bulk_edit(data) if data is not None else None
         if edit is None:
             return _response({"error": "bulk_invalid"}, 400)

@@ -682,3 +682,46 @@ Superseded for account eligibility and vault selection by ADR-017.
   budget. High halves the tolerance and retains the existing 60,000-vertex
   ceiling. Preserve the existing input bounds and use the same camera when
   reloading geometry after a change.
+
+### Activity name search and selection
+
+- Search the displayed name (or fallback filename) in memory within the
+  loaded, filtered activity list. A query shows flat results and leaves
+  the map and its filters alone. Clearing the query restores the calendar.
+- Keep row selections when switching between the calendar and search.
+  The existing bulk editor reviews the selected IDs and submits the current
+  revisions to the same vault transaction, with its existing 50-item limit.
+  Clear row selections on reload, drawer close, or vault lock.
+
+### Shared activity selection for classification and deletion
+
+- Select activities in the activity list. The bulk editor shows categories,
+  equipment, and tags as toggleable badges, with no second activity picker.
+  Apply one operation across the chosen collections in a single transaction.
+  Replace changes only explicitly chosen collections, with an explicit badge
+  to clear a collection and the existing remove/replace confirmation.
+- The trash button shows the shared selection count and requests confirmation
+  before deleting the selected IDs and reviewed revisions. Name search can
+  select its visible matches. The UI shares the 50-activity edit limit across
+  both actions. The backend retains its filtered deletion and single-collection
+  edit contracts for compatibility.
+
+### Category icons
+
+- Use the existing encrypted category icon field for identifiers from the
+  bundled picker. A missing, unsupported legacy, or reset icon displays
+  the default route symbol. Clients may omit the field when editing a name
+  or color to preserve the saved icon.
+- Activity rows use the first linked category with a valid icon, in normalized
+  category name order. Category filters and badges use each category's own icon.
+  The icon choice does not affect route colors or activity filters.
+
+### Live activity filter badges
+
+- The activity list has a separate name search. Its filter panel shows
+  rating, favorites, category, equipment and tag badges, with no date
+  controls or Apply step. Existing map date controls and shared backend
+  filter semantics remain available.
+- Apply each badge choice to the activity list. Keep the panel open across
+  reloads and cancel superseded list requests so late results cannot replace
+  the latest selection. Clear the panel and filter choices on vault lock.

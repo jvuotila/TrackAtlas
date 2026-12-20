@@ -7,7 +7,7 @@ from math import cos, radians
 from sqlite3 import Connection
 from typing import Literal, NotRequired, TypedDict
 
-from .classifications import ClassificationKind, category_color
+from .classifications import ClassificationKind, category_color, category_icon
 from .gpx import recorded_date
 from .heatmap import Coordinate
 from .map_geometry import simplify_paths
@@ -287,35 +287,42 @@ def _activity_files(
             _,
             _,
         ) = row
-        labels = {
-            kind.value: [
-                label
-                for (label,) in connection.execute(
-                    f"SELECT label.name FROM activity_{kind} AS link "
-                    f"JOIN {kind} AS label ON label.id = link.{kind}_id "
-                    "WHERE link.activity_id = ? ORDER BY label.name_key",
-                    (activity_id,),
-                )
-            ]
-            for kind in ClassificationKind
-        }
+        labels: dict[str, list[str]] = {}
+        icons: dict[str, str] = {}
+        for kind in ClassificationKind:
+            icon_column = (
+                "label.icon" if kind == ClassificationKind.CATEGORY else "NULL"
+            )
+            linked_labels = connection.execute(
+                f"SELECT label.name, {icon_column} FROM activity_{kind} AS link "
+                f"JOIN {kind} AS label ON label.id = link.{kind}_id "
+                "WHERE link.activity_id = ? ORDER BY label.name_key, label.id",
+                (activity_id,),
+            ).fetchall()
+            labels[kind.value] = [label for label, _ in linked_labels]
+            if kind == ClassificationKind.CATEGORY:
+                for label, raw_icon in linked_labels:
+                    if icon := category_icon(raw_icon):
+                        icons[label] = icon
         gpx_date = recorded_date(recorded, zone) if recorded is not None else None
-        files.append(
-            {
-                "id": activity_id,
-                "filename": filename,
-                "name": name,
-                "revision": revision,
-                "distance_m": distance,
-                "elapsed_us": elapsed,
-                "metrics_ready": version is not None,
-                "gpx_date": gpx_date,
-                "effective_date": override or gpx_date,
-                "rating": rating,
-                "favorite": bool(favorite),
-                "labels": labels,
-            }
-        )
+        file: GPXFile = {
+            "id": activity_id,
+            "filename": filename,
+            "name": name,
+            "revision": revision,
+            "distance_m": distance,
+            "elapsed_us": elapsed,
+            "metrics_ready": version is not None,
+            "gpx_date": gpx_date,
+            "effective_date": override or gpx_date,
+            "rating": rating,
+            "favorite": bool(favorite),
+            "labels": labels,
+        }
+        if icons:
+            file["category_icon"] = next(iter(icons.values()))
+            file["category_icons"] = icons
+        files.append(file)
     return files
 
 

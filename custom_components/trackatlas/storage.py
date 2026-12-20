@@ -473,6 +473,8 @@ class GPXFile(TypedDict):
     effective_date: NotRequired[str | None]
     rating: NotRequired[int | None]
     favorite: NotRequired[bool]
+    category_icon: NotRequired[str]
+    category_icons: NotRequired[dict[str, str]]
     labels: NotRequired[dict[str, list[str]]]
 
 

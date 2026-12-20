@@ -15,6 +15,25 @@ MAX_ACTIVITY_LINKS = 50
 MAX_BULK_ACTIVITIES = 50
 
 
+CATEGORY_ICONS = frozenset(
+    {
+        "motorcycle",
+        "running",
+        "walking",
+        "hiking",
+        "cycle",
+        "velomobile",
+        "canoe",
+        "swim",
+        "ski",
+        "ice-skate",
+        "snowshoe",
+        "golf",
+        "disc-golf",
+    }
+)
+
+
 class ClassificationKind(StrEnum):
     """The only table and link names accepted by classification queries."""
 
@@ -31,6 +50,7 @@ class Classification(TypedDict):
     name: str
     usage_count: int
     color: NotRequired[str]
+    icon: NotRequired[str]
 
 
 class ClassificationError(ValueError):
@@ -44,14 +64,23 @@ def category_color(value: object) -> str | None:
     return None
 
 
+def category_icon(value: object) -> str | None:
+    """Accept only identifiers for the icons shipped with the frontend."""
+    return value if isinstance(value, str) and value in CATEGORY_ICONS else None
+
+
 def list_classifications(connection: Connection) -> list[Classification]:
     """List the owner's labels and count their existing associations."""
     items: list[Classification] = []
     for kind in ClassificationKind:
-        color_column = "label.color" if kind == ClassificationKind.CATEGORY else "NULL"
-        for item_id, name, usage_count, raw_color in connection.execute(
+        appearance = (
+            "label.color, label.icon"
+            if kind == ClassificationKind.CATEGORY
+            else "NULL, NULL"
+        )
+        for item_id, name, usage_count, raw_color, raw_icon in connection.execute(
             f"""
-            SELECT label.id, label.name, COALESCE(usage.count, 0), {color_column}
+            SELECT label.id, label.name, COALESCE(usage.count, 0), {appearance}
             FROM {kind} AS label
             LEFT JOIN (
                 SELECT {kind}_id AS id, count(*) AS count
@@ -69,6 +98,8 @@ def list_classifications(connection: Connection) -> list[Classification]:
             }
             if color := category_color(raw_color):
                 item["color"] = color
+            if icon := category_icon(raw_icon):
+                item["icon"] = icon
             items.append(item)
     return items
 
@@ -79,8 +110,9 @@ def save_classification(
     item_id: str | None,
     name: str,
     color: str | None = None,
+    icon: str | None = None,
 ) -> str:
-    """Save a label and its optional category color while preserving links."""
+    """Save a label and its optional category appearance while preserving links."""
     name = " ".join(name.split())
     key = " ".join(normalize("NFKC", name).casefold().split())
     with connection:
@@ -101,6 +133,10 @@ def save_classification(
         if kind == ClassificationKind.CATEGORY and color is not None:
             connection.execute(
                 "UPDATE category SET color = ? WHERE id = ?", (color or None, item_id)
+            )
+        if kind == ClassificationKind.CATEGORY and icon is not None:
+            connection.execute(
+                "UPDATE category SET icon = ? WHERE id = ?", (icon or None, item_id)
             )
         return item_id
 
@@ -267,17 +303,14 @@ class BulkClassificationEdit(TypedDict):
     """A bounded selection with the revisions the owner reviewed."""
 
     activities: dict[str, int]
-    kind: ClassificationKind
     operation: BulkOperation
-    labels: set[str]
+    labels_by_kind: dict[ClassificationKind, set[str]]
 
 
 def bulk_edit_activity_links(
     connection: Connection, edit: BulkClassificationEdit
 ) -> list[str]:
-    """Apply one collection change atomically across the selected activities."""
-    kind = edit["kind"]
-    labels = edit["labels"]
+    """Apply the requested collection changes in one transaction."""
     changed: list[str] = []
     with connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -287,23 +320,28 @@ def bulk_edit_activity_links(
                 (activity_id, revision),
             ).fetchone():
                 raise ClassificationError("bulk_stale")
-        for item_id in labels:
-            if not connection.execute(
-                f"SELECT 1 FROM {kind} WHERE id = ?", (item_id,)
-            ).fetchone():
-                raise ClassificationError("classification_unavailable")
+        for kind, labels in edit["labels_by_kind"].items():
+            for item_id in labels:
+                if not connection.execute(
+                    f"SELECT 1 FROM {kind} WHERE id = ?", (item_id,)
+                ).fetchone():
+                    raise ClassificationError("classification_unavailable")
         for activity_id in edit["activities"]:
-            existing = set(_links_for_kind(connection, activity_id, kind))
-            match edit["operation"]:
-                case BulkOperation.ADD:
-                    target = existing | labels
-                case BulkOperation.REMOVE:
-                    target = existing - labels
-                case BulkOperation.REPLACE:
-                    target = labels
-            if target == existing:
+            activity_changed = False
+            for kind, labels in edit["labels_by_kind"].items():
+                existing = set(_links_for_kind(connection, activity_id, kind))
+                match edit["operation"]:
+                    case BulkOperation.ADD:
+                        target = existing | labels
+                    case BulkOperation.REMOVE:
+                        target = existing - labels
+                    case BulkOperation.REPLACE:
+                        target = labels
+                if target != existing:
+                    _write_links(connection, activity_id, kind, existing, target)
+                    activity_changed = True
+            if not activity_changed:
                 continue
-            _write_links(connection, activity_id, kind, existing, target)
             connection.execute(
                 "UPDATE activity SET revision = revision + 1 WHERE id = ?",
                 (activity_id,),
