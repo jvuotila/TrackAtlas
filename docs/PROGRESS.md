@@ -1,5 +1,18 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-20 / Activity filters and bulk selection
+
+- Show a filter-count broom beside the activity filter accordion only when
+  filters are active. Clearing preserves the accordion state and name search.
+- Hide bulk edit and delete when the selection is empty. Select All includes
+  every search or filter result across pages. Each bulk edit or deletion is
+  atomic and bounded at 1,000 activities.
+- Regression checks cover open and closed accordions at phone and desktop
+  widths, bulk edit and deletion for 66 browser results and 201 API targets,
+  and the 1,000-target request boundary.
+- No dependencies or migrations. Deployed Home Assistant verification is
+  pending.
+
 ### Session — 2026-12-19 / Preserve viewport between map modes
 
 - Switching between Routes and Heatmap now preserves pan and zoom with

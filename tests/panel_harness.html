@@ -70,7 +70,8 @@
       }
     }
     if (params.has("mapLibrary")) {
-      for (let index = 0; index < 49; index++) {
+      const count = Number(params.get("mapLibrary") || 49);
+      for (let index = 0; index < count; index++) {
         const id = "synthetic-map-" + index;
         importedSources.set(id, {
           id, filename: id + ".gpx", revision: 1, metrics_ready: true,

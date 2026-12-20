@@ -7,7 +7,12 @@ from math import cos, radians
 from sqlite3 import Connection
 from typing import Literal, NotRequired, TypedDict
 
-from .classifications import ClassificationKind, category_color, category_icon
+from .classifications import (
+    MAX_BULK_ACTIVITIES,
+    ClassificationKind,
+    category_color,
+    category_icon,
+)
 from .gpx import recorded_date
 from .heatmap import Coordinate
 from .map_geometry import simplify_paths
@@ -359,10 +364,6 @@ def list_activities(
     return page
 
 
-MAX_DELETE_SELECTION = 200
-MAX_DELETE_MATCHES = 10_000
-
-
 class BulkDeleteError(ValueError):
     """The reviewed bulk deletion could not be completed."""
 
@@ -389,9 +390,9 @@ def bulk_delete_activities(
             filters = request["filters"]
             assert filters is not None
             rows, _ = _select_activities(
-                connection, filters, None, zone, today, MAX_DELETE_MATCHES
+                connection, filters, None, zone, today, MAX_BULK_ACTIVITIES
             )
-            if len(rows) > MAX_DELETE_MATCHES:
+            if len(rows) > MAX_BULK_ACTIVITIES:
                 raise BulkDeleteError("delete_match_limit")
             targets = {row[1]: row[4] for row in rows}
             digest = sha256()

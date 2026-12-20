@@ -13,7 +13,6 @@ from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
 from .activity_query import (
     MAP_QUALITY_LEVELS,
-    MAX_DELETE_SELECTION,
     ActivityFilters,
     BulkDeleteRequest,
     MapDetail,
@@ -37,6 +36,8 @@ MAX_REQUEST_BYTES = 4096
 MAX_PASSPHRASE_BYTES = 256
 MIN_PASSPHRASE_LENGTH = 8
 MAX_ACTIVE_UPLOADS = 2
+# Allow JSON IDs and revisions for a full bulk selection, including whitespace.
+MAX_BULK_REQUEST_BYTES = 96 * 1024
 
 
 PRIVATE_NETWORKS = tuple(
@@ -739,7 +740,7 @@ class BulkActivityView(HomeAssistantView):
     requires_auth = True
 
     async def post(self, request: web.Request) -> web.Response:
-        data = await _read_json(request, 16 * 1024)
+        data = await _read_json(request, MAX_BULK_REQUEST_BYTES)
         edit = _parse_bulk_edit(data) if data is not None else None
         if edit is None:
             return _response({"error": "bulk_invalid"}, 400)
@@ -932,7 +933,7 @@ def _parse_bulk_delete(data: dict[str, object] | None) -> BulkDeleteRequest | No
         return None
     if data.keys() == {"activities", "confirm"} and data["confirm"] is True:
         rows = data["activities"]
-        if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_DELETE_SELECTION:
+        if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_BULK_ACTIVITIES:
             return None
         targets = {}
         for row in rows:
@@ -973,7 +974,8 @@ class ActivityBulkDeleteView(HomeAssistantView):
     requires_auth = True
 
     async def post(self, request: web.Request) -> web.Response:
-        selection = _parse_bulk_delete(await _read_json(request, 32 * 1024))
+        data = await _read_json(request, MAX_BULK_REQUEST_BYTES)
+        selection = _parse_bulk_delete(data)
         if selection is None:
             return _response({"error": "delete_invalid"}, 400)
         task = request.app[KEY_HASS].async_create_task(self._apply(request, selection))

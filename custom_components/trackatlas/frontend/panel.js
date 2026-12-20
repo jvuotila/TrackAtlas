@@ -66,6 +66,9 @@ const uploadIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 const clockIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
   <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
 </svg>`;
+const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
+  <path d="m18 3-7 9m-3 0 4 3m-4-3c-2 0-4 3-6 7l7 2c2-2 4-5 3-6ZM5 20l2-4m1 5 2-3"/>
+</svg>`;
 
 /** @typedef {{id: string, filename: string, name?: string, revision: number, metrics_ready: boolean,
  * distance_m: number | null, elapsed_us: number | null, gpx_date?: string | null, effective_date?: string | null,
@@ -90,7 +93,7 @@ const clockIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 /** @typedef {{activities: Record<string, number>,
  * operation: BulkOperation, labels_by_kind: Partial<Record<ClassificationKind, string[]>>, confirm: boolean}} BulkEdit */
 const classificationKinds = /** @type {const} */ (["category", "equipment", "tag"]);
-const MAX_BULK_ACTIVITIES = 50;
+const MAX_BULK_ACTIVITIES = 1_000;
 const MAX_FILTER_LABELS = 50;
 const addClassificationLabel = /** @type {const} */ ({
   category: "addCategory", equipment: "addEquipment", tag: "addTag",
@@ -124,7 +127,7 @@ const messages = {
     mapClearFilters: "Clear all map filters",
     mapCloseFilter: "Close filter",
     mapFiltersImmediate: "Selections update the map immediately.",
-    mapFilterCount: "{count} selected",
+    filterSelectionCount: "{count} selected",
     mapFilterRangeActive: "Range active",
     mapNoChoices: "No items to select.",
     mapNoDates: "No dated tracks.",
@@ -194,7 +197,7 @@ const messages = {
     searchActivityNames: "Search activity names",
     noActivityNames: "No activity names match your search.",
     selectAllSearchResults: "Select all search results",
-    searchSelectionLimit: "Select up to {count} activities per edit. Narrow your search or deselect activities first.",
+    bulkActionLimit: "Bulk actions support up to {count} activities at a time. Deselect some activities to continue.",
     selectActivity: "Select activity",
     allTime: "All time",
     undated: "Undated",
@@ -241,7 +244,6 @@ const messages = {
     replace: "Replace",
     bulkReplaceHelp: "Replace affects only collections where you select badges or choose Clear collection.",
     bulkClearCollection: "Clear collection",
-    bulkSelectActivities: "Select activities from the list to edit their classifications.",
     bulkConfirm: "Confirm removing or replacing links on the selected activities",
     bulkApply: "Apply to selected activities",
     bulk_saving: "Saving classification changes…",
@@ -391,7 +393,7 @@ const messages = {
     mapClearFilters: "Tyhjennä kaikki karttasuodattimet",
     mapCloseFilter: "Sulje suodatin",
     mapFiltersImmediate: "Valinnat päivittyvät kartalle heti.",
-    mapFilterCount: "{count} valittu",
+    filterSelectionCount: "{count} valittu",
     mapFilterRangeActive: "Väli käytössä",
     mapNoChoices: "Ei valittavia kohteita.",
     mapNoDates: "Ei päivättyjä reittejä.",
@@ -461,7 +463,7 @@ const messages = {
     searchActivityNames: "Hae aktiviteetin nimellä",
     noActivityNames: "Hakua vastaavia aktiviteetteja ei ole.",
     selectAllSearchResults: "Valitse kaikki hakutulokset",
-    searchSelectionLimit: "Valitse enintään {count} aktiviteettia kerralla. Rajaa hakua tai poista valintoja ensin.",
+    bulkActionLimit: "Joukkomuutokset voi tehdä enintään {count} aktiviteetille kerrallaan. Jatka poistamalla osa valinnoista.",
     selectActivity: "Valitse aktiviteetti",
     allTime: "Kaikki ajat",
     undated: "Päiväämätön",
@@ -508,7 +510,6 @@ const messages = {
     replace: "Korvaa",
     bulkReplaceHelp: "Korvaaminen koskee vain ryhmiä, joissa valitset luokituksia tai valitset Tyhjennä ryhmä.",
     bulkClearCollection: "Tyhjennä ryhmä",
-    bulkSelectActivities: "Valitse luettelosta aktiviteetit, joiden luokituksia haluat muokata.",
     bulkConfirm: "Vahvista valittujen aktiviteettien liitosten poistaminen tai korvaaminen",
     bulkApply: "Tee muutos valituille aktiviteeteille",
     bulk_saving: "Tallennetaan luokitusmuutoksia…",
@@ -842,7 +843,6 @@ class TrackAtlasPanel extends HTMLElement {
   #searchSelection;
   #selectAllSearchResults;
   #searchSelectionLabel;
-  #searchSelectionLimit;
   /** @type {Set<string>} */
   #activitySelection = new Set();
   #fileActionMessage;
@@ -850,6 +850,7 @@ class TrackAtlasPanel extends HTMLElement {
   #activityFilterAccordion;
   #filterSummary;
   #clearFilterButton;
+  #activityFilterCounter;
   #activityFilterChoices;
   #filters = emptyFilters();
   #mapFilters = emptyFilters();
@@ -864,6 +865,8 @@ class TrackAtlasPanel extends HTMLElement {
   #filterAbort;
   #metadataForm;
   #classificationChoices;
+  #bulkToolbar;
+  #bulkActionLimit;
   #bulkButton;
   #bulkDeleteButton;
   #bulkDeleteCount;
@@ -1032,7 +1035,7 @@ class TrackAtlasPanel extends HTMLElement {
           border-color: transparent; background: transparent; font-size: 1.25rem;
         }
         .map-filters .map-clear-filters { width: 44px; padding: 0; justify-content: center; }
-        .map-clear-filters svg { width: 18px; height: 18px; }
+        .map-clear-filters svg, .activity-clear-filters svg { width: 18px; height: 18px; }
         .map-filter-popover > div { padding: 14px 16px; min-width: 0; }
         .map-filter-footer {
           margin: 0; padding: 8px 16px; border-top: 1px solid var(--workspace-border);
@@ -1041,7 +1044,19 @@ class TrackAtlasPanel extends HTMLElement {
         .map-filter-popover[data-kind="badges"] {
           width: max-content; min-width: min(420px, 100%); max-width: min(920px, 100%);
         }
-        #activity-filters { margin-block: 4px 16px; }
+        .activity-filter-controls { position: relative; margin-block: 4px 16px; }
+        .activity-filter-controls:has(> .activity-clear-filters:not([hidden])) summary {
+          margin-inline-end: 60px;
+        }
+        .activity-clear-filters {
+          position: absolute; inset-block-start: 0; inset-inline-end: 8px;
+          display: grid; place-items: center; inline-size: 44px; min-block-size: 44px;
+          padding: 0; overflow: visible;
+        }
+        .activity-clear-filters svg {
+          fill: none; stroke: currentColor; stroke-width: 1.8;
+          stroke-linecap: round; stroke-linejoin: round;
+        }
         #activity-filters > summary {
           cursor: pointer; min-height: 44px; align-content: center; padding-inline: 8px;
           border-radius: 9px;
@@ -1050,7 +1065,6 @@ class TrackAtlasPanel extends HTMLElement {
         .activity-filter-choices > fieldset { gap: 12px; }
         .activity-filter-choices .assignment-group + .assignment-group { margin-block-start: 16px; }
         #filter-editor legend { font-weight: 600; margin-block-end: 8px; }
-        #filter-editor .clear-filters { margin-block-start: 10px; }
         .bulk-classification-group { margin-block: 8px; }
         .bulk-operation-options { display: flex; gap: 6px; }
         .bulk-operation-choice {
@@ -1352,7 +1366,7 @@ class TrackAtlasPanel extends HTMLElement {
           width: 18px; height: 18px; fill: none; stroke: currentColor;
           stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
         }
-        .bulk-delete-count, .map-filter-count {
+        .bulk-delete-count, .map-filter-count, .activity-filter-count {
           position: absolute; top: -1px; right: -1px; transform: translate(50%, -50%);
           display: grid; place-items: center; inline-size: 1.25rem; block-size: 1.25rem;
           border-radius: 50%;
@@ -1360,7 +1374,9 @@ class TrackAtlasPanel extends HTMLElement {
           font-size: .68rem; font-weight: 600; line-height: 1;
         }
         .map-filters button { position: relative; overflow: visible; }
-        .map-filter-count { background: var(--workspace-action); pointer-events: none; z-index: 1; }
+        .map-filter-count, .activity-filter-count {
+          background: var(--workspace-action); pointer-events: none; z-index: 1;
+        }
         .activity-month > summary { overflow-wrap: anywhere; }
         .activity-month > summary::first-letter { text-transform: uppercase; }
         .activity-group-totals { font-weight: normal; }
@@ -1775,9 +1791,7 @@ class TrackAtlasPanel extends HTMLElement {
                   <span class="map-filter-count" aria-hidden="true" hidden></span>
                 </button>
                 <button type="button" class="map-clear-filters" hidden>
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="m18 3-7 9m-3 0 4 3m-4-3c-2 0-4 3-6 7l7 2c2-2 4-5 3-6ZM5 20l2-4m1 5 2-3"/>
-                  </svg>
+                  ${broomIcon}
                 </button>
               </div>
               <div class="map-ribbon map-layers" role="group">
@@ -1863,27 +1877,32 @@ class TrackAtlasPanel extends HTMLElement {
           <section id="saved-files" class="work-area activity-grid" aria-labelledby="saved-files-heading">
             <div class="activity-index">
               <div class="work-card">
-                <div class="list-toolbar">
+                <div class="list-toolbar" hidden>
                   <button type="button" class="bulk-classifications"></button>
                   <button type="button" class="bulk-delete-button">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
-                    <span class="bulk-delete-count" aria-hidden="true" hidden></span>
+                    <span class="bulk-delete-count" aria-hidden="true"></span>
                   </button>
                 </div>
+                <p class="bulk-action-limit" role="status" hidden></p>
                 <form id="bulk-editor" autocomplete="off" hidden></form>
                 <input type="search" class="activity-search" autocomplete="off">
-                <details id="activity-filters">
-                  <summary id="activity-filter-heading"></summary>
-                  <section id="filter-editor" aria-labelledby="activity-filter-heading">
-                    <div class="activity-filter-choices"></div>
-                    <button type="button" class="clear-filters"></button>
-                  </section>
-                </details>
+                <div class="activity-filter-controls">
+                  <details id="activity-filters">
+                    <summary id="activity-filter-heading"></summary>
+                    <section id="filter-editor" aria-labelledby="activity-filter-heading">
+                      <div class="activity-filter-choices"></div>
+                    </section>
+                  </details>
+                  <button type="button" class="activity-clear-filters" hidden>
+                    ${broomIcon}
+                    <span class="activity-filter-count" aria-hidden="true"></span>
+                  </button>
+                </div>
                 <label class="consent search-selection" hidden>
-                  <input type="checkbox" aria-describedby="search-selection-limit">
+                  <input type="checkbox">
                   <span></span>
                 </label>
-                <p id="search-selection-limit" hidden></p>
                 <p class="files-message" aria-live="polite"></p>
                 <ul class="activity-list" role="list" aria-labelledby="saved-files-heading"></ul>
               </div>
@@ -2076,6 +2095,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#detailClose = /** @type {HTMLButtonElement} */ (root.querySelector(".activity-detail .detail-close"));
     this.#filesSection = /** @type {HTMLElement} */ (root.querySelector("#saved-files"));
     this.#filesHeading = /** @type {HTMLHeadingElement} */ (root.querySelector("#saved-files-heading"));
+    this.#bulkToolbar = /** @type {HTMLElement} */ (root.querySelector(".list-toolbar"));
+    this.#bulkActionLimit = /** @type {HTMLParagraphElement} */ (root.querySelector(".bulk-action-limit"));
     this.#bulkDeleteButton = /** @type {HTMLButtonElement} */ (root.querySelector(".bulk-delete-button"));
     this.#bulkDeleteCount = /** @type {HTMLSpanElement} */ (root.querySelector(".bulk-delete-count"));
     this.#bulkDeleteButton.addEventListener("click", () => void this.#requestBulkDelete());
@@ -2083,7 +2104,6 @@ class TrackAtlasPanel extends HTMLElement {
     this.#activitySearch.addEventListener("input", () => this.#render(false));
     this.#searchSelection = /** @type {HTMLLabelElement} */ (root.querySelector(".search-selection"));
     this.#searchSelectionLabel = /** @type {HTMLSpanElement} */ (this.#searchSelection.querySelector("span"));
-    this.#searchSelectionLimit = /** @type {HTMLParagraphElement} */ (root.querySelector("#search-selection-limit"));
     this.#selectAllSearchResults = /** @type {HTMLInputElement} */ (this.#searchSelection.querySelector("input"));
     this.#selectAllSearchResults.addEventListener("change", () => {
       for (const file of this.#matchingActivityNames()) {
@@ -2098,7 +2118,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#bulkButton.addEventListener("click", () => void this.#bulkEdit());
     this.#activityFilterAccordion = /** @type {HTMLDetailsElement} */ (root.querySelector("#activity-filters"));
     this.#filterSummary = /** @type {HTMLElement} */ (root.querySelector("#activity-filter-heading"));
-    this.#clearFilterButton = /** @type {HTMLButtonElement} */ (root.querySelector(".clear-filters"));
+    this.#clearFilterButton = /** @type {HTMLButtonElement} */ (root.querySelector(".activity-clear-filters"));
+    this.#activityFilterCounter = /** @type {HTMLElement} */ (root.querySelector(".activity-filter-count"));
     this.#activityFilterChoices = /** @type {HTMLElement} */ (root.querySelector(".activity-filter-choices"));
     this.#activityFilterAccordion.addEventListener("toggle", () => {
       if (this.#activityFilterAccordion.open && !this.#activityFilterChoices.firstElementChild) {
@@ -2114,6 +2135,7 @@ class TrackAtlasPanel extends HTMLElement {
     });
     this.#clearFilterButton.addEventListener("click", () => {
       this.#filters = emptyFilters();
+      this.#filterSummary.focus();
       void this.#loadFiles("", false);
     });
     this.#classificationChoices = [...root.querySelectorAll("button.classification-collection")]
@@ -3056,7 +3078,7 @@ class TrackAtlasPanel extends HTMLElement {
       this.#files = files;
       this.#fileActionStatus = actionStatus;
       this.#filesStatus = files.length ? ""
-        : this.#hasFilters() ? "filteredEmpty" : "filesEmpty";
+        : this.#activityFilterCount() ? "filteredEmpty" : "filesEmpty";
     } catch {
       if (!controller.signal.aborted) this.#filesStatus = "list_failed";
     } finally {
@@ -3128,9 +3150,10 @@ class TrackAtlasPanel extends HTMLElement {
     this.#activityFilterChoices.replaceChildren();
   }
 
-  #hasFilters() {
-    return Boolean(this.#filters.rating || this.#filters.favorite || this.#filters.missing.length ||
-      Object.values(this.#filters.groups).some((ids) => ids.length));
+  #activityFilterCount() {
+    const {rating, favorite, missing, groups} = this.#filters;
+    return Number(rating !== null) + Number(favorite) + missing.length +
+      Object.values(groups).reduce((count, ids) => count + ids.length, 0);
   }
 
   async #openFilters() {
@@ -4315,7 +4338,7 @@ class TrackAtlasPanel extends HTMLElement {
           counter.hidden = !filterCount;
           if (filterCount) {
             button.setAttribute("aria-description", range ? text.mapFilterRangeActive
-              : text.mapFilterCount.replace("{count}", count));
+              : text.filterSelectionCount.replace("{count}", count));
           } else {
             button.removeAttribute("aria-description");
           }
@@ -4393,11 +4416,16 @@ class TrackAtlasPanel extends HTMLElement {
     this.#lockButton.title = text.lock;
     this.#lockButton.disabled = this.#pending;
     this.#filterSummary.textContent = text.filterActivities;
-    const filtered = this.#hasFilters();
+    const filterCount = this.#activityFilterCount();
+    const filtered = filterCount > 0;
     this.#filterSummary.toggleAttribute("data-active", filtered);
     this.#renderActivityFilterBadges(activityOperation);
-    this.#clearFilterButton.disabled = activityOperation || !filtered;
-    this.#clearFilterButton.textContent = text.clearFilters;
+    this.#clearFilterButton.hidden = !filtered;
+    this.#clearFilterButton.disabled = activityOperation;
+    this.#clearFilterButton.setAttribute("aria-label", text.clearFilters);
+    this.#clearFilterButton.title = text.clearFilters;
+    this.#clearFilterButton.setAttribute("aria-description", text.filterSelectionCount.replace("{count}", String(filterCount)));
+    this.#activityFilterCounter.textContent = String(filterCount);
     for (const choice of this.#classificationChoices) {
       const kind = /** @type {ClassificationKind} */ (choice.dataset.kind);
       choice.textContent = text[kind];
@@ -4406,10 +4434,13 @@ class TrackAtlasPanel extends HTMLElement {
     const matchingFiles = this.#matchingActivityNames();
     const flatResults = filtered || Boolean(this.#activitySearch.value.trim());
     const selectedCount = this.#activitySelection.size;
-    this.#bulkButton.textContent = selectedCount ? `${text.bulkEdit} (${selectedCount})` : text.bulkEdit;
-    this.#bulkButton.hidden = !matchingFiles.length && !selectedCount;
-    this.#bulkButton.disabled = activityOperation || !selectedCount;
-    this.#bulkButton.title = selectedCount ? "" : text.bulkSelectActivities;
+    const exceedsBulkLimit = selectedCount > MAX_BULK_ACTIVITIES;
+    this.#bulkToolbar.hidden = selectedCount === 0;
+    this.#bulkActionLimit.hidden = !exceedsBulkLimit;
+    this.#bulkActionLimit.textContent = exceedsBulkLimit
+      ? text.bulkActionLimit.replace("{count}", MAX_BULK_ACTIVITIES.toLocaleString(language)) : "";
+    this.#bulkButton.textContent = `${text.bulkEdit} (${selectedCount})`;
+    this.#bulkButton.disabled = activityOperation || exceedsBulkLimit;
     this.#activitySearch.hidden = !this.#files.length && !this.#activitySearch.value;
     this.#activitySearch.disabled = activityOperation;
     this.#activitySearch.placeholder = text.searchActivityNames;
@@ -4424,10 +4455,8 @@ class TrackAtlasPanel extends HTMLElement {
     const deleteLabel = `${text.deleteSelected} (${selectedCount})`;
     this.#bulkDeleteButton.setAttribute("aria-label", deleteLabel);
     this.#bulkDeleteButton.title = deleteLabel;
-    this.#bulkDeleteButton.hidden = !this.#files.length;
-    this.#bulkDeleteButton.disabled = activityOperation || !selectedCount;
+    this.#bulkDeleteButton.disabled = activityOperation || exceedsBulkLimit;
     this.#bulkDeleteCount.textContent = String(selectedCount);
-    this.#bulkDeleteCount.hidden = !selectedCount;
     this.#renderActivityList(matchingFiles, text, language, activityOperation, flatResults);
     this.#detailClose.disabled = filtering || bulkEditing || busy || Boolean(this.#metadataAbort);
     this.#renderDetail(selected, text, language, activityOperation);
@@ -4444,14 +4473,11 @@ class TrackAtlasPanel extends HTMLElement {
     const visible = flatResults && files.length > 0;
     const selected = this.#activitySelection;
     const selectedMatches = files.filter((file) => selected.has(file.id)).length;
-    const exceedsLimit = selected.size + files.length - selectedMatches > MAX_BULK_ACTIVITIES;
     this.#searchSelection.hidden = !visible;
     this.#selectAllSearchResults.checked = visible && selectedMatches === files.length;
     this.#selectAllSearchResults.indeterminate = visible && selectedMatches > 0 && selectedMatches < files.length;
-    this.#selectAllSearchResults.disabled = !visible || busy || exceedsLimit;
+    this.#selectAllSearchResults.disabled = !visible || busy;
     this.#searchSelectionLabel.textContent = `${text.selectAllSearchResults} (${files.length})`;
-    this.#searchSelectionLimit.hidden = !visible || !exceedsLimit;
-    this.#searchSelectionLimit.textContent = text.searchSelectionLimit.replace("{count}", String(MAX_BULK_ACTIVITIES));
   }
 
   /** @param {GPXFile[]} files @param {typeof messages.en} text @param {string} language
@@ -4542,7 +4568,7 @@ class TrackAtlasPanel extends HTMLElement {
       checkbox.type = "checkbox";
       checkbox.dataset.selectedActivity = file.id;
       checkbox.checked = this.#activitySelection.has(file.id);
-      checkbox.disabled = busy || (!checkbox.checked && this.#activitySelection.size >= MAX_BULK_ACTIVITIES);
+      checkbox.disabled = busy;
       checkbox.setAttribute("aria-label", `${text.selectActivity} ${file.name || file.filename}`);
       checkbox.addEventListener("change", () => {
         if (checkbox.checked) this.#activitySelection.add(file.id);

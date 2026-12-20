@@ -1332,7 +1332,7 @@ async def test_bulk_request_bounds_and_cross_vault_isolation(
     assert await foreign_label.json() == {"error": "classification_unavailable"}
     for invalid in (
         {"activities": {}},
-        {"activities": {f"{index:032x}": 1 for index in range(51)}},
+        {"activities": {f"{index:032x}": 1 for index in range(1_001)}},
         {"activities": {selected[0]["id"]: True}},
         {"labels": [label, label]},
         {"labels": [f"{index:032x}" for index in range(51)]},
@@ -1346,6 +1346,20 @@ async def test_bulk_request_bounds_and_cross_vault_isolation(
         assert await response.json() == {"error": "bulk_invalid"}
     assert await saved_activities(client) == selected
     assert await saved_activities(other) == other_activities
+    max_selection = {f"{index:032x}": 2**53 - 2 for index in range(1_000)}
+    response = await client.post(BULK_URL, json=payload | {"activities": max_selection})
+    assert response.status == 409 and await response.json() == {"error": "bulk_stale"}
+    response = await client.post(
+        "/api/trackatlas/bulk-delete",
+        json={
+            "activities": [
+                {"id": activity_id, "revision": revision}
+                for activity_id, revision in max_selection.items()
+            ],
+            "confirm": True,
+        },
+    )
+    assert response.status == 409 and await response.json() == {"error": "delete_stale"}
     assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
     response = await client.post(BULK_URL, json=payload)
     assert response.status == 409 and await response.json() == {"error": "vault_locked"}
@@ -2130,6 +2144,40 @@ async def test_import_display_name_preserves_original_filename_and_bytes(
     assert activity["name"] == "Synthetic hills" and activity["filename"] == filename
     original = await client.post(EXPORT_URL, json={"id": activity["id"]})
     assert original.status == 200 and await original.read() == source
+
+
+async def test_bulk_edit_and_delete_more_than_200_activities(entry, hass_client):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    source = timed_gpx()
+    for index in range(201):
+        synthetic = source.replace(b"0.002", f"0.002{index:03d}".encode())
+        assert (await upload(client, synthetic)).status == 201
+
+    activities = []
+    before = None
+    while True:
+        page = await query_activities(client, before=before)
+        activities.extend(page["files"])
+        before = page["next_cursor"]
+        if before is None:
+            break
+    assert len(activities) == 201
+    gear = (await create_classification(client, "equipment", "Synthetic gear"))["id"]
+    response = await client.post(
+        BULK_URL, json=bulk_edit(activities, "equipment", "add", [gear])
+    )
+    assert response.status == 200
+    assert set((await response.json())["changed"]) == {row["id"] for row in activities}
+
+    targets = [{"id": row["id"], "revision": row["revision"] + 1} for row in activities]
+    response = await client.post(
+        "/api/trackatlas/bulk-delete", json={"activities": targets, "confirm": True}
+    )
+    assert response.status == 200
+    assert await response.json() == {"deleted": 201}
+    assert (await query_activities(client))["files"] == []
 
 
 async def test_bulk_delete_review_and_stale_selections_are_atomic(entry, hass_client):
