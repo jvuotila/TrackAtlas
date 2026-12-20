@@ -735,10 +735,13 @@ Superseded for account eligibility and vault selection by ADR-017.
 
 - Read speed bounds only when the speed popover opens. Use the same activity
   selection as the map, ignoring the speed range and viewport so the scale is
-  stable while the user adjusts it. Round the fastest measured speed up to a
-  whole km/h and disclose when the existing map point budget limits the scan.
+  stable while the user adjusts it. Round the slider maximum up to a 5 km/h
+  increment and disclose when the existing map point budget limits the scan.
+  Both handles move in 5 km/h increments.
 - When the speed range is active, use timed recorded GPS legs for both map
   modes. Form separate runs for matching legs before clipping and simplifying.
+  Use red strokes for matching routes in Tracks mode. Heatmap retains its
+  density palette.
   The existing unfiltered rendering path does not read timestamps for speed
   calculations. Valhalla paths have no point timestamps and are used again
   when the speed filter clears. Keep the range in the unlocked map-view state.

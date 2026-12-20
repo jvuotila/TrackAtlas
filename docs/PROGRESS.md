@@ -1575,3 +1575,13 @@ requirements and decision records before starting work.
 - All 211 tests passed, including synthetic GPS spikes, high-speed travel,
   short sprints, recording gaps, and mixed speeds. Ruff, mypy, frontend
   TypeScript checks, and the frontend build passed.
+
+### Session — 2026-12-21 / Speed filter increments and route color
+
+- Both Speed slider handles move in 5 km/h increments. The slider rounds
+  the fastest available interval up to include it at the top of the range.
+- Tracks mode draws matching segments in red while a speed range is active.
+  Clearing the speed range restores the category colors. The heatmap keeps
+  its density palette.
+- Chromium checks at phone and desktop widths verified both slider handles,
+  the rounded limit, the red track strokes and the colors after clearing.
