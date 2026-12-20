@@ -2,7 +2,7 @@
 
 from sqlite3 import Connection
 
-ACTIVITY_SCHEMA_VERSION = 5
+ACTIVITY_SCHEMA_VERSION = 6
 
 _STATEMENTS = (
     """
@@ -194,6 +194,87 @@ def create_road_attempt_schema(connection: Connection) -> None:
                 REFERENCES activity_source(activity_id) ON DELETE CASCADE,
             profile TEXT NOT NULL,
             PRIMARY KEY (activity_id, profile)
+        ) STRICT
+        """
+    )
+    connection.execute("PRAGMA user_version = 5")
+
+
+def create_map_cache_schema(connection: Connection) -> None:
+    """Add encrypted derived data without changing originals or normalized points."""
+    connection.execute(
+        """
+        CREATE TABLE activity_segment_bounds (
+            id INTEGER PRIMARY KEY,
+            activity_id TEXT NOT NULL,
+            track_index INTEGER NOT NULL,
+            segment_index INTEGER NOT NULL,
+            min_lat REAL NOT NULL,
+            max_lat REAL NOT NULL,
+            min_lon REAL NOT NULL,
+            max_lon REAL NOT NULL,
+            UNIQUE (activity_id, track_index, segment_index),
+            FOREIGN KEY (activity_id, track_index, segment_index)
+                REFERENCES activity_segment(activity_id, track_index, segment_index)
+                ON DELETE CASCADE
+        ) STRICT
+        """
+    )
+    connection.execute(
+        """
+        INSERT INTO activity_segment_bounds
+            (activity_id, track_index, segment_index,
+             min_lat, max_lat, min_lon, max_lon)
+        SELECT activity_id, track_index, segment_index, min(latitude), max(latitude),
+               CASE WHEN max(longitude) - min(longitude) >= 180
+                    THEN -180 ELSE min(longitude) END,
+               CASE WHEN max(longitude) - min(longitude) >= 180
+                    THEN 180 ELSE max(longitude) END
+        FROM activity_point
+        GROUP BY activity_id, track_index, segment_index
+        """
+    )
+    connection.execute(
+        """
+        CREATE INDEX activity_segment_bounds_lat
+        ON activity_segment_bounds (min_lat, max_lat, min_lon, max_lon)
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE activity_overview (
+            activity_id TEXT NOT NULL
+                REFERENCES activity_source(activity_id) ON DELETE CASCADE,
+            tolerance_m REAL NOT NULL,
+            version INTEGER NOT NULL,
+            vertex_count INTEGER NOT NULL,
+            source_point_count INTEGER NOT NULL,
+            input_budget INTEGER NOT NULL,
+            output_budget INTEGER NOT NULL,
+            geometry BLOB NOT NULL,
+            PRIMARY KEY (activity_id, tolerance_m)
+        ) STRICT
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE activity_speed_cache (
+            activity_id TEXT PRIMARY KEY NOT NULL
+                REFERENCES activity_source(activity_id) ON DELETE CASCADE,
+            config_key TEXT NOT NULL,
+            result TEXT NOT NULL
+        ) STRICT
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE activity_map_speed_bound (
+            activity_id TEXT PRIMARY KEY NOT NULL
+                REFERENCES activity_source(activity_id) ON DELETE CASCADE,
+            version INTEGER NOT NULL,
+            point_count INTEGER NOT NULL,
+            scan_budget INTEGER NOT NULL,
+            max_kmh REAL
         ) STRICT
         """
     )

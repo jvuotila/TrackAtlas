@@ -46,7 +46,7 @@ def legacy_vault(tmp_path):
     return directory
 
 
-def test_v1_migrates_in_place_and_reopens_as_v5(storage, legacy_vault):
+def test_v1_migrates_in_place_and_reopens_as_v6(storage, legacy_vault):
     database = legacy_vault / "vault.db"
     original_inode = database.stat().st_ino
     with pytest.raises(sqlcipher.DatabaseError):
@@ -55,11 +55,11 @@ def test_v1_migrates_in_place_and_reopens_as_v5(storage, legacy_vault):
         assert db.execute("PRAGMA user_version").fetchone() == (1,)
 
     with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (5,)
+        assert db.execute("PRAGMA user_version").fetchone() == (6,)
         assert db.execute("SELECT owner FROM vault").fetchone() == (OWNER,)
         assert db.execute("SELECT count(*) FROM activity").fetchone() == (0,)
     with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (5,)
+        assert db.execute("PRAGMA user_version").fetchone() == (6,)
     assert database.stat().st_ino == original_inode
 
 
@@ -86,7 +86,7 @@ def test_failed_migration_rolls_back_schema_and_version(storage, legacy_vault):
             db.execute("DROP TABLE activity_segment")
 
     with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (5,)
+        assert db.execute("PRAGMA user_version").fetchone() == (6,)
         assert db.execute("SELECT owner FROM vault").fetchone() == (OWNER,)
 
 
@@ -115,7 +115,7 @@ def test_failed_fingerprint_migration_leaves_v2_schema_intact(storage, legacy_va
         )
 
 
-@pytest.mark.parametrize("version", [0, 6])
+@pytest.mark.parametrize("version", [0, 7])
 def test_unsupported_version_leaves_encrypted_database_intact(
     storage, legacy_vault, version
 ):
@@ -146,7 +146,7 @@ def test_activity_schema_preserves_original_and_enforces_relationships(
     directory = tmp_path / "vault"
     storage.create_vault(directory, OWNER, PASSPHRASE)
     with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (5,)
+        assert db.execute("PRAGMA user_version").fetchone() == (6,)
         with db:
             db.execute("INSERT INTO activity (id, name) VALUES ('a', 'Synthetic')")
             db.execute(
@@ -334,7 +334,7 @@ def test_display_geometry_has_a_deterministic_bound(storage, tmp_path):
             db, filters, None, UTC, date(2026, 12, 18), include_map=True
         )
         (segment,) = page["map"]["routes"]["map"]
-        assert len(segment) <= query.MAP_POINTS_PER_ACTIVITY
+        assert len(segment) <= query.OVERVIEW_POINTS_PER_ACTIVITY
         assert segment[0] == (0, 0)
         assert segment[-1] == (0, 2.499)
         repeated = query.list_activities(
@@ -343,3 +343,45 @@ def test_display_geometry_has_a_deterministic_bound(storage, tmp_path):
         assert repeated["map"] == page["map"]
         assert page["map"]["truncated"] is False
         assert db.execute("SELECT COUNT(*) FROM activity_point").fetchone() == (2500,)
+
+
+def test_v5_backfills_bounds_without_parsing_or_replacing_original(storage, tmp_path):
+    query = import_module("custom_components.trackatlas.activity_query")
+    directory = tmp_path / "vault"
+    storage.create_vault(directory, OWNER, PASSPHRASE)
+    with keyed_connection(directory) as db, db:
+        db.execute("PRAGMA foreign_keys = ON")
+        for table in (
+            "activity_segment_bounds",
+            "activity_overview",
+            "activity_speed_cache",
+            "activity_map_speed_bound",
+        ):
+            db.execute(f"DROP TABLE {table}")
+        db.execute("PRAGMA user_version = 5")
+        db.execute("INSERT INTO activity (id, name) VALUES ('old', 'Synthetic v5')")
+        db.execute(
+            "INSERT INTO activity_source VALUES (?, ?, ?, ?, ?)",
+            ("old", "gpx", "original.gpx", SOURCE, sha256(SOURCE).digest()),
+        )
+        db.execute("INSERT INTO activity_track VALUES ('old', 0)")
+        db.execute("INSERT INTO activity_segment VALUES ('old', 0, 0)")
+        db.executemany(
+            """
+            INSERT INTO activity_point
+                (activity_id, track_index, segment_index, point_index,
+                 latitude, longitude)
+            VALUES ('old', 0, 0, ?, 0, ?)
+            """,
+            [(0, 179.97), (1, -179.97)],
+        )
+
+    with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (6,)
+        assert storage.read_original_gpx(db, "old") == SOURCE
+        assert db.execute(
+            "SELECT min_lat, max_lat, min_lon, max_lon FROM activity_segment_bounds"
+        ).fetchone() == (0, 0, -180, 180)
+        assert query.activity_map(db, [{"id": "old"}], detail=(0, 179.99, 5, 5))[
+            "routes"
+        ] == {"old": [[(0, 179.97), (0, -179.97)]]}

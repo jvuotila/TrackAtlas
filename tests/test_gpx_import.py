@@ -685,6 +685,10 @@ async def test_v2_upgrade_finds_legacy_match_without_replacing_source(
             db,
         ):
             db.execute("BEGIN IMMEDIATE")
+            db.execute("DROP TABLE activity_map_speed_bound")
+            db.execute("DROP TABLE activity_speed_cache")
+            db.execute("DROP TABLE activity_overview")
+            db.execute("DROP TABLE activity_segment_bounds")
             db.execute("DROP TABLE activity_road_unmatched")
             db.execute("DROP TABLE activity_road_match")
             db.execute("DROP TABLE activity_gpx_fingerprint")
@@ -2298,7 +2302,8 @@ async def test_speed_filter_uses_timed_edges_before_simplifying(entry, hass_clie
 
     status = await client.post(url, json=bounds)
     assert status.status == 200 and status.headers["Cache-Control"] == "no-store"
-    assert await status.json() == {"speed_max": 201, "truncated": False}
+    # The raw 201 km/h leg after a missing timestamp does not set the slider ceiling.
+    assert await status.json() == {"speed_max": 71, "truncated": False}
     assert await (
         await client.post(
             url, json=bounds | {"filters": activity_filters(search="absent")}

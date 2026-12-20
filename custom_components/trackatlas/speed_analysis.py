@@ -11,10 +11,13 @@ from typing import NamedTuple, TypedDict
 from .gpx import Point, parse_gpx
 from .heatmap import leg_m
 
+SPEED_ALGORITHM_VERSION = 3
+
 # Above terrestrial travel, including commercial aircraft and orbital ground tracks.
 _EXTREME_SPEED_MPS = 12_000.0
 _MOVING_SPEED_MPS = 1 / 3.6
 _LOCAL_RADIUS = 6
+_PEAK_CONTEXT_RADIUS = 8
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,9 +173,12 @@ def _screen_speeds(legs: list[_Leg], max_gap_s: float) -> tuple[list[list[_Leg]]
     for index, leg in enumerate(legs):
         extreme = not isfinite(leg.speed) or leg.speed > _EXTREME_SPEED_MPS
         isolated = False
-        if 0 < index < len(legs) - 1:
-            # Adjacent evidence of high speed protects short, sustained bursts.
-            adjacent = max(legs[index - 1].speed, legs[index + 1].speed)
+        if 0 < index < len(legs) - 1 or len(legs) >= _LOCAL_RADIUS:
+            # Boundary decisions need a longer baseline because all evidence
+            # comes from one side of the suspected jump.
+            before = legs[index - 1].speed if index else 0.0
+            after = legs[index + 1].speed if index + 1 < len(legs) else 0.0
+            adjacent = max(before, after)
             isolated = leg.speed > adjacent * 1.4 and leg.speed > _local_limit(
                 legs, index, index + 1, leg.lower_quality
             )
@@ -189,21 +195,87 @@ def _screen_speeds(legs: list[_Leg], max_gap_s: float) -> tuple[list[list[_Leg]]
     return runs, dropped
 
 
-def _rolling_peak(legs: Iterable[_Leg], window: float) -> float:
-    """Maximise a fixed-duration average over windows ending at leg boundaries."""
-    pending: deque[_Leg] = deque()
-    distance = seconds = peak = 0.0
-    for leg in legs:
-        pending.append(leg)
+def _unstable_peak_legs(legs: list[_Leg]) -> set[int]:
+    """Mark intervals surrounded by repeated large speed reversals.
+
+    Several similar samples may occur by chance within a noisy recording.
+    Check a wider neighborhood before discarding outliers, so splitting the
+    recording does not hide the surrounding instability from the peak check.
+    """
+    reversals = [0]
+    for before, current, after in zip(legs, legs[1:], legs[2:]):
+        rise = current.speed - before.speed
+        fall = after.speed - current.speed
+        scale = max(before.speed, current.speed, after.speed, 1.0)
+        reversal = rise * fall < 0 and min(abs(rise), abs(fall)) >= 0.2 * scale
+        reversals.append(reversals[-1] + int(reversal))
+    if reversals[-1] < 3:
+        return set()
+
+    unstable: set[int] = set()
+    for index, leg in enumerate(legs):
+        # A reversal is centered on the second interval of its triplet.
+        start = max(0, index - _PEAK_CONTEXT_RADIUS - 1)
+        end = min(len(reversals) - 1, index + _PEAK_CONTEXT_RADIUS)
+        count = reversals[end] - reversals[start]
+        if count >= 3 and 5 * count >= end - start:
+            unstable.add(id(leg))
+    return unstable
+
+
+def _rolling_peak(
+    legs: Iterable[_Leg], window: float, cadence: float, unstable: set[int]
+) -> float | None:
+    """Find the fastest window with corroboration across recorded intervals."""
+    pending: deque[tuple[int, _Leg]] = deque()
+    slowest: deque[tuple[int, float]] = deque()
+    fastest: deque[tuple[int, float]] = deque()
+    distance = seconds = 0.0
+    unstable_count = 0
+    peak = None
+    # Dense recordings need evidence across three intervals. The effective
+    # window of uniformly sparse recordings can be only two intervals long.
+    required = 3 if window > 2.1 * cadence else 2
+    for index, leg in enumerate(legs):
+        pending.append((index, leg))
+        unstable_count += id(leg) in unstable
         distance += leg.distance
         seconds += leg.seconds
-        while len(pending) > 1 and seconds - pending[0].seconds >= window:
-            expired = pending.popleft()
+        while slowest and slowest[-1][1] > leg.speed:
+            slowest.pop()
+        slowest.append((index, leg.speed))
+        while fastest and fastest[-1][1] < leg.speed:
+            fastest.pop()
+        fastest.append((index, leg.speed))
+        while len(pending) > 1 and seconds - pending[0][1].seconds >= window:
+            expired_index, expired = pending.popleft()
+            unstable_count -= id(expired) in unstable
             distance -= expired.distance
             seconds -= expired.seconds
-        if seconds >= window:
-            covered_distance = distance - pending[0].speed * (seconds - window)
-            peak = max(peak, covered_distance / window)
+            if slowest[0][0] == expired_index:
+                slowest.popleft()
+            if fastest[0][0] == expired_index:
+                fastest.popleft()
+        if seconds < window:
+            continue
+        first_index, first = pending[0]
+        excess = seconds - window
+        # A tiny remainder of an interval does not independently confirm a peak.
+        partial = first.seconds - excess < min(0.15 * window, 0.5 * first.seconds)
+        supported = len(pending) - int(partial)
+        if supported < required or unstable_count > int(
+            partial and id(first) in unstable
+        ):
+            continue
+        if required == 3:
+            low = slowest[int(partial and slowest[0][0] == first_index)][1]
+            high = fastest[int(partial and fastest[0][0] == first_index)][1]
+            # Neighboring samples need to agree to within ordinary GPS noise.
+            # This rejects erratic clusters without imposing a maximum speed.
+            if high > 1.5 * low + 0.5:
+                continue
+        estimate = max(0.0, distance - first.speed * excess) / window
+        peak = estimate if peak is None else max(peak, estimate)
     return peak
 
 
@@ -244,7 +316,8 @@ def analyze_speed(
     """Compute an activity's horizontal, adaptive top speed and diagnostics."""
     raw_max = None
     dropped = 0
-    accepted: list[list[_Leg]] = []
+    accepted: list[tuple[list[_Leg], float, set[int]]] = []
+    intact_runs: list[tuple[list[_Leg], float]] = []
     for points in _timed_segments(segments, config.max_gap_s):
         legs = _legs(points)
         segment_max = max(leg.speed for leg in legs)
@@ -253,27 +326,48 @@ def analyze_speed(
         cleaned, excursions = _remove_excursions(points, legs, cadence)
         if excursions:
             legs = _legs(cleaned)
+        unstable = (
+            _unstable_peak_legs(legs) if config.window_s > 2.1 * cadence else set()
+        )
         runs, spikes = _screen_speeds(legs, config.max_gap_s)
-        accepted.extend(runs)
+        accepted.extend((run, cadence, unstable) for run in runs)
+        if not (excursions or spikes or unstable) and len(runs) == 1:
+            intact_runs.append((runs[0], cadence))
         dropped += excursions + spikes
-    ordered_speeds = sorted(leg.speed for run in accepted for leg in run)
+    ordered_speeds = sorted(leg.speed for run, _, _ in accepted for leg in run)
     top = None
     p99 = None
     multi_regime = False
     if ordered_speeds:
-        cadence = median(leg.seconds for run in accepted for leg in run)
-        window = max(config.window_s, 2 * cadence)
-        # Evaluate both window endpoints. A short isolated run uses its whole duration.
-        top = max(
-            max(_rolling_peak(run, window), _rolling_peak(reversed(run), window))
-            if sum(leg.seconds for leg in run) >= window
-            else sum(leg.distance for leg in run) / sum(leg.seconds for leg in run)
-            for run in accepted
-        )
+        # Evaluate both endpoints so where the sampler lands does not bias the peak.
+        for run, cadence, unstable in accepted:
+            window = max(config.window_s, 2 * cadence)
+            for candidate in (
+                _rolling_peak(run, window, cadence, unstable),
+                _rolling_peak(reversed(run), window, cadence, unstable),
+            ):
+                if candidate is not None and (top is None or candidate > top):
+                    top = candidate
+        if top is None:
+            # A genuinely short recording can still report its average. Isolated
+            # scraps left after spike removal are not independent peak evidence.
+            top = max(
+                (
+                    sum(leg.distance for leg in run) / sum(leg.seconds for leg in run)
+                    for run, cadence in intact_runs
+                    if sum(leg.seconds for leg in run)
+                    < max(config.window_s, 2 * cadence)
+                ),
+                default=None,
+            )
         p99 = ordered_speeds[ceil(0.99 * len(ordered_speeds)) - 1]
-        multi_regime = _regime_warning(accepted, max(4 * window, 6 * cadence))
+        typical_cadence = median(leg.seconds for run, _, _ in accepted for leg in run)
+        multi_regime = _regime_warning(
+            [run for run, _, _ in accepted],
+            4 * max(config.window_s, 2 * typical_cadence),
+        )
     moving_distance = moving_time = 0.0
-    for run in accepted:
+    for run, _, _ in accepted:
         for leg in run:
             if leg.speed >= _MOVING_SPEED_MPS:
                 moving_distance += leg.distance
