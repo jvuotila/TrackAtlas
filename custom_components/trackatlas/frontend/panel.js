@@ -78,7 +78,8 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 /** @typedef {{files: GPXFile[], activity_count: number, activities_limited: boolean,
  * distance_m: number | null, elapsed_us: number | null, truncated: boolean,
  * routes?: import("./activity-map.js").Routes, route_colors?: Record<string, string>,
- * heat?: import("./activity-map.js").HeatTracks, month_bounds?: [string, string] | null}} LibraryMap */
+ * heat?: import("./activity-map.js").HeatTracks, month_bounds?: [string, string] | null,
+ * road_status?: Record<string, Record<string, string>>}} LibraryMap */
 /** @typedef {{name: string | null, tracks: number, segments: number, points: number,
  * distance_m: number | null, elapsed_us: number | null, gpx_year: string | null}} GPXPreview */
 
@@ -273,14 +274,29 @@ const messages = {
     roadMatchTitle: "Local road matching",
     roadMatchEnable: "Use road-matched geometry",
     roadMatchInfo: "Match filtered tracks to roads using local Valhalla road data. Both map modes use accepted matches at every zoom; uncertain and off-road stretches stay as recorded. The original GPX stays intact.",
-    roadMatchConfigure: "Configure trackatlas.road_match_port in Home Assistant to use local road matching.",
+    roadMatchConfigure: "A local road-matching service needs to be set up first.",
+    roadSetup: "Set up road matching",
+    roadSetupDownload: "Download Valhalla app",
+    roadSetupCountries: "Road data coverage",
+    roadSetupCountriesHint: "Choose countries. After installation, change coverage in the Valhalla app’s Configuration tab and restart the app.",
+    countryFinland: "Finland",
+    countrySweden: "Sweden",
+    countryNorway: "Norway",
+    countryEstonia: "Estonia",
+    roadSetupCopy: "Unzip the download. Use Samba share to copy the valhalla_finland folder to Home Assistant’s local_apps share (called addons on older versions).",
+    roadSetupInstall: "In Home Assistant, open Settings → Apps → Install app. Check for updates in the menu, then install and start Valhalla for TrackAtlas under Local apps. The first start downloads the selected road data.",
+    roadSetupConfig: "If the matching controls are missing, add these lines to configuration.yaml and restart Home Assistant. If trackatlas: already exists, add the port under it.",
+    roadSetupGuide: "Help opening the local apps folder",
     roadMatchProfile: "Travel profile",
     roadMatchAuto: "Driving",
     roadMatchMotorcycle: "Motorcycling",
     roadMatchBicycle: "Cycling",
-    roadMatchStart: "Match filtered tracks",
+    roadMatchStart: "Match new filtered tracks",
+    roadMatchRetry: "Retry unmatched",
+    roadMatchSummary: "Saved matches: {matched}. No reliable match: {unmatched}. Not checked: {pending}.",
+    roadMatchActive: "A track is being matched. Completed results will appear here.",
+    roadMatchManual: "New imports stay as recorded until you choose Match new filtered tracks.",
     roadMatchProgress: "Matching tracks {done}/{total}…",
-    roadMatchComplete: "Matched or already saved: {matched}. No reliable match: {unmatched}.",
     roadMatchBusy: "A road-matching request is already running.",
     roadMatchUnavailable: "The local Valhalla service could not complete matching.",
     roadMatchFailed: "Road matching could not finish.",
@@ -539,14 +555,29 @@ const messages = {
     roadMatchTitle: "Paikallinen teille kohdistus",
     roadMatchEnable: "Näytä teille kohdistetut reitit",
     roadMatchInfo: "Kohdista suodatetut reitit teille paikallisen Valhallan tieaineistolla. Molemmat karttatilat käyttävät hyväksyttyjä kohdistuksia kaikilla zoomaustasoilla. Epävarmat ja teiden ulkopuoliset osuudet sekä alkuperäinen GPX säilyvät ennallaan.",
-    roadMatchConfigure: "Ota paikallinen kohdistus käyttöön lisäämällä trackatlas.road_match_port Home Assistantin asetustiedostoon.",
+    roadMatchConfigure: "Paikallinen teille kohdistus on ensin otettava käyttöön.",
+    roadSetup: "Ota teille kohdistus käyttöön",
+    roadSetupDownload: "Lataa Valhalla-sovellus",
+    roadSetupCountries: "Tieaineiston kattavuus",
+    roadSetupCountriesHint: "Valitse maat. Voit vaihtaa maat myöhemmin Valhalla-sovelluksen asetuksissa ja käynnistää sen uudelleen.",
+    countryFinland: "Suomi",
+    countrySweden: "Ruotsi",
+    countryNorway: "Norja",
+    countryEstonia: "Viro",
+    roadSetupCopy: "Pura ZIP-tiedosto. Kopioi valhalla_finland-kansio Samba-jaon kautta Home Assistantin local_apps-jakoon (vanhemmissa versioissa addons).",
+    roadSetupInstall: "Avaa Home Assistantissa Asetukset → Sovellukset → Asenna sovellus. Tarkista päivitykset valikosta ja asenna ja käynnistä Valhalla for TrackAtlas paikallisista sovelluksista. Ensimmäinen käynnistys lataa valitun tieaineiston.",
+    roadSetupConfig: "Jos kohdistuksen valinnat puuttuvat, lisää nämä rivit configuration.yaml-tiedostoon ja käynnistä Home Assistant uudelleen. Jos trackatlas: on jo olemassa, lisää portti sen alle.",
+    roadSetupGuide: "Ohje paikallisten sovellusten kansion avaamiseen",
     roadMatchProfile: "Kulkutapa",
     roadMatchAuto: "Autoilu",
     roadMatchMotorcycle: "Moottoripyöräily",
     roadMatchBicycle: "Pyöräily",
-    roadMatchStart: "Kohdista suodatetut reitit",
+    roadMatchStart: "Kohdista uudet suodatetut reitit",
+    roadMatchRetry: "Yritä kohdistamattomia uudelleen",
+    roadMatchSummary: "Tallennettuja kohdistuksia: {matched}. Ei luotettavaa kohdistusta: {unmatched}. Tarkistamatta: {pending}.",
+    roadMatchActive: "Reittiä kohdistetaan. Valmiit tulokset näkyvät tässä.",
+    roadMatchManual: "Uudet tuonnit näkyvät tallennettuina reitteinä, kunnes valitset Kohdista uudet suodatetut reitit.",
     roadMatchProgress: "Kohdistetaan reittejä {done}/{total}…",
-    roadMatchComplete: "Kohdistettu tai jo tallennettu: {matched}. Ei luotettavaa kohdistusta: {unmatched}.",
     roadMatchBusy: "Teille kohdistus on jo käynnissä.",
     roadMatchUnavailable: "Paikallinen Valhalla-palvelu ei voinut suorittaa kohdistusta.",
     roadMatchFailed: "Teille kohdistus epäonnistui.",
@@ -804,12 +835,14 @@ class TrackAtlasPanel extends HTMLElement {
   #roadUse;
   #roadProfile;
   #roadStart;
+  #roadRetry;
+  #roadRemoteActive = false;
   #roadMessage;
   /** @type {boolean | undefined} */
   #roadEnabled;
   /** @type {AbortController | undefined} */
   #roadAbort;
-  /** @type {{total: number, done: number, matched: number, error?: keyof typeof messages.en} | undefined} */
+  /** @type {{total: number, done: number, error?: keyof typeof messages.en} | undefined} */
   #roadProgress;
   #mapFailed = false;
   #lockButton;
@@ -1478,6 +1511,12 @@ class TrackAtlasPanel extends HTMLElement {
         #map-quality-hint { color: var(--secondary-text-color, GrayText); }
         .framing-settings h3, .road-settings h3 { margin: 0 0 6px; }
         .road-settings p { margin: 6px 0; font-size: .875rem; }
+        .road-setup { margin: 8px 0; }
+        .road-setup summary { cursor: pointer; min-height: 44px; align-content: center; }
+        .road-setup a { color: var(--link-text-color, LinkText); }
+        .road-setup pre { overflow: auto; white-space: pre-wrap; }
+        .road-setup ol { padding-inline-start: 24px; }
+        .road-setup li + li { margin-top: 8px; }
         .road-settings .detail-actions { align-items: end; margin-top: 8px; }
 
         @container trackatlas-panel (min-width: 860px) {
@@ -1971,6 +2010,27 @@ class TrackAtlasPanel extends HTMLElement {
             <section class="road-settings" aria-labelledby="road-settings-heading">
               <h3 id="road-settings-heading"></h3>
               <p class="road-settings-note"></p>
+              <details class="road-setup">
+                <summary data-road-setup="roadSetup"></summary>
+                <fieldset class="road-countries">
+                  <legend data-road-setup="roadSetupCountries"></legend>
+                  <label class="consent"><input type="checkbox" value="finland" checked><span data-road-setup="countryFinland"></span></label>
+                  <label class="consent"><input type="checkbox" value="sweden"><span data-road-setup="countrySweden"></span></label>
+                  <label class="consent"><input type="checkbox" value="norway"><span data-road-setup="countryNorway"></span></label>
+                  <label class="consent"><input type="checkbox" value="estonia"><span data-road-setup="countryEstonia"></span></label>
+                  <p data-road-setup="roadSetupCountriesHint"></p>
+                </fieldset>
+                <ol>
+                  <li><a href="/trackatlas-assets/valhalla-finland.zip" download
+                    data-road-setup="roadSetupDownload"></a></li>
+                  <li><span data-road-setup="roadSetupCopy"></span>
+                    <a href="https://contributors.home-assistant.io/apps/first-app/#1-get-access-to-the-local-apps-folder"
+                      target="_blank" rel="noopener noreferrer" data-road-setup="roadSetupGuide"></a></li>
+                  <li data-road-setup="roadSetupInstall"></li>
+                  <li><span data-road-setup="roadSetupConfig"></span><pre>trackatlas:
+  road_match_port: 8002</pre></li>
+                </ol>
+              </details>
               <div class="road-settings-controls" hidden>
                 <label class="consent"><input type="checkbox" class="road-use"><span></span></label>
                 <div class="detail-actions">
@@ -1981,6 +2041,8 @@ class TrackAtlasPanel extends HTMLElement {
                   </select></label>
                   <button type="button" class="road-start activity-primary"></button>
                 </div>
+                <button type="button" class="road-retry"></button>
+                <p class="road-manual"></p>
                 <p class="road-message" aria-live="polite"></p>
               </div>
             </section>
@@ -2070,6 +2132,24 @@ class TrackAtlasPanel extends HTMLElement {
       this.#roadUse.disabled = true;
       this.#roadStart.disabled = true;
       void this.#load({action: "set_road_matching", enabled: this.#roadUse.checked});
+    });
+    this.#roadRetry = /** @type {HTMLButtonElement} */ (root.querySelector(".road-retry"));
+    this.#roadRetry.addEventListener("click", () => void this.#matchFilteredRoads(true));
+    this.#roadProfile.addEventListener("change", () => {
+      this.#roadProgress = undefined;
+      this.#render(false);
+    });
+    const countries = root.querySelector(".road-countries");
+    const setupDownload = root.querySelector('[data-road-setup="roadSetupDownload"]');
+    countries?.addEventListener("change", (event) => {
+      const selected = [...countries.querySelectorAll("input:checked")]
+        .filter(input => input instanceof HTMLInputElement).map(input => input.value);
+      if (!selected.length) {
+        if (event.target instanceof HTMLInputElement) event.target.checked = true;
+        return;
+      }
+      const query = new URLSearchParams({countries: selected.join(",")});
+      setupDownload?.setAttribute("href", "/trackatlas-assets/valhalla-finland.zip?" + query);
     });
     this.#roadStart.addEventListener("click", () => void this.#matchFilteredRoads());
     this.#importArea = /** @type {HTMLElement} */ (root.querySelector(".import-panel"));
@@ -2328,6 +2408,7 @@ class TrackAtlasPanel extends HTMLElement {
     const previousLocalHttp = this.#localHttpEnabled;
     const previousOsm = this.#osmAllowed;
     const previousRoad = this.#roadEnabled;
+    const previousRoadActive = this.#roadRemoteActive;
     const previousQuality = this.#mapQuality;
     const previousRadius = this.#initialRadius;
     const previousFit = this.#fitTracks;
@@ -2373,6 +2454,10 @@ class TrackAtlasPanel extends HTMLElement {
         this.#localHttpEnabled = result.local_http_enabled === true;
         this.#osmAllowed = result.osm_allowed === true;
         this.#roadEnabled = result.road_matching_enabled;
+        this.#roadRemoteActive = result.road_matching_active === true;
+        if (previousState !== "unlocked" && result.road_matching_profile) {
+          this.#roadProfile.value = result.road_matching_profile;
+        }
         this.#initialRadius = result.map_radius_km ?? 300;
         this.#fitTracks = result.map_fit === true;
         this.#mapQuality = result.map_quality ?? "balanced";
@@ -2426,7 +2511,8 @@ class TrackAtlasPanel extends HTMLElement {
             const restore = previousState !== "unlocked";
             void this.#loadFiles("", !restore);
             if (restore) void this.#loadLibraryMap("restore");
-          } else if (previousRoad !== this.#roadEnabled || this.#framingPending ||
+          } else if (previousRoad !== this.#roadEnabled || (previousRoadActive && !this.#roadRemoteActive) ||
+              this.#framingPending ||
               previousQuality !== this.#mapQuality) {
             void this.#loadLibraryMap();
           }
@@ -2586,6 +2672,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#roadAbort?.abort();
     this.#roadAbort = undefined;
     this.#roadProgress = undefined;
+    this.#roadRemoteActive = false;
     this.#framingPending = false;
     window.clearTimeout(this.#mapDetailTimer);
     this.#mapDetail = undefined;
@@ -2837,15 +2924,19 @@ class TrackAtlasPanel extends HTMLElement {
     display();
   }
 
-  async #matchFilteredRoads() {
+  async #matchFilteredRoads(retry = false) {
     const hass = this.#hass;
-    const files = this.#mapResult?.files;
-    if (!hass || !files?.length || !this.#roadEnabled || this.#roadAbort || this.#pending ||
+    const profile = this.#roadProfile.value;
+    const layer = this.#mapResult;
+    const files = layer?.files.filter(({id}) => {
+      const outcome = layer.road_status?.[id]?.[profile];
+      return retry ? outcome === "unmatched" : outcome === undefined;
+    });
+    if (!hass || !files?.length || !this.#roadEnabled || this.#roadAbort || this.#roadRemoteActive || this.#pending ||
         this.#state !== "unlocked" || !this.#transportPermitted()) return;
     const controller = new AbortController();
-    const profile = this.#roadProfile.value;
     this.#roadAbort = controller;
-    const progress = {total: files.length, done: 0, matched: 0,
+    const progress = {total: files.length, done: 0,
       error: /** @type {keyof typeof messages.en | undefined} */ (undefined)};
     this.#roadProgress = progress;
     this.#render(false);
@@ -2871,7 +2962,6 @@ class TrackAtlasPanel extends HTMLElement {
           return;
         }
         progress.done++;
-        if (result?.result === "matched" || result?.result === "cached") progress.matched++;
         this.#render(false);
       }
     } catch {
@@ -2880,7 +2970,7 @@ class TrackAtlasPanel extends HTMLElement {
       if (this.#roadAbort === controller) {
         this.#roadAbort = undefined;
         this.#render(false);
-        if (progress.matched) void this.#loadLibraryMap();
+        if (progress.done) void this.#loadLibraryMap();
       }
     }
   }
@@ -2893,6 +2983,10 @@ class TrackAtlasPanel extends HTMLElement {
     if (heading) heading.textContent = text.roadMatchTitle;
     const configured = typeof this.#roadEnabled === "boolean";
     if (note) note.textContent = configured ? text.roadMatchInfo : text.roadMatchConfigure;
+    for (const element of this.#roadSettings.querySelectorAll("[data-road-setup]")) {
+      const key = /** @type {keyof typeof text} */ (element.getAttribute("data-road-setup"));
+      element.textContent = text[key];
+    }
     controls.hidden = !configured;
     const enabled = this.#roadEnabled === true;
     const busy = Boolean(this.#roadAbort);
@@ -2907,12 +3001,25 @@ class TrackAtlasPanel extends HTMLElement {
     this.#roadProfile.options[2].text = text.roadMatchBicycle;
     this.#roadProfile.disabled = !enabled || busy;
     this.#roadStart.textContent = text.roadMatchStart;
-    this.#roadStart.disabled = !enabled || busy || this.#pending || !this.#mapResult?.files.length;
+    const manual = this.#roadSettings.querySelector(".road-manual");
+    if (manual) manual.textContent = text.roadMatchManual;
+    const layer = this.#mapResult;
+    const statuses = layer?.files.map(({id}) => layer.road_status?.[id]?.[this.#roadProfile.value]) ?? [];
+    const matched = statuses.filter(status => status === "matched").length;
+    const unmatched = statuses.filter(status => status === "unmatched").length;
+    const pending = statuses.length - matched - unmatched;
+    const disabled = !enabled || busy || this.#roadRemoteActive || this.#pending;
+    this.#roadStart.disabled = disabled || pending === 0;
+    this.#roadRetry.textContent = text.roadMatchRetry;
+    this.#roadRetry.hidden = unmatched === 0;
+    this.#roadRetry.disabled = disabled;
     const progress = this.#roadProgress;
-    this.#roadMessage.textContent = !progress ? "" : progress.error ? text[progress.error]
-      : busy ? text.roadMatchProgress.replace("{done}", String(progress.done)).replace("{total}", String(progress.total))
-      : text.roadMatchComplete.replace("{matched}", String(progress.matched))
-        .replace("{unmatched}", String(progress.done - progress.matched));
+    const summary = text.roadMatchSummary.replace("{matched}", String(matched))
+      .replace("{unmatched}", String(unmatched)).replace("{pending}", String(pending));
+    this.#roadMessage.textContent = busy && progress
+      ? text.roadMatchProgress.replace("{done}", String(progress.done)).replace("{total}", String(progress.total))
+      : this.#roadRemoteActive ? text.roadMatchActive
+      : [layer ? summary : "", progress?.error ? text[progress.error] : ""].filter(Boolean).join(" ");
   }
 
   #renderRadiusValue() {

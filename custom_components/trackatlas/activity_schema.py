@@ -2,7 +2,7 @@
 
 from sqlite3 import Connection
 
-ACTIVITY_SCHEMA_VERSION = 4
+ACTIVITY_SCHEMA_VERSION = 5
 
 _STATEMENTS = (
     """
@@ -179,6 +179,21 @@ def create_road_matching_schema(connection: Connection) -> None:
             profile TEXT NOT NULL,
             geometry TEXT NOT NULL,
             PRIMARY KEY (activity_id, track_index, segment_index)
+        ) STRICT
+        """
+    )
+    connection.execute("PRAGMA user_version = 4")
+
+
+def create_road_attempt_schema(connection: Connection) -> None:
+    """Remember rejected matches without storing any substitute geometry."""
+    connection.execute(
+        """
+        CREATE TABLE activity_road_unmatched (
+            activity_id TEXT NOT NULL
+                REFERENCES activity_source(activity_id) ON DELETE CASCADE,
+            profile TEXT NOT NULL,
+            PRIMARY KEY (activity_id, profile)
         ) STRICT
         """
     )

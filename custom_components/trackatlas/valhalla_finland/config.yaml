@@ -1,0 +1,15 @@
+name: Valhalla for TrackAtlas
+description: Local road matching with selected OpenStreetMap country extracts
+version: "1.1.0"
+slug: valhalla_finland
+arch:
+  - amd64
+  - aarch64
+startup: services
+boot: auto
+host_network: true
+options:
+  countries: ["finland"]
+schema:
+  countries:
+    - list(finland|sweden|norway|estonia)

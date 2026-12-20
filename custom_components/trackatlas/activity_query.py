@@ -16,7 +16,7 @@ from .classifications import (
 from .gpx import recorded_date
 from .heatmap import Coordinate
 from .map_geometry import simplify_paths
-from .road_matching import read_road_matches
+from .road_matching import read_road_matches, road_status
 from .storage import GPX_PAGE_SIZE, GPXFile
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -544,6 +544,8 @@ def library_map(
     }
     files = _activity_files(connection, rows, zone)
     result["files"] = files
+    if use_road_matches:
+        result["road_status"] = road_status(connection, [file["id"] for file in files])
     tolerance_scale, budget = MAP_QUALITY_LEVELS[quality]
     points_per_activity = min(
         DETAIL_POINTS_PER_ACTIVITY if detail else MAP_POINTS_PER_ACTIVITY,
@@ -613,42 +615,42 @@ def activity_map(
     remaining_input = MAP_INPUT_LIMIT
     bounds = _detail_bounds(detail) if detail else None
     tolerance = (detail[3] if detail else 100.0) * tolerance_scale
-    for file in files:
-        if remaining_input <= 0:
+    for index, file in enumerate(files):
+        # Leave room for later activities even if an earlier road shape is dense.
+        input_budget = remaining_input // (len(files) - index)
+        if input_budget < 2:
             truncated = True
             break
         activity_id = file["id"]
         matches = read_road_matches(connection, activity_id) if use_road_matches else {}
-        paths = []
-        for matched in matches.values():
-            for path in matched:
-                available = path[:remaining_input]
-                if available:
-                    paths.append(available)
-                remaining_input -= len(available)
-                truncated |= len(available) < len(path)
-        # Read original vertices, not every nth point: a discarded bend cannot
-        # be recovered by simplifying the already sampled line at a finer zoom.
-        points = connection.execute(
-            """
-            SELECT track_index, segment_index, latitude, longitude
-            FROM activity_point AS point
-            WHERE activity_id = ? AND (NOT ? OR NOT EXISTS (
-                SELECT 1 FROM activity_road_match AS matched
-                WHERE matched.activity_id = point.activity_id
-                    AND matched.track_index = point.track_index
-                    AND matched.segment_index = point.segment_index
-            ))
-            ORDER BY track_index, segment_index, point_index LIMIT ?
-            """,
-            (activity_id, bool(matches), remaining_input + 1),
-        ).fetchall()
-        truncated |= len(points) > remaining_input
-        accepted = points[:remaining_input]
-        remaining_input -= len(accepted)
+        paths = [path for matched in matches.values() for path in matched]
+        matched_points = sum(map(len, paths))
+        rows = []
+        if matched_points <= input_budget:
+            rows = connection.execute(
+                """
+                SELECT track_index, segment_index, latitude, longitude
+                FROM activity_point AS point
+                WHERE activity_id = ? AND (NOT ? OR NOT EXISTS (
+                    SELECT 1 FROM activity_road_match AS matched
+                    WHERE matched.activity_id = point.activity_id
+                        AND matched.track_index = point.track_index
+                        AND matched.segment_index = point.segment_index
+                ))
+                ORDER BY track_index, segment_index, point_index LIMIT ?
+                """,
+                (activity_id, bool(matches), input_budget - matched_points + 1),
+            ).fetchall()
+        if matched_points + len(rows) > input_budget:
+            # A prefix can omit the visible part of a long recording. Fall back
+            # to a bounded overview of the original across its entire length.
+            paths = []
+            rows = _overview_points(connection, activity_id, input_budget)
+            truncated = True
+        remaining_input -= sum(map(len, paths)) + len(rows)
         paths.extend(
             [(lat, lon) for _, _, lat, lon in segment]
-            for _, segment in groupby(accepted, key=lambda point: point[:2])
+            for _, segment in groupby(rows, key=lambda point: point[:2])
         )
         # Clip before allocating the output budget. Out-of-view portions must
         # not force visible road bends back to a coarse whole-track overview.
@@ -658,3 +660,30 @@ def activity_map(
             routes[activity_id] = simplified
         truncated |= limited
     return {"routes": routes, "truncated": truncated}
+
+
+def _overview_points(
+    connection: Connection, activity_id: str, budget: int
+) -> list[tuple[int, int, float, float]]:
+    """Read a bounded original overview, keeping both ends of each segment."""
+    (count,) = connection.execute(
+        "SELECT count(*) FROM activity_point WHERE activity_id = ?", (activity_id,)
+    ).fetchone()
+    stride = max(1, (2 * count + budget - 1) // budget)
+    return connection.execute(
+        """
+        SELECT track_index, segment_index, latitude, longitude
+        FROM activity_point AS point
+        WHERE activity_id = ? AND (
+            point_index % ? = 0 OR NOT EXISTS (
+                SELECT 1 FROM activity_point AS next
+                WHERE next.activity_id = point.activity_id
+                    AND next.track_index = point.track_index
+                    AND next.segment_index = point.segment_index
+                    AND next.point_index = point.point_index + 1
+            )
+        )
+        ORDER BY track_index, segment_index, point_index LIMIT ?
+        """,
+        (activity_id, stride, budget),
+    ).fetchall()

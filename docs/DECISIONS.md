@@ -729,3 +729,21 @@ Superseded for account eligibility and vault selection by ADR-017.
   the latest selection. Clear the panel and filter choices on vault lock.
 - Show a broom next to the accordion when filters are active. Its badge counts
   active choices. Clearing keeps the accordion state and separate name search.
+=======
+
+### Road-match status and coverage
+
+- Keep rejected attempts in a separate encrypted table keyed by activity and
+  travel profile. Schema v5 adds that table without rewriting existing match
+  geometry. A failed match leaves any previously accepted geometry intact.
+  Restore the last used profile and show the saved outcomes for the current
+  filtered map. Match new tracks or retry rejected ones on explicit request.
+- Share the geometry input budget across displayed activities. If an activity
+  exceeds its share, take a bounded overview of the recorded path and show
+  the geometry limit notice. A dense match cannot consume the full input
+  budget before the next activity is read.
+- The Valhalla app accepts allowlisted countries through its Supervisor
+  options. TrackAtlas can download an app with default country selections.
+  Use a separate graph directory per selection and combine matching-date
+  extracts into a single Valhalla input with Osmium. Preserve the existing
+  Finland directory and keep the listener on loopback.

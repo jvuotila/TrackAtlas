@@ -20,6 +20,7 @@ from .activity_schema import (
     ACTIVITY_SCHEMA_VERSION,
     create_activity_schema,
     create_gpx_fingerprint_schema,
+    create_road_attempt_schema,
     create_road_matching_schema,
 )
 from .classifications import activity_links, attach_year_tag, replace_activity_links
@@ -116,6 +117,7 @@ def create_vault(directory: Path, owner: str, passphrase: str) -> None:
                 create_activity_schema(database)
                 create_gpx_fingerprint_schema(database)
                 create_road_matching_schema(database)
+                create_road_attempt_schema(database)
         with (candidate / OWNER).open("x", encoding="ascii") as owner_file:
             owner_file.write(owner)
             owner_file.flush()
@@ -137,7 +139,7 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
     connection = _connect(directory / DATABASE, passphrase, "rw")
     try:
         version = connection.execute("PRAGMA user_version").fetchone()
-        if version not in ((1,), (2,), (3,), (ACTIVITY_SCHEMA_VERSION,)):
+        if version not in ((1,), (2,), (3,), (4,), (ACTIVITY_SCHEMA_VERSION,)):
             raise VaultFormatError
         if connection.execute("SELECT owner FROM vault").fetchmany(2) != [(owner,)]:
             raise VaultFormatError
@@ -152,6 +154,8 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
                     create_gpx_fingerprint_schema(connection)
                 if version in ((1,), (2,), (3,)):
                     create_road_matching_schema(connection)
+                if version in ((1,), (2,), (3,), (4,)):
+                    create_road_attempt_schema(connection)
                 elif version != (ACTIVITY_SCHEMA_VERSION,):
                     raise VaultFormatError
         return connection

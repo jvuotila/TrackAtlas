@@ -1473,3 +1473,30 @@ requirements and decision records before starting work.
   browser and Home Assistant cases. Ruff, mypy, strict frontend TypeScript,
   JavaScript syntax, and the diff check passed. The refreshed offline preview
   verified the padded heading and star display.
+
+### Session — 2026-12-20 / Road-match coverage, saved status and Valhalla setup
+
+- Prevent dense road shapes from using the entire geometry input budget ahead
+  of other activities. Preserve recorded routes when a match is rejected or
+  when full geometry does not fit the activity's share of the budget.
+- Save rejected attempts by travel profile in the encrypted v5 vault. Show
+  saved matches, rejected attempts, and unchecked activities after reload.
+  Match only new tracks by default and offer an explicit retry. Import does
+  not start matching. Browser reload can interrupt a batch between requests,
+  but completed outcomes remain available.
+- Added Finland, Sweden, Norway and Estonia to the downloadable app and its
+  Home Assistant configuration. Existing Finland data stay in place. The
+  wrapper reuses a complete graph, builds a new one for new coverage, and
+  checks that country extracts come from the same snapshot before merging.
+  The Osmium tool dependency lives in the optional Valhalla container.
+- Added a README entry and a linked Valhalla installation guide with upgrade,
+  coverage, verification and troubleshooting instructions. Supervisor app
+  installation still requires copying the local app folder the first time.
+- **Validation:** `pytest -q --tb=short` passed the combined workspace tests, including
+  encrypted migration, loopback match rejection and reload, a constrained
+  geometry budget, country selection, and retrying only unmatched tracks.
+  Ruff, mypy, strict frontend TypeScript, JavaScript and shell syntax, and
+  the diff check passed. The Valhalla container itself was not built here.
+- Next: verify a multi-country build and an unmatched track on the
+  maintainer's deployed Home Assistant OS. Local tests use synthetic
+  Valhalla responses.

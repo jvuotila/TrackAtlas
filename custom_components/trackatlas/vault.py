@@ -40,6 +40,7 @@ from .classifications import (
 from .gpx import GPXError, GPXLimitError
 from .road_matching import (
     ROAD_MATCH_PORT,
+    ROAD_PROFILES,
     RoadMatcherUnavailable,
     async_match_roads,
     has_road_match,
@@ -93,6 +94,8 @@ class VaultStatus(TypedDict):
     local_http_enabled: bool
     osm_allowed: bool
     road_matching_enabled: NotRequired[bool]
+    road_matching_active: NotRequired[bool]
+    road_matching_profile: NotRequired[str]
     map_radius_km: NotRequired[int]
     map_fit: NotRequired[bool]
     map_quality: NotRequired[str]
@@ -200,6 +203,11 @@ class Vault:
         quality = options.get("map_quality")
         if isinstance(quality, str) and quality in MAP_QUALITY_LEVELS:
             status["map_quality"] = quality
+        profile = options.get("road_matching_profile")
+        if profile in ROAD_PROFILES:
+            status["road_matching_profile"] = profile
+        if self._database is not None and self._road_task is not None:
+            status["road_matching_active"] = True
         if ROAD_MATCH_PORT in self.hass.data:
             status["road_matching_enabled"] = (
                 self._options().get("use_road_matches") is True
@@ -433,14 +441,16 @@ class Vault:
                     raise VaultError("vault_locked", 409)
                 if self._options().get("use_road_matches") is not True:
                     raise VaultError("roadMatchUnavailable", 503)
-                if not matches:
-                    return "unmatched"
                 if not await self.hass.async_add_executor_job(
                     save_road_matches, database, activity_id, profile, matches
                 ):
                     raise VaultError("file_not_found", 404)
                 self._schedule_idle()
-                return "matched"
+                options = self._options()
+                if options.get("road_matching_profile") != profile:
+                    options["road_matching_profile"] = profile
+                    self._store_options(options)
+                return "matched" if matches else "unmatched"
         except RoadMatcherUnavailable:
             raise VaultError("roadMatchUnavailable", 503) from None
         except STORAGE_ERRORS:

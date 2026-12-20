@@ -685,6 +685,7 @@ async def test_v2_upgrade_finds_legacy_match_without_replacing_source(
             db,
         ):
             db.execute("BEGIN IMMEDIATE")
+            db.execute("DROP TABLE activity_road_unmatched")
             db.execute("DROP TABLE activity_road_match")
             db.execute("DROP TABLE activity_gpx_fingerprint")
             db.execute("DROP INDEX activity_gpx_first_point")
