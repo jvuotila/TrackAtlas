@@ -690,7 +690,7 @@ Superseded for account eligibility and vault selection by ADR-017.
   the map and its filters alone. Clearing the query restores the calendar.
 - Keep row selections when switching between the calendar and search.
   The existing bulk editor reviews the selected IDs and submits the current
-  revisions to the same vault transaction, with its existing 50-item limit.
+  revisions to the same vault transaction.
   Clear row selections on reload, drawer close, or vault lock.
 
 ### Shared activity selection for classification and deletion
@@ -701,10 +701,12 @@ Superseded for account eligibility and vault selection by ADR-017.
   Replace changes only explicitly chosen collections, with an explicit badge
   to clear a collection and the existing remove/replace confirmation.
 - The trash button shows the shared selection count and requests confirmation
-  before deleting the selected IDs and reviewed revisions. Name search can
-  select its visible matches. The UI shares the 50-activity edit limit across
-  both actions. The backend retains its filtered deletion and single-collection
-  edit contracts for compatibility.
+  before deleting the selected IDs and reviewed revisions. Select All selects
+  every result, including across loaded pages. Bulk actions appear when at
+  least one activity is selected. Bulk edits and both deletion modes use a
+  1,000-activity bound and bounded request bodies. Each action stays atomic.
+  The backend retains its filtered deletion and single-collection edit
+  contracts for compatibility.
 
 ### Category icons
 
@@ -725,6 +727,9 @@ Superseded for account eligibility and vault selection by ADR-017.
 - Apply each badge choice to the activity list. Keep the panel open across
   reloads and cancel superseded list requests so late results cannot replace
   the latest selection. Clear the panel and filter choices on vault lock.
+- Show a broom next to the accordion when filters are active. Its badge counts
+  active choices. Clearing keeps the accordion state and separate name search.
+=======
 
 ### Road-match status and coverage
 
