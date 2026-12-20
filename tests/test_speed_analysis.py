@@ -136,3 +136,29 @@ def test_stationary_and_missing_gpx_have_distinct_unknown_results(analysis):
     assert untimed.diagnostics["raw_max_mps"] is None
     assert untimed.diagnostics["p99_mps"] is None
     assert untimed.diagnostics["segment_count"] == 0
+
+
+def test_fast_interval_after_signal_gap_needs_neighboring_evidence(analysis):
+    opening = route(analysis, [65.0], interval=38)
+    steady = route(analysis, [26.0] * 24, start=38, longitude=opening[-1].longitude)
+    result = analysis.analyze_speed([opening + steady[1:]])
+    assert result.diagnostics["raw_max_mps"] == pytest.approx(65)
+    assert result.diagnostics["filtered_top_mps"] == pytest.approx(26)
+    assert result.diagnostics["dropped_spike_count"] == 1
+
+
+def test_erratic_burst_does_not_overrule_a_supported_peak(analysis):
+    points = route(
+        analysis,
+        [15.0] * 12 + [48, 23, 52, 24, 46, 21] + [15.0] * 12 + [34.0] * 8,
+    )
+    result = analysis.analyze_speed([points])
+    assert result.diagnostics["raw_max_mps"] == pytest.approx(52)
+    assert result.diagnostics["filtered_top_mps"] == pytest.approx(34)
+
+
+def test_sparse_high_speed_segment_survives_alongside_dense_samples(analysis):
+    dense = route(analysis, [1.5] * 30)
+    sparse = route(analysis, [235] * 10, interval=6, start=90)
+    result = analysis.analyze_speed([dense, sparse])
+    assert result.diagnostics["filtered_top_mps"] == pytest.approx(235)

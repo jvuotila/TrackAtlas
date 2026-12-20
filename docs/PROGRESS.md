@@ -1585,3 +1585,41 @@ requirements and decision records before starting work.
   its density palette.
 - Chromium checks at phone and desktop widths verified both slider handles,
   the rounded limit, the red track strokes and the colors after clearing.
+
+### Session — 2026-12-21 / Encrypted map pipeline
+
+- Vault v6 adds bounds, overview geometry, and versioned speed caches while
+  retaining original files, normalized samples, and metadata. Exact duplicates
+  skip XML parsing. The buffered recorded-track query uses an in-memory
+  R*Tree when SQLCipher supports it and indexed encrypted bounds otherwise.
+- On macOS ARM64, Python 3.14.2 and SQLCipher 4.20, a 400,000-point synthetic
+  vault went from about 456 ms to 3 ms for a repeated overview and from
+  288 ms to 25 ms for a buffered viewport. The first legacy overview still
+  took about 453 ms, while import preprocessing reduced the first overview
+  of new tracks to 5 ms. Median import took 60 ms/file versus 52 ms/file.
+- On an 800,000-point synthetic vault, a first legacy overview took 863 ms
+  and repeats took 6 ms. Speed bounds went from 538 ms cold to under 1 ms
+  warm with the same scan cap. The measurements cover the backend only.
+- Reproduce with `uv run --locked --group spike python -m
+  experiments.map_pipeline_benchmark --tracks 50 --points 8000 --repeats 4`.
+  Add `--fallback --legacy-overview` to exercise the other SQLCipher query
+  path and a vault without prebuilt overviews.
+- All 217 tests passed in the isolated checkout from current main, including
+  SQLCipher migrations, both spatial query paths, cache invalidation and
+  Chromium coverage. Fourteen targeted tests also passed in the primary
+  workspace. Ruff, mypy, frontend checks and the diff check passed.
+
+### Session — 2026-12-21 / Corroborated speed cards and slider ceiling
+
+- Detect isolated speed spikes at recording boundaries and require a rolling
+  peak to be supported by multiple consistent timed intervals. Adjust the
+  window to each recording's cadence so sparse, valid high-speed data remains
+  eligible. Fragments left by spike removal cannot set the fallback peak.
+- The slider uses the same filtered peak calculation on normalized points.
+  Both speed caches refresh through the algorithm version. Existing source
+  data and the 5 km/h slider increments carry forward.
+- A 400,000-point synthetic benchmark measured 1.8 s for the first filtered
+  speed bounds scan and under 1 ms for repeated bounds. The ordinary cached
+  map overview remained about 3 ms.
+- All 221 tests passed in the isolated checkout. Eighteen targeted cases
+  passed in the primary workspace. Ruff, mypy and frontend checks passed.

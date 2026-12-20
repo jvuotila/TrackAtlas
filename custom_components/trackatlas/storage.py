@@ -20,12 +20,21 @@ from .activity_schema import (
     ACTIVITY_SCHEMA_VERSION,
     create_activity_schema,
     create_gpx_fingerprint_schema,
+    create_map_cache_schema,
     create_road_attempt_schema,
     create_road_matching_schema,
 )
 from .classifications import activity_links, attach_year_tag, replace_activity_links
 from .gpx import MAX_GPX_BYTES, Point, parse_gpx, recorded_date
 from .gpx_fingerprint import FINGERPRINT_VERSION, IndexedPoint, fingerprint_gpx
+from .map_geometry import (
+    OVERVIEW_POINTS_PER_ACTIVITY,
+    OVERVIEW_TOLERANCE_M,
+    overview_row,
+    simplify_paths,
+    store_overviews,
+)
+from .map_index import insert_segment_bounds, install_spatial_index
 
 DATABASE = "vault.db"
 OWNER = "owner"
@@ -118,6 +127,7 @@ def create_vault(directory: Path, owner: str, passphrase: str) -> None:
                 create_gpx_fingerprint_schema(database)
                 create_road_matching_schema(database)
                 create_road_attempt_schema(database)
+                create_map_cache_schema(database)
         with (candidate / OWNER).open("x", encoding="ascii") as owner_file:
             owner_file.write(owner)
             owner_file.flush()
@@ -139,7 +149,7 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
     connection = _connect(directory / DATABASE, passphrase, "rw")
     try:
         version = connection.execute("PRAGMA user_version").fetchone()
-        if version not in ((1,), (2,), (3,), (4,), (ACTIVITY_SCHEMA_VERSION,)):
+        if version not in ((1,), (2,), (3,), (4,), (5,), (ACTIVITY_SCHEMA_VERSION,)):
             raise VaultFormatError
         if connection.execute("SELECT owner FROM vault").fetchmany(2) != [(owner,)]:
             raise VaultFormatError
@@ -156,8 +166,11 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
                     create_road_matching_schema(connection)
                 if version in ((1,), (2,), (3,), (4,)):
                     create_road_attempt_schema(connection)
+                if version in ((1,), (2,), (3,), (4,), (5,)):
+                    create_map_cache_schema(connection)
                 elif version != (ACTIVITY_SCHEMA_VERSION,):
                     raise VaultFormatError
+        install_spatial_index(connection)
         return connection
     except BaseException:
         connection.close()
@@ -184,16 +197,17 @@ def import_gpx(
     display_name: str | None = None,
 ) -> ImportResult:
     """Check duplicates and store each accepted GPX in one transaction."""
-    track = parse_gpx(content)
     digest = sha256(content).digest()
+    duplicate_query = "SELECT 1 FROM activity_source WHERE sha256 = ?"
+    if connection.execute(duplicate_query, (digest,)).fetchone():
+        return ImportResult.DUPLICATE
+    track = parse_gpx(content)
     activity_id = uuid4().hex
     name = (display_name or track.name or filename)[:255]
 
     with connection:
         connection.execute("BEGIN IMMEDIATE")
-        if connection.execute(
-            "SELECT 1 FROM activity_source WHERE sha256 = ?", (digest,)
-        ).fetchone():
+        if connection.execute(duplicate_query, (digest,)).fetchone():
             return ImportResult.DUPLICATE
         fingerprint = fingerprint_gpx(
             (track_index, segment_index, point_index, point)
@@ -245,11 +259,25 @@ def import_gpx(
                         for index, point in enumerate(points)
                     ),
                 )
+                insert_segment_bounds(connection, segment, points)
         _remember_fingerprint(connection, activity_id, fingerprint)
         metrics = calculate_metrics(
             segment for track_segments in track.tracks for segment in track_segments
         )
         _insert_metrics(connection, activity_id, metrics)
+        raw_paths = [
+            [(point.latitude, point.longitude) for point in points]
+            for segments in track.tracks
+            for points in segments
+        ]
+        overview, limited = simplify_paths(
+            raw_paths, OVERVIEW_TOLERANCE_M, OVERVIEW_POINTS_PER_ACTIVITY
+        )
+        if not limited:
+            row = overview_row(
+                activity_id, OVERVIEW_TOLERANCE_M, sum(map(len, raw_paths)), overview
+            )
+            store_overviews(connection, [row])
         if year_tag_zone is not None and metrics.recorded_start_us is not None:
             attach_year_tag(
                 connection,
@@ -343,6 +371,12 @@ def _insert_metrics(
             activity_id, recorded_start_us, recorded_end_us,
             distance_m, elapsed_us, algorithm_version
         ) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(activity_id) DO UPDATE SET
+            recorded_start_us = excluded.recorded_start_us,
+            recorded_end_us = excluded.recorded_end_us,
+            distance_m = excluded.distance_m,
+            elapsed_us = excluded.elapsed_us,
+            algorithm_version = excluded.algorithm_version
         """,
         (activity_id, *metrics, ALGORITHM_VERSION),
     )
@@ -363,7 +397,7 @@ def ensure_gpx_metrics(connection: Connection, activity_id: str) -> bool:
         ).fetchone()
         if row is None:
             return False
-        if row[0] is not None:
+        if row[0] == ALGORITHM_VERSION:
             return True
 
         with closing(_saved_gpx_points(connection, activity_id)) as points:

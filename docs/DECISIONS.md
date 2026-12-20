@@ -735,8 +735,9 @@ Superseded for account eligibility and vault selection by ADR-017.
 
 - Read speed bounds only when the speed popover opens. Use the same activity
   selection as the map, ignoring the speed range and viewport so the scale is
-  stable while the user adjusts it. Round the slider maximum up to a 5 km/h
-  increment and disclose when the existing map point budget limits the scan.
+  stable while the user adjusts it. Use the highest corroborated rolling
+  speed from the normalized samples, then round up to a 5 km/h increment.
+  Disclose when the existing map point budget limits the scan.
   Both handles move in 5 km/h increments.
 - When the speed range is active, use timed recorded GPS legs for both map
   modes. Form separate runs for matching legs before clipping and simplifying.
@@ -806,3 +807,67 @@ Superseded for account eligibility and vault selection by ADR-017.
   Use a separate graph directory per selection and combine matching-date
   extracts into a single Valhalla input with Osmium. Preserve the existing
   Finland directory and keep the listener on loopback.
+
+### Encrypted GPX map caches and segment candidates
+
+- The SHA-256 index identifies immutable GPX bytes before XML parsing. Filename,
+  file modification time and editable activity revision do not identify
+  uploaded bytes. The browser upload has no trusted modification timestamp.
+  A renamed file hits the same digest, and changed bytes go through the existing
+  normalized duplicate check. Import preview remains a separate read-only
+  validation request.
+- Vault schema v6 adds bounds and derived caches to SQLCipher. Upgrades build
+  segment bounds from normalized points in the existing migration transaction.
+  New imports write bounds, summary metrics and their balanced overview in the
+  same transaction as the original. Other overview tiers and old-import
+  overviews populate on demand. A derived row's activity ID binds it to the
+  immutable source digest through the source table.
+- Overview caches use the existing bounded Douglas–Peucker implementation.
+  Cache identity includes tolerance and algorithm version. Reuse an incomplete
+  overview only under the same limiting budget. Charge the same source-point
+  count and preserve the truncation flag on hits. Detail rendering continues to
+  clip original or road-matched geometry before simplifying.
+- The speed card cache keys on the adaptive algorithm version, time-gap cutoff
+  and rolling window. It reads original GPX on a miss to preserve quality
+  fields. Slider maxima use the same validated peak calculation on normalized
+  samples and follow its algorithm version. A cached partial scan can only
+  serve the same scan budget and retains the limit notice.
+  Active speed-range geometry
+  still measures every adjacent eligible pair before display simplification.
+  Editable labels and names do not invalidate geometry or speed caches.
+  Foreign-key cascades remove derived rows when the source activity is deleted.
+- Use overlap searches against authoritative encrypted segment bounds. A
+  temporary R*Tree is populated at unlock if the SQLCipher build provides the
+  module. The connection's verified in-memory temp store keeps the virtual
+  index off disk, and temporary triggers follow imports and cascaded deletes.
+  A build without the module uses indexed relational bounds. Date and map
+  summaries still apply to whole selected activities. Bounds that span the
+  longitude seam are conservative. For accepted road matches keep the prior
+  read-and-clip path, since recorded boxes cannot exclude matched roads safely.
+- Keep the existing reused connection, parameterized statements, batched point
+  insertion, per-file transaction, cipher compatibility, rollback journal,
+  and in-memory temp storage. Measurements do not justify changing page size,
+  page cache, or durability settings.
+- Keep the authenticated, non-cacheable JSON endpoint and existing Canvas
+  renderer. Measure transfer, JSON parsing and rendering on Home Assistant
+  before adding a delivery format. If payload size dominates, try a compact
+  coordinate encoding on the same endpoint. MVT can fit later if tile BLOBs
+  stay in SQLCipher and the route endpoint keeps owner and lock checks.
+  PMTiles is a read-only range-request archive, which would add rebuilds and
+  an authenticated archive-serving layer for an editable private library.
+  [MVT specification](https://mapbox.github.io/vector-tile-spec/)
+  [PMTiles concepts](https://docs.protomaps.com/pmtiles/)
+
+### Corroboration for short speed peaks
+
+- Screen isolated boundary legs against a one-sided local baseline when
+  enough neighboring samples are available. For dense tracks, accept a rolling
+  peak only when three meaningful timed legs support it without a large speed
+  spread. Sparse tracks use their longer cadence-scaled window and require two
+  timed intervals. A naturally short original run may provide a fallback when
+  the recording otherwise has insufficient coverage. A fragment left by spike
+  rejection cannot supply the fallback peak.
+- The corroboration rule is relative to nearby recorded speeds. It does not
+  set maximum speeds for particular activities. Bump the speed algorithm
+  version so previously cached speed-card and slider values refresh from the
+  saved tracks. This requires no additional schema change.

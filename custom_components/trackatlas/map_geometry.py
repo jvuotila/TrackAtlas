@@ -1,9 +1,55 @@
 """Shape-preserving display geometry; original samples and metrics stay intact."""
 
 from heapq import heappop, heappush
+from json import dumps
 from math import cos, radians, sin
+from sqlite3 import Connection
 
 from .heatmap import EARTH_RADIUS_M, Coordinate
+
+OVERVIEW_VERSION = 1
+OVERVIEW_TOLERANCE_M = 100.0
+OVERVIEW_POINTS_PER_ACTIVITY = 1_000
+
+type CachedOverview = tuple[str, float, int, int, int, int, int, bytes]
+
+
+def overview_row(
+    activity_id: str,
+    tolerance_m: float,
+    source_point_count: int,
+    paths: list[list[Coordinate]],
+    *,
+    input_budget: int = 0,
+    output_budget: int = 0,
+) -> CachedOverview:
+    """Encode an overview and record the budgets that limited its geometry."""
+    return (
+        activity_id,
+        tolerance_m,
+        OVERVIEW_VERSION,
+        sum(map(len, paths)),
+        source_point_count,
+        input_budget,
+        output_budget,
+        dumps(paths, separators=(",", ":")).encode(),
+    )
+
+
+def store_overviews(connection: Connection, rows: list[CachedOverview]) -> None:
+    """Write reusable overviews in the caller's transaction."""
+    connection.executemany(
+        """
+        INSERT INTO activity_overview VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(activity_id, tolerance_m) DO UPDATE SET
+            version = excluded.version, vertex_count = excluded.vertex_count,
+            source_point_count = excluded.source_point_count,
+            input_budget = excluded.input_budget,
+            output_budget = excluded.output_budget,
+            geometry = excluded.geometry
+        """,
+        rows,
+    )
 
 
 def simplify_paths(
