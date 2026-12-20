@@ -17,6 +17,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.typing import ConfigType
 
 from .road_matching import ROAD_MATCH_PORT
+from .road_setup import RoadSetupDownloadView
 from .vault import VaultRuntime
 from .vault_api import (
     ActivityBulkDeleteView,
@@ -81,6 +82,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.http.register_view(ActivityBulkDeleteView)
     hass.http.register_view(ActivityMapView)
     hass.http.register_view(RoadMatchingView)
+    hass.http.register_view(RoadSetupDownloadView)
     hass.http.register_view(BulkActivityView)
     hass.http.register_view(ClassificationsView)
     hass.http.register_view(GPXExportView)

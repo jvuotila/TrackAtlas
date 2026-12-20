@@ -1661,6 +1661,91 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
     expect(popover.get_by_role("slider", name="Loppukuukausi")).to_have_attribute(
         "aria-valuetext", "02/2026"
     )
+    popover.get_by_role("slider", name="Alkukuukausi").press("End")
+    date_counter = date_filter.locator(".map-filter-count")
+    expect(date_counter).to_have_text("1")
+    expect(counter).to_have_text("2")
+    broom.click()
+    expect(popover).to_be_hidden()
+    expect(date_filter).to_be_focused()
+    expect(counter).to_be_hidden()
+    expect(date_counter).to_be_hidden()
+    expect(broom).to_have_count(0)
+    assert not unexpected
+
+
+@pytest.mark.parametrize(
+    ("width", "language", "settings", "setup", "download"),
+    [
+        (
+            390,
+            "fi-FI",
+            "Integraation asetukset",
+            "Ota teille kohdistus käyttöön",
+            "Lataa Valhalla-sovellus",
+        ),
+        (
+            1440,
+            "en",
+            "Integration settings",
+            "Set up road matching",
+            "Download Valhalla app",
+        ),
+    ],
+)
+def test_road_matching_setup_guides_unconfigured_vault(
+    chromium, width, language, settings, setup, download
+):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&language={language}")
+    page.locator('#vault-entry input[type="password"]').fill("synthetic setup test")
+    page.locator('#vault-entry button[type="submit"]').click()
+    page.get_by_role("button", name=settings, exact=True).click()
+
+    download_link = page.get_by_role("link", name=download)
+    expect(download_link).not_to_be_visible()
+    guide = page.locator(".road-setup summary").get_by_text(setup, exact=True)
+    guide.focus()
+    page.keyboard.press("Enter")
+    expect(download_link).to_be_visible()
+    expect(download_link).to_have_attribute(
+        "href", "/trackatlas-assets/valhalla-finland.zip"
+    )
+    page.locator('.road-countries input[value="sweden"]').check()
+    expect(download_link).to_have_attribute(
+        "href", "/trackatlas-assets/valhalla-finland.zip?countries=finland%2Csweden"
+    )
+    expect(download_link).to_have_attribute("download", "")
+    expect(page.locator(".road-setup pre")).to_contain_text("road_match_port: 8002")
+    expect(page.locator(".road-settings-controls")).not_to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
+
+def test_road_settings_show_saved_results_and_retry_only_unmatched(chromium):
+    page = chromium.new_page(viewport={"width": 390, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&roadHistory")
+    page.get_by_label("Vault passphrase").fill("synthetic road history test")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+
+    status = page.locator(".road-message")
+    expect(status).to_have_text(
+        "Saved matches: 1. No reliable match: 1. Not checked: 0."
+    )
+    expect(
+        page.get_by_role("button", name="Match new filtered tracks")
+    ).to_be_disabled()
+    retry = page.get_by_role("button", name="Retry unmatched")
+    retry.click()
+    expect(status).to_have_text(
+        "Saved matches: 2. No reliable match: 0. Not checked: 0."
+    )
+    expect(retry).not_to_be_visible()
+    assert page.evaluate("window.roadRequests") == ["other"]
     assert not unexpected
 
 

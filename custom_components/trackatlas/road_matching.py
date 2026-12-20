@@ -10,7 +10,6 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar
 from homeassistant.util.hass_dict import HassKey
 
 from .heatmap import Coordinate, leg_m
-from .map_geometry import simplify_paths
 
 ROAD_MATCH_PORT: HassKey[int] = HassKey("trackatlas_road_match_port")
 ROAD_PROFILES = ("auto", "motorcycle", "bicycle")
@@ -73,6 +72,29 @@ def has_road_match(connection: Connection, activity_id: str, profile: str) -> bo
     )
 
 
+def road_status(
+    connection: Connection, activity_ids: list[str]
+) -> dict[str, dict[str, str]]:
+    """Read saved outcomes for the selected activities and travel profiles."""
+    if not activity_ids:
+        return {}
+    slots = ", ".join("?" for _ in activity_ids)
+    rows = connection.execute(
+        f"""
+        SELECT activity_id, profile, 'unmatched' FROM activity_road_unmatched
+        WHERE activity_id IN ({slots})
+        UNION
+        SELECT activity_id, profile, 'matched' FROM activity_road_match
+        WHERE activity_id IN ({slots})
+        """,
+        (*activity_ids, *activity_ids),
+    )
+    results: dict[str, dict[str, str]] = {}
+    for activity_id, profile, outcome in rows:
+        results.setdefault(activity_id, {})[profile] = outcome
+    return results
+
+
 def save_road_matches(
     connection: Connection, activity_id: str, profile: str, matches: RoadMatches
 ) -> bool:
@@ -83,6 +105,16 @@ def save_road_matches(
             "SELECT 1 FROM activity_source WHERE activity_id = ?", (activity_id,)
         ).fetchone():
             return False
+        if not matches:
+            connection.execute(
+                "INSERT OR IGNORE INTO activity_road_unmatched VALUES (?, ?)",
+                (activity_id, profile),
+            )
+            return True
+        connection.execute(
+            "DELETE FROM activity_road_unmatched WHERE activity_id = ? AND profile = ?",
+            (activity_id, profile),
+        )
         connection.execute(
             "DELETE FROM activity_road_match WHERE activity_id = ?", (activity_id,)
         )
@@ -241,10 +273,9 @@ async def async_match_roads(
                         if chunks >= _MAX_CHUNKS:
                             paths.append(points[start:])
                             break
-                        # Preserve tight turns before matching; distance-only
-                        # thinning can erase a bend even in a dense recording.
-                        simplified, _ = simplify_paths([raw], 2.0, _TRACE_SIZE)
-                        samples = simplified[0]
+                        # Keep the recorded bends and spacing for Valhalla.
+                        # Display simplification runs only after matching.
+                        samples = [point for point, _ in groupby(raw)]
                         path = []
                         if len(samples) >= 2 and all(
                             leg_m(a, b) <= 250 for a, b in pairwise(samples)

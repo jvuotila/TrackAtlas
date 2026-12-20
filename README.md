@@ -252,26 +252,14 @@ setting applies to Routes and Heatmap and saves per vault.
 
 ### Optional local road matching
 
-Run [Valhalla](https://valhalla.github.io/valhalla/) with road data for your area
-and make it reachable on IPv4 loopback from the Home Assistant process. Add
-its port to Home Assistant's `configuration.yaml`, then restart Home Assistant.
+On Home Assistant OS, open **TrackAtlas → Integration settings → Local road
+matching → Set up road matching** to choose countries and download the local
+Valhalla app. The package supports Finland, Sweden, Norway and Estonia.
 
-```yaml
-trackatlas:
-  road_match_port: 8002
-```
-
-Open **Integration settings**, enable **Use road-matched geometry**, select a
-travel profile, and choose **Match filtered tracks**. The batch uses the current
-map filters and processes the loaded activities one at a time. TrackAtlas sends
-coordinates in POST bodies only to `127.0.0.1` on the configured port. Configure
-Valhalla and any local proxy to keep request bodies out of logs.
-
-Accepted matches are stored as derived geometry in the encrypted vault and
-used in both Routes and Heatmap. Unmatched stretches retain their recorded
-geometry. Disabling the option displays the recorded tracks again. Imports,
-exports, original GPX bytes, and GPX-derived activity metrics stay independent
-of these display geometries. Use synthetic data for this development preview.
+Follow the [Valhalla installation guide](docs/VALHALLA_SETUP.md) to install or
+update the app, change coverage, and verify your first match. After importing
+new GPX files, choose **Match new filtered tracks** when you want to match
+them. Routes without a reliable match use their recorded geometry.
 
 ---
 
