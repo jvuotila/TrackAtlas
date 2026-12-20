@@ -18,13 +18,14 @@ _NAMESPACES = {
     "{http://www.topografix.com/GPX/1/0}": "1.0",
     "{http://www.topografix.com/GPX/1/1}": "1.1",
 }
+_QUALITY_FIELDS = {"hdop", "pdop", "sat", "fix"}
 _CHILDREN = {
     "gpx": {"trk"},
     "trk": {"name", "trkseg"},
     "trkseg": {"trkpt"},
-    "trkpt": {"ele", "time"},
+    "trkpt": {"ele", "time"} | _QUALITY_FIELDS,
 }
-_TEXT_FIELDS = {"name", "ele", "time"}
+_TEXT_FIELDS = {"name", "ele", "time"} | _QUALITY_FIELDS
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
@@ -59,6 +60,10 @@ class Point:
     longitude: float
     elevation_m: float | None
     recorded_at_us: int | None
+    hdop: float | None = None
+    pdop: float | None = None
+    sat: int | None = None
+    fix: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,10 +80,19 @@ def _instant_us(timestamp: str) -> int:
     return (datetime.fromisoformat(timestamp) - _EPOCH) // timedelta(microseconds=1)
 
 
+def _dilution(value: str | None) -> float | None:
+    try:
+        dilution = float(value) if value is not None else -1.0
+    except ValueError:
+        return None
+    return dilution if isfinite(dilution) and dilution >= 0 else None
+
+
 class _TrackReader:
     """Build normalized tracks directly from XML events, without an XML tree."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, speed_analysis: bool = False) -> None:
+        self.speed_analysis = speed_analysis
         self.namespace = ""
         self.path: list[str] = []
         self.elements = 0
@@ -111,7 +125,11 @@ class _TrackReader:
         if parent in _TEXT_FIELDS:
             raise GPXError
         local = tag.removeprefix(self.namespace)
-        if not tag.startswith(self.namespace) or local not in _CHILDREN.get(parent, ()):
+        if (
+            not tag.startswith(self.namespace)
+            or local not in _CHILDREN.get(parent, ())
+            or (local in _QUALITY_FIELDS and not self.speed_analysis)
+        ):
             # An extension and all of its descendants are outside the track model.
             self.path.append("")
             return
@@ -154,6 +172,12 @@ class _TrackReader:
                 self._track_has_name = True
                 if self.name is None and value:
                     self.name = value
+            elif local in _QUALITY_FIELDS:
+                self._measurements.setdefault(local, value)
+            elif local == "time" and self.speed_analysis:
+                self._measurements[local] = (
+                    value if local not in self._measurements else ""
+                )
             else:
                 if local in self._measurements or not value:
                     raise GPXError
@@ -164,8 +188,37 @@ class _TrackReader:
             if elevation_m is not None and not isfinite(elevation_m):
                 raise GPXError
             timestamp = self._measurements.get("time")
-            instant = _instant_us(timestamp) if timestamp is not None else None
-            self.tracks[-1][-1].append(Point(*self._coordinates, elevation_m, instant))
+            try:
+                instant = _instant_us(timestamp) if timestamp is not None else None
+            except ValueError, OverflowError:
+                if not self.speed_analysis:
+                    raise
+                instant = None
+            if not self.speed_analysis:
+                self.tracks[-1][-1].append(
+                    Point(*self._coordinates, elevation_m, instant)
+                )
+                return
+            satellites = self._measurements.get("sat", "")
+            count = (
+                int(satellites)
+                if satellites.isascii()
+                and satellites.isdecimal()
+                and len(satellites) <= 6
+                else None
+            )
+            fix = self._measurements.get("fix")
+            self.tracks[-1][-1].append(
+                Point(
+                    *self._coordinates,
+                    elevation_m,
+                    instant,
+                    hdop=_dilution(self._measurements.get("hdop")),
+                    pdop=_dilution(self._measurements.get("pdop")),
+                    sat=count,
+                    fix=fix if fix in ("none", "2d", "3d", "dgps", "pps") else None,
+                )
+            )
         elif (local == "trkseg" and not self.tracks[-1][-1]) or (
             local == "trk" and not self.tracks[-1]
         ):
@@ -181,13 +234,13 @@ class _TrackReader:
         return ParsedGPX(self.name, self.tracks)
 
 
-def parse_gpx(content: bytes) -> ParsedGPX:
+def parse_gpx(content: bytes, *, speed_analysis: bool = False) -> ParsedGPX:
     """Read GPX from memory without constructing an XML tree or resolving URLs."""
     if not content:
         raise GPXError
     if len(content) > MAX_GPX_BYTES:
         raise GPXLimitError
-    reader = _TrackReader()
+    reader = _TrackReader(speed_analysis=speed_analysis)
     parser = ET.XMLParser(target=reader)
     try:
         # Keep parser feeds small, including when a file contains large extensions.

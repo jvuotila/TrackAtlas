@@ -1,0 +1,138 @@
+"""Synthetic coverage for domain-agnostic GPX speed analysis."""
+
+from dataclasses import replace
+from importlib import import_module
+from math import degrees
+
+import pytest
+
+
+@pytest.fixture
+def analysis(hass, enable_custom_integrations):
+    return import_module("custom_components.trackatlas.speed_analysis")
+
+
+def route(analysis, speeds, *, interval=1, start=0, longitude=0.0):
+    """Place equatorial points at the given leg speeds in meters per second."""
+    points = [analysis.Point(0.0, longitude, None, round(start * 1e6))]
+    for index, speed in enumerate(speeds, start=1):
+        longitude += degrees(speed * interval / 6_371_000)
+        points.append(
+            analysis.Point(
+                0.0, longitude, None, round((start + index * interval) * 1e6)
+            )
+        )
+    return points
+
+
+@pytest.mark.parametrize("excursion", [1, 2])
+def test_walking_rejects_a_short_teleport_and_preserves_the_surrounding_run(
+    analysis, excursion
+):
+    points = route(analysis, [1.5] * 26)
+    for index in range(12, 12 + excursion):
+        points[index] = replace(points[index], latitude=0.005)
+    result = analysis.analyze_speed([points])
+    assert result.diagnostics["raw_max_mps"] > 500
+    assert result.diagnostics["filtered_top_mps"] == pytest.approx(1.5)
+    assert result.diagnostics["p99_mps"] == pytest.approx(1.5)
+    assert result.diagnostics["dropped_spike_count"] == 1
+    assert result.diagnostics["segment_count"] == 1
+    assert not result.diagnostics["multi_regime"]
+
+
+@pytest.mark.parametrize("speed", [44.0, 250.0])
+def test_sustained_motorway_and_flight_speeds_have_no_sport_specific_cap(
+    analysis, speed
+):
+    points = [
+        replace(point, elevation_m=20_000 * (index % 2), hdop=7, sat=3, fix="2d")
+        for index, point in enumerate(route(analysis, [speed] * 20, interval=4))
+    ]
+    result = analysis.analyze_speed([points])
+    assert result.diagnostics["raw_max_mps"] == pytest.approx(speed)
+    assert result.diagnostics["filtered_top_mps"] == pytest.approx(speed)
+    assert result.diagnostics["dropped_spike_count"] == 0
+
+
+def test_genuine_short_sprint_is_preserved_and_window_remains_configurable(analysis):
+    points = route(analysis, [2.0] * 12 + [4, 7, 10, 12, 10, 7, 4] + [2.0] * 12)
+    result = analysis.analyze_speed([points])
+    assert result.diagnostics["raw_max_mps"] == pytest.approx(12)
+    assert result.diagnostics["filtered_top_mps"] == pytest.approx(32 / 3)
+    assert result.diagnostics["dropped_spike_count"] == 0
+    smoothed = analysis.analyze_speed([points], analysis.SpeedConfig(window_s=9))
+    assert smoothed.diagnostics["filtered_top_mps"] < 8
+    sparse = analysis.analyze_speed([route(analysis, [10.0, 20.0, 10.0], interval=4)])
+    assert sparse.diagnostics["filtered_top_mps"] == pytest.approx(15)
+
+
+def test_isolated_speed_spike_is_filtered_without_inventing_a_bridge(analysis):
+    points = route(analysis, [10.0] * 12 + [35.0] + [10.0] * 12)
+    result = analysis.analyze_speed([points])
+    assert result.diagnostics["raw_max_mps"] == pytest.approx(35)
+    assert result.diagnostics["filtered_top_mps"] == pytest.approx(10)
+    assert result.diagnostics["dropped_spike_count"] == 1
+    assert result.diagnostics["segment_count"] == 2
+
+
+def test_invalid_intervals_and_gaps_split_runs_and_warn_for_sustained_regime_changes(
+    analysis,
+):
+    walk = route(analysis, [1.5] * 24 + [0.0] * 12)
+    drive = route(analysis, [30.0] * 24, start=140, longitude=0.1)
+    reversed_time = route(analysis, [2.0] * 8, start=120, longitude=0.2)
+    flight = route(analysis, [230.0] * 24, start=260, longitude=0.3)
+    missing = replace(drive[-1], longitude=3.0, recorded_at_us=None)
+    result = analysis.analyze_speed(
+        [walk + drive + reversed_time + [missing] + flight],
+        analysis.SpeedConfig(max_gap_s=30),
+    )
+    assert result.diagnostics["filtered_top_mps"] == pytest.approx(230)
+    assert result.diagnostics["segment_count"] == 4
+    assert result.diagnostics["dropped_spike_count"] == 0
+    assert result.diagnostics["multi_regime"]
+    assert result.moving_average_mps == pytest.approx(
+        (1.5 * 24 + 30 * 24 + 2 * 8 + 230 * 24) / 80
+    )
+
+
+def test_gpx_quality_is_optional_and_invalid_timestamps_split_the_analysis(analysis):
+    content = b"""<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
+      <trk><trkseg>
+        <trkpt lat="0" lon="0"><time>2020-01-01T00:00:00Z</time></trkpt>
+        <trkpt lat="0" lon="0.0001"><time>2020-01-01T00:00:01Z</time>
+          <hdop>4.5</hdop><pdop>not numeric</pdop><sat>3</sat><fix>2d</fix>
+          <speed>9000000</speed></trkpt>
+        <trkpt lat="0" lon="8"><time>invalid</time></trkpt>
+        <trkpt lat="0" lon="0.0002"><time>2020-01-01T00:00:03Z</time></trkpt>
+        <trkpt lat="0" lon="0.0003"><time>2020-01-01T00:00:04Z</time></trkpt>
+      </trkseg></trk></gpx>"""
+    gpx = import_module("custom_components.trackatlas.gpx")
+    with pytest.raises(gpx.GPXError):
+        gpx.parse_gpx(content)
+    point = gpx.parse_gpx(content, speed_analysis=True).tracks[0][0][1]
+    assert (point.hdop, point.pdop, point.sat, point.fix) == (4.5, None, 3, "2d")
+    result = analysis.analyze_gpx_speed(content)
+    assert result.diagnostics["segment_count"] == 2
+    assert result.diagnostics["filtered_top_mps"] == pytest.approx(11.1195, rel=1e-5)
+
+
+def test_extreme_jumps_are_reported_but_excluded_from_the_peak(analysis):
+    points = route(analysis, [10.0] * 5 + [15_000.0] + [10.0] * 5)
+    result = analysis.analyze_speed([points])
+    assert result.diagnostics["raw_max_mps"] == pytest.approx(15_000)
+    assert result.diagnostics["filtered_top_mps"] == pytest.approx(10)
+    assert result.diagnostics["dropped_spike_count"] == 1
+
+
+def test_stationary_and_missing_gpx_have_distinct_unknown_results(analysis):
+    stopped = analysis.analyze_speed([route(analysis, [0.0] * 4)])
+    assert stopped.diagnostics["filtered_top_mps"] == 0
+    assert stopped.moving_average_mps is None
+    untimed = analysis.analyze_speed(
+        [[replace(point, recorded_at_us=None) for point in route(analysis, [15.0])]]
+    )
+    assert untimed.diagnostics["raw_max_mps"] is None
+    assert untimed.diagnostics["p99_mps"] is None
+    assert untimed.diagnostics["segment_count"] == 0

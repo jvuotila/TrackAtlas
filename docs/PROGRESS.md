@@ -1562,3 +1562,16 @@ requirements and decision records before starting work.
 - Next: verify a multi-country build and an unmatched track on the
   maintainer's deployed Home Assistant OS. Local tests use synthetic
   Valhalla responses.
+
+### Session — 2026-12-21 / Adaptive GPX top speed
+
+- Activity details calculate horizontal speed from recorded positions and times.
+  The analysis splits on invalid timestamps and recording gaps, rejects locally
+  unsupported speed spikes and short location jumps, and reports the fastest
+  sustained short window. Optional GPX quality fields adjust the spike threshold.
+- Existing activities use their encrypted original GPX on demand. No database
+  migration or reimport is needed. The map speed filter retains its per-leg
+  behavior.
+- All 211 tests passed, including synthetic GPS spikes, high-speed travel,
+  short sprints, recording gaps, and mixed speeds. Ruff, mypy, frontend
+  TypeScript checks, and the frontend build passed.

@@ -801,7 +801,7 @@ class Vault:
                 speeds = await self.hass.async_add_executor_job(
                     activity_speeds, self._database, activity_id
                 )
-            except STORAGE_ERRORS:
+            except (*STORAGE_ERRORS, GPXError):
                 raise VaultError("metrics_failed", 503) from None
             await self._authorize(user_id)
             if speeds is None:
