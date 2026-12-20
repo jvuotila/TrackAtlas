@@ -1301,6 +1301,9 @@ def test_basemap_requests_tiles_only_after_explicit_consent(chromium):
 
     consent = page.locator(".basemap-consent")
     enable = consent.get_by_role("button", name="Enable OpenStreetMap")
+    zoom_controls = page.locator(".map-zoom")
+    reset = zoom_controls.get_by_role("button", name="Reset map view")
+    expect(reset).to_be_visible()
     expect(
         consent.get_by_text("OpenStreetMap receives your IP address", exact=False)
     ).to_be_visible()
@@ -1313,6 +1316,9 @@ def test_basemap_requests_tiles_only_after_explicit_consent(chromium):
     expect(consent).not_to_be_visible()
     attribution = page.get_by_role("link", name="© OpenStreetMap contributors")
     expect(attribution).to_be_visible()
+    expect(reset).to_have_count(0)
+    expect(zoom_controls.get_by_role("button", name="Zoom in")).to_be_visible()
+    expect(zoom_controls.get_by_role("button", name="Zoom out")).to_be_visible()
     expect(attribution).to_have_attribute(
         "href", "https://www.openstreetmap.org/copyright"
     )
@@ -1345,6 +1351,7 @@ def test_basemap_requests_tiles_only_after_explicit_consent(chromium):
     expect(attribution).not_to_be_visible()
     page.get_by_role("button", name="Close panel").click()
     expect(enable).to_be_visible()
+    expect(reset).to_be_visible()
     expect(page.locator(".map-tiles img")).to_have_count(0)
     count = len(tile_requests)
     page.get_by_role("button", name="Zoom in").click()
@@ -1600,7 +1607,9 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
     height = 568 if width == 320 else 900
     page = chromium.new_page(viewport={"width": width, "height": height})
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&bulk&assignmentSearch&gpxCalendar&language=fi-FI")
+    page.goto(
+        f"{ORIGIN}/?locked&bulk&assignmentSearch&equipmentLabels&gpxCalendar&language=fi-FI"
+    )
     page.get_by_label("Holvin tunnuslause").fill("synthetic GPX ribbon test")
     page.get_by_role("button", name="Avaa holvin lukitus").click()
     filters = page.locator(".map-filters")
@@ -1666,6 +1675,8 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
     expect(counter).to_have_text("2")
     expect(category).to_have_accessible_description("2 valittu")
     expect(broom).to_be_visible()
+    total = broom.locator(".map-filter-count")
+    expect(total).to_have_text("2")
     bubble = counter.bounding_box()
     for neighbor in filters.get_by_role("button").all()[1:]:
         box = neighbor.bounding_box()
@@ -1683,6 +1694,15 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
     expect(first).to_have_attribute("aria-pressed", "true")
     expect(popover.get_by_role("button", name="Tyhjennä")).to_have_count(0)
 
+    gear_filter = filters.get_by_role("button", name="Suodata varusteen mukaan")
+    gear_filter.click()
+    for number in (1, 2):
+        gear = popover.get_by_role(
+            "button", name=f"Synthetic gear {number}", exact=True
+        )
+        gear.click()
+    expect(total).to_have_text("4")
+
     date_filter = filters.get_by_role("button", name="Suodata päivämäärän mukaan")
     date_filter.click()
     expect(popover.locator("output")).to_have_text("01/2024 – 02/2026")
@@ -1695,6 +1715,11 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
     popover.get_by_role("slider", name="Alkukuukausi").press("End")
     date_counter = date_filter.locator(".map-filter-count")
     expect(date_counter).to_have_text("1")
+    expect(total).to_have_text("5")
+    expect(total).to_have_css("background-color", "rgb(248, 197, 189)")
+    expect(broom).to_have_accessible_description("5 valittu")
+    total_box = total.bounding_box()
+    assert total_box and total_box["x"] + total_box["width"] <= width
     expect(counter).to_have_text("2")
     broom.click()
     expect(popover).to_be_hidden()
@@ -2212,23 +2237,29 @@ def test_select_all_search_results_preserves_other_selections(chromium):
     assert not unexpected
 
 
-def test_select_all_search_results_can_edit_and_delete_66_activities(chromium):
+def test_select_all_edits_the_calendar_and_deletes_search_results(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&bulk&mapLibrary=66")
     page.get_by_label("Vault passphrase").fill("synthetic bulk selection test")
     unlock_and_open_activities(page)
     search = page.get_by_role("searchbox", name="Search activity names")
-    search.fill("synthetic-map-")
-    select_all = page.get_by_role("checkbox", name="Select all search results (66)")
+    select_all = page.get_by_role("checkbox", name="Select all activities (68)")
+    expect(page.locator(".activity-list summary").first).to_be_visible()
     select_all.check()
-    page.get_by_role("button", name="Bulk edit classifications (66)").click()
-    page.get_by_role("button", name="Synthetic bicycle", exact=True).click()
+    select_all.uncheck()
+    expect(page.get_by_role("button", name="Bulk edit classifications")).to_have_count(
+        0
+    )
+    select_all.check()
+    page.get_by_role("button", name="Bulk edit classifications (68)").click()
+    page.get_by_role("button", name="Synthetic hills", exact=True).click()
     page.get_by_role("button", name="Apply to selected activities").click()
     expect(page.get_by_text("Classification changes saved.")).to_be_visible()
     expect(select_all).not_to_be_checked()
 
-    select_all.check()
+    search.fill("synthetic-map-")
+    page.get_by_role("checkbox", name="Select all search results (66)").check()
 
     def confirm(dialog):
         assert "66 selected tracks" in dialog.message
