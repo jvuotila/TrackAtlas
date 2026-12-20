@@ -8,7 +8,7 @@ from datetime import UTC, tzinfo
 from enum import StrEnum
 from pathlib import Path
 from sqlite3 import Connection
-from typing import Any, NotRequired, TypedDict
+from typing import Any, NotRequired, TypedDict, TypeGuard
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant
@@ -19,9 +19,11 @@ from .activity_metrics import GPXPreview, preview_gpx
 from .activity_query import (
     MAP_QUALITY_LEVELS,
     ActivityFilters,
+    ActivitySpeeds,
     BulkDeleteError,
     BulkDeleteRequest,
     MapDetail,
+    activity_speeds,
     bulk_delete_activities,
     library_map,
     list_activities,
@@ -33,6 +35,7 @@ from .classifications import (
     ClassificationKind,
     add_missing_year_tags,
     bulk_edit_activity_links,
+    category_color,
     delete_classification,
     list_classifications,
     save_classification,
@@ -86,6 +89,63 @@ class VaultError(Exception):
         self.status = status
 
 
+class HeatmapStyle(TypedDict):
+    """Optional custom endpoints and number of intermediate colors."""
+
+    start: str | None
+    end: str | None
+    steps: int
+
+
+def parse_heatmap_style(
+    start: object, end: object, steps: object
+) -> HeatmapStyle | None:
+    """Validate a heatmap preference from the API or stored options."""
+    start_color = category_color(start)
+    end_color = category_color(end)
+    if (
+        (start is not None and start_color is None)
+        or (end is not None and end_color is None)
+        or type(steps) is not int
+        or not 0 <= steps <= 10
+    ):
+        return None
+    return {"start": start_color, "end": end_color, "steps": steps}
+
+
+class TrackHighlightStyle(TypedDict):
+    """Selected-route border settings in CSS pixels."""
+
+    color: str | None
+    thickness: int
+    shadow_radius: int
+
+
+def parse_track_highlight(
+    color: object, thickness: object, shadow_radius: object
+) -> TrackHighlightStyle | None:
+    """Validate the selected-track style from the API or stored options."""
+    border_color = category_color(color)
+    if (
+        (color is not None and border_color is None)
+        or type(thickness) is not int
+        or not 1 <= thickness <= 8
+        or type(shadow_radius) is not int
+        or not 0 <= shadow_radius <= 16
+    ):
+        return None
+    return {
+        "color": border_color,
+        "thickness": thickness,
+        "shadow_radius": shadow_radius,
+    }
+
+
+def valid_top_speed_limit(value: object) -> TypeGuard[int]:
+    """Accept only non-negative whole km/h representable in the panel."""
+    return type(value) is int and 0 <= value <= 2**53 - 1
+
+
 class VaultStatus(TypedDict):
     """Non-sensitive lifecycle state shown to the authorized caller."""
 
@@ -99,6 +159,10 @@ class VaultStatus(TypedDict):
     map_radius_km: NotRequired[int]
     map_fit: NotRequired[bool]
     map_quality: NotRequired[str]
+    heatmap_style: NotRequired[HeatmapStyle]
+    track_highlight: NotRequired[TrackHighlightStyle]
+    top_speed_display_limit_kmh: NotRequired[int]
+    top_speed_display_limit_enabled: NotRequired[bool]
 
 
 class Vault:
@@ -203,6 +267,28 @@ class Vault:
         quality = options.get("map_quality")
         if isinstance(quality, str) and quality in MAP_QUALITY_LEVELS:
             status["map_quality"] = quality
+        heatmap = options.get("heatmap_style")
+        if isinstance(heatmap, dict):
+            style = parse_heatmap_style(
+                heatmap.get("start"), heatmap.get("end"), heatmap.get("steps")
+            )
+            if style is not None:
+                status["heatmap_style"] = style
+        highlight = options.get("track_highlight")
+        if isinstance(highlight, dict):
+            track_style = parse_track_highlight(
+                highlight.get("color"),
+                highlight.get("thickness"),
+                highlight.get("shadow_radius"),
+            )
+            if track_style is not None:
+                status["track_highlight"] = track_style
+        display_limit = options.get("top_speed_display_limit_kmh")
+        if valid_top_speed_limit(display_limit):
+            status["top_speed_display_limit_kmh"] = display_limit
+        display_limit_enabled = options.get("top_speed_display_limit_enabled")
+        if isinstance(display_limit_enabled, bool):
+            status["top_speed_display_limit_enabled"] = display_limit_enabled
         profile = options.get("road_matching_profile")
         if profile in ROAD_PROFILES:
             status["road_matching_profile"] = profile
@@ -380,6 +466,48 @@ class Vault:
             options = self._options()
             options["map_quality"] = quality
             self._store_options(options)
+            return self._status()
+
+    async def async_set_heatmap_style(
+        self, user_id: str, transport: Transport, style: HeatmapStyle
+    ) -> VaultStatus:
+        """Save the owner's heatmap display preference."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            self._store_options({**self._options(), "heatmap_style": style})
+            return self._status()
+
+    async def async_set_track_highlight(
+        self, user_id: str, transport: Transport, style: TrackHighlightStyle
+    ) -> VaultStatus:
+        """Save the owner's selected-track display preference."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            self._store_options({**self._options(), "track_highlight": style})
+            return self._status()
+
+    async def async_set_top_speed_limit(
+        self, user_id: str, transport: Transport, limit: int, enabled: bool
+    ) -> VaultStatus:
+        """Save the owner's detail-card display limit."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            self._store_options(
+                {
+                    **self._options(),
+                    "top_speed_display_limit_kmh": limit,
+                    "top_speed_display_limit_enabled": enabled,
+                }
+            )
             return self._status()
 
     async def async_set_road_matching(
@@ -589,6 +717,7 @@ class Vault:
         restore: bool = False,
         remember: bool = False,
         detail: MapDetail | None = None,
+        speed_bounds: bool = False,
     ) -> dict[str, object]:
         """Read bounded library geometry under the same authorization as the list."""
         async with self._mutex:
@@ -615,6 +744,7 @@ class Vault:
                     ROAD_MATCH_PORT in self.hass.data
                     and options.get("use_road_matches") is True,
                     quality,
+                    speed_bounds,
                 )
             except STORAGE_ERRORS:
                 raise VaultError("list_failed", 503) from None
@@ -657,6 +787,27 @@ class Vault:
             if not found:
                 raise VaultError("file_not_found", 404)
             self._schedule_idle()
+
+    async def async_activity_speeds(
+        self, user_id: str, transport: Transport, activity_id: str
+    ) -> ActivitySpeeds:
+        """Read speed statistics for one saved GPX activity."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            try:
+                speeds = await self.hass.async_add_executor_job(
+                    activity_speeds, self._database, activity_id
+                )
+            except STORAGE_ERRORS:
+                raise VaultError("metrics_failed", 503) from None
+            await self._authorize(user_id)
+            if speeds is None:
+                raise VaultError("file_not_found", 404)
+            self._schedule_idle()
+            return speeds
 
     async def async_activity_metadata(
         self,

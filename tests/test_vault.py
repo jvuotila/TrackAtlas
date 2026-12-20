@@ -223,6 +223,79 @@ async def test_map_framing_preferences_persist_in_the_owners_vault(
     assert (await owner.post(URL, json=quality | {"quality": "high"})).status == 409
 
 
+async def test_heatmap_style_is_validated_and_persists_per_owner(
+    hass, entry, hass_client, hass_read_only_access_token
+):
+    owner = await hass_client()
+    regular = await hass_client(hass_read_only_access_token)
+    action = {
+        "action": "set_heatmap_style",
+        "start": "#2563eb",
+        "end": None,
+        "steps": 6,
+    }
+    await initialize(owner)
+    assert (await owner.post(URL, json=action)).status == 409
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    for invalid in ({"steps": -1}, {"steps": 11}, {"steps": True}, {"end": "red"}):
+        assert (await owner.post(URL, json=action | invalid)).status == 400
+    response = await owner.post(URL, json=action)
+    assert response.status == 200
+    assert (await response.json())["heatmap_style"] == {
+        "start": "#2563EB",
+        "end": None,
+        "steps": 6,
+    }
+    highlight = {
+        "action": "set_track_highlight",
+        "color": "#00897b",
+        "thickness": 3,
+        "shadow_radius": 0,
+    }
+    for invalid in ({"thickness": 0}, {"shadow_radius": 17}, {"color": "red"}):
+        assert (await owner.post(URL, json=highlight | invalid)).status == 400
+    assert (await owner.post(URL, json=highlight)).status == 200
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await initialize(regular)
+    other_status = await (await regular.get(URL)).json()
+    assert "heatmap_style" not in other_status and "track_highlight" not in other_status
+    status = await (await owner.get(URL)).json()
+    assert status["heatmap_style"]["steps"] == 6
+    assert status["track_highlight"] == {
+        "color": "#00897B",
+        "thickness": 3,
+        "shadow_radius": 0,
+    }
+    assert (await owner.post(URL, json=highlight)).status == 409
+
+
+async def test_top_speed_display_limit_is_validated_and_persists_per_owner(
+    hass, entry, hass_client, hass_read_only_access_token
+):
+    owner = await hass_client()
+    regular = await hass_client(hass_read_only_access_token)
+    preference = {"action": "set_top_speed_limit", "limit_kmh": 140, "enabled": False}
+    await initialize(owner)
+    assert (await owner.post(URL, json=preference)).status == 409
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    for invalid in (-1, True, 120.5, 2**53):
+        response = await owner.post(URL, json=preference | {"limit_kmh": invalid})
+        assert response.status == 400
+    invalid = await owner.post(URL, json=preference | {"enabled": 1})
+    assert invalid.status == 400
+    response = await owner.post(URL, json=preference)
+    assert response.status == 200
+    saved = await response.json()
+    assert saved["top_speed_display_limit_kmh"] == 140
+    assert saved["top_speed_display_limit_enabled"] is False
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    status = await (await owner.get(URL)).json()
+    assert status["top_speed_display_limit_kmh"] == 140
+    assert status["top_speed_display_limit_enabled"] is False
+    await initialize(regular)
+    assert "top_speed_display_limit_kmh" not in await (await regular.get(URL)).json()
+
+
 async def test_osm_consent_is_per_owner_and_survives_reload(
     hass, entry, hass_client, hass_read_only_access_token
 ):

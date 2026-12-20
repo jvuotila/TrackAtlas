@@ -9,21 +9,63 @@ import { routeColor } from "./route-colors.js";
 const DEFAULT_RANGE_KM = 300;
 const MIN_RANGE_KM = 0.1;
 const ROUTE_OUTLINE_WIDTH = 6;
-const SELECTED_OUTLINE_WIDTH = 9;
+const ROUTE_WIDTH = 4;
+export const DEFAULT_TRACK_BORDER_COLOR = "#E32636";
+export const DEFAULT_TRACK_HIGHLIGHT = {color: null, thickness: 2, shadow_radius: 4};
+
+/** @typedef {{color: string | null, thickness: number, shadow_radius: number}} TrackHighlightStyle */
 const EARTH_RADIUS_KM = 6371;
 const RAD = Math.PI / 180;
-const heatPalette = [
+const defaultHeatPalette = [
   [204, 209, 209],
   [217, 157, 157],
   [230, 105, 105],
   [242, 52, 52],
   [255, 0, 0],
 ];
-const HEAT_LEVELS = heatPalette.length;
-const HEAT_ACTIVITY_ALPHA = Math.floor(255 / HEAT_LEVELS);
 const HEAT_LINE_WIDTH = 3;
-export const heatColors = heatPalette.map((color) => `rgb(${color.join(", ")})`);
+export const DEFAULT_HEATMAP_STYLE = {start: null, end: null, steps: 3};
+export const DEFAULT_HEATMAP_START = "#CCD1D1";
+export const DEFAULT_HEATMAP_END = "#FF0000";
 
+/** @typedef {{start: string | null, end: string | null, steps: number}} HeatmapStyle */
+
+/** @param {HeatmapStyle} style */
+export function heatmapPalette({start, end, steps}) {
+  if (start === null && end === null && steps === DEFAULT_HEATMAP_STYLE.steps) {
+    return defaultHeatPalette;
+  }
+  const startColor = start ?? DEFAULT_HEATMAP_START;
+  const endColor = end ?? DEFAULT_HEATMAP_END;
+  const startChannels = [1, 3, 5].map((index) => parseInt(startColor.slice(index, index + 2), 16));
+  const endChannels = [1, 3, 5].map((index) => parseInt(endColor.slice(index, index + 2), 16));
+  return Array.from({length: steps + 2}, (_, level) => startChannels.map((channel, index) =>
+    Math.round(channel + (endChannels[index] - channel) * level / (steps + 1))
+  ));
+}
+
+
+/** @param {CanvasRenderingContext2D} ctx @param {Path2D} path @param {string} route
+ * @param {TrackHighlightStyle} style @param {number} [pixelRatio] */
+export function strokeSelectedTrack(ctx, path, route, style, pixelRatio = 1) {
+  const color = style.color ?? DEFAULT_TRACK_BORDER_COLOR;
+  ctx.save();
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = ROUTE_WIDTH + 2 * style.thickness;
+  if (style.shadow_radius > 0) {
+    // Canvas shadows use backing pixels independently of the drawing transform.
+    ctx.shadowBlur = style.shadow_radius * pixelRatio;
+    ctx.shadowColor = `${color}66`;
+  }
+  ctx.stroke(path);
+  ctx.shadowBlur = 0;
+  ctx.shadowColor = "transparent";
+  ctx.strokeStyle = route;
+  ctx.lineWidth = ROUTE_WIDTH;
+  ctx.stroke(path);
+  ctx.restore();
+}
 
 /** @param {Coordinate} coordinate @param {Coordinate} home @returns {Point} */
 export function projectFromHome([latitude, longitude], [homeLatitude, homeLongitude]) {
@@ -86,6 +128,8 @@ export class ActivityMap {
   #drawCenterY = 0;
   /** @type {string | undefined} */
   #selection;
+  /** @type {TrackHighlightStyle} */
+  #trackHighlight = DEFAULT_TRACK_HIGHLIGHT;
   #tiles;
   #attribution;
   /** @type {Map<string, HTMLImageElement>} */
@@ -103,6 +147,7 @@ export class ActivityMap {
   #routeColors = {};
   /** @type {Point[][][]} */
   #heat = [];
+  #heatPalette = defaultHeatPalette;
   #heatCanvas = document.createElement("canvas");
   #backgroundCanvas = document.createElement("canvas");
   #frame = 0;
@@ -224,6 +269,18 @@ export class ActivityMap {
     ) : [];
     this.#updateProjection();
     this.draw();
+  }
+
+  /** @param {number[][]} palette */
+  setHeatPalette(palette) {
+    this.#heatPalette = palette;
+    if (this.#heat.length) this.draw();
+  }
+
+  /** @param {TrackHighlightStyle} style */
+  setTrackHighlight(style) {
+    this.#trackHighlight = style;
+    if (this.#selection) this.draw();
   }
 
   /** @param {boolean} enabled */
@@ -452,7 +509,8 @@ export class ActivityMap {
     for (const id of ids) {
       const path = this.#drawn.get(id);
       if (!path) continue;
-      ctx.lineWidth = id === this.#selection ? SELECTED_OUTLINE_WIDTH : ROUTE_OUTLINE_WIDTH;
+      ctx.lineWidth = id === selected
+        ? ROUTE_WIDTH + 2 * this.#trackHighlight.thickness : ROUTE_OUTLINE_WIDTH;
       if (ctx.isPointInStroke(path, x - this.#drawCenterX, y - this.#drawCenterY)) {
         picked = id;
         break;
@@ -482,7 +540,9 @@ export class ActivityMap {
     density.lineJoin = "round";
     density.lineCap = "round";
     density.lineWidth = HEAT_LINE_WIDTH;
-    density.strokeStyle = `rgba(255, 255, 255, ${HEAT_ACTIVITY_ALPHA / 255})`;
+    const palette = this.#heatPalette;
+    const activityAlpha = Math.floor(255 / palette.length);
+    density.strokeStyle = `rgba(255, 255, 255, ${activityAlpha / 255})`;
     let left = width;
     let top = height;
     let right = 0;
@@ -516,12 +576,12 @@ export class ActivityMap {
     for (let index = 0; index < pixels.length; index += 4) {
       const coverage = pixels[index + 3];
       if (!coverage) continue;
-      const level = Math.min(HEAT_LEVELS, Math.max(1, Math.round(coverage / HEAT_ACTIVITY_ALPHA)));
-      const [red, green, blue] = heatPalette[level - 1];
+      const level = Math.min(palette.length, Math.max(1, Math.round(coverage / activityAlpha)));
+      const [red, green, blue] = palette[level - 1];
       pixels[index] = red;
       pixels[index + 1] = green;
       pixels[index + 2] = blue;
-      pixels[index + 3] = 255 * Math.min(1, coverage / HEAT_ACTIVITY_ALPHA);
+      pixels[index + 3] = 255 * Math.min(1, coverage / activityAlpha);
     }
     density.putImageData(frame, left, top);
     ctx.drawImage(buffer, left, top, frame.width, frame.height,
@@ -644,17 +704,22 @@ export class ActivityMap {
     }
     ctx.save();
     ctx.translate(centerX, centerY);
+    const outlineColor = darkMap ? "#161B22" : "#FFFFFF";
     for (const id of routeIds) {
       const path = this.#drawn.get(id);
       if (!path) continue;
-      const highlighted = id === selected;
-      ctx.lineWidth = highlighted ? SELECTED_OUTLINE_WIDTH : ROUTE_OUTLINE_WIDTH;
-      ctx.strokeStyle = darkMap ? "#161B22" : "#FFFFFF";
+      const color = routeColor(this.#routeColors[id]);
+      if (id === selected) {
+        strokeSelectedTrack(ctx, path, color, this.#trackHighlight, ratio);
+        continue;
+      }
+      ctx.strokeStyle = outlineColor;
+      ctx.lineWidth = ROUTE_OUTLINE_WIDTH;
       ctx.globalAlpha = 0.9;
       ctx.stroke(path);
       ctx.globalAlpha = 1;
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = routeColor(this.#routeColors[id]);
+      ctx.lineWidth = ROUTE_WIDTH;
+      ctx.strokeStyle = color;
       ctx.stroke(path);
     }
     ctx.restore();

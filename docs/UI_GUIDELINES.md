@@ -59,7 +59,15 @@ All core functions must be available on both mobile and desktop: setup/unlock, G
   Enter/Space and Escape support keyboard operation.
 - Route strokes retain their color in all map appearances and on selection.
   Normal strokes are 4 px at full opacity over a 6 px outline at 0.9 opacity,
-  with round caps and joins. Selection widens the outline to 9 px. Light maps
-  use a white outline and dark maps use `#161B22`. OSM Routes imagery remains
-  light independently of the HA theme; the local grid uses its actual rendered
-  background. Both strokes reuse the same canvas path and hit-test geometry.
+  with round caps and joins. Unselected routes use a white outline on light
+  maps and `#161B22` on dark maps. The selected route draws above other routes
+  with a user-configurable border and a shadow in the same color. The default
+  is a red 2 px border and a 4 px blur radius. The solid outline defines the
+  hit area. OSM Routes imagery remains light independently of the HA theme;
+  the local grid uses its actual rendered background.
+- Integration settings reuse the route swatches for the selection border and
+  the heatmap endpoints. Small track samples show pending edits before saving.
+  The heatmap uses one color for a single activity and advances one color per
+  overlap until it reaches the last color. Choose 0–10 intermediate colors,
+  giving 2–12 total levels. Existing vaults keep the original five-color ramp
+  until customized.

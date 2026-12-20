@@ -1,9 +1,10 @@
 """Calendar windows and shared activity selection for the encrypted vault."""
 
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from hashlib import sha256
-from itertools import groupby
-from math import cos, radians
+from itertools import groupby, pairwise
+from math import ceil, cos, radians
 from sqlite3 import Connection
 from typing import Literal, NotRequired, TypedDict
 
@@ -13,8 +14,8 @@ from .classifications import (
     category_color,
     category_icon,
 )
-from .gpx import recorded_date
-from .heatmap import Coordinate
+from .gpx import MAX_POINTS, recorded_date
+from .heatmap import Coordinate, leg_m
 from .map_geometry import simplify_paths
 from .road_matching import read_road_matches, road_status
 from .storage import GPX_PAGE_SIZE, GPXFile
@@ -30,6 +31,7 @@ class ActivityFilters(TypedDict):
     missing: set[ClassificationKind]
     rating: int | Literal["unrated"] | None
     rating_range: NotRequired[tuple[int, int]]
+    speed_range: NotRequired[tuple[int, int]]
     favorite: bool
     period: str
     anchor: date | None
@@ -518,6 +520,122 @@ def _library_month_bounds(connection: Connection, zone: tzinfo) -> list[str] | N
     return [min(dates)[:7], max(dates)[:7]] if dates else None
 
 
+type TimedMapPoint = tuple[int, int, float, float, int | None]
+
+
+def _timed_map_points(
+    connection: Connection, activity_id: str, budget: int
+) -> tuple[list[TimedMapPoint], bool]:
+    # Unlike a map overview, skipping points here would change the speed.
+    rows = connection.execute(
+        """
+        SELECT track_index, segment_index, latitude, longitude, recorded_at_us
+        FROM activity_point WHERE activity_id = ?
+        ORDER BY track_index, segment_index, point_index LIMIT ?
+        """,
+        (activity_id, budget + 1),
+    ).fetchall()
+    if len(rows) > budget:
+        rows.pop()
+        return rows, True
+    return rows, False
+
+
+def _timed_leg(first: TimedMapPoint, second: TimedMapPoint) -> tuple[float, int] | None:
+    start, end = first[4], second[4]
+    if start is None or end is None or end <= start:
+        return None
+    # Meters per microsecond to kilometers per hour.
+    distance = leg_m((first[2], first[3]), (second[2], second[3]))
+    elapsed = end - start
+    return distance * 3_600_000 / elapsed, elapsed
+
+
+def _speed_paths(
+    rows: list[TimedMapPoint], speed_range: tuple[int, int]
+) -> list[list[Coordinate]]:
+    minimum, maximum = speed_range
+    paths: list[list[Coordinate]] = []
+    for _, segment in groupby(rows, key=lambda point: point[:2]):
+        run: list[Coordinate] | None = None
+        for first, second in pairwise(segment):
+            leg = _timed_leg(first, second)
+            if leg is None or not minimum <= leg[0] <= maximum:
+                run = None
+                continue
+            if run is None:
+                run = [(first[2], first[3])]
+                paths.append(run)
+            run.append((second[2], second[3]))
+    return paths
+
+
+def _timed_speeds(rows: list[TimedMapPoint]) -> Iterator[tuple[float, int]]:
+    for _, segment in groupby(rows, key=lambda point: point[:2]):
+        for first, second in pairwise(segment):
+            if leg := _timed_leg(first, second):
+                yield leg
+
+
+class ActivitySpeeds(TypedDict):
+    """Derived speeds in km/h, unknown when recorded coverage is insufficient."""
+
+    moving_average_kmh: float | None
+    top_speed_kmh: float | None
+
+
+MIN_MOVING_SPEED_KMH = 1.0
+MAX_MOVING_GAP_US = 60_000_000
+
+
+def activity_speeds(connection: Connection, activity_id: str) -> ActivitySpeeds | None:
+    """Calculate an activity's speed cards from its original timed legs."""
+    exists = connection.execute(
+        "SELECT 1 FROM activity_source WHERE activity_id = ? AND format = 'gpx'",
+        (activity_id,),
+    ).fetchone()
+    if exists is None:
+        return None
+    rows, truncated = _timed_map_points(connection, activity_id, MAX_POINTS)
+    peak = None
+    moving_time = 0
+    weighted_speed = 0.0
+    if not truncated:
+        for speed, elapsed in _timed_speeds(rows):
+            if peak is None or speed > peak:
+                peak = speed
+            if speed >= MIN_MOVING_SPEED_KMH and elapsed <= MAX_MOVING_GAP_US:
+                moving_time += elapsed
+                weighted_speed += speed * elapsed
+    return {
+        "moving_average_kmh": weighted_speed / moving_time if moving_time else None,
+        "top_speed_kmh": peak,
+    }
+
+
+def _map_speed_bounds(
+    connection: Connection, activity_ids: list[str]
+) -> dict[str, object]:
+    fastest = None
+    remaining = MAP_INPUT_LIMIT
+    limited = False
+    for index, activity_id in enumerate(activity_ids):
+        budget = remaining // (len(activity_ids) - index)
+        if budget < 2:
+            limited = True
+            break
+        rows, truncated = _timed_map_points(connection, activity_id, budget)
+        limited |= truncated
+        remaining -= len(rows)
+        for speed, _ in _timed_speeds(rows):
+            if fastest is None or speed > fastest:
+                fastest = speed
+    return {
+        "speed_max": ceil(fastest) if fastest is not None else None,
+        "truncated": limited,
+    }
+
+
 def library_map(
     connection: Connection,
     filters: ActivityFilters,
@@ -527,12 +645,15 @@ def library_map(
     detail: MapDetail | None = None,
     use_road_matches: bool = False,
     quality: str = "balanced",
+    speed_bounds: bool = False,
 ) -> dict[str, object]:
     """Start at the newest filtered activity, independently of list pagination."""
     matching, _ = _select_activities(
         connection, filters, None, zone, today, MAP_ACTIVITY_LIMIT
     )
     rows = matching[:MAP_ACTIVITY_LIMIT]
+    if speed_bounds:
+        return _map_speed_bounds(connection, [row[1] for row in rows])
     distance = [row[7] for row in rows if row[7] is not None]
     duration = [row[8] for row in rows if row[8] is not None]
     result: dict[str, object] = {
@@ -558,6 +679,7 @@ def library_map(
         detail,
         use_road_matches,
         tolerance_scale=tolerance_scale,
+        speed_range=filters.get("speed_range"),
     )
     result["truncated"] = geometry["truncated"]
     if heatmap:
@@ -608,6 +730,7 @@ def activity_map(
     use_road_matches: bool = False,
     *,
     tolerance_scale: float = 1.0,
+    speed_range: tuple[int, int] | None = None,
 ) -> RouteGeometry:
     """Read bounded display geometry without exporting source bytes or timestamps."""
     routes = {}
@@ -622,36 +745,46 @@ def activity_map(
             truncated = True
             break
         activity_id = file["id"]
-        matches = read_road_matches(connection, activity_id) if use_road_matches else {}
-        paths = [path for matched in matches.values() for path in matched]
-        matched_points = sum(map(len, paths))
-        rows = []
-        if matched_points <= input_budget:
-            rows = connection.execute(
-                """
-                SELECT track_index, segment_index, latitude, longitude
-                FROM activity_point AS point
-                WHERE activity_id = ? AND (NOT ? OR NOT EXISTS (
-                    SELECT 1 FROM activity_road_match AS matched
-                    WHERE matched.activity_id = point.activity_id
-                        AND matched.track_index = point.track_index
-                        AND matched.segment_index = point.segment_index
-                ))
-                ORDER BY track_index, segment_index, point_index LIMIT ?
-                """,
-                (activity_id, bool(matches), input_budget - matched_points + 1),
-            ).fetchall()
-        if matched_points + len(rows) > input_budget:
-            # A prefix can omit the visible part of a long recording. Fall back
-            # to a bounded overview of the original across its entire length.
-            paths = []
-            rows = _overview_points(connection, activity_id, input_budget)
-            truncated = True
-        remaining_input -= sum(map(len, paths)) + len(rows)
-        paths.extend(
-            [(lat, lon) for _, _, lat, lon in segment]
-            for _, segment in groupby(rows, key=lambda point: point[:2])
-        )
+        if speed_range is not None:
+            timed_points, limited = _timed_map_points(
+                connection, activity_id, input_budget
+            )
+            remaining_input -= len(timed_points)
+            truncated |= limited
+            paths = _speed_paths(timed_points, speed_range)
+        else:
+            matches = (
+                read_road_matches(connection, activity_id) if use_road_matches else {}
+            )
+            paths = [path for matched in matches.values() for path in matched]
+            matched_points = sum(map(len, paths))
+            rows = []
+            if matched_points <= input_budget:
+                rows = connection.execute(
+                    """
+                    SELECT track_index, segment_index, latitude, longitude
+                    FROM activity_point AS point
+                    WHERE activity_id = ? AND (NOT ? OR NOT EXISTS (
+                        SELECT 1 FROM activity_road_match AS matched
+                        WHERE matched.activity_id = point.activity_id
+                            AND matched.track_index = point.track_index
+                            AND matched.segment_index = point.segment_index
+                    ))
+                    ORDER BY track_index, segment_index, point_index LIMIT ?
+                    """,
+                    (activity_id, bool(matches), input_budget - matched_points + 1),
+                ).fetchall()
+            if matched_points + len(rows) > input_budget:
+                # A prefix can omit the visible part of a long recording. Fall back
+                # to a bounded overview of the original across its entire length.
+                paths = []
+                rows = _overview_points(connection, activity_id, input_budget)
+                truncated = True
+            remaining_input -= sum(map(len, paths)) + len(rows)
+            paths.extend(
+                [(lat, lon) for _, _, lat, lon in segment]
+                for _, segment in groupby(rows, key=lambda point: point[:2])
+            )
         # Clip before allocating the output budget. Out-of-view portions must
         # not force visible road bends back to a coarse whole-track overview.
         visible = _visible_paths(paths, bounds)

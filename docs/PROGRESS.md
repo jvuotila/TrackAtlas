@@ -1,5 +1,62 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-20 / Top-speed display limit
+
+- Add an enabled-by-default 120 km/h display limit and a switch in activity
+  detail settings. Higher top speeds show the bundled `ajolasipossu.svg` until
+  the user activates the image. Moving average speed is always displayed.
+- The setting is per vault. Switching it off keeps the configured limit and
+  displays all top speeds. Revealing a speed applies only to the open detail.
+- All 201 tests passed. The updated offline preview verified the image,
+  reveal action and saved switch at 390 px and 1440 px. Build, types, Ruff and
+  diff checks passed. No dependencies or data migrations.
+
+### Session — 2026-12-20 / Activity speed cards
+
+- Add moving average and top speed cards to the activity details and map popup.
+  Derive both from adjacent timed GPS points on demand. The moving average is
+  time-weighted and excludes legs below 1 km/h or longer than 60 seconds.
+- All 199 tests passed, including GPX pauses, missing timestamps, and
+  both displays. The refreshed standalone preview verified the cards in
+  both views at 390 px and 1440 px. Build, types, Ruff and diff checks passed.
+- No dependencies, storage migrations, or changes to original GPX data.
+
+### Session — 2026-12-20 / Map speed filter
+
+- Add a speedometer filter with the same two-handle range control as Date.
+  Load bounds on demand from the existing map activity selection. Speed
+  derives from adjacent timed GPS points. Split matching runs before clipping
+  and simplification so routes and heatmaps preserve the gaps.
+- Keep the existing map query and road geometry when Speed is off. Active
+  ranges use recorded geometry, respect the map input budget, and stay in
+  the unlocked map-view state. No dependencies or storage migrations.
+- All 198 synthetic tests passed. JavaScript syntax, TypeScript, mypy, Ruff
+  and diff checks passed. The updated offline preview verified speed bounds,
+  clipping, clearing, and the map appearance samples at 390 px and 1440 px.
+
+### Session — 2026-12-20 / Map appearance settings
+
+- Save per-vault heatmap endpoints and 0–10 intermediate color steps with the
+  shared category picker. The renderer and legend use the same ramp. Preserve
+  the previous five-color ramp for vaults using the default style.
+- Save the selected track's border color, thickness and shadow radius. Both
+  settings sections show live canvas samples before saving. Zero shadow radius
+  disables the shadow.
+- All 196 tests passed in the clean feature checkout. JavaScript syntax,
+  TypeScript, mypy, Ruff and diff checks passed. The updated offline preview
+  verified both live samples and saving at 390 px and 1440 px.
+- No new dependencies or storage migrations. These preferences save through
+  the authorized vault settings API. Deployed Home Assistant verification is
+  pending.
+
+### Session — 2026-12-20 / Selected map route highlight
+
+- Draw the active route above other routes with a solid red outline and a
+  translucent red halo while retaining its category color in the center.
+- Two targeted Chromium checks passed. The refreshed standalone preview
+  verified selection and clearing at 390 px and 1440 px. JavaScript syntax,
+  Ruff and diff checks passed.
+
 ### Session — 2026-12-20 / Activity filters and bulk selection
 
 - Show a filter-count broom beside the activity filter accordion only when

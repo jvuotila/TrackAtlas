@@ -2221,6 +2221,106 @@ async def test_bulk_delete_review_and_stale_selections_are_atomic(entry, hass_cl
     assert remaining["name"] == "Keep this"
 
 
+async def test_activity_speeds_exclude_pauses_and_missing_times(entry, hass_client):
+    client = await hass_client()
+    await initialize(client)
+    request = {"id": "0" * 32, "speed": True}
+    assert (await client.post(FILES_URL, json=request)).status == 409
+    await unlock(client)
+    points = []
+    for longitude, seconds in (
+        (0.0, 0),
+        (0.001, 4),
+        (0.001, 14),  # Stationary pause.
+        (0.00101, 24),  # GPS drift below 1 km/h.
+        (0.00201, 34),
+        (0.00301, 154),  # A long gap with no evidence of continuous movement.
+        (0.00401, 154),  # Equal timestamps cannot produce an interval speed.
+        (0.00501, None),
+    ):
+        timestamp = ""
+        if seconds is not None:
+            minute, second = divmod(seconds, 60)
+            timestamp = f"<time>2020-01-01T00:{minute:02d}:{second:02d}Z</time>"
+        points.append(f"<trkpt lat='0' lon='{longitude}'>{timestamp}</trkpt>")
+    assert (await upload(client, timed_gpx("".join(points).encode()))).status == 201
+    (file,) = await saved_activities(client)
+    response = await client.post(FILES_URL, json=request | {"id": file["id"]})
+    assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
+    speeds = await response.json()
+    assert speeds["moving_average_kmh"] == pytest.approx(57.186, abs=0.01)
+    assert speeds["top_speed_kmh"] == pytest.approx(100.075, abs=0.01)
+    assert (await client.post(FILES_URL, json=request)).status == 404
+    assert (await client.post(FILES_URL, json=request | {"speed": False})).status == 400
+
+    untimed = timed_gpx(b"<trkpt lat='1' lon='1'/><trkpt lat='1' lon='1.1'/>")
+    assert (await upload(client, untimed)).status == 201
+    untimed_id = (await saved_activities(client))[0]["id"]
+    response = await client.post(FILES_URL, json=request | {"id": untimed_id})
+    assert response.status == 200
+    assert await response.json() == {"moving_average_kmh": None, "top_speed_kmh": None}
+
+
+async def test_speed_filter_uses_timed_edges_before_simplifying(entry, hass_client):
+    client = await hass_client()
+    await initialize(client)
+    url = "/api/trackatlas/activity-map"
+    request = {"mode": "routes", "filters": activity_filters()}
+    bounds = request | {"speed_bounds": True}
+    assert (await client.post(url, json=bounds)).status == 409
+    await unlock(client)
+
+    points = []
+    for index, seconds in enumerate((0, 4, 14, 18, None, 22, 24)):
+        timestamp = (
+            f"<time>2020-01-01T00:00:{seconds:02d}Z</time>"
+            if seconds is not None
+            else ""
+        )
+        points.append(f"<trkpt lat='0' lon='{index / 1000}'>{timestamp}</trkpt>")
+    # A geographically distant segment must never connect to the preceding one.
+    points.append("</trkseg><trkseg><trkpt lat='0' lon='1'/>")
+    assert (await upload(client, timed_gpx("".join(points).encode()))).status == 201
+
+    status = await client.post(url, json=bounds)
+    assert status.status == 200 and status.headers["Cache-Control"] == "no-store"
+    assert await status.json() == {"speed_max": 201, "truncated": False}
+    assert await (
+        await client.post(
+            url, json=bounds | {"filters": activity_filters(search="absent")}
+        )
+    ).json() == {"speed_max": None, "truncated": False}
+
+    full = await (await client.post(url, json=request)).json()
+    activity_id = full["files"][0]["id"]
+    assert "speed_max" not in full
+    assert full["routes"][activity_id] == [[[0, 0], [0, 0.006]], [[0, 1]]]
+
+    selected = request | {"filters": activity_filters(speed_range=[100, 120])}
+    response = await client.post(url, json=selected | {"view": "remember"})
+    assert response.status == 200
+    paths = [[[0, 0], [0, 0.001]], [[0, 0.002], [0, 0.003]]]
+    assert (await response.json())["routes"] == {activity_id: paths}
+    restored = await (await client.post(url, json=request | {"view": "restore"})).json()
+    assert restored["routes"] == {activity_id: paths}
+    assert restored["view"]["filters"]["speed_range"] == [100, 120]
+    heatmap = await (await client.post(url, json=selected | {"mode": "heatmap"})).json()
+    assert heatmap["heat"] == [paths]
+    assert (
+        await client.post(
+            url, json=selected | {"filters": activity_filters(speed_range=[120, 100])}
+        )
+    ).status == 400
+    assert (
+        await client.post(
+            url, json=selected | {"filters": activity_filters(speed_range=[True, 120])}
+        )
+    ).status == 400
+    assert (
+        await client.post(ACTIVITY_LIST_URL, json={"filters": selected["filters"]})
+    ).status == 400
+
+
 async def test_map_month_bounds_and_rating_range_match_overlay_totals(
     hass, entry, hass_client
 ):
