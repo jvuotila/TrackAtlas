@@ -1623,3 +1623,11 @@ requirements and decision records before starting work.
   map overview remained about 3 ms.
 - All 221 tests passed in the isolated checkout. Eighteen targeted cases
   passed in the primary workspace. Ruff, mypy and frontend checks passed.
+
+### Session — 2026-12-21 / GPS noise around short peaks
+
+- Corroboration now checks for repeated relative speed reversals in the wider
+  neighborhood of a candidate peak. A few similar intervals inside a noisy
+  recording patch cannot set either the activity peak or slider ceiling.
+- Bumped the speed algorithm version and added a synthetic regression with a
+  stable high-speed window inside an erratic recording patch.

@@ -871,3 +871,7 @@ Superseded for account eligibility and vault selection by ADR-017.
   set maximum speeds for particular activities. Bump the speed algorithm
   version so previously cached speed-card and slider values refresh from the
   saved tracks. This requires no additional schema change.
+- For densely sampled tracks, check the neighborhood around each candidate
+  for repeated large reversals in measured speed. A quiet-looking window
+  inside a noisy stretch cannot establish the peak alone. The broader check
+  uses the samples before other outlier filtering splits the recording.

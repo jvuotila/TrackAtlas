@@ -162,3 +162,11 @@ def test_sparse_high_speed_segment_survives_alongside_dense_samples(analysis):
     sparse = route(analysis, [235] * 10, interval=6, start=90)
     result = analysis.analyze_speed([dense, sparse])
     assert result.diagnostics["filtered_top_mps"] == pytest.approx(235)
+
+
+def test_similar_speeds_inside_noisy_region_do_not_set_peak(analysis):
+    noisy = [16, 51, 11, 48, 23, 55] * 2 + [46, 49, 47] + [10, 52, 18, 54] * 3
+    points = route(analysis, [25.0] * 20 + noisy + [29.0] * 25)
+    result = analysis.analyze_speed([points])
+    assert result.diagnostics["raw_max_mps"] == pytest.approx(55)
+    assert result.diagnostics["filtered_top_mps"] == pytest.approx(29)
