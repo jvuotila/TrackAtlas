@@ -120,6 +120,8 @@ const messages = {
     mapHeatLegend: "1 track",
     mapHeatMore: "{count}+ tracks",
     mapHeatScale: "Overlapping tracks",
+    mapHeatIntermediateStep: "1 intermediate step",
+    mapHeatIntermediateSteps: "{count} intermediate steps",
     mapHeatEmpty: "No movement to show in the heatmap.",
     mapFailed: "Could not load the activity map.",
     mapTitle: "Activity map",
@@ -441,6 +443,8 @@ const messages = {
     mapHeatLegend: "1 reitti",
     mapHeatMore: "{count}+ reittiä",
     mapHeatScale: "Päällekkäiset reitit",
+    mapHeatIntermediateStep: "1 väliporras",
+    mapHeatIntermediateSteps: "{count} väliporrasta",
     mapHeatEmpty: "Lämpökartalla ei ole näytettävää liikettä.",
     mapFailed: "Aktiviteettikarttaa ei voitu ladata.",
     mapTitle: "Aktiviteettikartta",
@@ -1194,6 +1198,7 @@ class TrackAtlasPanel extends HTMLElement {
           filter: invert(.88) hue-rotate(180deg) saturate(.68) brightness(.88);
         }
         .map-surface canvas { position: relative; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+        .map-surface canvas.route-hover { cursor: pointer; }
         .map-surface canvas:active { cursor: grabbing; }
         .map-toolbar {
           position: absolute; inset: 12px 12px auto; z-index: 2;
@@ -1277,11 +1282,10 @@ class TrackAtlasPanel extends HTMLElement {
           fill: none; stroke: currentColor; stroke-width: 1.8;
           stroke-linecap: round; stroke-linejoin: round;
         }
-        #activity-filters > summary {
-          cursor: pointer; min-height: 44px; align-content: center; padding-inline: 8px;
-          border-radius: 9px;
-        }
+        #activity-filters { border: 1px solid var(--workspace-border); border-radius: 14px; }
+        #activity-filters > summary { background: var(--workspace-inset); border-radius: 13px; }
         #activity-filters > summary[data-active] { background: var(--workspace-tint); }
+        #filter-editor { padding-inline: 12px; }
         .activity-filter-choices > fieldset { gap: 12px; }
         .activity-filter-choices .assignment-group + .assignment-group { margin-block-start: 16px; }
         #filter-editor legend { font-weight: 600; margin-block-end: 8px; }
@@ -1572,18 +1576,21 @@ class TrackAtlasPanel extends HTMLElement {
           list-style: none; padding: 0; margin: 5px 0; display: grid; gap: 4px;
         }
         .activity-search { width: 100%; box-sizing: border-box; margin-block: 8px 4px; }
-        .activity-list details > summary {
+        :is(.activity-list details, #activity-filters) > summary {
           position: relative; display: block; align-content: center; cursor: pointer;
           box-sizing: border-box; min-block-size: 44px; padding: 8px 34px 8px 12px;
           font-weight: 600; overflow-wrap: anywhere;
         }
-        .activity-list details > summary::-webkit-details-marker { display: none; }
-        .activity-list details > summary::after {
+        :is(.activity-list details, #activity-filters) > summary::-webkit-details-marker { display: none; }
+        :is(.activity-list details, #activity-filters) > summary::after {
           content: ""; position: absolute; inset-inline-end: 15px; inset-block-start: 50%;
-          width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+          width: 6px; height: 6px;
+          border: solid var(--secondary-text-color, CanvasText); border-width: 0 1.5px 1.5px 0;
           transform: translateY(-50%) rotate(-45deg);
         }
-        .activity-list details[open] > summary::after { transform: translateY(-50%) rotate(45deg); }
+        :is(.activity-list details, #activity-filters)[open] > summary::after { transform: translateY(-50%) rotate(45deg); }
+        #activity-filters > summary::after { transform: translateY(-50%) rotate(45deg); }
+        #activity-filters[open] > summary::after { transform: translateY(-50%) rotate(225deg); }
         .activity-list li:has(> input[type="checkbox"]) {
           display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center;
         }
@@ -1704,7 +1711,7 @@ class TrackAtlasPanel extends HTMLElement {
           .category-swatches { grid-template-columns: repeat(6, minmax(0, 1fr)); }
           .category-color-picker > summary { min-height: 44px; }
         }
-        .settings-panel:not([hidden]) { display: grid; gap: 12px; }
+        .settings-panel:not([hidden]) { display: grid; gap: 12px; min-inline-size: 0; }
         .settings-section { border: 1px solid var(--workspace-border); border-radius: 15px; }
         .settings-section > summary {
           display: flex; align-items: center; gap: 10px; min-block-size: 46px;
@@ -1771,6 +1778,8 @@ class TrackAtlasPanel extends HTMLElement {
           font-size: .875rem; line-height: 1.25; cursor: pointer;
         }
         button:where(:disabled) { opacity: .6; cursor: default; }
+        :is(summary, a[href], input:is([type="checkbox"], [type="radio"]):enabled,
+          label:has(> input:is([type="checkbox"], [type="radio"]):enabled)) { cursor: pointer; }
         .workspace fieldset > button { justify-self: start; }
         @media (hover: hover) {
           button:where(:enabled:hover) {
@@ -1948,7 +1957,6 @@ class TrackAtlasPanel extends HTMLElement {
           border-block-start: 1px solid var(--workspace-border);
         }
         .activity-month > ul { margin-block: 0 8px; }
-        .activity-list details > summary::after { color: var(--secondary-text-color, CanvasText); }
         .activity-row {
           grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
           min-height: 44px; padding: 5px 12px; border-radius: 14px;
@@ -2247,8 +2255,8 @@ class TrackAtlasPanel extends HTMLElement {
             </div>
             <form id="classification-editor" autocomplete="off" hidden></form>
           </section>
-          <section class="work-area work-card settings-panel" aria-labelledby="settings-heading" hidden>
-            <details class="settings-section" data-default-open open>
+          <section class="work-area settings-panel" aria-labelledby="settings-heading" hidden>
+            <details class="settings-section" name="integration-settings" data-default-open open>
               <summary>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v2"/></svg>
                 <span data-settings-title="idle"></span>
@@ -2258,7 +2266,7 @@ class TrackAtlasPanel extends HTMLElement {
                 <div class="settings-policy"></div>
               </div>
             </details>
-            <details class="settings-section">
+            <details class="settings-section" name="integration-settings">
               <summary>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15"/></svg>
                 <span data-settings-title="mapSettings"></span>
@@ -2293,14 +2301,14 @@ class TrackAtlasPanel extends HTMLElement {
                 </form>
               </div>
             </details>
-            <details class="settings-section">
+            <details class="settings-section" name="integration-settings">
               <summary>${speedometerIcon}<span id="top-speed-limit-heading" data-settings-title="activityDetailSettings"></span></summary>
               <form class="settings-content appearance-settings top-speed-limit-settings" aria-labelledby="top-speed-limit-heading">
                 <fieldset></fieldset>
                 <p role="status" hidden></p>
               </form>
             </details>
-            <details class="settings-section">
+            <details class="settings-section" name="integration-settings">
               <summary>${routeIcon}<span id="road-settings-heading" data-settings-title="roadMatchTitle"></span></summary>
               <section class="settings-content road-settings" aria-labelledby="road-settings-heading">
                 <p class="road-settings-note"></p>
@@ -5030,7 +5038,10 @@ class TrackAtlasPanel extends HTMLElement {
       less.textContent = text.mapHeatLegend;
       more.textContent = text.mapHeatMore.replace("{count}", String(this.#heatmapStyle.steps + 2));
       if (scale) {
-        scale.textContent = result?.heat?.length ? text.mapHeatScale
+        const steps = this.#heatmapStyle.steps;
+        const intermediate = steps === 1 ? text.mapHeatIntermediateStep
+          : text.mapHeatIntermediateSteps.replace("{count}", steps.toLocaleString(language));
+        scale.textContent = result?.heat?.length ? `${text.mapHeatScale} · ${intermediate}`
           : text.mapHeatEmpty;
       }
     }
@@ -5574,7 +5585,9 @@ class TrackAtlasPanel extends HTMLElement {
       group.append(term, description);
       details.append(group);
     };
-    addDetail(text.originalFilename, file.filename, true);
+    const [year, month, day] = file.effective_date?.split("-") ?? [];
+    addDetail(text.effectiveDate, year && month && day
+      ? `${Number(day)}.${Number(month)}.${year}` : text.undated, true);
     const emptyLabels = {category: text.noCategory, equipment: text.noEquipment, tag: text.noTag};
     for (const kind of classificationKinds) {
       const labels = file.labels?.[kind] ?? [];
@@ -5590,8 +5603,7 @@ class TrackAtlasPanel extends HTMLElement {
       addDetail(text.rating, text.unrated);
     }
     if (file.favorite) addDetail(text.favorite, "✓");
-    addDetail(text.effectiveDate, file.effective_date ?? text.undated);
-    addDetail(text.gpxDate, file.gpx_date ?? text.noGpxDate);
+    addDetail(text.originalFilename, file.filename, true);
     const metrics = document.createElement("dl");
     metrics.className = "detail-metrics";
     const distance = file.distance_m === null ? text.unknown : formatDistance(file.distance_m, language);

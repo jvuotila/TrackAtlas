@@ -907,7 +907,16 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     clear = page.get_by_role("button", name="Clear filters", exact=True)
     expect(accordion).not_to_have_attribute("open", "")
     expect(clear).to_have_count(0)
+    expect(accordion).to_have_css("border-radius", "14px")
+    expect(summary).to_have_css("cursor", "pointer")
+    arrow = """element => {
+      const {transform} = getComputedStyle(element, '::after');
+      const {a, b} = new DOMMatrixReadOnly(transform);
+      return Math.atan2(b, a) * 180 / Math.PI;
+    }"""
+    assert summary.evaluate(arrow) == pytest.approx(45)
     summary.click()
+    assert summary.evaluate(arrow) == pytest.approx(-135)
     panel = page.get_by_role("region", name="Filter activities", exact=True)
     expect(panel.get_by_role("searchbox")).to_have_count(0)
     expect(panel.get_by_role("combobox")).to_have_count(0)
@@ -1157,7 +1166,9 @@ def test_activity_workspace_navigation_and_detail_layout(
     detail = page.get_by_role("region", name="another-synthetic.gpx")
     expect(detail.locator("header")).to_have_css("padding-top", "12px")
     expect(detail.get_by_role("img", name="5 out of 5 stars")).to_have_text("★★★★★")
-    expect(detail.get_by_text("Original file", exact=True)).to_be_visible()
+    expect(detail.locator(".detail-data dt")).to_have_text(
+        ["Activity date", "Categories", "Equipment", "Tags", "Rating", "Original file"]
+    )
     expect(
         detail.get_by_role("button", name="Download original", exact=True)
     ).to_be_visible()
@@ -1506,6 +1517,11 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     outline_pixel = pixel.replace("400 * scale", "403 * scale")
     halo_pixel = pixel.replace("400 * scale", "407 * scale")
     halo_before = page.evaluate(halo_pixel)
+    canvas = page.locator(".map-surface canvas")
+    page.mouse.move(603, 400)
+    expect(canvas).to_have_css("cursor", "pointer")
+    page.mouse.move(100, 400)
+    expect(canvas).to_have_css("cursor", "grab")
     page.mouse.click(603, 400)
     expect(detail).to_be_visible()
     expect(detail.locator("[data-speed=average]")).to_have_text("57.2 km/h")
@@ -1514,7 +1530,10 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     assert page.evaluate(outline_pixel) == [227, 38, 54, 255]
     halo = page.evaluate(halo_pixel)
     assert halo[0] > halo[1] and 0 < halo[3] < 255
-    expect(detail.get_by_text("Original file", exact=True)).to_be_visible()
+    expect(detail.locator(".detail-data dd").first).to_have_text("2.1.2024")
+    expect(detail.locator(".detail-data dt").first).to_have_text("Activity date")
+    expect(detail.locator(".detail-data dt").last).to_have_text("Original file")
+    expect(detail.get_by_text("Date from GPX", exact=True)).to_have_count(0)
     expect(detail.get_by_role("button")).to_have_count(1)
     expect(page.get_by_role("list", name="Imported GPX files")).not_to_be_visible()
     expect(page.get_by_role("navigation", name="TrackAtlas views")).not_to_be_visible()
@@ -2097,6 +2116,7 @@ def test_map_framing_settings_and_zoom_request_details(chromium):
     expect(
         drawer_header.get_by_role("heading", name="Integration settings")
     ).to_be_visible()
+    expect(page.locator(".settings-panel")).to_have_css("border-top-width", "0px")
     expect(drawer_header.get_by_role("button", name="Close panel")).to_be_visible()
     expect(page.locator(".settings-section[open] > summary")).to_have_text(
         "Lock after inactivity"
@@ -2112,6 +2132,9 @@ def test_map_framing_settings_and_zoom_request_details(chromium):
     expect(map_settings.locator("summary svg")).to_be_visible()
     expect(map_settings.get_by_role("heading", name="Heatmap colors")).to_be_hidden()
     open_settings_section(page, "Map settings")
+    expect(page.locator(".settings-section[open] > summary")).to_have_text(
+        "Map settings"
+    )
     expect(map_settings.get_by_role("heading")).to_have_text(
         ["Starting map view", "Heatmap colors", "Selected track"]
     )
@@ -2127,6 +2150,11 @@ def test_map_framing_settings_and_zoom_request_details(chromium):
     fit.uncheck()
     expect(radius).to_be_enabled()
     expect(radius).to_have_value("301")
+    open_settings_section(page, "Activity details")
+    expect(page.locator(".settings-section[open] > summary")).to_have_text(
+        "Activity details"
+    )
+    expect(radius).to_be_hidden()
     drawer_header.get_by_role("button", name="Close panel").click()
 
     page.wait_for_function("window.mapDetails.at(-1)?.length === 4")
@@ -2378,6 +2406,11 @@ def test_heatmap_colors_count_distinct_activities_and_cap_at_five(chromium):
     settings.get_by_role("button", name="Blue", exact=True).click()
     settings.get_by_label("End color · #FF0000").click()
     settings.get_by_role("button", name="Green", exact=True).click()
+    settings.get_by_label("Intermediate color steps").select_option("8")
+    expect(page.locator(".map-heat-legend")).to_contain_text("10+ tracks")
+    expect(page.locator(".map-heat-legend small")).to_have_text(
+        "Overlapping tracks · 8 intermediate steps"
+    )
     settings.get_by_label("Intermediate color steps").select_option("2")
     assert preview.evaluate("canvas => canvas.toDataURL()") != default_preview
     expect(settings.get_by_role("button", name=re.compile(r"^Save"))).to_have_count(0)
