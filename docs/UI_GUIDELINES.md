@@ -19,6 +19,7 @@ Representative browser test sizes: 320x568, 390x844, 844x390, 768x1024, 1024x768
 - No page-level horizontal overflow at supported widths; intentional map panning and explicitly labeled scrollable data regions are exceptions. No hidden primary actions or desktop-only hover menus. Touch targets should be at least 44x44 CSS pixels where practical; maintain adequate spacing and clear focus indicators.
 - Map supports touch pan/pinch, mouse and keyboard interaction where supported by the map engine; provide accessible zoom/fit buttons. Resize the map when its container changes (e.g. ResizeObserver and appropriate map resize API). Do not hijack all page scrolling or trap focus in map controls. Preserve viewport during filtering unless user requests fit or documented behavior requires it.
 - Date period, category, equipment, tag and rating filters remain accessible at all widths. On phones use a drawer/sheet or equivalent compact controls with apply/reset and visible active-filter summary. On wide screens prefer persistent filters when useful. Preserve selection across layout changes; clear private state on lock.
+- The map Date filter skips months with no dated activities matching the other activity filters. Split each editable endpoint into digit-only month and year fields alongside the slider.
 - Activity listing uses responsive cards/list or an appropriate table layout. No essential information or edit/export/delete actions disappear on mobile. Forms support touch, keyboard, mobile file picker, and desktop drag/drop as enhancement only. Show GPX per-file progress, errors and duplicate outcomes.
 - Star rating supports touch, keyboard and screen-reader labels (1–5 and unrated). Notes, classifications and equipment editing must be comfortable on a phone. Modal dialogs manage focus, support cancel and prevent background interaction. Primary actions remain reachable above virtual keyboard/safe areas; avoid fixed elements that conceal inputs.
 - Use semantic elements, labeled controls, logical tab order, visible focus, sufficient contrast, and non-color status cues. Aim for WCAG 2.2 AA in applicable web UI criteria; verify rather than claim conformance. Support text enlargement and long localized labels; do not disable browser zoom. Provide textual activity/summary alternatives for map-only information.
@@ -66,8 +67,14 @@ All core functions must be available on both mobile and desktop: setup/unlock, G
   hit area. OSM Routes imagery remains light independently of the HA theme;
   the local grid uses its actual rendered background.
 - Integration settings reuse the route swatches for the selection border and
-  the heatmap endpoints. Small track samples show pending edits before saving.
+  the side-by-side heatmap endpoints. Small track samples update while adjusting
+  a control. Settings save on committed changes, such as selecting a swatch or
+  releasing a slider.
   The heatmap uses one color for a single activity and advances one color per
   overlap until it reaches the last color. Choose 0–10 intermediate colors,
   giving 2–12 total levels. Existing vaults keep the original five-color ramp
   until customized.
+- Group Integration settings into accordions. Open the inactivity lock section
+  by default. Keep map framing, heatmap colors, and selected-track styling
+  together in the collapsed Map settings accordion. Activity details and local
+  road matching also start collapsed. Settings save on committed changes.

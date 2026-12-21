@@ -267,6 +267,16 @@ class VaultView(HomeAssistantView):
                         transport,
                     )
 
+            if action == "set_road_profile" and data.keys() == {"action", "profile"}:
+                profile = data["profile"]
+                if isinstance(profile, str) and profile in ROAD_PROFILES:
+                    return self._status(
+                        await vault.async_set_road_matching(
+                            user_id, transport, profile=profile
+                        ),
+                        transport,
+                    )
+
             if action == "set_local_http" and data.keys() == {
                 "action",
                 "allow_local_http",
@@ -1096,9 +1106,14 @@ class ActivityMapView(HomeAssistantView):
             data is None
             or not {"filters", "mode"}
             <= data.keys()
-            <= {"filters", "mode", "view", "detail", "speed_bounds"}
+            <= {"filters", "mode", "view", "detail", "speed_bounds", "date_months"}
             or ("speed_bounds" in data and data["speed_bounds"] is not True)
-            or (data.get("speed_bounds") and ("view" in data or "detail" in data))
+            or ("date_months" in data and data["date_months"] is not True)
+            or (data.get("speed_bounds") and data.get("date_months"))
+            or (
+                (data.get("speed_bounds") or data.get("date_months"))
+                and ("view" in data or "detail" in data)
+            )
             or data.get("view") not in (None, "restore", "remember")
             or data["mode"] not in ("routes", "heatmap")
             or not isinstance(data["filters"], dict)
@@ -1117,6 +1132,7 @@ class ActivityMapView(HomeAssistantView):
                 remember=data.get("view") == "remember",
                 detail=detail,
                 speed_bounds=data.get("speed_bounds") is True,
+                date_months=data.get("date_months") is True,
             )
         )
         return await asyncio.shield(task)
@@ -1131,6 +1147,7 @@ class ActivityMapView(HomeAssistantView):
         remember: bool,
         detail: MapDetail | None,
         speed_bounds: bool,
+        date_months: bool,
     ) -> web.Response:
         try:
             vault = await _vault(request)
@@ -1143,6 +1160,7 @@ class ActivityMapView(HomeAssistantView):
                 remember=remember,
                 detail=detail,
                 speed_bounds=speed_bounds,
+                date_months=date_months,
             )
             return _response(result)
         except VaultError as error:

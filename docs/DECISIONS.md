@@ -757,10 +757,12 @@ Superseded for account eligibility and vault selection by ADR-017.
 - Share the same speed cards in the map popup and the activity drawer. The
   bounded read returns only the derived speeds and changes no activity data.
 - The per-vault top-speed display limit defaults to 120 km/h and is enabled
-  by default. Replace higher values with the bundled `ajolasipossu.svg` until
-  the user activates the image button. Close or change the activity to reset
-  the reveal. Disabling the preference shows all top speeds and retains the
-  configured limit. Moving average speed remains visible in either mode.
+  by default. Replace the entire card for higher values with the bundled
+  `ajolasipossu.svg` button. Activation flips around the center of the grid cell
+  to reveal the metric. Activating the revealed card flips back to the pig.
+  Reduced-motion mode switches faces immediately. Closing or changing the
+  activity resets the reveal. Disabling the preference shows all top speeds
+  and retains the configured limit. Moving average stays visible in either mode.
 
 ### Adaptive GPX top speed
 
@@ -789,14 +791,17 @@ Superseded for account eligibility and vault selection by ADR-017.
 - Reuse the route palette. Interpolate custom heatmap endpoints in RGB over the
   selected number of intermediate steps. Each step represents one overlapping
   activity, capped at the final color. The selected-track shadow uses the border
-  color; zero pixels disables it. Settings samples update before saving.
+  color; zero pixels disables it. Settings samples update during adjustment.
+  Save committed changes automatically and serialize writes through the vault
+  request queue. A newer pending change for the same preference supersedes the
+  earlier pending value.
 
 ### Road-match status and coverage
 
 - Keep rejected attempts in a separate encrypted table keyed by activity and
   travel profile. Schema v5 adds that table without rewriting existing match
   geometry. A failed match leaves any previously accepted geometry intact.
-  Restore the last used profile and show the saved outcomes for the current
+  Save the selected profile immediately and show the saved outcomes for the current
   filtered map. Match new tracks or retry rejected ones on explicit request.
 - Share the geometry input budget across displayed activities. If an activity
   exceeds its share, take a bounded overview of the recorded path and show
@@ -875,3 +880,11 @@ Superseded for account eligibility and vault selection by ADR-017.
   for repeated large reversals in measured speed. A quiet-looking window
   inside a noisy stretch cannot establish the peak alone. The broader check
   uses the samples before other outlier filtering splits the recording.
+
+### Valhalla trace sampling
+
+- Reduce dense traces only for Valhalla requests. Place anchors after roughly
+  15 metres of recorded travel and preserve bends between them with the
+  existing shape simplifier at a 2-metre tolerance. Keep longer legs, original
+  chunk endpoints, and the original gap check. If a match is rejected, render
+  the full recorded chunk. This sampling does not feed speed calculations.

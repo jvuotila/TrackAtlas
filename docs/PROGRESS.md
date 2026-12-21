@@ -1631,3 +1631,82 @@ requirements and decision records before starting work.
   recording patch cannot set either the activity peak or slider ceiling.
 - Bumped the speed algorithm version and added a synthetic regression with a
   stable high-speed window inside an erratic recording patch.
+
+### Session — 2026-12-21 / Valhalla matching throughput
+
+- Thin dense Valhalla requests using distance anchors and a small bend tolerance.
+  The earlier switch to sending every distinct point increased the work in each
+  request. Recorded GPX, speed analysis, and saved matches are retained.
+- A synthetic 600-point track with a sharp turn sent 47 samples instead of 601
+  across two overlapping requests. Preparation averaged about 0.4 ms on the
+  development Mac. The loopback test verified the turn, overlap and recorded
+  fallback after rejection. Deployed Valhalla timing remains unverified.
+- All 224 tests passed, including the loopback and browser suites. Ruff,
+  mypy, and the diff check passed.
+
+### Session — 2026-12-21 / Top-speed card reveal
+
+- Center the pig over the full top-speed grid cell and flip the cell to
+  show the regular card. Keep the grid size and respect reduced motion.
+- The Chromium reveal test passed. The offline preview verified both
+  animation stages and the display-limit control at 390 and 1440 pixels.
+
+### Session — 2026-12-21 / Settings and activity summaries
+
+- Flip high-speed cards in both directions. The active face remains a keyboard
+  control, and reduced-motion mode switches faces immediately.
+- Save integration settings when a change is committed. Serialize vault writes
+  and keep the latest queued value per setting. Save the Valhalla profile even
+  before a match is requested. Place the heatmap endpoint controls on one row.
+- Show yearly distance in the same lighter style as the monthly totals. Include
+  all months in the year, mark partial distance coverage, and omit the extra
+  label if the year contains no measured distance.
+- The offline preview verified these interactions at 390 and 1440 pixels.
+
+### Session — 2026-12-21 / Activity launcher and calendar styling
+
+- Show a localized full-library count in the activity launcher at the same
+  height as its neighboring controls. The map query derives the count in the
+  existing date-range aggregate so map filters and render limits do not change it.
+- Style years as rounded header panels and separate months with dividers.
+  Right-aligned accordion chevrons retain their open and closed directions.
+  Keep the existing year and month totals and the activity row arrows.
+- Verified the launcher height, accordion behavior, totals, and filtered map
+  counts in browser and vault tests. Checked the offline preview at 390 and
+  1440 pixels.
+
+### Session — 2026-12-21 / Date controls, year tags and settings layout
+
+- The Date slider uses occupied effective months only. An authenticated
+  metadata query applies the other activity filters without the date interval
+  or the map geometry cap. The two endpoints also accept typed month/year values.
+- Remove Automatic tags from Classifications. The GPX import year-tag option
+  and the existing API remain available.
+- Put the six settings groups in native accordions, with just inactivity
+  locking open by default. Keep automatic saving and the local access warning.
+- Checked the updated offline preview at 390 and 1440 pixels.
+- All 226 tests passed. Frontend type checks, the build, mypy, Ruff, and the
+  diff check passed.
+
+### Session — 2026-12-21 / Grouped map settings
+
+- Put Starting map view, Heatmap colors, and Selected track inside one collapsed
+  Map settings accordion with a map icon. Each section keeps its own heading and
+  saves its controls automatically.
+- Nine targeted Chromium tests passed. Verified the preview at 390 and 1440
+  pixels, including the shared accordion, map icon, and heatmap autosave.
+
+### Session — 2026-12-21 / Numeric date inputs
+
+- Split each Date filter endpoint into a month and year field. Reject letters
+  and symbols during typing and paste. Apply the pair on Enter or when focus
+  leaves it, using the same months as the slider.
+- Six targeted Chromium tests passed. Verified the offline preview at 390 and
+  1440 pixels.
+
+### Session — 2026-12-21 / Date input fit
+
+- Reserve room for every month and year digit after accounting for input padding.
+  Allow the endpoint pairs to wrap on narrow screens while retaining field height.
+- Five targeted Chromium tests passed, including measured text fit at 320 and
+  1440 pixels. Verified the offline preview at 390 and 1440 pixels.

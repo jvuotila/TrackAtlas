@@ -511,9 +511,14 @@ class Vault:
             return self._status()
 
     async def async_set_road_matching(
-        self, user_id: str, transport: Transport, enabled: bool
+        self,
+        user_id: str,
+        transport: Transport,
+        enabled: bool | None = None,
+        *,
+        profile: str | None = None,
     ) -> VaultStatus:
-        """Enable or disable use of the explicitly configured local matcher."""
+        """Save preferences for the explicitly configured local matcher."""
         async with self._mutex:
             await self._authorize(user_id)
             self._require_transport(transport)
@@ -522,9 +527,11 @@ class Vault:
             if ROAD_MATCH_PORT not in self.hass.data:
                 raise VaultError("roadMatchUnavailable", 503)
             options = self._options()
+            if profile is not None:
+                options["road_matching_profile"] = profile
             if enabled:
                 options["use_road_matches"] = True
-            else:
+            elif enabled is False:
                 options.pop("use_road_matches", None)
                 if self._road_task:
                     self._road_task.cancel()
@@ -575,7 +582,7 @@ class Vault:
                     raise VaultError("file_not_found", 404)
                 self._schedule_idle()
                 options = self._options()
-                if options.get("road_matching_profile") != profile:
+                if "road_matching_profile" not in options:
                     options["road_matching_profile"] = profile
                     self._store_options(options)
                 return "matched" if matches else "unmatched"
@@ -718,6 +725,7 @@ class Vault:
         remember: bool = False,
         detail: MapDetail | None = None,
         speed_bounds: bool = False,
+        date_months: bool = False,
     ) -> dict[str, object]:
         """Read bounded library geometry under the same authorization as the list."""
         async with self._mutex:
@@ -745,6 +753,7 @@ class Vault:
                     and options.get("use_road_matches") is True,
                     quality,
                     speed_bounds,
+                    date_months,
                 )
             except STORAGE_ERRORS:
                 raise VaultError("list_failed", 503) from None

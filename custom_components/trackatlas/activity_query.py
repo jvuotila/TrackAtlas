@@ -162,6 +162,20 @@ def _predicates(filters: ActivityFilters) -> tuple[list[str], list[object]]:
     return clauses, values
 
 
+_ACTIVITY_SOURCE_JOINS = """
+    FROM activity_source AS source
+    JOIN activity ON activity.id = source.activity_id
+    LEFT JOIN activity_metrics AS metrics ON metrics.activity_id = activity.id
+    LEFT JOIN activity_point AS first
+        ON metrics.activity_id IS NULL AND first.activity_id = activity.id
+        AND first.track_index = 0 AND first.segment_index = 0 AND first.point_index = 0
+"""
+
+
+def _activity_contains(name: str, notes: str | None, term: str) -> bool:
+    return term in name.casefold() or term in (notes or "").casefold()
+
+
 type ActivityRow = tuple[
     int,
     str,
@@ -234,9 +248,7 @@ def _select_activities(
     connection.create_function(
         "trackatlas_contains",
         3,
-        lambda name, notes, term: (
-            term in name.casefold() or term in (notes or "").casefold()
-        ),
+        _activity_contains,
         deterministic=True,
     )
     if recorded_calendar:
@@ -258,14 +270,7 @@ def _select_activities(
                        activity.date_override,
                        COALESCE(metrics.recorded_start_us, first.recorded_at_us)
                            AS recorded_us
-                FROM activity_source AS source
-                JOIN activity ON activity.id = source.activity_id
-                LEFT JOIN activity_metrics AS metrics
-                    ON metrics.activity_id = activity.id
-                LEFT JOIN activity_point AS first
-                    ON metrics.activity_id IS NULL AND first.activity_id = activity.id
-                    AND first.track_index = 0 AND first.segment_index = 0
-                    AND first.point_index = 0
+                {_ACTIVITY_SOURCE_JOINS}
                 WHERE {inner_where}
             ), matching AS (
                 SELECT *, date_override IS NOT NULL OR recorded_us IS NOT NULL AS dated,
@@ -508,23 +513,20 @@ def _visible_paths(
     return visible
 
 
-def _library_month_bounds(connection: Connection, zone: tzinfo) -> list[str] | None:
-    """Find the effective date range of the entire GPX vault, before filtering."""
-    earliest, latest, first_override, last_override = connection.execute(
-        """
-        SELECT min(recorded), max(recorded), min(date_override), max(date_override)
+def _library_summary(
+    connection: Connection, zone: tzinfo
+) -> tuple[int, list[str] | None]:
+    """Count the full GPX library and find its effective date range."""
+    count, earliest, latest, first_override, last_override = connection.execute(
+        f"""
+        SELECT count(*), min(recorded), max(recorded),
+               min(date_override), max(date_override)
         FROM (
             SELECT CASE WHEN activity.date_override IS NULL
                         THEN COALESCE(metrics.recorded_start_us, first.recorded_at_us)
                    END AS recorded,
                 activity.date_override
-            FROM activity_source AS source
-            JOIN activity ON activity.id = source.activity_id
-            LEFT JOIN activity_metrics AS metrics ON metrics.activity_id = activity.id
-            LEFT JOIN activity_point AS first
-                ON metrics.activity_id IS NULL AND first.activity_id = activity.id
-                AND first.track_index = 0 AND first.segment_index = 0
-                AND first.point_index = 0
+            {_ACTIVITY_SOURCE_JOINS}
             WHERE source.format = 'gpx'
         )
         """
@@ -533,7 +535,36 @@ def _library_month_bounds(connection: Connection, zone: tzinfo) -> list[str] | N
     dates.extend(
         recorded_date(value, zone) for value in (earliest, latest) if value is not None
     )
-    return [min(dates)[:7], max(dates)[:7]] if dates else None
+    return count, [min(dates)[:7], max(dates)[:7]] if dates else None
+
+
+def _map_date_months(
+    connection: Connection, filters: ActivityFilters, zone: tzinfo
+) -> list[str]:
+    """List effective months before applying the date range or geometry limit."""
+    clauses, values = _predicates(filters)
+    where = " AND ".join(["source.format = 'gpx'", *clauses])
+    months: set[str] = set()
+    connection.create_function(
+        "trackatlas_contains", 3, _activity_contains, deterministic=True
+    )
+    try:
+        for override, recorded in connection.execute(
+            f"""
+            SELECT activity.date_override,
+                   COALESCE(metrics.recorded_start_us, first.recorded_at_us)
+            {_ACTIVITY_SOURCE_JOINS}
+            WHERE {where}
+            """,
+            values,
+        ):
+            if override is not None:
+                months.add(override[:7])
+            elif recorded is not None:
+                months.add(recorded_date(recorded, zone)[:7])
+    finally:
+        connection.create_function("trackatlas_contains", 3, None)
+    return sorted(months)
 
 
 type TimedMapPoint = tuple[int, int, float, float, int | None]
@@ -737,8 +768,11 @@ def library_map(
     use_road_matches: bool = False,
     quality: str = "balanced",
     speed_bounds: bool = False,
+    date_months: bool = False,
 ) -> dict[str, object]:
     """Start at the newest filtered activity, independently of list pagination."""
+    if date_months:
+        return {"date_months": _map_date_months(connection, filters, zone)}
     matching, _ = _select_activities(
         connection, filters, None, zone, today, MAP_ACTIVITY_LIMIT
     )
@@ -747,9 +781,11 @@ def library_map(
         return _map_speed_bounds(connection, [row[1] for row in rows])
     distance = [row[7] for row in rows if row[7] is not None]
     duration = [row[8] for row in rows if row[8] is not None]
+    library_count, month_bounds = _library_summary(connection, zone)
     result: dict[str, object] = {
         "activity_count": len(rows),
-        "month_bounds": _library_month_bounds(connection, zone),
+        "library_count": library_count,
+        "month_bounds": month_bounds,
         "activities_limited": len(matching) > MAP_ACTIVITY_LIMIT,
         "distance_m": sum(distance) if distance else None,
         "elapsed_us": sum(duration) if duration else None,
