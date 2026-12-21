@@ -1710,3 +1710,13 @@ requirements and decision records before starting work.
   Allow the endpoint pairs to wrap on narrow screens while retaining field height.
 - Five targeted Chromium tests passed, including measured text fit at 320 and
   1440 pixels. Verified the offline preview at 390 and 1440 pixels.
+
+### Session — 2026-12-21 / Lock screen layout
+
+- Center the locked vault card on a sage-toned background and style its icon,
+  connection control, passphrase field, and unlock action. Keep the local HTTP
+  consent checks and Home Assistant navigation available.
+- The offline preview starts locked so the layout is visible on open. Its
+  fixture shows the connection switch and accepts a synthetic passphrase.
+- Seven targeted Chromium tests passed, including light and dark vault layout
+  and local HTTP consent. Verified the preview at 390 and 1440 pixels.

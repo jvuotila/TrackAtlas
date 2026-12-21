@@ -246,6 +246,37 @@ def test_owner_can_create_unlock_and_lock_in_ui(chromium):
     assert not unexpected
 
 
+@pytest.mark.parametrize("width,dark", [(320, False), (1440, False), (390, True)])
+def test_locked_screen_uses_centered_themed_card(chromium, width, dark):
+    page = chromium.new_page(viewport={"width": width, "height": 700})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked" + ("&dark" if dark else ""))
+    card = page.get_by_role("region", name="Your vault is locked")
+    expect(card).to_be_visible()
+    expect(
+        card.get_by_text("Enter your passphrase to open your track vault.")
+    ).to_be_visible()
+    field = card.get_by_label("Vault passphrase")
+    expect(field).to_have_attribute("placeholder", "Enter your passphrase")
+    submit = card.get_by_role("button", name="Unlock vault")
+    expect(submit.locator("svg")).to_be_visible()
+    expect(page.locator(".map-surface")).to_be_hidden()
+    box = card.bounding_box()
+    assert box and abs(box["x"] + box["width"] / 2 - width / 2) < 1
+    colors = card.evaluate("""card => {
+      const context = document.createElement('canvas').getContext('2d');
+      context.fillStyle = getComputedStyle(card.parentElement).backgroundColor;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data];
+    }""")
+    if dark:
+        assert max(colors[:3]) < 90
+    else:
+        assert colors[1] > colors[0] > colors[2] > 220
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
+
 def test_local_http_setup_needs_explicit_warning_acknowledgment(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
