@@ -130,6 +130,18 @@
         });
       }
     }
+    if (params.has("yearTotals")) {
+      for (const [id, date, distance] of [
+        ["year-earlier", "2026-03-10", 1_103_000],
+        ["year-unknown", "2026-02-10", null],
+        ["year-previous", "2025-11-02", 720_000],
+      ]) {
+        importedSources.set(id, {
+          id, filename: id + ".gpx", gpx_date: date, revision: 1,
+          metrics_ready: distance !== null, distance_m: distance, elapsed_us: null,
+        });
+      }
+    }
     if (params.has("liveFilters")) {
       const metadata = defaultMetadata();
       metadata.rating = 5;
@@ -146,6 +158,7 @@
     let topSpeedLimit = 120;
     let topSpeedLimitEnabled = true;
     let roadMatching = params.has("roadHistory");
+    let roadProfile = "auto";
     const roadStatus = params.has("roadHistory")
       ? {seeded: {auto: "matched"}, other: {auto: "unmatched"}} : {};
     window.roadRequests = [];
@@ -183,10 +196,16 @@
               const rating = metadata?.rating ?? row.rating ?? 0;
               const range = filters.rating_range;
               return (!range || (rating >= range[0] && rating <= range[1]))
-                && (filters.period !== "custom" || (date && date >= filters.start && date <= filters.end))
+                && (query.date_months || filters.period !== "custom" || (date && date >= filters.start && date <= filters.end))
                 && Object.entries(filters.groups).every(([kind, ids]) =>
                   !ids.length || ids.some(id => metadata?.associations?.[kind]?.includes(id)));
             });
+            if (query.date_months) {
+              const months = files.map(file => metadataById.get(file.id)?.date_override || file.gpx_date)
+                .filter(Boolean).map(date => date.slice(0, 7));
+              resolve(Response.json({date_months: [...new Set(months)].sort()}));
+              return;
+            }
             let routes = Object.fromEntries(files.map((file, index) => {
               const longitude = params.has("farTrack") && file.id === "seeded" ? 6 : 0;
               return [file.id, [[[0.001 * index, longitude + 0.02], [0.001 * index, longitude + (longitude ? 0.2 : 0.05)]]]];
@@ -210,7 +229,8 @@
             const count = files.length;
             const durations = files.flatMap((file) => file.elapsed_us === null ? [] : [file.elapsed_us]);
             resolve(Response.json({
-              files, activity_count: count, activities_limited: false, truncated: false,
+              files, activity_count: count, library_count: importedSources.size,
+              activities_limited: false, truncated: false,
               ...(roadMatching && {road_status: roadStatus}),
               ...(view === "restore" && {view: {mode, filters}}),
               month_bounds: dates.length ? [dates[0].slice(0, 7), dates.at(-1).slice(0, 7)] : null,
@@ -555,6 +575,7 @@
             topSpeedLimitEnabled = body.enabled;
           },
           set_road_matching: () => { roadMatching = body.enabled; },
+          set_road_profile: () => { roadProfile = body.profile; },
           set_osm_consent: () => { osmAllowed = body.allow_osm === true; },
           set_local_http: () => {
             state = "locked";
@@ -574,7 +595,9 @@
             heatmap_style: heatmapStyle, track_highlight: trackHighlight,
             top_speed_display_limit_kmh: topSpeedLimit,
             top_speed_display_limit_enabled: topSpeedLimitEnabled,
-            ...((params.has("roadMatching") || params.has("roadHistory")) && {road_matching_enabled: roadMatching}),
+            ...((params.has("roadMatching") || params.has("roadHistory")) && {
+              road_matching_enabled: roadMatching, road_matching_profile: roadProfile,
+            }),
           }));
         };
         if (!params.has("wait")) window.finishStatus();

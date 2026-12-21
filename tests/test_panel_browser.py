@@ -109,6 +109,13 @@ def open_classifications(page):
     page.get_by_role("button", name="Manage categories, equipment, and tags").click()
 
 
+def open_settings_section(page, title):
+    heading = page.locator(".settings-section > summary").get_by_text(title, exact=True)
+    heading.wait_for(state="visible")
+    if not heading.evaluate("title => title.closest('details').open"):
+        heading.click()
+
+
 def unlock_and_open_activities(page):
     page.get_by_role("button", name="Unlock vault").click()
     page.get_by_role("button", name="Activity list", exact=True).click()
@@ -1489,6 +1496,7 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     detail.get_by_role("button", name="Close activity details").click()
     expect(detail).not_to_be_visible()
     page.get_by_role("button", name="Integration settings").click()
+    open_settings_section(page, "Map settings")
     settings = page.get_by_role("form", name="Selected track")
     preview = settings.locator("canvas")
     original_preview = preview.evaluate("canvas => canvas.toDataURL()")
@@ -1500,7 +1508,7 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     )
     settings.get_by_role("slider", name="Shadow radius").press("Home")
     assert preview.evaluate("canvas => canvas.toDataURL()") != original_preview
-    settings.get_by_role("button", name="Save selected track style").click()
+    expect(settings.get_by_role("button", name=re.compile(r"^Save"))).to_have_count(0)
     expect(settings.get_by_role("status")).to_have_text("Selected track style saved.")
     page.get_by_role("button", name="Close panel").click()
     page.mouse.click(603, 400)
@@ -1525,6 +1533,7 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     page.get_by_role("button", name="Unlock vault").click()
     expect(page.locator(".map-summary dd").first).to_have_text("2")
     page.get_by_role("button", name="Integration settings").click()
+    open_settings_section(page, "Activity details")
     limit = page.get_by_role("spinbutton", name="Top speed display limit (km/h)")
     expect(limit).to_have_value("120")
     toggle = page.get_by_role("switch", name="Hide top speed above the limit")
@@ -1550,9 +1559,27 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     expect(reveal.locator("img")).to_have_attribute(
         "src", re.compile(r"/ajolasipossu.svg$")
     )
+    top_speed = popup.locator("[data-speed=top]")
+    tile = top_speed.locator("..")
+    expect(tile.locator("dt")).to_be_hidden()
+    assert tile.evaluate("tile => getComputedStyle(tile).backgroundColor") == (
+        "rgba(0, 0, 0, 0)"
+    )
+    before = tile.bounding_box()
+    assert reveal.bounding_box() == before
     reveal.press("Enter")
-    expect(popup.locator("[data-speed=top]")).to_have_text("168 km/h")
+    expect(top_speed).to_have_text("168 km/h")
+    conceal = popup.get_by_role("button", name="Hide top speed")
+    expect(conceal).to_be_focused()
     expect(reveal).to_have_count(0)
+    tile.evaluate(
+        "tile => Promise.all(tile.getAnimations().map(anim => anim.finished))"
+    )
+    assert tile.bounding_box() == before
+    conceal.press("Enter")
+    expect(reveal).to_be_focused()
+    expect(popup.get_by_text("168 km/h", exact=True)).to_have_count(0)
+    expect(tile.locator("dt")).to_be_hidden()
     popup.get_by_role("button", name="Close activity details").click()
 
     page.get_by_role("button", name="Activity list", exact=True).click()
@@ -1561,22 +1588,28 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     expect(detail.get_by_role("button", name="Show top speed")).to_be_visible()
     expect(detail.locator("[data-speed=average]")).to_have_text("135.4 km/h")
     assert detail.locator("[data-speed=average] button").count() == 0
+    page.emulate_media(reduced_motion="reduce")
     detail.get_by_role("button", name="Show top speed").click()
     expect(detail.locator("[data-speed=top]")).to_have_text("168 km/h")
+    detail.get_by_role("button", name="Hide top speed").click()
+    expect(detail.get_by_role("button", name="Show top speed")).to_be_visible()
     page.get_by_role("button", name="Integration settings").click()
+    open_settings_section(page, "Activity details")
     limit.fill("168")
-    page.get_by_role("button", name="Save display limit").click()
+    limit.press("Tab")
     settings = page.get_by_role("form", name="Activity details")
+    expect(settings.get_by_role("button", name=re.compile(r"^Save"))).to_have_count(0)
     expect(settings.get_by_role("status")).to_have_text("Display limit saved.")
     page.get_by_role("button", name="Activity list", exact=True).click()
     open_activity(page, "previously-imported.gpx")
     expect(detail.locator("[data-speed=top]")).to_have_text("168 km/h")
     expect(detail.get_by_role("button", name="Show top speed")).to_have_count(0)
     page.get_by_role("button", name="Integration settings").click()
+    open_settings_section(page, "Activity details")
     limit.fill("120")
     toggle.click()
     expect(limit).to_be_disabled()
-    page.get_by_role("button", name="Save display limit").click()
+    expect(settings.get_by_role("status")).to_have_text("Display limit saved.")
     expect(toggle).to_have_attribute("aria-checked", "false")
     expect(limit).to_have_value("120")
     page.get_by_role("button", name="Activity list", exact=True).click()
@@ -1614,7 +1647,7 @@ def test_home_summary_localizes_coordinates_and_clears_them_on_lock(chromium):
     assert not unexpected
 
 
-def test_gpx_calendar_accordions_and_auto_tagging(chromium):
+def test_gpx_calendar_accordions_and_year_tags_on_import(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&gpxCalendar")
@@ -1636,10 +1669,14 @@ def test_gpx_calendar_accordions_and_auto_tagging(chromium):
         ["2026", "February (2) · Unknown · Unknown"]
     )
     february = listing.locator('details[data-period="2026-02"]')
+    month_heading = february.locator("summary")
+    arrow = "summary => getComputedStyle(summary, '::after').transform"
+    open_arrow = month_heading.evaluate(arrow)
     expect(february.locator(".row-name")).to_have_text(
         ["synthetic-early-feb.gpx", "synthetic-late-feb.gpx"]
     )
     february.locator("summary").click()
+    assert month_heading.evaluate(arrow) != open_arrow
     expect(
         february.get_by_role("button", name="View activity synthetic-early-feb.gpx")
     ).to_have_count(0)
@@ -1650,12 +1687,14 @@ def test_gpx_calendar_accordions_and_auto_tagging(chromium):
 
     page.get_by_role("button", name="Manage categories, equipment, and tags").click()
     page.get_by_role("button", name="Tags", exact=True).click()
-    expect(page.get_by_role("heading", name="Auto tagging")).to_be_visible()
-    apply = page.get_by_role("button", name="Add missing year tags")
-    apply.click()
-    expect(page.get_by_text("Missing GPX year tags added.")).to_be_visible()
-    apply.click()
-    expect(page.get_by_text("No missing GPX year tags found.")).to_be_visible()
+    expect(page.get_by_role("button", name="Add tag", exact=True)).to_be_visible()
+    expect(page.get_by_role("heading", name="Auto tagging")).to_have_count(0)
+    expect(page.get_by_role("button", name="Add missing year tags")).to_have_count(0)
+    open_import(page)
+    page.get_by_label("Synthetic GPX files").set_input_files(
+        str(HARNESS.parent / "fixtures" / "synthetic.gpx")
+    )
+    expect(page.get_by_role("checkbox", name="Tag tracks by GPX year")).to_be_visible()
     assert not unexpected
 
 
@@ -1773,6 +1812,13 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
     page.get_by_role("button", name="Avaa holvin lukitus").click()
     filters = page.locator(".map-filters")
     layers = page.locator(".map-layers")
+    activities = page.get_by_role("button", name="Aktiviteettiluettelo", exact=True)
+    settings = page.locator('button[data-map="settings"]')
+    expect(activities.locator("small")).to_have_text("Koko historia")
+    expect(activities.locator("strong")).to_have_text(
+        re.compile(r"^\d+ aktiviteettia$")
+    )
+    assert activities.bounding_box()["height"] == settings.bounding_box()["height"]
     expect(layers.get_by_role("button", name="Reitit")).to_have_attribute(
         "aria-pressed", "true"
     )
@@ -1861,10 +1907,46 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
         )
         gear.click()
     expect(total).to_have_text("4")
+    expect(total).to_have_css("background-color", "rgb(248, 197, 189)")
+    expect(broom).to_have_accessible_description("4 valittu")
+    total_box = total.bounding_box()
+    assert total_box and total_box["x"] + total_box["width"] <= width
 
     date_filter = filters.get_by_role("button", name="Suodata päivämäärän mukaan")
     date_filter.click()
-    expect(popover.locator("output")).to_have_text("01/2024 – 02/2026")
+    expect(popover.get_by_text("Ei päivättyjä reittejä.")).to_be_visible()
+    broom.click()
+    expect(counter).to_be_hidden()
+    date_filter.click()
+    expect(popover.get_by_role("textbox", name="Muokkaa alkukuukautta")).to_have_value(
+        "01"
+    )
+    expect(popover.get_by_role("textbox", name="Muokkaa alkuvuotta")).to_have_value(
+        "2024"
+    )
+    expect(popover.get_by_role("textbox", name="Muokkaa loppukuukautta")).to_have_value(
+        "02"
+    )
+    expect(popover.get_by_role("textbox", name="Muokkaa loppuvuotta")).to_have_value(
+        "2026"
+    )
+    date_fields = popover.locator(".map-date-fields").evaluate("""fields => {
+      const context = document.createElement('canvas').getContext('2d');
+      const bounds = fields.getBoundingClientRect();
+      return [...fields.querySelectorAll('input')].map(input => {
+        const style = getComputedStyle(input);
+        const rect = input.getBoundingClientRect();
+        context.font = style.fontSize + ' ' + style.fontFamily;
+        const available = rect.width - parseFloat(style.paddingLeft)
+          - parseFloat(style.paddingRight) - parseFloat(style.borderLeftWidth)
+          - parseFloat(style.borderRightWidth);
+        return {available, text: context.measureText(input.value).width,
+          left: rect.left - bounds.left, right: bounds.right - rect.right};
+      });
+    }""")
+    for field in date_fields:
+        assert field["available"] >= field["text"] + 2, field
+        assert field["left"] >= -1 and field["right"] >= -1, field
     expect(popover.get_by_role("slider", name="Alkukuukausi")).to_have_attribute(
         "aria-valuetext", "01/2024"
     )
@@ -1874,12 +1956,7 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
     popover.get_by_role("slider", name="Alkukuukausi").press("End")
     date_counter = date_filter.locator(".map-filter-count")
     expect(date_counter).to_have_text("1")
-    expect(total).to_have_text("5")
-    expect(total).to_have_css("background-color", "rgb(248, 197, 189)")
-    expect(broom).to_have_accessible_description("5 valittu")
-    total_box = total.bounding_box()
-    assert total_box and total_box["x"] + total_box["width"] <= width
-    expect(counter).to_have_text("2")
+    expect(total).to_have_text("1")
     broom.click()
     expect(popover).to_be_hidden()
     expect(date_filter).to_be_focused()
@@ -1917,6 +1994,12 @@ def test_road_matching_setup_guides_unconfigured_vault(
     page.locator('#vault-entry input[type="password"]').fill("synthetic setup test")
     page.locator('#vault-entry button[type="submit"]').click()
     page.get_by_role("button", name=settings, exact=True).click()
+    open_settings_section(
+        page,
+        "Paikallinen teille kohdistus"
+        if language == "fi-FI"
+        else "Local road matching",
+    )
 
     download_link = page.get_by_role("link", name=download)
     expect(download_link).not_to_be_visible()
@@ -1946,6 +2029,7 @@ def test_road_settings_show_saved_results_and_retry_only_unmatched(chromium):
     page.get_by_role("button", name="Unlock vault").click()
     expect(page.locator(".map-summary dd").first).to_have_text("2")
     page.get_by_role("button", name="Integration settings", exact=True).click()
+    open_settings_section(page, "Local road matching")
 
     status = page.locator(".road-message")
     expect(status).to_have_text(
@@ -1960,6 +2044,12 @@ def test_road_settings_show_saved_results_and_retry_only_unmatched(chromium):
         "Saved matches: 2. No reliable match: 0. Not checked: 0."
     )
     expect(retry).not_to_be_visible()
+    assert page.evaluate("window.roadRequests") == ["other"]
+    page.get_by_label("Travel profile").select_option("motorcycle")
+    expect(status).to_have_text(
+        "Saved matches: 0. No reliable match: 0. Not checked: 2."
+    )
+    assert page.evaluate("window.vaultRequests.at(-1).action") == "set_road_profile"
     assert page.evaluate("window.roadRequests") == ["other"]
     assert not unexpected
 
@@ -1977,6 +2067,23 @@ def test_map_framing_settings_and_zoom_request_details(chromium):
         drawer_header.get_by_role("heading", name="Integration settings")
     ).to_be_visible()
     expect(drawer_header.get_by_role("button", name="Close panel")).to_be_visible()
+    expect(page.locator(".settings-section[open] > summary")).to_have_text(
+        "Lock after inactivity"
+    )
+    expect(page.locator(".settings-section:not([open]) > summary")).to_have_text(
+        [
+            "Map settings",
+            "Activity details",
+            "Local road matching",
+        ]
+    )
+    map_settings = page.locator(".settings-section").filter(has_text="Map settings")
+    expect(map_settings.locator("summary svg")).to_be_visible()
+    expect(map_settings.get_by_role("heading", name="Heatmap colors")).to_be_hidden()
+    open_settings_section(page, "Map settings")
+    expect(map_settings.get_by_role("heading")).to_have_text(
+        ["Starting map view", "Heatmap colors", "Selected track"]
+    )
 
     radius = page.get_by_role("slider", name=re.compile("Starting radius"))
     expect(radius).to_have_value("300")
@@ -2002,6 +2109,7 @@ def test_map_framing_settings_and_zoom_request_details(chromium):
     )
     zoomed_detail = page.evaluate("window.mapDetails.at(-1)")
     settings.click()
+    open_settings_section(page, "Map settings")
     quality = page.get_by_role("combobox", name="Map detail", exact=True)
     expect(quality).to_have_value("balanced")
     requests = page.evaluate("window.mapRequests")
@@ -2072,6 +2180,7 @@ def test_map_mode_switch_preserves_pan_and_zoom(chromium, width, fit_tracks):
     expect(summary).to_have_text("2")
     if fit_tracks:
         page.get_by_role("button", name="Integration settings", exact=True).click()
+        open_settings_section(page, "Map settings")
         page.get_by_role("checkbox", name="Fit to screen").check()
         page.locator(".drawer-header").get_by_role("button", name="Close panel").click()
         expect(summary).to_have_text("2")
@@ -2117,9 +2226,70 @@ def test_map_restores_the_unlocked_vault_view_on_page_load(chromium):
     heatmap = page.get_by_role("button", name="Heatmap", exact=True)
     expect(heatmap).to_have_attribute("aria-pressed", "true")
     expect(page.locator(".map-summary dd").first).to_have_text("1")
+    activities = page.get_by_role("button", name="Activity list", exact=True)
+    expect(activities.locator("strong")).to_have_text("2 activities")
+    expect(activities).to_have_attribute(
+        "aria-description", "2 activities · Full history"
+    )
     page.get_by_role("button", name="Filter by rating").click()
     expect(page.get_by_role("slider", name="Lowest rating")).to_have_value("5")
     expect(page.get_by_role("slider", name="Highest rating")).to_have_value("5")
+    assert not unexpected
+
+
+def test_map_date_slider_and_text_fields_use_only_months_with_activities(chromium):
+    page = chromium.new_page(viewport={"width": 390, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&gpxCalendar")
+    page.get_by_label("Vault passphrase").fill("synthetic map date test")
+    page.get_by_role("button", name="Unlock vault").click()
+    dates = page.get_by_role("button", name="Filter by date")
+    dates.click()
+    start = page.get_by_role("textbox", name="Edit start month")
+    start_year = page.get_by_role("textbox", name="Edit start year")
+    end = page.get_by_role("textbox", name="Edit end month")
+    end_year = page.get_by_role("textbox", name="Edit end year")
+    expect(start).to_have_value("03")
+    expect(start_year).to_have_value("2025")
+    expect(end).to_have_value("02")
+    expect(end_year).to_have_value("2026")
+    start.select_text()
+    start.press_sequentially("sdf/-")
+    expect(start).to_have_value("03")
+    assert start_year.evaluate("""field => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', '20x5');
+      return !field.dispatchEvent(new ClipboardEvent('paste', {
+        clipboardData, bubbles: true, cancelable: true,
+      }));
+    }""")
+    expect(start_year).to_have_value("2025")
+    handle = page.get_by_role("slider", name="End month", exact=True)
+    expect(handle).to_have_attribute("max", "2")
+    handle.press("ArrowLeft")
+    expect(end).to_have_value("01")
+    expect(end_year).to_have_value("2026")
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    start.fill("1")
+    start.press("Tab")
+    expect(start_year).to_be_focused()
+    start_year.fill("2026")
+    start_year.press("Enter")
+    expect(start).to_have_value("01")
+    expect(start_year).to_have_value("2026")
+    expect(page.locator(".map-summary dd").first).to_have_text("1")
+    start.fill("04")
+    start_year.fill("2025")
+    start_year.press("Enter")
+    expect(start_year).to_have_js_property(
+        "validationMessage", "Enter a month and year with matching activities."
+    )
+    expect(page.locator(".map-summary dd").first).to_have_text("1")
+    dates.click()
+    dates.click()
+    expect(start).to_have_value("01")
+    expect(start_year).to_have_value("2026")
+    expect(handle).to_have_attribute("max", "2")
     assert not unexpected
 
 
@@ -2165,16 +2335,21 @@ def test_heatmap_colors_count_distinct_activities_and_cap_at_five(chromium):
     ]
     assert gap[3] == beside[3] == 0
     page.get_by_role("button", name="Integration settings").click()
+    open_settings_section(page, "Map settings")
     settings = page.get_by_role("form", name="Heatmap colors")
     preview = settings.locator("canvas")
     default_preview = preview.evaluate("canvas => canvas.toDataURL()")
+    start = settings.get_by_label("Start color · #CCD1D1")
+    end = settings.get_by_label("End color · #FF0000")
+    assert start.bounding_box()["y"] == end.bounding_box()["y"]
+    assert start.bounding_box()["x"] < end.bounding_box()["x"]
     settings.get_by_label("Start color · #CCD1D1").click()
     settings.get_by_role("button", name="Blue", exact=True).click()
     settings.get_by_label("End color · #FF0000").click()
     settings.get_by_role("button", name="Green", exact=True).click()
     settings.get_by_label("Intermediate color steps").select_option("2")
     assert preview.evaluate("canvas => canvas.toDataURL()") != default_preview
-    settings.get_by_role("button", name="Save heatmap colors").click()
+    expect(settings.get_by_role("button", name=re.compile(r"^Save"))).to_have_count(0)
     expect(settings.get_by_role("status")).to_have_text("Heatmap colors saved.")
     page.get_by_role("button", name="Close panel").click()
     expect(page.get_by_text("4+ tracks", exact=True)).to_be_visible()
@@ -2314,14 +2489,37 @@ def test_month_totals_include_all_api_pages_without_paging(chromium, width, lang
     listing = page.locator(".activity-list")
     expect(listing.locator(".activity-row")).to_have_count(3)
     heading = listing.locator(".activity-month > summary")
+    year = listing.locator('details[data-period="2026"] > summary')
     expect(heading).to_have_css("font-weight", "600")
     expect(heading.locator(".activity-group-totals")).to_have_css("font-weight", "400")
+    expect(year.locator(".activity-group-totals")).to_have_css("font-weight", "400")
     if language == "fi-FI":
         expect(heading).to_have_text("marraskuu (3) · 2 307 km · 1 pv 10 t 19 min")
+        expect(year).to_have_text("2026 · 2 307 km")
     else:
         expect(heading).to_have_text("November (3) · 2,307 km · 1 day 10 hr 19 min")
+        expect(year).to_have_text("2026 · 2,307 km")
     expect(page.locator(".previous, .next")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
+
+def test_year_distance_includes_closed_months_and_marks_missing_data(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&monthTotals&yearTotals&deletePaging")
+    page.get_by_label("Vault passphrase").fill("synthetic yearly totals")
+    unlock_and_open_activities(page)
+    listing = page.locator(".activity-list")
+    expect(listing.locator('details[data-period="2026"] > summary')).to_have_text(
+        "2026 · 3,410 km (4/5)"
+    )
+    expect(listing.locator('details[data-period="2025"] > summary')).to_have_text(
+        "2025 · 720 km"
+    )
+    expect(listing.locator('details[data-period="2026-03"]')).not_to_have_attribute(
+        "open", ""
+    )
     assert not unexpected
 
 

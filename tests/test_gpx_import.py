@@ -2028,6 +2028,7 @@ async def test_library_route_and_heatmap_selection_is_not_paginated(
         response = await client.post(url, json=request)
         bounded = await response.json()
         assert bounded["activities_limited"] and bounded["activity_count"] == 50
+        assert bounded["library_count"] == 51
         assert len(bounded["routes"]) == 50
 
     response = await client.post(url, json=request | {"mode": "heatmap"})
@@ -2373,11 +2374,24 @@ async def test_map_month_bounds_and_rating_range_match_overlay_totals(
         data = await response.json()
         assert data["month_bounds"] == ["2023-02", "2025-11"]
         assert data["activity_count"] == 1
+        assert data["library_count"] == 3
         (shown,) = data["files"]
         assert shown["rating"] == 3
         assert data["distance_m"] == shown["distance_m"]
         assert data["elapsed_us"] == shown["elapsed_us"]
         assert data["routes" if mode == "routes" else "heat"]
+    options = {"mode": "routes", "filters": filters, "date_months": True}
+    response = await client.post(url, json=options)
+    assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
+    assert await response.json() == {"date_months": ["2024-06"]}
+    narrowed = filters | {"start": "2025-01-01"}
+    response = await client.post(url, json=options | {"filters": narrowed})
+    assert await response.json() == {"date_months": ["2024-06"]}
+    no_dates = narrowed | {"rating_range": [4, 4]}
+    response = await client.post(url, json=options | {"filters": no_dates})
+    assert await response.json() == {"date_months": []}
+    response = await client.post(url, json=options | {"speed_bounds": True})
+    assert response.status == 400
     invalid = await client.post(
         url, json={"mode": "routes", "filters": activity_filters(rating_range=[5, 0])}
     )

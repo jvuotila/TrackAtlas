@@ -10,6 +10,7 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar
 from homeassistant.util.hass_dict import HassKey
 
 from .heatmap import Coordinate, leg_m
+from .map_geometry import simplify_paths
 
 ROAD_MATCH_PORT: HassKey[int] = HassKey("trackatlas_road_match_port")
 ROAD_PROFILES = ("auto", "motorcycle", "bicycle")
@@ -19,8 +20,11 @@ _MAX_CHUNKS = 200
 _MAX_SHAPE_POINTS = 4_000
 _MAX_RESPONSE_BYTES = 512 * 1024
 _MAX_SNAP_M = 45
+_MAX_TRACE_LEG_M = 250
 _MIN_CONFIDENCE = 0.75
 _MATCH_TIMEOUT_SECONDS = 40
+_TRACE_ANCHOR_SPACING_M = 15
+_TRACE_SIMPLIFICATION_M = 2
 
 type RoadMatches = dict[tuple[int, int], list[list[Coordinate]]]
 type RecordedRoutes = dict[tuple[int, int], list[Coordinate]]
@@ -251,6 +255,37 @@ async def _match_chunk(
         raise RoadMatcherUnavailable from None
 
 
+def _trace_samples(raw: list[Coordinate]) -> list[Coordinate]:
+    """Thin dense straight stretches while keeping bends and nearby anchors."""
+    points = [point for point, _ in groupby(raw)]
+    if len(points) < 2:
+        return []
+    sections = []
+    anchor = 0
+    distance = 0.0
+    for index, (previous, point) in enumerate(pairwise(points), start=1):
+        leg = leg_m(previous, point)
+        if leg > _MAX_TRACE_LEG_M:
+            return []
+        # A long recorded leg should stand on its own. Otherwise thinning a
+        # dense lead-in could create an artificial gap before that leg.
+        if leg >= _TRACE_ANCHOR_SPACING_M and index - anchor > 1:
+            sections.append(points[anchor:index])
+            anchor = index - 1
+            distance = 0.0
+        distance += leg
+        if distance < _TRACE_ANCHOR_SPACING_M and index < len(points) - 1:
+            continue
+        sections.append(points[anchor : index + 1])
+        anchor = index
+        distance = 0.0
+    if len(sections) == len(points) - 1:
+        return points
+    budget = len(points) + len(sections) - 1  # Adjacent sections share endpoints.
+    paths, _ = simplify_paths(sections, _TRACE_SIMPLIFICATION_M, budget)
+    return [*paths[0], *(point for path in paths[1:] for point in path[1:])]
+
+
 async def async_match_roads(
     port: int, routes: RecordedRoutes, profile: str
 ) -> RoadMatches:
@@ -273,13 +308,8 @@ async def async_match_roads(
                         if chunks >= _MAX_CHUNKS:
                             paths.append(points[start:])
                             break
-                        # Keep the recorded bends and spacing for Valhalla.
-                        # Display simplification runs only after matching.
-                        samples = [point for point, _ in groupby(raw)]
                         path = []
-                        if len(samples) >= 2 and all(
-                            leg_m(a, b) <= 250 for a, b in pairwise(samples)
-                        ):
+                        if samples := _trace_samples(raw):
                             chunks += 1
                             path = await _match_chunk(session, port, samples, profile)
                         changed |= bool(path)

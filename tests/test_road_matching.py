@@ -81,6 +81,11 @@ async def test_loopback_matching_drives_both_map_modes_preserving_originals(
         assert not calls
         preference = {"action": "set_road_matching", "enabled": True}
         assert (await client.post(VAULT_URL, json=preference)).status == 200
+        profile = {"action": "set_road_profile", "profile": "motorcycle"}
+        assert (await anonymous.post(VAULT_URL, json=profile)).status == 401
+        saved = await client.post(VAULT_URL, json=profile)
+        assert (await saved.json())["road_matching_profile"] == "motorcycle"
+        assert not calls
 
         response = await client.post(road_url, json=road_request)
         assert response.status == 200
@@ -154,6 +159,8 @@ async def test_loopback_matching_drives_both_map_modes_preserving_originals(
 
         assert await hass.config_entries.async_reload(entry.entry_id)
         await unlock(client)
+        status = await (await client.get(VAULT_URL)).json()
+        assert status["road_matching_profile"] == "motorcycle"
         reloaded = await (await client.post(map_url, json=route_query)).json()
         assert reloaded["road_status"][activity_id]["bicycle"] == "unmatched"
         assert new_id in reloaded["routes"]
@@ -163,6 +170,59 @@ async def test_loopback_matching_drives_both_map_modes_preserving_originals(
         ).status == 200
         original = await (await client.post(map_url, json=route_query)).json()
         assert original["routes"][activity_id] == [[[0.00010, 0], [0.00010, 0.003]]]
+
+
+async def test_dense_trace_sends_fewer_points_and_preserves_a_sharp_turn(
+    hass, enable_custom_integrations, socket_enabled
+):
+    module = import_module("custom_components.trackatlas.road_matching")
+    turn = (0.0, 0.001)
+    # A rejected second chunk must retain its full recorded path.
+    recorded = [(0.0, index / 100_000) for index in range(101)] + [
+        (index / 100_000, turn[1]) for index in range(1, 500)
+    ]
+    submitted = []
+
+    async def trace(request):
+        payload = await request.json()
+        samples = [(point["lat"], point["lon"]) for point in payload["shape"]]
+        submitted.append(samples)
+        if len(submitted) == 2:
+            return web.Response(status=422)
+        return web.json_response(
+            {
+                "confidence_score": 0.98,
+                "shape": polyline6(samples),
+                "matched_points": [
+                    point | {"type": "matched"} for point in payload["shape"]
+                ],
+            }
+        )
+
+    matcher = web.Application()
+    matcher.router.add_post("/trace_attributes", trace)
+    async with TestServer(matcher) as server:
+        matches = await module.async_match_roads(
+            server.port, {(0, 0): recorded}, "auto"
+        )
+
+    assert len(submitted) == 2
+    assert sum(map(len, submitted)) < len(recorded) / 5
+    assert turn in submitted[0]
+    seam = len(recorded) - len(matches[(0, 0)][1])
+    assert submitted[0][0] == recorded[0]
+    assert submitted[0][-1] == submitted[1][0] == recorded[seam]
+    assert submitted[1][-1] == recorded[-1]
+    assert matches[(0, 0)][1] == recorded[seam:]
+
+
+def test_trace_sampling_preserves_sparse_points_and_rejects_gaps(
+    hass, enable_custom_integrations
+):
+    module = import_module("custom_components.trackatlas.road_matching")
+    points = [(0.0, 0.0), (0.0, 0.0005), (0.0, 0.001)]
+    assert module._trace_samples(points) == points
+    assert module._trace_samples([*points, (0.0, 0.005)]) == []
 
 
 @pytest.mark.parametrize("reason", ["gap", "far", "invalid_shape"])
