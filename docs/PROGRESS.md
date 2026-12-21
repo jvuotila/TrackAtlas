@@ -1720,3 +1720,17 @@ requirements and decision records before starting work.
   fixture shows the connection switch and accepts a synthetic passphrase.
 - Seven targeted Chromium tests passed, including light and dark vault layout
   and local HTTP consent. Verified the preview at 390 and 1440 pixels.
+
+### Session — 2026-12-21 / Activity and map presentation
+
+- Show the effective activity date above classifications in day.month.year
+  format. Put the original filename last and keep the recorded date in the
+  date-override editor.
+- Match the activity filter to the calendar accordion styling. In Integration
+  settings, remove the extra card border and allow one open section at a time.
+- Show the intermediate-step count alongside the actual overlap range in the
+  heatmap legend. Use a pointer cursor on clickable controls and track strokes.
+  Route hover uses the existing stroke hit test with bounds and frame throttling.
+- Sixteen targeted Chromium tests passed.
+- Verified the filter chevron points down when closed and up when open
+  in Chromium and in the offline preview at phone and desktop widths.

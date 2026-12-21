@@ -74,9 +74,11 @@ All core functions must be available on both mobile and desktop: setup/unlock, G
   releasing a slider.
   The heatmap uses one color for a single activity and advances one color per
   overlap until it reaches the last color. Choose 0–10 intermediate colors,
-  giving 2–12 total levels. Existing vaults keep the original five-color ramp
+  giving 2–12 total levels. The map legend shows the intermediate-step count
+  alongside the route overlap range. Existing vaults keep the original five-color ramp
   until customized.
 - Group Integration settings into accordions. Open the inactivity lock section
   by default. Keep map framing, heatmap colors, and selected-track styling
   together in the collapsed Map settings accordion. Activity details and local
-  road matching also start collapsed. Settings save on committed changes.
+  road matching also start collapsed. Opening an accordion closes the previous
+  one. Settings save on committed changes.

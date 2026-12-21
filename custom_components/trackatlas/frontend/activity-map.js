@@ -121,7 +121,7 @@ export class ActivityMap {
   #canvas;
   #context;
   #observer;
-  /** @type {Map<string, Path2D>} */
+  /** @type {Map<string, {path: Path2D, minX: number, minY: number, maxX: number, maxY: number}>} */
   #drawn = new Map();
   #pathScale = 0;
   #drawCenterX = 0;
@@ -151,6 +151,9 @@ export class ActivityMap {
   #heatCanvas = document.createElement("canvas");
   #backgroundCanvas = document.createElement("canvas");
   #frame = 0;
+  #hoverFrame = 0;
+  /** @type {[number, number] | undefined} */
+  #hoverPoint;
   #range = DEFAULT_RANGE_KM;
   #defaultRange = DEFAULT_RANGE_KM;
   #fitTracks = false;
@@ -181,12 +184,20 @@ export class ActivityMap {
     this.#palette = getComputedStyle(canvas);
     canvas.addEventListener("pointerdown", (event) => {
       if (!event.isPrimary || event.button !== 0) return;
+      this.#clearHover();
       this.#drag = {id: event.pointerId, x: event.offsetX, y: event.offsetY, moved: false};
       canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener("pointermove", (event) => {
       const drag = this.#drag;
-      if (!drag || drag.id !== event.pointerId) return;
+      if (!drag) {
+        if (event.pointerType !== "touch") {
+          this.#hoverPoint = [event.offsetX, event.offsetY];
+          this.#scheduleHover();
+        }
+        return;
+      }
+      if (drag.id !== event.pointerId) return;
       // offsetX/Y can start fractional. Ignore pointer jitter before a drag.
       if (!drag.moved && Math.hypot(event.offsetX - drag.x, event.offsetY - drag.y) < 4) return;
       drag.moved = true;
@@ -202,8 +213,13 @@ export class ActivityMap {
       const drag = this.#drag;
       if (!drag || drag.id !== event.pointerId) return;
       this.#drag = undefined;
-      if (!drag.moved) this.#pick(event.offsetX, event.offsetY);
+      if (!drag.moved) this.#select(this.#routeAt(event.offsetX, event.offsetY));
+      if (event.pointerType !== "touch") {
+        this.#hoverPoint = [event.offsetX, event.offsetY];
+        this.#scheduleHover();
+      }
     });
+    canvas.addEventListener("pointerleave", () => this.#clearHover());
     canvas.addEventListener("lostpointercapture", () => { this.#drag = undefined; });
     canvas.addEventListener("wheel", (event) => {
       const mode = event.deltaMode;
@@ -229,6 +245,22 @@ export class ActivityMap {
       this.#frame = 0;
       this.draw();
     });
+  }
+
+  #scheduleHover() {
+    if (!this.#hoverPoint || this.#hoverFrame) return;
+    this.#hoverFrame = requestAnimationFrame(() => {
+      this.#hoverFrame = 0;
+      const hovered = this.#hoverPoint && this.#routeAt(...this.#hoverPoint);
+      this.#canvas.classList.toggle("route-hover", Boolean(hovered));
+    });
+  }
+
+  #clearHover() {
+    cancelAnimationFrame(this.#hoverFrame);
+    this.#hoverFrame = 0;
+    this.#hoverPoint = undefined;
+    this.#canvas.classList.remove("route-hover");
   }
 
   connect() {
@@ -338,6 +370,7 @@ export class ActivityMap {
     this.#drawn.clear();
     this.#pathScale = 0;
     this.#drag = undefined;
+    this.#clearHover();
     this.#heatCanvas.width = this.#heatCanvas.height = 0;
     if (!resetBasemap) {
       // Repaint without the overlays while retaining the visible basemap tiles.
@@ -492,9 +525,11 @@ export class ActivityMap {
   }
 
   /** @param {number} x @param {number} y */
-  #pick(x, y) {
+  #routeAt(x, y) {
     const ctx = this.#context;
-    if (!ctx) return;
+    if (!ctx || !this.#drawn.size) return;
+    const relativeX = x - this.#drawCenterX;
+    const relativeY = y - this.#drawCenterY;
     ctx.save();
     ctx.resetTransform();
     ctx.lineCap = "round";
@@ -507,17 +542,22 @@ export class ActivityMap {
       ids.unshift(selected);
     }
     for (const id of ids) {
-      const path = this.#drawn.get(id);
-      if (!path) continue;
-      ctx.lineWidth = id === selected
+      const route = this.#drawn.get(id);
+      if (!route) continue;
+      const width = id === selected
         ? ROUTE_WIDTH + 2 * this.#trackHighlight.thickness : ROUTE_OUTLINE_WIDTH;
-      if (ctx.isPointInStroke(path, x - this.#drawCenterX, y - this.#drawCenterY)) {
+      // Include the single-point marker radius before testing the actual stroke.
+      const margin = width / 2 + 2.5;
+      if (relativeX < route.minX - margin || relativeX > route.maxX + margin ||
+          relativeY < route.minY - margin || relativeY > route.maxY + margin) continue;
+      ctx.lineWidth = width;
+      if (ctx.isPointInStroke(route.path, relativeX, relativeY)) {
         picked = id;
         break;
       }
     }
     ctx.restore();
-    this.#select(picked);
+    return picked;
   }
 
   /**
@@ -679,10 +719,15 @@ export class ActivityMap {
       const routes = this.#mercator?.routes ?? this.#routes;
       for (const [id, segments] of Object.entries(routes)) {
         const path = new Path2D();
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
         for (const segment of segments) {
           for (const [index, [east, north]] of segment.entries()) {
             const x = east * scale;
             const y = -north * scale;
+            minX = Math.min(minX, x);
+            minY = Math.min(minY, y);
+            maxX = Math.max(maxX, x);
+            maxY = Math.max(maxY, y);
             if (segment.length === 1) {
               path.moveTo(x + 2.5, y);
               path.arc(x, y, 2.5, 0, Math.PI * 2);
@@ -691,7 +736,7 @@ export class ActivityMap {
             else path.lineTo(x, y);
           }
         }
-        this.#drawn.set(id, path);
+        this.#drawn.set(id, {path, minX, minY, maxX, maxY});
       }
     }
     this.#drawCenterX = centerX;
@@ -706,8 +751,9 @@ export class ActivityMap {
     ctx.translate(centerX, centerY);
     const outlineColor = darkMap ? "#161B22" : "#FFFFFF";
     for (const id of routeIds) {
-      const path = this.#drawn.get(id);
-      if (!path) continue;
+      const route = this.#drawn.get(id);
+      if (!route) continue;
+      const {path} = route;
       const color = routeColor(this.#routeColors[id]);
       if (id === selected) {
         strokeSelectedTrack(ctx, path, color, this.#trackHighlight, ratio);
@@ -729,6 +775,7 @@ export class ActivityMap {
       ctx.fillStyle = this.#palette.getPropertyValue("--primary-color").trim() || "#146e5e";
       ctx.fill();
     }
+    this.#scheduleHover();
     this.#viewChanged();
   }
 }
