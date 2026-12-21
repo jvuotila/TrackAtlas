@@ -28,6 +28,8 @@ Representative browser test sizes: 320x568, 390x844, 844x390, 768x1024, 1024x768
 
 ## Final vault transport UI
 
+- Use a centered, sage-toned lock screen with the connection policy above the
+  passphrase. Keep the unlock action full-width and the private map hidden.
 - Recommend HTTPS. For eligible direct private-LAN HTTP, show the full
   transport warning when the vault owner first chooses to enable local HTTP,
   before accepting a vault passphrase over that connection. Explain that

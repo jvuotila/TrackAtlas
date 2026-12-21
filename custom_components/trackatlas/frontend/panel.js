@@ -199,6 +199,8 @@ const messages = {
     uninitialized: "Create an encrypted vault for synthetic testing.",
     locked: "The TrackAtlas vault is locked.",
     lockedHeading: "Your vault is locked",
+    unlockHelp: "Enter your passphrase to open your track vault.",
+    unlockPlaceholder: "Enter your passphrase",
     unlocked: "The TrackAtlas vault is unlocked.",
     gpxFile: "Synthetic GPX files",
     gpxDrop: "Drop your GPX files here",
@@ -518,6 +520,8 @@ const messages = {
     uninitialized: "Luo salattu holvi synteettistä testausta varten.",
     locked: "TrackAtlasin holvi on lukittu.",
     lockedHeading: "Holvisi on lukittu",
+    unlockHelp: "Avaa reittiholvisi antamalla tunnuslauseesi.",
+    unlockPlaceholder: "Anna tunnuslauseesi",
     unlocked: "TrackAtlasin holvi on avattu.",
     gpxFile: "Synteettiset GPX-tiedostot",
     gpxDrop: "Pudota GPX-tiedostot tähän",
@@ -1116,6 +1120,53 @@ class TrackAtlasPanel extends HTMLElement {
         .vault-card[aria-labelledby] #vault-entry button {
           border-radius: 12px; background: var(--primary-color, ButtonFace);
           color: var(--text-primary-color, ButtonText); font-weight: 650;
+        }
+        .vault-brand, .vault-help { display: none; }
+        main:has(.vault-card[data-locked]) {
+          background: color-mix(in srgb, var(--primary-background-color, Canvas) 72%, #b4c5a5);
+          padding-block: clamp(24px, 5dvh, 48px);
+        }
+        main:has(> .map-brand > ha-menu-button[narrow]):has(.vault-card[data-locked]) {
+          padding-block-start: max(64px, 5dvh);
+        }
+        main:has(.vault-card[data-locked]) > .map-brand .brand-card { display: none; }
+        .vault-card[data-locked] {
+          --vault-accent: #087135;
+          --vault-input: color-mix(in srgb, var(--card-background-color, Canvas) 89%, #b4c5a5);
+          --vault-border: color-mix(in srgb, currentColor 16%, transparent);
+          --primary-color: var(--vault-accent);
+          inline-size: min(100%, 26.25rem);
+          padding: clamp(20px, 6vw, 32px);
+          border-color: var(--vault-border);
+          box-shadow: var(--ha-card-box-shadow, 0 10px 24px rgb(30 55 35 / 10%));
+        }
+        .vault-card[data-locked] .vault-icon { background: #e6eee6; color: var(--vault-accent); }
+        .vault-card[data-locked] .vault-brand {
+          display: block; margin: 24px 0 8px; font-size: .73rem;
+          font-weight: 650; letter-spacing: .14em; text-transform: uppercase;
+        }
+        .vault-card[data-locked] h2 { margin: 0; letter-spacing: -.025em; }
+        .vault-card[data-locked] h2:focus { outline: none; }
+        .vault-card[data-locked]:has(#vault-entry:not([hidden])) .vault-help {
+          display: block; margin: 8px 0 24px; color: var(--secondary-text-color, CanvasText);
+        }
+        .vault-card[data-locked] .vault-gate .settings-switch,
+        .vault-card[data-locked] #vault-entry input[type="password"] {
+          background: var(--vault-input); border-color: var(--vault-border); border-radius: 16px;
+          min-block-size: 48px; padding-inline: 16px;
+        }
+        .vault-card[data-locked] #transport { margin-block-end: 22px; }
+        .vault-card[data-locked] #vault-entry label { font-size: .875rem; font-weight: 600; gap: 7px; }
+        .vault-card[data-locked] #vault-entry input[type="password"] { font-size: 1rem; font-weight: 400; }
+        .vault-card[data-locked] #vault-entry input:focus-visible { outline-offset: 1px; }
+        .vault-card[data-locked] #vault-entry .vault-unlock {
+          display: flex; justify-content: center; align-items: center; gap: 8px;
+          inline-size: 100%; min-block-size: 48px; border: 0; border-radius: 16px;
+          background: var(--vault-accent); color: #fff;
+        }
+        .vault-unlock svg {
+          inline-size: 16px; block-size: 16px; fill: none; stroke: currentColor;
+          stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
         }
         .vault-status.quiet {
           position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden;
@@ -1969,8 +2020,10 @@ class TrackAtlasPanel extends HTMLElement {
               <path d="M7 10V7a5 5 0 0 1 10 0v3"/><circle cx="12" cy="15.5" r="1"/>
             </svg>
           </div>
+          <p class="vault-brand">TrackAtlas</p>
           <h2 id="vault-heading" tabindex="-1" hidden></h2>
           <p role="status" class="vault-status"></p>
+          <p class="vault-help"></p>
           <p role="alert" hidden></p>
           <div class="vault-gate">
             <div class="gate-policy"><fieldset id="transport" hidden></fieldset></div>
@@ -5644,11 +5697,15 @@ class TrackAtlasPanel extends HTMLElement {
     const vaultCard = this.#vaultHeading.parentElement;
     if (showVaultCard) vaultCard?.setAttribute("aria-labelledby", this.#vaultHeading.id);
     else vaultCard?.removeAttribute("aria-labelledby");
+    const locked = this.#state === "locked";
+    vaultCard?.toggleAttribute("data-locked", locked);
+    const vaultHelp = vaultCard?.querySelector(".vault-help");
+    if (vaultHelp) vaultHelp.textContent = text.unlockHelp;
     vaultCard?.querySelector(".vault-icon")?.toggleAttribute("hidden", !showVaultCard);
     this.#vaultHeading.hidden = !showVaultCard;
     this.#vaultHeading.lang = language;
     this.#vaultHeading.textContent = this.#state === "locked" ? text.lockedHeading : text.create;
-    this.#message.classList.toggle("quiet", unlocked);
+    this.#message.classList.toggle("quiet", unlocked || locked);
     if (!unlocked) this.#clearImports();
     const previewing = this.#batchMode === "preview";
     const importStatus = this.#uploadAbort
@@ -5743,7 +5800,8 @@ class TrackAtlasPanel extends HTMLElement {
       return;
     }
     const setup = this.#state === "uninitialized";
-    this.#controls.append(this.#passphrase("passphrase", text.passphrase, setup));
+    this.#controls.append(this.#passphrase("passphrase", text.passphrase, setup,
+      setup ? undefined : text.unlockPlaceholder));
     if (setup) {
       const consent = document.createElement("label");
       consent.className = "consent";
@@ -5760,7 +5818,12 @@ class TrackAtlasPanel extends HTMLElement {
       );
       this.#controls.append(hint, this.#passphrase("confirmation", text.confirmation, true), consent);
     }
-    this.#controls.append(setup ? this.#button("initialize", text.create) : this.#button("unlock", text.unlock));
+    const submit = setup ? this.#button("initialize", text.create) : this.#button("unlock", text.unlock);
+    if (!setup) {
+      submit.className = "vault-unlock";
+      submit.insertAdjacentHTML("beforeend", '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>');
+    }
+    this.#controls.append(submit);
   }
 
   /** @param {typeof messages.en} text */
@@ -5915,8 +5978,8 @@ class TrackAtlasPanel extends HTMLElement {
     return consent;
   }
 
-  /** @param {string} name @param {string} text @param {boolean} setup */
-  #passphrase(name, text, setup) {
+  /** @param {string} name @param {string} text @param {boolean} setup @param {string} [placeholder] */
+  #passphrase(name, text, setup, placeholder) {
     const label = document.createElement("label");
     label.textContent = text;
     const input = document.createElement("input");
@@ -5926,6 +5989,7 @@ class TrackAtlasPanel extends HTMLElement {
     input.required = true;
     input.minLength = 8;
     input.maxLength = 256;
+    if (placeholder) input.placeholder = placeholder;
     label.append(input);
     return label;
   }
