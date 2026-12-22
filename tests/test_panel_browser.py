@@ -947,6 +947,11 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     activity_launcher = page.locator(".activity-launcher")
     expect(accordion).not_to_have_attribute("open", "")
     expect(clear).to_have_count(0)
+    summary_box = summary.bounding_box()
+    controls_box = filter_controls.bounding_box()
+    assert summary_box and controls_box
+    assert summary_box["x"] == pytest.approx(controls_box["x"] + 5, abs=1)
+    assert summary_box["width"] == pytest.approx(controls_box["width"] - 10, abs=1)
     expect(activity_launcher.locator("strong")).to_have_text("2 activities")
     expect(filter_controls).to_have_css("border-radius", "16px")
     expect(summary).to_have_css("cursor", "pointer")
@@ -1024,12 +1029,17 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     controls_box = filter_controls.bounding_box()
     assert summary_box and clear_box and controls_box
     assert summary_box["x"] + summary_box["width"] < clear_box["x"]
-    assert clear_box["x"] - (summary_box["x"] + summary_box["width"]) >= 8
+    assert clear_box["x"] - (summary_box["x"] + summary_box["width"]) == pytest.approx(
+        4, abs=1
+    )
     assert clear_box["height"] == pytest.approx(summary_box["height"], abs=1)
     assert clear_box["x"] >= controls_box["x"]
     assert (
         clear_box["x"] + clear_box["width"] <= controls_box["x"] + controls_box["width"]
     )
+    assert (
+        controls_box["x"] + controls_box["width"] - clear_box["x"] - clear_box["width"]
+    ) == pytest.approx(5, abs=1)
     clear_center_y = clear_box["y"] + clear_box["height"] / 2
     summary_center_y = summary_box["y"] + summary_box["height"] / 2
     assert abs(clear_center_y - summary_center_y) <= 1
@@ -1482,6 +1492,36 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     assert not unexpected
 
 
+def test_reopening_activity_list_refreshes_shared_map_filters(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&liveFilters")
+    page.get_by_label("Vault passphrase").fill("synthetic reopened filter test")
+    unlock_and_open_activities(page)
+    listing = page.get_by_role("list", name="Imported GPX files")
+    expect(listing.locator(".row-name")).to_have_count(2)
+
+    page.get_by_role("button", name="Close panel", exact=True).click()
+    page.get_by_role("button", name="Filter by category", exact=True).click()
+    page.locator(".map-filter-popover").get_by_role(
+        "button", name="Synthetic hills", exact=True
+    ).click()
+    page.wait_for_function(
+        "JSON.stringify(window.lastMapActivityIds) === '[\"other\"]'"
+    )
+    expect(listing).not_to_be_visible()
+
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
+    page.wait_for_function(
+        "JSON.stringify(window.lastMapFilters) === "
+        "JSON.stringify(window.lastListFilters) && "
+        "JSON.stringify(window.lastMapActivityIds) === "
+        "JSON.stringify(window.lastListActivityIds)"
+    )
+    assert not unexpected
+
+
 def test_basemap_requests_tiles_only_after_explicit_consent(chromium):
     page = chromium.new_page(viewport={"width": 390, "height": 844})
     tile_requests = []
@@ -1643,8 +1683,12 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
         "aria-valuetext", "Track speed is 1.5x times the moving average"
     )
     assert page.evaluate(pixel) == [27, 138, 42, 255]
-    expect(detail.locator(".detail-data dd").first).to_have_text("2.1.2024")
-    expect(detail.locator(".detail-data dt").first).to_have_text("Activity date")
+    expect(detail.locator(".activity-detail-category")).to_have_text("Uncategorized")
+    expect(detail.locator(".activity-detail-date")).to_have_text("2.1.2024")
+    expect(detail.locator(".activity-detail-date")).to_have_attribute(
+        "datetime", "2024-01-02"
+    )
+    expect(detail.locator(".detail-data dt").first).to_have_text("Equipment")
     expect(detail.locator(".detail-data dt").last).to_have_text("Original file")
     expect(detail.get_by_text("Date from GPX", exact=True)).to_have_count(0)
     expect(detail.get_by_role("button")).to_have_count(1)
