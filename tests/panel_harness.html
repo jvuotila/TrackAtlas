@@ -185,6 +185,7 @@
             if (query.focus_activity_id) window.mapFocusRequests.push(query.focus_activity_id);
           } else {
             window.lastListFilters = structuredClone(query.filters);
+            window.lastListRecordedCalendar = recordedCalendar;
           }
           let {filters, mode} = query;
           if (path === "/api/trackatlas/activity-map" && view === "restore" && params.has("restoreMap")) {

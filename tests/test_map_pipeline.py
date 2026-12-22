@@ -105,6 +105,37 @@ def test_map_geometry_cuts_an_unreliable_gap_without_changing_original_gpx(
         assert storage.read_original_gpx(db, activity_id) == content
 
 
+def test_road_match_fallback_does_not_restore_an_unreliable_gap(pipeline, tmp_path):
+    storage, query, _ = pipeline
+    road_matching = import_module("custom_components.trackatlas.road_matching")
+    path = tmp_path / "vault"
+    content = gpx_with_isolated_long_gap()
+    storage.create_vault(path, OWNER, PASSPHRASE)
+    with closing(storage.open_vault(path, OWNER, PASSPHRASE)) as db:
+        assert storage.import_gpx(db, "gap.gpx", content) == "imported"
+        activity_id = db.execute("SELECT id FROM activity").fetchone()[0]
+        source_coordinates = [
+            (latitude, longitude)
+            for latitude, longitude in db.execute(
+                """
+                SELECT latitude, longitude FROM activity_point
+                WHERE activity_id = ? ORDER BY track_index, segment_index, point_index
+                """,
+                (activity_id,),
+            )
+        ]
+        assert road_matching.save_road_matches(
+            db, activity_id, "motorcycle", {(0, 0): [source_coordinates]}
+        )
+
+        result = map_result(query, db, use_road_matches=True)
+        map_paths = result["routes"][activity_id]
+
+        assert len(map_paths) == 2
+        assert abs(map_paths[1][0][1] - map_paths[0][-1][1]) > 0.1
+        assert storage.read_original_gpx(db, activity_id) == content
+
+
 def test_source_and_algorithm_version_control_encrypted_cache_reuse(
     pipeline, tmp_path, monkeypatch
 ):
