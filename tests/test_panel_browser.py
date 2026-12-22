@@ -1021,8 +1021,7 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     assert summary_box["x"] + summary_box["width"] < clear_box["x"]
     assert clear_box["x"] >= controls_box["x"]
     assert (
-        clear_box["x"] + clear_box["width"]
-        <= controls_box["x"] + controls_box["width"]
+        clear_box["x"] + clear_box["width"] <= controls_box["x"] + controls_box["width"]
     )
     assert clear_box["y"] + clear_box["height"] / 2 == pytest.approx(
         summary_box["y"] + summary_box["height"] / 2
@@ -1031,8 +1030,7 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     assert panel_box
     assert panel_box["x"] >= controls_box["x"]
     assert (
-        panel_box["x"] + panel_box["width"]
-        <= controls_box["x"] + controls_box["width"]
+        panel_box["x"] + panel_box["width"] <= controls_box["x"] + controls_box["width"]
     )
     clear.click()
     expect(clear).to_have_count(0)
@@ -1227,9 +1225,10 @@ def test_activity_workspace_navigation_and_detail_layout(
     )
     open_activity(page, "another-synthetic.gpx")
     expect(drawer).to_have_css(
-        "width", f"{int(min(1000, width / 2, width - 24))}px"
+        "width",
+        f"{int(min(1000, width / 2, width - 24))}px"
         if width >= 1280
-        else f"{min(1316, width - 24)}px"
+        else f"{min(1316, width - 24)}px",
     )
     heading = page.get_by_role("heading", name="another-synthetic.gpx", exact=True)
     expect(heading).to_be_focused()
@@ -1295,6 +1294,7 @@ def test_activity_workspace_navigation_and_detail_layout(
     expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
     expect(heading).to_have_count(0)
     assert not unexpected
+
 
 @pytest.mark.parametrize("width", [1280, 1440, 1920, 2560])
 def test_activity_drawer_stays_within_half_desktop_map(chromium, width):
@@ -2337,9 +2337,7 @@ def test_opening_activity_centers_and_fits_its_route(chromium):
     initial_request_count = page.evaluate("window.mapRequests")
 
     open_activity(page, "another-synthetic.gpx")
-    page.wait_for_function(
-        "window.mapFocusRequests.length === 1"
-    )
+    page.wait_for_function("window.mapFocusRequests.length === 1")
     page.wait_for_function(
         "initial => window.mapDetails.filter(Boolean).at(-1)?.[2] < initial",
         arg=initial_detail[2],
