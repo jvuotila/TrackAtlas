@@ -696,9 +696,10 @@ Superseded for account eligibility and vault selection by ADR-017.
   underlying activity data change.
 - Apply name/notes search from the shared filter state to both requests.
   Filter the current list locally during the debounce, preserve checked
-  activities across list refreshes, and defer a list refresh while its
-  activity editor is open. A pending list refresh is superseded by a later
-  full list refresh.
+  activities and their revisions across list refreshes so bulk actions include
+  selected activities hidden by the current filter, and defer a list refresh
+  while its activity editor is open. A pending list refresh is superseded by a
+  later full list refresh.
 - Reject the former `focus_activity_id` map-query bypass so a selected list
   item cannot escape active filters. No persisted data or migrations change.
 - Evidence: all 234 tests passed, including map/list filter parity, search,

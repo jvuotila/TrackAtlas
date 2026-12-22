@@ -12,9 +12,10 @@
 - Simplified gradient labels to `<0.5`, `1.0x`, and `>2.0`; orange now
   interpolates continuously to dark red through the 2.0 endpoint.
 - Activity-name search filters the same result set as the map, including while
-  its debounced request is pending. Preserve checkbox selections when that
-  request refreshes the list, and defer refreshes while activity operations are
-  open. Opening or closing a list activity does not reload map geometry.
+  its debounced request is pending. Preserve selected activity records and
+  checkbox state across filtered list refreshes so bulk actions retain hidden
+  selections; defer refreshes while activity operations are open. Opening or
+  closing a list activity does not reload map geometry.
 - All 234 tests passed. Strict TypeScript, JavaScript syntax, mypy, Ruff and
   `git diff --check` passed. No dependencies or data migrations. Deployed Home
   Assistant, real-device and live OSM behavior remain unverified.

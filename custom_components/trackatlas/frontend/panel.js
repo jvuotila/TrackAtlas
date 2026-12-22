@@ -1018,6 +1018,8 @@ class TrackAtlasPanel extends HTMLElement {
   #selectAllLabel;
   /** @type {Set<string>} */
   #activitySelection = new Set();
+  /** @type {Map<string, GPXFile>} */
+  #selectedActivityFiles = new Map();
   #fileActionMessage;
   #deleteForm;
   #activityFilterAccordion;
@@ -2525,8 +2527,13 @@ class TrackAtlasPanel extends HTMLElement {
     this.#selectAllCheckbox = /** @type {HTMLInputElement} */ (this.#selectAllControl.querySelector("input"));
     this.#selectAllCheckbox.addEventListener("change", () => {
       for (const file of this.#matchingActivityNames()) {
-        if (this.#selectAllCheckbox.checked) this.#activitySelection.add(file.id);
-        else this.#activitySelection.delete(file.id);
+        if (this.#selectAllCheckbox.checked) {
+          this.#activitySelection.add(file.id);
+          this.#selectedActivityFiles.set(file.id, file);
+        } else {
+          this.#activitySelection.delete(file.id);
+          this.#selectedActivityFiles.delete(file.id);
+        }
       }
       this.#render(false);
     });
@@ -3010,6 +3017,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesAbort = undefined;
     this.#files = [];
     this.#activitySelection.clear();
+    this.#selectedActivityFiles.clear();
     this.#filesStatus = "";
   }
 
@@ -3781,9 +3789,12 @@ class TrackAtlasPanel extends HTMLElement {
   async #loadFiles(actionStatus = "", refreshMap = true, preserveSelection = false) {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" || !this.#transportPermitted()) return;
-    const selectedActivities = preserveSelection ? [...this.#activitySelection] : [];
+    const selectedActivities = preserveSelection ? [...this.#selectedActivityFiles] : [];
     this.#clearFiles(true);
-    for (const id of selectedActivities) this.#activitySelection.add(id);
+    for (const [id, file] of selectedActivities) {
+      this.#activitySelection.add(id);
+      this.#selectedActivityFiles.set(id, file);
+    }
     const filters = this.#mapFilters;
     const controller = new AbortController();
     this.#filesAbort = controller;
@@ -3819,6 +3830,11 @@ class TrackAtlasPanel extends HTMLElement {
       } while (before);
       // Publish only the complete list so monthly totals never describe a partial page.
       this.#files = files;
+      for (const file of files) {
+        if (this.#activitySelection.has(file.id)) {
+          this.#selectedActivityFiles.set(file.id, file);
+        }
+      }
       if (filters.search === this.#mapFilters.search) this.#activitySearchPending = false;
       this.#fileActionStatus = actionStatus;
       this.#filesStatus = files.length ? ""
@@ -4027,7 +4043,7 @@ class TrackAtlasPanel extends HTMLElement {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" ||
         !this.#transportPermitted() || this.#fileActionAbort) return;
-    const activities = this.#files.filter((file) => this.#activitySelection.has(file.id))
+    const activities = [...this.#selectedActivityFiles.values()]
       .map(({id, revision}) => ({id, revision}));
     const count = activities.length;
     const text = messages[hass.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en"];
@@ -4242,8 +4258,7 @@ class TrackAtlasPanel extends HTMLElement {
     const fields = document.createElement("fieldset");
     fields.setAttribute("aria-label", text.bulkEdit);
 
-    const activities = Object.fromEntries(this.#files
-      .filter((file) => this.#activitySelection.has(file.id))
+    const activities = Object.fromEntries([...this.#selectedActivityFiles.values()]
       .map((file) => [file.id, file.revision]));
     const operationOptions = document.createElement("fieldset");
     operationOptions.className = "bulk-operation-options";
@@ -4971,6 +4986,7 @@ class TrackAtlasPanel extends HTMLElement {
     if (!this.#drawerSide || this.#drawerClose.disabled) return false;
     this.#drawerSide = "";
     this.#activitySelection.clear();
+    this.#selectedActivityFiles.clear();
     this.#selectedId = undefined;
     this.#clearDeleteForm();
     this.#clearMetadata();
@@ -5413,8 +5429,13 @@ class TrackAtlasPanel extends HTMLElement {
       checkbox.disabled = busy;
       checkbox.setAttribute("aria-label", `${text.selectActivity} ${file.name || file.filename}`);
       checkbox.addEventListener("change", () => {
-        if (checkbox.checked) this.#activitySelection.add(file.id);
-        else this.#activitySelection.delete(file.id);
+        if (checkbox.checked) {
+          this.#activitySelection.add(file.id);
+          this.#selectedActivityFiles.set(file.id, file);
+        } else {
+          this.#activitySelection.delete(file.id);
+          this.#selectedActivityFiles.delete(file.id);
+        }
         this.#render(false);
       });
       row.append(checkbox);
