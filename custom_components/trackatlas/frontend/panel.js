@@ -3947,6 +3947,7 @@ class TrackAtlasPanel extends HTMLElement {
       this.#selectedActivityFiles.set(id, file);
     }
     const filters = this.#mapFilters;
+    const recordedCalendar = !this.#hasFlatActivityResults();
     const controller = new AbortController();
     this.#filesAbort = controller;
     this.#filesStatus = "filesLoading";
@@ -3963,7 +3964,7 @@ class TrackAtlasPanel extends HTMLElement {
           cache: "no-store",
           signal: controller.signal,
           headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({filters, before, recorded_calendar: true}),
+          body: JSON.stringify({filters, before, recorded_calendar: recordedCalendar}),
         });
         const result = await response.json().catch(() => undefined);
         if (controller.signal.aborted) return;
@@ -4066,6 +4067,12 @@ class TrackAtlasPanel extends HTMLElement {
     const {rating, rating_range: ratingRange, favorite, missing, groups} = this.#mapFilters;
     return Number(rating !== null || ratingRange !== undefined) + Number(favorite) + missing.length +
       Object.values(groups).reduce((count, ids) => count + ids.length, 0);
+  }
+
+  #hasFlatActivityResults() {
+    return this.#activityFilterCount() > 0 ||
+      Boolean(this.#activitySearch.value.trim()) ||
+      this.#mapFilters.period !== "all";
   }
 
   #refreshFilteredViews() {
@@ -5417,7 +5424,7 @@ class TrackAtlasPanel extends HTMLElement {
       choice.disabled = Boolean(this.#labelAbort);
     }
     const matchingFiles = this.#matchingActivityNames();
-    const flatResults = filtered || Boolean(this.#activitySearch.value.trim());
+    const flatResults = this.#hasFlatActivityResults();
     const selectedCount = this.#activitySelection.size;
     const exceedsBulkLimit = selectedCount > MAX_BULK_ACTIVITIES;
     this.#bulkToolbar.hidden = selectedCount === 0;

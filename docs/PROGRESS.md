@@ -1,5 +1,33 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Screen road-match fallback geometry
+
+- The supplied GPX tracks were correctly split by the raw-route screen, but
+  saved road-match geometry could bypass that screen. Road-match records can
+  include original GPX chunks when matching rejects or skips them; those
+  coordinate-only chunks were drawn without their source timestamps.
+- Re-read timed source points for matched segments within the existing map
+  budget. If screening removes any source edges, render that segment's screened
+  source paths instead of its saved road-match geometry. The original GPX bytes
+  remain unchanged, and no schema or dependency change was needed.
+- Replayed both supplied files through an encrypted temporary vault with saved
+  fallback geometry; each rendered as separate screened paths and retained its
+  original bytes. All 247 tests passed; targeted Ruff, mypy, and
+  `git diff --check` passed. The user's live vault settings and map rendering
+  remain unverified.
+
+### Session — 2026-12-23 / Newest-first filtered activity list
+
+- The activity list previously requested recorded-calendar ordering for every
+  query. Keep month grouping for the unfiltered library, but request effective
+  date descending for searches and activity-selecting filters. Date-period
+  filters also show flat results; speed-only map filters do not alter the
+  activity list's matching set.
+- Backend ordering, calendar pagination, filter state, and date-filter browser
+  regressions passed (4 targeted tests). Mypy, Ruff, frontend checks/build, and
+  `git diff --check` passed. Deployed Home Assistant and real-device behavior
+  remain unverified.
+
 ### Session — 2026-12-23 / Split unreliable route legs
 
 - Route overlays now break at non-increasing timestamps, locally detected GPS

@@ -625,6 +625,54 @@ def _reliable_map_point_paths(
     return paths
 
 
+def _matched_source_points(
+    connection: Connection,
+    activity_id: str,
+    matches: dict[SegmentKey, list[list[Coordinate]]],
+    budget: int,
+) -> tuple[list[TimedMapPoint], bool]:
+    """Read timed originals so road-match fallbacks can be screened too."""
+    rows: list[TimedMapPoint] = []
+    for track_index, segment_index in matches:
+        remaining = budget - len(rows)
+        segment_rows = connection.execute(
+            """
+            SELECT track_index, segment_index, latitude, longitude, recorded_at_us
+            FROM activity_point
+            WHERE activity_id = ? AND track_index = ? AND segment_index = ?
+            ORDER BY point_index LIMIT ?
+            """,
+            (activity_id, track_index, segment_index, remaining + 1),
+        ).fetchall()
+        if len(segment_rows) > remaining:
+            return rows, True
+        rows.extend(segment_rows)
+    return rows, False
+
+
+def _road_match_display_paths(
+    matches: dict[SegmentKey, list[list[Coordinate]]],
+    source_rows: list[TimedMapPoint],
+) -> list[list[Coordinate]]:
+    """Replace a matched segment with screened source paths when needed."""
+    source_segments = {
+        key: list(segment)
+        for key, segment in groupby(source_rows, key=lambda point: point[:2])
+    }
+    paths = []
+    for key, matched_paths in matches.items():
+        segment_rows = source_segments.get(key)
+        if segment_rows:
+            source_paths = _reliable_map_paths(segment_rows)
+            source_edge_count = len(segment_rows) - 1
+            display_edge_count = sum(len(path) - 1 for path in source_paths)
+            if display_edge_count < source_edge_count:
+                paths.extend(source_paths)
+                continue
+        paths.extend(matched_paths)
+    return paths
+
+
 def _viewport_points(
     connection: Connection,
     activity_id: str,
@@ -1043,10 +1091,21 @@ def activity_map(
             matches = (
                 read_road_matches(connection, activity_id) if use_road_matches else {}
             )
-            paths = [path for matched in matches.values() for path in matched]
-            matched_points = sum(map(len, paths))
+            matched_points = sum(
+                len(path) for matched in matches.values() for path in matched
+            )
+            matched_source_points: list[TimedMapPoint] = []
+            source_limited = False
+            if matches and matched_points <= input_budget:
+                matched_source_points, source_limited = _matched_source_points(
+                    connection,
+                    activity_id,
+                    matches,
+                    input_budget - matched_points,
+                )
             rows = []
-            if matched_points <= input_budget:
+            matched_input = matched_points + len(matched_source_points)
+            if not source_limited and matched_input <= input_budget:
                 rows = connection.execute(
                     """
                     SELECT track_index, segment_index, latitude, longitude,
@@ -1060,9 +1119,13 @@ def activity_map(
                     ))
                     ORDER BY track_index, segment_index, point_index LIMIT ?
                     """,
-                    (activity_id, bool(matches), input_budget - matched_points + 1),
+                    (activity_id, bool(matches), input_budget - matched_input + 1),
                 ).fetchall()
-            if matched_points + len(rows) > input_budget:
+            if (
+                source_limited
+                or matched_input + len(rows) > input_budget
+                or matched_points > input_budget
+            ):
                 # A prefix can omit the visible part of a long recording. Fall back
                 # to a bounded overview of the original across its entire length.
                 paths = []
@@ -1071,7 +1134,8 @@ def activity_map(
                 input_limited = True
                 paths.extend(_reliable_map_paths(rows))
             else:
-                remaining_input -= matched_points + len(rows)
+                remaining_input -= matched_input + len(rows)
+                paths = _road_match_display_paths(matches, matched_source_points)
                 paths.extend(_reliable_map_paths(rows))
         # Clip before allocating the output budget. Out-of-view portions must
         # not force visible road bends back to a coarse whole-track overview.

@@ -937,6 +937,7 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     page.goto(f"{ORIGIN}/?locked&bulk&liveFilters")
     page.get_by_label("Vault passphrase").fill("synthetic GPX filtering test")
     unlock_and_open_activities(page)
+    assert page.evaluate("window.lastListRecordedCalendar") is True
     assert page.locator(".map-filters button[data-map]").evaluate_all(
         "items => items.map(button => button.dataset.map)"
     ) == ["category", "equipment", "tag", "rating", "date", "speed"]
@@ -980,6 +981,7 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
         "JSON.stringify(window.lastMapActivityIds) === "
         "JSON.stringify(window.lastListActivityIds)"
     )
+    assert page.evaluate("window.lastListRecordedCalendar") is False
     expect(rating).to_have_attribute("aria-pressed", "true")
     expect(activity_launcher.locator("strong")).to_have_text("1 activity")
     expect(clear.locator(".activity-filter-count")).to_have_text("1")
@@ -1002,6 +1004,7 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     expect(ratings.get_by_role("button", pressed=True)).to_have_count(0)
     expect(listing.locator(".row-name")).to_have_count(2)
     expect(listing.locator("summary").first).to_be_visible()
+    assert page.evaluate("window.lastListRecordedCalendar") is True
     rating.click()
     expect(panel).to_be_visible()
     for group, name in (
@@ -2547,6 +2550,11 @@ def test_map_date_slider_and_text_fields_use_only_months_with_activities(chromiu
     expect(start).to_have_value("01")
     expect(start_year).to_have_value("2026")
     expect(handle).to_have_attribute("max", "2")
+    dates.click()
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    expect(page.locator(".activity-list .row-name")).to_have_count(1)
+    expect(page.locator(".activity-list summary")).to_have_count(0)
+    assert page.evaluate("window.lastListRecordedCalendar") is False
     assert not unexpected
 
 

@@ -2094,6 +2094,13 @@ async def test_recorded_calendar_pagination_and_year_tags(
         "january.gpx",
         "previous.gpx",
     ]
+    filtered = (await query_activities(client, search="gpx"))["files"]
+    assert [row["filename"] for row in filtered] == [
+        "late.gpx",
+        "early.gpx",
+        "january.gpx",
+        "previous.gpx",
+    ]
     assert [row["labels"]["tag"] for row in ordered] == [
         ["2025"],
         [],

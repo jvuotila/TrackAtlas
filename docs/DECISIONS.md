@@ -767,6 +767,10 @@ Superseded for account eligibility and vault selection by ADR-017.
 - Search the displayed name (or fallback filename) in memory within the
   loaded, filtered activity list. A query shows flat results and leaves
   the map and its filters alone. Clearing the query restores the calendar.
+- Use effective-date descending order for any flat list produced by search or
+  an activity-selecting filter; undated activities follow dated results.
+  Preserve recorded-calendar ordering and month groups when the full list is
+  unfiltered. Speed-only map geometry filters do not change the activity set.
 - Keep row selections when switching between the calendar and search.
   The existing bulk editor reviews the selected IDs and submits the current
   revisions to the same vault transaction.
@@ -987,3 +991,9 @@ Superseded for account eligibility and vault selection by ADR-017.
   rebuilt. Timestamp fields remain internal to the owner-authorized map query;
   no database migration or frontend dependency is added. Existing rounded
   route caps and joins continue to render the separate paths.
+- Apply screening to saved road-match geometry as well: a saved segment can
+  contain recorded fallback chunks with no timestamps of their own. Re-read
+  its original timed points within the existing map input budget; if screening
+  removes any source edges, render the screened source paths for that segment
+  instead of the saved match. This prevents a road-match fallback from drawing
+  a connector over an interval already rejected from the original route.
