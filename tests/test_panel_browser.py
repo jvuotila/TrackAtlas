@@ -944,8 +944,10 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     summary = accordion.locator("summary")
     filter_controls = page.locator(".activity-filter-controls")
     clear = page.get_by_role("button", name="Clear filters", exact=True)
+    activity_launcher = page.locator(".activity-launcher")
     expect(accordion).not_to_have_attribute("open", "")
     expect(clear).to_have_count(0)
+    expect(activity_launcher.locator("strong")).to_have_text("2 activities")
     expect(filter_controls).to_have_css("border-radius", "16px")
     expect(summary).to_have_css("cursor", "pointer")
     arrow = """element => {
@@ -974,8 +976,11 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
         "JSON.stringify(window.lastListActivityIds)"
     )
     expect(rating).to_have_attribute("aria-pressed", "true")
+    expect(activity_launcher.locator("strong")).to_have_text("1 activity")
     expect(clear.locator(".activity-filter-count")).to_have_text("1")
     expect(clear).to_have_accessible_description("1 selected")
+    expect(clear.locator("svg")).to_be_visible()
+    expect(clear.locator(".activity-clear-label")).to_have_count(0)
     listing = page.get_by_role("list", name="Imported GPX files")
     expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
     expect(listing.locator("summary")).to_have_count(0)
@@ -1019,6 +1024,8 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     controls_box = filter_controls.bounding_box()
     assert summary_box and clear_box and controls_box
     assert summary_box["x"] + summary_box["width"] < clear_box["x"]
+    assert clear_box["x"] - (summary_box["x"] + summary_box["width"]) >= 8
+    assert clear_box["height"] == pytest.approx(summary_box["height"], abs=1)
     assert clear_box["x"] >= controls_box["x"]
     assert (
         clear_box["x"] + clear_box["width"] <= controls_box["x"] + controls_box["width"]
@@ -1034,6 +1041,7 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     )
     clear.click()
     expect(clear).to_have_count(0)
+    expect(activity_launcher.locator("strong")).to_have_text("2 activities")
     expect(accordion).to_have_attribute("open", "")
     expect(summary).to_be_focused()
     expect(ratings.get_by_role("button", pressed=True)).to_have_count(0)
@@ -1170,9 +1178,11 @@ def test_add_category_repeats_creation_and_search_keeps_assignments(chromium):
     )
     page.get_by_role("button", name="Save activity").click()
     expect(page.get_by_text("Activity saved.", exact=True)).to_be_visible()
-    badges = page.locator(".activity-detail .detail-badges > span")
-    expect(badges).to_have_text(
-        ["Synthetic orchard", "Synthetic river", "Synthetic gear 9"]
+    expect(page.locator(".activity-detail-category > span")).to_have_text(
+        ["Synthetic orchard", "Synthetic river"]
+    )
+    expect(page.locator(".activity-detail .detail-badges > span")).to_have_text(
+        ["Synthetic gear 9"]
     )
     edit.click()
     expect(orchard).to_have_attribute("aria-pressed", "true")
@@ -1234,9 +1244,11 @@ def test_activity_workspace_navigation_and_detail_layout(
     expect(heading).to_be_focused()
     detail = page.get_by_role("region", name="another-synthetic.gpx")
     expect(detail.locator("header")).to_have_css("padding-top", "12px")
+    expect(detail.locator(".activity-detail-category")).to_be_visible()
+    expect(detail.locator(".activity-detail-date")).to_be_visible()
     expect(detail.get_by_role("img", name="5 out of 5 stars")).to_have_text("★★★★★")
     expect(detail.locator(".detail-data dt")).to_have_text(
-        ["Activity date", "Categories", "Equipment", "Tags", "Rating", "Original file"]
+        ["Equipment", "Tags", "Rating", "Original file"]
     )
     expect(
         detail.get_by_role("button", name="Download original", exact=True)
@@ -2326,8 +2338,9 @@ def test_map_reuses_buffered_geometry_for_a_short_pan(chromium):
     assert not unexpected
 
 
-def test_opening_activity_centers_and_fits_its_route(chromium):
-    page = chromium.new_page(viewport={"width": 390, "height": 844})
+@pytest.mark.parametrize("width", [390, 2560])
+def test_opening_activity_centers_and_fits_its_route(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&bulk")
     page.get_by_label("Vault passphrase").fill("synthetic GPX route framing test")
@@ -2342,10 +2355,26 @@ def test_opening_activity_centers_and_fits_its_route(chromium):
         "initial => window.mapDetails.filter(Boolean).at(-1)?.[2] < initial",
         arg=initial_detail[2],
     )
+    if width >= 1280:
+        page.wait_for_function(
+            "width => Math.abs(document.querySelector('trackatlas-panel').shadowRoot"
+            ".querySelector('#activity-drawer').getBoundingClientRect().width"
+            " - Math.min(1000, width / 2, width - 24)) < 1",
+            arg=width,
+        )
+        page.wait_for_function(
+            """() => {
+              const label = document.querySelector('trackatlas-panel').shadowRoot
+                .querySelector('.map-summary-home strong').textContent;
+              return Number(label.split('·')[1]) > 0.045;
+            }"""
+        )
     fitted_detail = page.evaluate("window.mapDetails.filter(Boolean).at(-1)")
 
     assert fitted_detail[2] < initial_detail[2]
     assert fitted_detail[:2] != initial_detail[:2]
+    if width >= 1280:
+        assert fitted_detail[1] > 0.035
     assert page.evaluate("window.mapFocusRequests") == ["other"]
     assert page.evaluate("window.mapRequests") > initial_request_count
     expect(page.get_by_role("heading", name="another-synthetic.gpx")).to_be_focused()
@@ -2900,7 +2929,7 @@ def test_category_icon_picker_updates_activity_and_filter(chromium):
     row = page.get_by_role("button", name="View activity previously-imported.gpx")
     expect(row.locator('svg[data-category-icon="motorcycle"]')).to_be_visible()
     row.click()
-    detail_badges = page.locator(".activity-detail .detail-badges > span")
+    detail_badges = page.locator(".activity-detail-category > span")
     expect(
         detail_badges.filter(has_text="Synthetic hills").locator(
             'svg[data-category-icon="motorcycle"]'

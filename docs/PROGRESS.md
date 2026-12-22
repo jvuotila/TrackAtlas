@@ -1,10 +1,23 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-22 / Activity detail header hierarchy
+
+- Move the activity category above the title and the effective date directly
+  below it. Keep multiple categories and their icons, and retain the existing
+  no-category and undated fallbacks.
+- Preserve the workspace's outer frame and desktop list/detail divider. Keep
+  the existing metrics and speed-gradient legend; do not add planned elevation
+  or profile data.
+- Frontend type checking, JavaScript syntax checks, Ruff and
+  `git diff --check` passed. Seven targeted Chromium cases passed for detail
+  layout, category icons, map popups and desktop route framing. Home Assistant
+  and real-device behavior remain unverified.
+
 ### Session — 2026-12-22 / Activity filter layout and route framing
 
 - Group the activity-list filter accordion and its clear action in one bordered
-  header layout, keeping the clear action aligned and visible in English and
-  Finnish.
+  header layout, keeping the icon-only clear action aligned and visible in
+  English and Finnish. Show the map-filtered activity count on the launcher.
 - At desktop widths of 1280 px and above, cap the activity workspace at half
   the viewport and 1000 px, including when an activity detail is open.
 - When opening one activity from the list, request only its geometry, fit the
