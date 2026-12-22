@@ -1,12 +1,32 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-22 / Shared map filters and active-route styling
+
+- Activity-list filters and name/notes search now share the map's filter state,
+  so list and map requests select the same activities. An individually opened
+  route is highlighted only within that result set; checkbox multi-selection
+  never changes the active route.
+- Opening or closing a list activity only changes local map selection and
+  gradient state; it no longer refetches route geometry. The active route uses
+  a black outline and subtle shadow, with its route/gradient strokes 1.5× wider.
+- Simplified gradient labels to `<0.5`, `1.0x`, and `>2.0`; orange now
+  interpolates continuously to dark red through the 2.0 endpoint.
+- Activity-name search filters the same result set as the map, including while
+  its debounced request is pending. Preserve selected activity records and
+  checkbox state across filtered list refreshes so bulk actions retain hidden
+  selections; defer refreshes while activity operations are open. Opening or
+  closing a list activity does not reload map geometry.
+- All 234 tests passed. Strict TypeScript, JavaScript syntax, mypy, Ruff and
+  `git diff --check` passed. No dependencies or data migrations. Deployed Home
+  Assistant, real-device and live OSM behavior remain unverified.
+
 ### Session — 2026-12-22 / Speed-relative GPX track highlighting
 
 - Always color the active route by each accepted timed GPS leg's speed relative
   to the existing moving average. Keep unselected routes unchanged; opening one
-  activity from the library focuses it on the map independently of list filters.
-  Checkbox selection does not change the active route. Missing or invalid speed
-  evidence leaves the selected route uniformly green.
+  activity from the library focuses it on the map when it belongs to the shared
+  filtered result set. Checkbox selection does not change the active route.
+  Missing or invalid speed evidence leaves the selected route uniformly green.
 - Add the interpolated blue/green/yellow/orange/red scale and accessible
   activity-detail legend with ratio tooltip; remove the selected-route style
   settings and clean their saved values on vault load without changing other

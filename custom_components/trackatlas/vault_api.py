@@ -947,7 +947,7 @@ class ActivityListView(HomeAssistantView):
             or not isinstance(data["filters"], dict)
         ):
             return _response({"error": "filters_invalid"}, 400)
-        filters = _parse_filters(data["filters"])
+        filters = _parse_filters(data["filters"], allow_speed=True)
         recorded_calendar = data.get("recorded_calendar") is True
         try:
             cursor = _parse_filter_cursor(data["before"], recorded_calendar)
@@ -1084,11 +1084,6 @@ class ActivityMapView(HomeAssistantView):
 
     async def post(self, request: web.Request) -> web.Response:
         data = await _read_json(request, 32 * 1024)
-        focus_activity_id: str | None = None
-        if isinstance(data, dict) and "focus_activity_id" in data:
-            focus_activity_id = _activity_id(data["focus_activity_id"])
-            if focus_activity_id is None:
-                return _response({"error": "filters_invalid"}, 400)
         if (
             data is None
             or not {"filters", "mode"}
@@ -1100,7 +1095,6 @@ class ActivityMapView(HomeAssistantView):
                 "detail",
                 "speed_bounds",
                 "date_months",
-                "focus_activity_id",
             }
             or ("speed_bounds" in data and data["speed_bounds"] is not True)
             or ("date_months" in data and data["date_months"] is not True)
@@ -1128,7 +1122,6 @@ class ActivityMapView(HomeAssistantView):
                 detail=detail,
                 speed_bounds=data.get("speed_bounds") is True,
                 date_months=data.get("date_months") is True,
-                focus_activity_id=focus_activity_id,
             )
         )
         return await asyncio.shield(task)
@@ -1144,7 +1137,6 @@ class ActivityMapView(HomeAssistantView):
         detail: MapDetail | None,
         speed_bounds: bool,
         date_months: bool,
-        focus_activity_id: str | None,
     ) -> web.Response:
         try:
             vault = await _vault(request)
@@ -1158,7 +1150,6 @@ class ActivityMapView(HomeAssistantView):
                 detail=detail,
                 speed_bounds=speed_bounds,
                 date_months=date_months,
-                focus_activity_id=focus_activity_id,
             )
             return _response(result)
         except VaultError as error:

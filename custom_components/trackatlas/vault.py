@@ -677,7 +677,6 @@ class Vault:
         detail: MapDetail | None = None,
         speed_bounds: bool = False,
         date_months: bool = False,
-        focus_activity_id: str | None = None,
     ) -> dict[str, object]:
         """Read bounded library geometry under the same authorization as the list."""
         async with self._mutex:
@@ -706,7 +705,6 @@ class Vault:
                     quality,
                     speed_bounds,
                     date_months,
-                    focus_activity_id,
                 )
             except STORAGE_ERRORS:
                 raise VaultError("list_failed", 503) from None

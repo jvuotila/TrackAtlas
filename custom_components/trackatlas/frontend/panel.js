@@ -244,7 +244,7 @@ const messages = {
     filterActivities: "Filter activities",
     clearFilters: "Clear filters",
     searchActivityNames: "Search activity names",
-    noActivityNames: "No activity names match your search.",
+    noActivityNames: "No activities match your search.",
     selectAllActivities: "Select all activities",
     selectAllSearchResults: "Select all search results",
     bulkActionLimit: "Bulk actions support up to {count} activities at a time. Deselect some activities to continue.",
@@ -330,13 +330,7 @@ const messages = {
     speedGradientTitle: "GPX track speed relative to moving average",
     speedGradientTooltip: "Track speed is {ratio} times the moving average",
     speedGradientLow: "<0.5",
-    speedGradientHalf: "0.5",
-    speedGradientThreeQuarter: "0.75",
     speedGradientAverage: "1.0x",
-    speedGradientFiveQuarter: "1.25",
-    speedGradientOneHalf: "1.5",
-    speedGradientSevenQuarter: "1.75",
-    speedGradientDouble: "2.0",
     speedGradientHigh: ">2.0",
     roadMatchTitle: "Local road matching",
     roadMatchEnable: "Use road-matched geometry",
@@ -658,13 +652,7 @@ const messages = {
     speedGradientTitle: "GPX-jäljen nopeus suhteessa liikkeen keskinopeuteen",
     speedGradientTooltip: "Reitin nopeus on {ratio} kertaa liikkeen keskinopeus",
     speedGradientLow: "<0,5",
-    speedGradientHalf: "0,5",
-    speedGradientThreeQuarter: "0,75",
     speedGradientAverage: "1,0x",
-    speedGradientFiveQuarter: "1,25",
-    speedGradientOneHalf: "1,5",
-    speedGradientSevenQuarter: "1,75",
-    speedGradientDouble: "2,0",
     speedGradientHigh: ">2,0",
     roadMatchTitle: "Paikallinen teille kohdistus",
     roadMatchEnable: "Näytä teille kohdistetut reitit",
@@ -960,6 +948,7 @@ class TrackAtlasPanel extends HTMLElement {
   #mapAbort;
   #mapDetailTimer = 0;
   #mapSpeedTimer = 0;
+  #filterSearchTimer = 0;
   /** @type {import("./activity-map.js").MapDetail | undefined} */
   #mapDetail;
   #initialRadius = 300;
@@ -1029,6 +1018,8 @@ class TrackAtlasPanel extends HTMLElement {
   #selectAllLabel;
   /** @type {Set<string>} */
   #activitySelection = new Set();
+  /** @type {Map<string, GPXFile>} */
+  #selectedActivityFiles = new Map();
   #fileActionMessage;
   #deleteForm;
   #activityFilterAccordion;
@@ -1036,8 +1027,9 @@ class TrackAtlasPanel extends HTMLElement {
   #clearFilterButton;
   #activityFilterCounter;
   #activityFilterChoices;
-  #filters = emptyFilters();
   #mapFilters = emptyFilters();
+  #activitySearchPending = false;
+  #searchRefreshDeferred = false;
   #filterPopover;
   /** @type {HTMLButtonElement | undefined} */
   #filterAnchor;
@@ -2020,11 +2012,12 @@ class TrackAtlasPanel extends HTMLElement {
           pointer-events: none;
         }
         .speed-gradient-labels {
-          display: grid; grid-template-columns: repeat(9, minmax(0, 1fr));
+          position: relative; display: flex; justify-content: space-between;
           color: var(--secondary-text-color, CanvasText); font-size: .68rem; font-variant-numeric: tabular-nums;
         }
         .speed-gradient-labels span { text-align: center; white-space: nowrap; }
         .speed-gradient-labels span:first-child { text-align: start; }
+        .speed-gradient-labels span:nth-child(2) { position: absolute; left: 37.5%; transform: translateX(-50%); }
         .speed-gradient-labels span:last-child { text-align: end; }
         .detail-metrics [data-speed="top"] { min-block-size: 1lh; }
         .detail-metrics > .top-speed-interactive { position: relative; }
@@ -2233,7 +2226,7 @@ class TrackAtlasPanel extends HTMLElement {
                 </div>
                 <p class="bulk-action-limit" role="status" hidden></p>
                 <form id="bulk-editor" autocomplete="off" hidden></form>
-                <input type="search" class="activity-search" autocomplete="off">
+                <input type="search" class="activity-search" autocomplete="off" maxlength="255">
                 <div class="activity-filter-controls">
                   <details id="activity-filters">
                     <summary id="activity-filter-heading"></summary>
@@ -2520,14 +2513,27 @@ class TrackAtlasPanel extends HTMLElement {
     this.#bulkDeleteCount = /** @type {HTMLSpanElement} */ (root.querySelector(".bulk-delete-count"));
     this.#bulkDeleteButton.addEventListener("click", () => void this.#requestBulkDelete());
     this.#activitySearch = /** @type {HTMLInputElement} */ (root.querySelector(".activity-search"));
-    this.#activitySearch.addEventListener("input", () => this.#render(false));
+    this.#activitySearch.addEventListener("input", () => {
+      this.#mapFilters = {...this.#mapFilters, search: this.#activitySearch.value.trim()};
+      this.#activitySearchPending = true;
+      this.#render(false);
+      window.clearTimeout(this.#filterSearchTimer);
+      this.#filterSearchTimer = window.setTimeout(
+        () => this.#refreshFilteredViews(), 180
+      );
+    });
     this.#selectAllControl = /** @type {HTMLLabelElement} */ (root.querySelector(".activity-select-all"));
     this.#selectAllLabel = /** @type {HTMLSpanElement} */ (this.#selectAllControl.querySelector("span"));
     this.#selectAllCheckbox = /** @type {HTMLInputElement} */ (this.#selectAllControl.querySelector("input"));
     this.#selectAllCheckbox.addEventListener("change", () => {
       for (const file of this.#matchingActivityNames()) {
-        if (this.#selectAllCheckbox.checked) this.#activitySelection.add(file.id);
-        else this.#activitySelection.delete(file.id);
+        if (this.#selectAllCheckbox.checked) {
+          this.#activitySelection.add(file.id);
+          this.#selectedActivityFiles.set(file.id, file);
+        } else {
+          this.#activitySelection.delete(file.id);
+          this.#selectedActivityFiles.delete(file.id);
+        }
       }
       this.#render(false);
     });
@@ -2553,9 +2559,8 @@ class TrackAtlasPanel extends HTMLElement {
       this.#filterSummary.focus();
     });
     this.#clearFilterButton.addEventListener("click", () => {
-      this.#filters = emptyFilters();
+      this.#clearActivityFilters();
       this.#filterSummary.focus();
-      void this.#loadFiles("", false);
     });
     this.#classificationChoices = [...root.querySelectorAll("button.classification-collection")]
       .filter((element) => element instanceof HTMLButtonElement);
@@ -2617,8 +2622,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#mapClearFiltersCount = /** @type {HTMLElement} */ (this.#mapClearFiltersButton.querySelector(".map-filter-count"));
     this.#mapClearFiltersButton.addEventListener("click", () => {
       this.#closeMapFilter();
-      this.#mapFilters = emptyFilters();
-      void this.#loadLibraryMap("remember");
+      this.#clearSharedFilters();
       this.#mapActions.find((button) => button.dataset.map === "date")?.focus();
     });
     for (const button of this.#mapActions) {
@@ -2711,7 +2715,6 @@ class TrackAtlasPanel extends HTMLElement {
     this.#mapMode = "routes";
     this.#drawerSide = "";
     this.#drawerOpener = undefined;
-    this.#filters = emptyFilters();
     this.#selectedId = undefined;
     this.#area = "activities";
     this.#request++;
@@ -2755,7 +2758,6 @@ class TrackAtlasPanel extends HTMLElement {
         this.#closingVault = true;
         this.#clearMap();
         this.#mapMode = "routes";
-        this.#filters = emptyFilters();
         this.#selectedId = undefined;
         this.#area = "activities";
         this.#refreshFilesPending = false;
@@ -3003,6 +3005,9 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {boolean} keepFiltersOpen */
   #clearFiles(keepFiltersOpen = false) {
     if (!keepFiltersOpen) this.#closeActivityFilters();
+    window.clearTimeout(this.#filterSearchTimer);
+    this.#filterSearchTimer = 0;
+    this.#searchRefreshDeferred = false;
     this.#clearDeleteForm();
     this.#clearBulkEdit();
     this.#clearMetadata();
@@ -3014,6 +3019,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesAbort = undefined;
     this.#files = [];
     this.#activitySelection.clear();
+    this.#selectedActivityFiles.clear();
     this.#filesStatus = "";
   }
 
@@ -3026,8 +3032,13 @@ class TrackAtlasPanel extends HTMLElement {
     window.clearTimeout(this.#mapDetailTimer);
     this.#mapDetail = undefined;
     window.clearTimeout(this.#mapSpeedTimer);
+    window.clearTimeout(this.#filterSearchTimer);
+    this.#filterSearchTimer = 0;
+    this.#searchRefreshDeferred = false;
     this.#closeMapFilter();
     this.#mapFilters = emptyFilters();
+    this.#activitySearch.value = "";
+    this.#activitySearchPending = false;
     this.#mapAbort?.abort();
     this.#mapAbort = undefined;
     this.#map.clear(true);
@@ -3143,7 +3154,7 @@ class TrackAtlasPanel extends HTMLElement {
         for (const badge of badges) {
           badge.setAttribute("aria-pressed", String(this.#mapFilters.groups[kind].includes(badge.value)));
         }
-        void this.#loadLibraryMap("remember");
+        this.#refreshFilteredViews();
       };
       const body = this.#filterContent(text);
       body.className = "map-filter-badges";
@@ -3361,9 +3372,9 @@ class TrackAtlasPanel extends HTMLElement {
       if (speeds) {
         this.#render(false);
         window.clearTimeout(this.#mapSpeedTimer);
-        this.#mapSpeedTimer = window.setTimeout(() => void this.#loadLibraryMap("remember"), 180);
+        this.#mapSpeedTimer = window.setTimeout(() => this.#refreshFilteredViews(), 180);
       } else {
-        void this.#loadLibraryMap("remember");
+        this.#refreshFilteredViews();
       }
     };
     rail.addEventListener("click", (event) => {
@@ -3690,8 +3701,6 @@ class TrackAtlasPanel extends HTMLElement {
     window.clearTimeout(this.#mapDetailTimer);
     const frame = view === "restore" || this.#framingPending;
     const detail = frame ? undefined : this.#map.detail(this.#mapDetail);
-    const focusActivityId = this.#drawerSide && this.#area === "activities"
-      ? this.#selectedId : undefined;
     this.#mapDetail = detail;
     if (!cameraRefresh) {
       this.#map.clear();
@@ -3711,7 +3720,6 @@ class TrackAtlasPanel extends HTMLElement {
           mode: this.#mapMode,
           view,
           detail,
-          ...(focusActivityId ? {focus_activity_id: focusActivityId} : {}),
         }),
       });
       const result = await response.json().catch(() => undefined);
@@ -3729,9 +3737,13 @@ class TrackAtlasPanel extends HTMLElement {
       // obsolete detail. The finally block queues the current viewport next.
       if (cameraRefresh && this.#map.detail(detail)?.join(",") !== detail?.join(",")) return;
       if (view === "restore" && result.view) {
+        const restoredFilters = result.view.filters;
+        const filtersChanged = JSON.stringify(this.#mapFilters) !== JSON.stringify(restoredFilters);
         this.#mapMode = result.view.mode;
-        this.#mapFilters = result.view.filters;
+        this.#mapFilters = restoredFilters;
+        this.#activitySearch.value = this.#mapFilters.search;
         filteredBySpeed = this.#mapFilters.speed_range !== undefined;
+        if (filtersChanged) void this.#loadFiles("", false);
       }
       this.#mapResult = result;
       this.#libraryCount = result.library_count;
@@ -3775,12 +3787,17 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   /** @param {"" | "activity_deleted" | "metadata_saved" | "bulk_saved" | "bulk_unchanged" | "bulk_delete_done" | "delete_stale"} actionStatus
-   * @param {boolean} refreshMap */
-  async #loadFiles(actionStatus = "", refreshMap = true) {
+   * @param {boolean} refreshMap @param {boolean} preserveSelection */
+  async #loadFiles(actionStatus = "", refreshMap = true, preserveSelection = false) {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" || !this.#transportPermitted()) return;
+    const selectedActivities = preserveSelection ? [...this.#selectedActivityFiles] : [];
     this.#clearFiles(true);
-    const filters = this.#filters;
+    for (const [id, file] of selectedActivities) {
+      this.#activitySelection.add(id);
+      this.#selectedActivityFiles.set(id, file);
+    }
+    const filters = this.#mapFilters;
     const controller = new AbortController();
     this.#filesAbort = controller;
     this.#filesStatus = "filesLoading";
@@ -3815,9 +3832,16 @@ class TrackAtlasPanel extends HTMLElement {
       } while (before);
       // Publish only the complete list so monthly totals never describe a partial page.
       this.#files = files;
+      for (const file of files) {
+        if (this.#activitySelection.has(file.id)) {
+          this.#selectedActivityFiles.set(file.id, file);
+        }
+      }
+      if (filters.search === this.#mapFilters.search) this.#activitySearchPending = false;
       this.#fileActionStatus = actionStatus;
       this.#filesStatus = files.length ? ""
-        : this.#activityFilterCount() ? "filteredEmpty" : "filesEmpty";
+        : this.#activityFilterCount() || this.#mapFilters.search
+          ? "filteredEmpty" : "filesEmpty";
     } catch {
       if (!controller.signal.aborted) this.#filesStatus = "list_failed";
     } finally {
@@ -3890,9 +3914,33 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #activityFilterCount() {
-    const {rating, favorite, missing, groups} = this.#filters;
-    return Number(rating !== null) + Number(favorite) + missing.length +
+    const {rating, rating_range: ratingRange, favorite, missing, groups} = this.#mapFilters;
+    return Number(rating !== null || ratingRange !== undefined) + Number(favorite) + missing.length +
       Object.values(groups).reduce((count, ids) => count + ids.length, 0);
+  }
+
+  #refreshFilteredViews() {
+    window.clearTimeout(this.#filterSearchTimer);
+    this.#filterSearchTimer = 0;
+    void this.#loadLibraryMap("remember");
+    if (this.#drawerSide && this.#area === "activities" && this.#activitySearch.disabled) {
+      this.#searchRefreshDeferred = true;
+    } else if (this.#drawerSide && this.#area === "activities") {
+      this.#searchRefreshDeferred = false;
+      void this.#loadFiles("", false, true);
+    }
+  }
+
+  #clearSharedFilters() {
+    this.#mapFilters = emptyFilters();
+    this.#activitySearch.value = "";
+    this.#refreshFilteredViews();
+  }
+
+  #clearActivityFilters() {
+    const search = this.#mapFilters.search;
+    this.#mapFilters = {...emptyFilters(), search};
+    this.#refreshFilteredViews();
   }
 
   async #openFilters() {
@@ -3945,36 +3993,44 @@ class TrackAtlasPanel extends HTMLElement {
       const group = badge?.parentElement?.dataset.group;
       if (!(badge instanceof HTMLButtonElement) || !group || badge.disabled) return;
       const value = badge.value;
-      const filters = this.#filters;
+      const filters = this.#mapFilters;
       /** @template T @param {T[]} values @param {T} value */
       const toggle = (values, value) => values.includes(value)
         ? values.filter((item) => item !== value) : [...values, value];
       if (group === "rating") {
-        const rating = value === "unrated" ? value : Number(value) || null;
-        this.#filters = {...filters, rating: filters.rating === rating ? null : rating};
+        const range = value === "unrated" ? [0, 0] : [Number(value), 5];
+        const current = filters.rating_range;
+        if (current?.[0] === range[0] && current?.[1] === range[1]) {
+          delete filters.rating_range;
+        } else {
+          filters.rating_range = [range[0], range[1]];
+        }
       } else if (group === "favorite") {
-        this.#filters = {...filters, favorite: !filters.favorite};
+        filters.favorite = !filters.favorite;
       } else {
         const kind = /** @type {ClassificationKind} */ (group);
-        this.#filters = value
-          ? {...filters, groups: {...filters.groups, [kind]: toggle(filters.groups[kind], value)}}
-          : {...filters, missing: toggle(filters.missing, kind)};
+        if (value) filters.groups[kind] = toggle(filters.groups[kind], value);
+        else filters.missing = toggle(filters.missing, kind);
       }
-      void this.#loadFiles("", false);
+      this.#refreshFilteredViews();
     });
     this.#activityFilterChoices.replaceChildren(fields);
   }
 
   /** @param {boolean} busy */
   #renderActivityFilterBadges(busy) {
-    const filters = this.#filters;
+    const filters = this.#mapFilters;
     const fields = this.#activityFilterChoices.querySelector("fieldset");
     if (fields) fields.disabled = busy;
     for (const badge of this.#activityFilterChoices.querySelectorAll("button")) {
       const group = badge.parentElement?.dataset.group;
       let pressed;
-      if (group === "rating") pressed = badge.value === String(filters.rating ?? "");
-      else if (group === "favorite") pressed = filters.favorite;
+      if (group === "rating") {
+        const range = filters.rating_range;
+        pressed = badge.value === "unrated"
+          ? range?.[0] === 0 && range?.[1] === 0
+          : Boolean(range && Number(badge.value) === range[0] && range[1] === 5);
+      } else if (group === "favorite") pressed = filters.favorite;
       else {
         const kind = /** @type {ClassificationKind} */ (group);
         const ids = filters.groups[kind];
@@ -3989,7 +4045,7 @@ class TrackAtlasPanel extends HTMLElement {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" ||
         !this.#transportPermitted() || this.#fileActionAbort) return;
-    const activities = this.#files.filter((file) => this.#activitySelection.has(file.id))
+    const activities = [...this.#selectedActivityFiles.values()]
       .map(({id, revision}) => ({id, revision}));
     const count = activities.length;
     const text = messages[hass.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en"];
@@ -4204,8 +4260,7 @@ class TrackAtlasPanel extends HTMLElement {
     const fields = document.createElement("fieldset");
     fields.setAttribute("aria-label", text.bulkEdit);
 
-    const activities = Object.fromEntries(this.#files
-      .filter((file) => this.#activitySelection.has(file.id))
+    const activities = Object.fromEntries([...this.#selectedActivityFiles.values()]
       .map((file) => [file.id, file.revision]));
     const operationOptions = document.createElement("fieldset");
     operationOptions.className = "bulk-operation-options";
@@ -4383,10 +4438,10 @@ class TrackAtlasPanel extends HTMLElement {
           this.#requireClassificationResponse(response, result);
           status = removing ? "classification_deleted" : "classification_saved";
           if (removing) {
-            this.#filters.groups[kind] = this.#filters.groups[kind].filter((id) => id !== change.id);
             this.#mapFilters.groups[kind] = this.#mapFilters.groups[kind].filter((id) => id !== change.id);
           }
-          void this.#loadLibraryMap();
+          if (removing) this.#refreshFilteredViews();
+          else void this.#loadLibraryMap();
         }
       }
       const items = await this.#loadClassificationItems(hass, controller.signal);
@@ -4896,7 +4951,6 @@ class TrackAtlasPanel extends HTMLElement {
     this.#map.selectRoute(undefined);
     this.#map.setSpeedGradient(undefined, []);
     this.#render(false);
-    void this.#loadLibraryMap("remember");
     if (previous) this.#focusRow(previous);
   }
 
@@ -4914,8 +4968,6 @@ class TrackAtlasPanel extends HTMLElement {
   #openDrawer(side, area, opener) {
     this.#closeMapFilter();
     this.#closeMapTrack(false);
-    const removeFocusedRoute = this.#drawerSide &&
-      this.#area === "activities" && Boolean(this.#selectedId);
     const refresh = area === "activities" && this.#area !== "activities";
     if (this.#drawerSide && !this.#closeDrawer(false)) return;
     this.#drawerSide = side;
@@ -4925,7 +4977,6 @@ class TrackAtlasPanel extends HTMLElement {
     this.#fileActionStatus = "";
     if (refresh) void this.#loadFiles("", false);
     else this.#render(area === "settings");
-    if (removeFocusedRoute) void this.#loadLibraryMap("remember");
     const heading = area === "settings" ? this.#settingsHeading
       : area === "classifications" ? this.#classificationHeading
       : area === "import" ? this.#importHeading : this.#filesHeading;
@@ -4935,10 +4986,9 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {boolean} restoreFocus */
   #closeDrawer(restoreFocus) {
     if (!this.#drawerSide || this.#drawerClose.disabled) return false;
-    const removeFocusedRoute = this.#area === "activities" && Boolean(this.#selectedId);
     this.#drawerSide = "";
-    this.#activitySearch.value = "";
     this.#activitySelection.clear();
+    this.#selectedActivityFiles.clear();
     this.#selectedId = undefined;
     this.#clearDeleteForm();
     this.#clearMetadata();
@@ -4948,7 +4998,6 @@ class TrackAtlasPanel extends HTMLElement {
     const opener = this.#drawerOpener;
     this.#drawerOpener = undefined;
     this.#render(false);
-    if (removeFocusedRoute) void this.#loadLibraryMap("remember");
     if (restoreFocus) opener?.focus();
     return true;
   }
@@ -5077,9 +5126,10 @@ class TrackAtlasPanel extends HTMLElement {
         button.setAttribute("aria-label", text[filter[1]]);
         const range = action === "date" || action === "rating" || action === "speed";
         const filterCount = action === "date" ? Number(this.#mapFilters.period !== "all")
-          : action === "rating" ? Number(this.#mapFilters.rating_range !== undefined)
+          : action === "rating" ? Number(this.#mapFilters.rating !== null || this.#mapFilters.rating_range !== undefined)
           : action === "speed" ? Number(this.#mapFilters.speed_range !== undefined)
-          : this.#mapFilters.groups[/** @type {ClassificationKind} */ (action)].length;
+          : this.#mapFilters.groups[/** @type {ClassificationKind} */ (action)].length +
+            Number(this.#mapFilters.missing.includes(/** @type {ClassificationKind} */ (action)));
         totalMapFilters += filterCount;
         const counter = button.querySelector(".map-filter-count");
         if (counter instanceof HTMLElement) {
@@ -5124,6 +5174,7 @@ class TrackAtlasPanel extends HTMLElement {
         button.setAttribute("aria-expanded", String(!this.#workspace.hidden && this.#drawerOpener === button));
       }
     }
+    totalMapFilters += Number(Boolean(this.#mapFilters.search)) + Number(this.#mapFilters.favorite);
     const hasMapFilters = totalMapFilters > 0;
     const broomVisibilityChanged = this.#mapClearFiltersButton.hidden === hasMapFilters;
     this.#mapClearFiltersButton.hidden = !hasMapFilters;
@@ -5143,11 +5194,9 @@ class TrackAtlasPanel extends HTMLElement {
       this.#clearMap();
       this.#drawerSide = "";
       this.#drawerOpener = undefined;
-      this.#filters = emptyFilters();
       this.#selectedId = undefined;
       this.#area = "activities";
       this.#clearFiles();
-      this.#activitySearch.value = "";
       this.#periodOverrides.clear();
     }
     const selected = this.#findActivity(this.#selectedId);
@@ -5222,11 +5271,20 @@ class TrackAtlasPanel extends HTMLElement {
     this.#bulkButton.disabled = activityOperation || exceedsBulkLimit;
     this.#activitySearch.hidden = !this.#files.length && !this.#activitySearch.value;
     this.#activitySearch.disabled = activityOperation;
+    if (this.#searchRefreshDeferred && !this.#activitySearch.disabled && !this.#filesAbort) {
+      this.#searchRefreshDeferred = false;
+      queueMicrotask(() => void this.#loadFiles("", false, true));
+    }
     this.#activitySearch.placeholder = text.searchActivityNames;
     this.#activitySearch.setAttribute("aria-label", text.searchActivityNames);
     this.#renderSelectAll(matchingFiles, text, activityOperation, flatResults);
-    this.#filesMessage.textContent = this.#filesStatus ? text[this.#filesStatus]
-      : !matchingFiles.length && this.#activitySearch.value.trim() ? text.noActivityNames : "";
+    if (this.#filesStatus) {
+      this.#filesMessage.textContent = this.#mapFilters.search && !this.#activityFilterCount()
+        ? text.noActivityNames : text[this.#filesStatus];
+    } else {
+      this.#filesMessage.textContent =
+        !matchingFiles.length && this.#activitySearch.value.trim() ? text.noActivityNames : "";
+    }
     this.#filesMessage.hidden = !this.#filesMessage.textContent;
     this.#fileActionMessage.textContent = this.#fileActionStatus ? text[this.#fileActionStatus] : "";
     this.#fileActionMessage.hidden = !this.#fileActionStatus;
@@ -5243,8 +5301,10 @@ class TrackAtlasPanel extends HTMLElement {
 
   #matchingActivityNames() {
     const query = this.#activitySearch.value.trim().toLocaleLowerCase();
-    return query ? this.#files.filter((file) =>
-      (file.name || file.filename).toLocaleLowerCase().includes(query)) : this.#files;
+    return query && this.#activitySearchPending
+      ? this.#files.filter((file) =>
+        (file.name || file.filename).toLocaleLowerCase().includes(query))
+      : this.#files;
   }
 
   /** @param {GPXFile[]} files @param {typeof messages.en} text @param {boolean} busy @param {boolean} flatResults */
@@ -5371,8 +5431,13 @@ class TrackAtlasPanel extends HTMLElement {
       checkbox.disabled = busy;
       checkbox.setAttribute("aria-label", `${text.selectActivity} ${file.name || file.filename}`);
       checkbox.addEventListener("change", () => {
-        if (checkbox.checked) this.#activitySelection.add(file.id);
-        else this.#activitySelection.delete(file.id);
+        if (checkbox.checked) {
+          this.#activitySelection.add(file.id);
+          this.#selectedActivityFiles.set(file.id, file);
+        } else {
+          this.#activitySelection.delete(file.id);
+          this.#selectedActivityFiles.delete(file.id);
+        }
         this.#render(false);
       });
       row.append(checkbox);
@@ -5413,7 +5478,6 @@ class TrackAtlasPanel extends HTMLElement {
         this.#fileActionStatus = "";
         this.#map.selectRoute(file.id);
         this.#render(false);
-        void this.#loadLibraryMap("remember");
         this.#detailHeading.focus();
       });
       row.append(button);
@@ -5577,13 +5641,7 @@ class TrackAtlasPanel extends HTMLElement {
     labels.className = "speed-gradient-labels";
     for (const label of [
       text.speedGradientLow,
-      text.speedGradientHalf,
-      text.speedGradientThreeQuarter,
       text.speedGradientAverage,
-      text.speedGradientFiveQuarter,
-      text.speedGradientOneHalf,
-      text.speedGradientSevenQuarter,
-      text.speedGradientDouble,
       text.speedGradientHigh,
     ]) {
       const tick = document.createElement("span");

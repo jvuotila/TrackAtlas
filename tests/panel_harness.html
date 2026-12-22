@@ -59,7 +59,10 @@
     window.mapRequests = 0;
     window.speedBoundsRequests = 0;
     window.mapDetails = [];
-    window.mapFocusIds = [];
+    window.lastMapFilters = null;
+    window.lastListFilters = null;
+    window.lastMapActivityIds = [];
+    window.lastListActivityIds = [];
     window.activityRoutes = {};
     const importedSources = new Map();
     if (params.has("delayFiles") || params.has("legacyMetrics") || params.has("metadata") || params.has("bulk")) {
@@ -177,7 +180,9 @@
           const query = JSON.parse(options.body);
           const {before, view, recorded_calendar: recordedCalendar} = query;
           if (path === "/api/trackatlas/activity-map") {
-            window.mapFocusIds.push(query.focus_activity_id ?? null);
+            window.lastMapFilters = structuredClone(query.filters);
+          } else {
+            window.lastListFilters = structuredClone(query.filters);
           }
           let {filters, mode} = query;
           if (path === "/api/trackatlas/activity-map" && view === "restore" && params.has("restoreMap")) {
@@ -190,20 +195,27 @@
             return [row.name, row.filename, metadata?.notes].some((value) =>
               value?.toLowerCase().includes(term));
           });
+          const dates = [...importedSources.values()].map((row) =>
+            metadataById.get(row.id)?.date_override || row.gpx_date
+          ).filter(Boolean).sort();
+          files = files.filter((row) => {
+            const metadata = metadataById.get(row.id);
+            const date = metadata?.date_override || row.gpx_date;
+            const rating = metadata?.rating ?? row.rating ?? 0;
+            const range = filters.rating_range;
+            return (!range || (rating >= range[0] && rating <= range[1]))
+              && (!filters.rating || rating >= filters.rating)
+              && (!filters.favorite || (metadata?.favorite ?? row.favorite))
+              && (query.date_months || filters.period !== "custom" || (date && date >= filters.start && date <= filters.end))
+              && Object.entries(filters.groups).every(([kind, ids]) => {
+                const linked = metadata?.associations?.[kind] ?? [];
+                return (!ids.length && !filters.missing.includes(kind))
+                  || ids.some(id => linked.includes(id))
+                  || (filters.missing.includes(kind) && !linked.length);
+              });
+          });
           if (path === "/api/trackatlas/activity-map") {
-            const dates = [...importedSources.values()].map((row) =>
-              metadataById.get(row.id)?.date_override || row.gpx_date
-            ).filter(Boolean).sort();
-            files = files.filter((row) => {
-              const metadata = metadataById.get(row.id);
-              const date = metadata?.date_override || row.gpx_date;
-              const rating = metadata?.rating ?? row.rating ?? 0;
-              const range = filters.rating_range;
-              return (!range || (rating >= range[0] && rating <= range[1]))
-                && (query.date_months || filters.period !== "custom" || (date && date >= filters.start && date <= filters.end))
-                && Object.entries(filters.groups).every(([kind, ids]) =>
-                  !ids.length || ids.some(id => metadata?.associations?.[kind]?.includes(id)));
-            });
+            window.lastMapActivityIds = files.map(file => file.id).sort();
             if (query.date_months) {
               const months = files.map(file => metadataById.get(file.id)?.date_override || file.gpx_date)
                 .filter(Boolean).map(date => date.slice(0, 7));
@@ -255,19 +267,6 @@
             }));
             return;
           }
-          files = files.filter((row) => {
-            const metadata = metadataById.get(row.id);
-            const rating = metadata?.rating ?? row.rating ?? null;
-            return (filters.rating === "unrated" ? rating === null
-              : filters.rating === null || (rating !== null && rating >= filters.rating))
-              && (!filters.favorite || (metadata?.favorite ?? row.favorite))
-              && Object.entries(filters.groups).every(([kind, ids]) => {
-                const linked = metadata?.associations?.[kind] ?? [];
-                const includeMissing = filters.missing.includes(kind);
-                return (!ids.length && !includeMissing) || ids.some(id => linked.includes(id))
-                  || (includeMissing && !linked.length);
-              });
-          });
           if (recordedCalendar) {
             files.sort((a, b) => {
               const first = a.gpx_date ?? "";
@@ -275,6 +274,7 @@
               return second.slice(0, 7).localeCompare(first.slice(0, 7)) || first.localeCompare(second);
             });
           }
+          window.lastListActivityIds = files.map(file => file.id).sort();
           let cursor = null;
           if (params.has("deletePaging")) {
             if (before) files = files.slice(1);

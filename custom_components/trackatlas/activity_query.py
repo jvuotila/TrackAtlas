@@ -355,28 +355,6 @@ def _activity_files(
     return files
 
 
-def _activity_file_by_id(
-    connection: Connection, activity_id: str, zone: tzinfo
-) -> GPXFile | None:
-    row = connection.execute(
-        f"""
-        SELECT source.rowid, activity.id, source.filename, activity.name,
-               activity.revision, activity.rating, activity.favorite,
-               metrics.distance_m, metrics.elapsed_us, metrics.algorithm_version,
-               activity.date_override,
-               COALESCE(metrics.recorded_start_us, first.recorded_at_us),
-               1, 0
-        {_ACTIVITY_SOURCE_JOINS}
-        WHERE activity.id = ? AND source.format = 'gpx'
-        """,
-        (activity_id,),
-    ).fetchone()
-    if row is None:
-        return None
-    files = _activity_files(connection, [row], zone)
-    return files[0]
-
-
 def list_activities(
     connection: Connection,
     filters: ActivityFilters,
@@ -834,7 +812,6 @@ def library_map(
     quality: str = "balanced",
     speed_bounds: bool = False,
     date_months: bool = False,
-    focus_activity_id: str | None = None,
 ) -> dict[str, object]:
     """Start at the newest filtered activity, independently of list pagination."""
     if date_months:
@@ -857,14 +834,6 @@ def library_map(
         "elapsed_us": sum(duration) if duration else None,
     }
     files = _activity_files(connection, rows, zone)
-    if (
-        not heatmap
-        and focus_activity_id
-        and all(file["id"] != focus_activity_id for file in files)
-    ):
-        focus_file = _activity_file_by_id(connection, focus_activity_id, zone)
-        if focus_file is not None:
-            files.append(focus_file)
     result["files"] = files
     if use_road_matches:
         result["road_status"] = road_status(connection, [file["id"] for file in files])
