@@ -692,20 +692,38 @@ Superseded for account eligibility and vault selection by ADR-017.
   underlying activities rather than only legs that intersect the range.
 - An individually opened activity may become the active route only within the
   filtered set. Checkbox selection remains independent. Selection and detail
-  close are renderer-local updates; map geometry reloads only when filters or
-  underlying activity data change.
+  close do not reload map geometry. Opening a listed activity additionally
+  requests its focused route geometry so the map can fit the complete track;
+  other visible routes are retained.
 - Apply name/notes search from the shared filter state to both requests.
   Filter the current list locally during the debounce, preserve checked
   activities and their revisions across list refreshes so bulk actions include
   selected activities hidden by the current filter, and defer a list refresh
   while its activity editor is open. A pending list refresh is superseded by a
   later full list refresh.
-- Reject the former `focus_activity_id` map-query bypass so a selected list
-  item cannot escape active filters. No persisted data or migrations change.
+- Reject the former unfiltered `focus_activity_id` map-query bypass. Focused
+  route requests now apply the same filters as the activity list before
+  returning geometry. No persisted data or migrations change.
 - Evidence: all 234 tests passed, including map/list filter parity, search,
   checkbox selection, bulk edits, and route styling. Strict TypeScript,
   JavaScript syntax, mypy, Ruff and `git diff --check` passed. Deployed Home
   Assistant, real-device and live OSM behavior remain unverified.
+
+### ADR-041 — Frame the map when opening a listed activity
+
+- Status: Accepted for M07 (2026-12-22).
+- Opening one activity from the list fits the map to its complete route bounds.
+  Request focused geometry only for that activity; the API applies the same
+  active filters before returning it, so focus cannot bypass filtering. Other
+  visible routes remain rendered. Checkbox selection and closing details do
+  not change the map camera.
+- Keep the clear-filter action within the activity-filter accordion's bordered
+  control group, aligned with the summary in collapsed and expanded states.
+- At desktop viewport widths of at least 1280 px, cap the activity workspace at
+  half the viewport and at 1000 px maximum, including its detail layout.
+- Evidence: 84 browser tests and 70 GPX/API tests passed; Ruff, mypy,
+  JavaScript syntax checks and `git diff --check` passed. HA deployment,
+  real-device and live OSM behavior remain unverified.
 
 ### Scrollable activity library and monthly summaries
 

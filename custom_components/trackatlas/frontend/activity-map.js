@@ -491,22 +491,20 @@ export class ActivityMap {
     this.#updateProjection();
   }
 
-  resetView() {
-    this.#range = this.#defaultRange;
-    if (this.#fitTracks && this.#fitVisibleTracks()) {
-      this.draw();
-    } else {
-      this.centerHome();
-    }
+  /** @param {string} id @returns {boolean} */
+  fitRoute(id) {
+    const route = (this.#mercator?.routes ?? this.#routes)[id];
+    if (!route || !this.#fitGeometry([route])) return false;
+    this.draw();
+    return true;
   }
 
-  #fitVisibleTracks() {
+  /** @param {Point[][][]} tracks */
+  #fitGeometry(tracks) {
     const width = this.#canvas.clientWidth;
     const height = this.#canvas.clientHeight;
     if (!width || !height) return false;
-    const routes = this.#mercator?.routes ?? this.#routes;
-    const heat = this.#mercator?.heat ?? this.#heat;
-    const tracks = heat.length ? heat : Object.values(routes);
+
     let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
     for (const track of tracks) {
       for (const segment of track) {
@@ -519,11 +517,29 @@ export class ActivityMap {
       }
     }
     if (!Number.isFinite(west)) return false;
+
     this.#moveCenter((west + east) / 2, (south + north) / 2);
     const span = Math.max((east - west) / width, (north - south) / height);
-    const range = span * Math.min(width, height) * 0.6 / (this.#mercator?.scaleAdjustment ?? 1);
+    const range = span * Math.min(width, height) * 0.6 /
+      (this.#mercator?.scaleAdjustment ?? 1);
     this.#range = Math.max(MIN_RANGE_KM, Math.min(WORLD_KM / 2, range));
     return true;
+  }
+
+  resetView() {
+    this.#range = this.#defaultRange;
+    if (this.#fitTracks && this.#fitVisibleTracks()) {
+      this.draw();
+    } else {
+      this.centerHome();
+    }
+  }
+
+  #fitVisibleTracks() {
+    const routes = this.#mercator?.routes ?? this.#routes;
+    const heat = this.#mercator?.heat ?? this.#heat;
+    const tracks = heat.length ? heat : Object.values(routes);
+    return this.#fitGeometry(tracks);
   }
 
   centerHome() {

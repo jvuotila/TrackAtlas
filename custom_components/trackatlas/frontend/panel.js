@@ -243,6 +243,7 @@ const messages = {
     savedFiles: "Imported GPX files",
     filterActivities: "Filter activities",
     clearFilters: "Clear filters",
+    clearFiltersShort: "Clear",
     searchActivityNames: "Search activity names",
     noActivityNames: "No activities match your search.",
     selectAllActivities: "Select all activities",
@@ -565,6 +566,7 @@ const messages = {
     savedFiles: "Tuodut GPX-tiedostot",
     filterActivities: "Suodata aktiviteetteja",
     clearFilters: "Tyhjennä suodattimet",
+    clearFiltersShort: "Tyhjennä",
     searchActivityNames: "Hae aktiviteetin nimellä",
     noActivityNames: "Hakua vastaavia aktiviteetteja ei ole.",
     selectAllActivities: "Valitse kaikki aktiviteetit",
@@ -946,6 +948,8 @@ class TrackAtlasPanel extends HTMLElement {
   #libraryCount;
   /** @type {AbortController | undefined} */
   #mapAbort;
+  /** @type {AbortController | undefined} */
+  #focusRouteAbort;
   #mapDetailTimer = 0;
   #mapSpeedTimer = 0;
   #filterSearchTimer = 0;
@@ -1281,23 +1285,38 @@ class TrackAtlasPanel extends HTMLElement {
         .map-filter-popover[data-kind="badges"] {
           width: max-content; min-width: min(420px, 100%); max-width: min(920px, 100%);
         }
-        .activity-filter-controls { position: relative; margin-block: 4px 16px; }
+        .activity-filter-controls {
+          position: relative; margin-block: 4px 16px;
+          border: 1px solid var(--workspace-border); border-radius: 16px;
+        }
         .activity-filter-controls:has(> .activity-clear-filters:not([hidden])) summary {
-          margin-inline-end: 60px;
+          margin-inline-end: 112px;
         }
         .activity-clear-filters {
-          position: absolute; inset-block-start: 0; inset-inline-end: 8px;
-          display: grid; place-items: center; inline-size: 44px; min-block-size: 44px;
-          padding: 0; overflow: visible;
+          position: absolute; inset-block-start: 8px; inset-inline-end: 8px;
+          display: flex; align-items: center; justify-content: center; gap: 6px;
+          min-inline-size: 92px; min-block-size: 36px; padding-inline: 10px;
+          border-radius: 10px; overflow: visible;
+        }
+        .activity-clear-filters[hidden] { display: none; }
+        @media (pointer: coarse) {
+          .activity-clear-filters { inset-block-start: 12px; }
         }
         .activity-clear-filters svg {
+          flex: none;
           fill: none; stroke: currentColor; stroke-width: 1.8;
           stroke-linecap: round; stroke-linejoin: round;
         }
-        #activity-filters { border: 1px solid var(--workspace-border); border-radius: 14px; }
-        #activity-filters > summary { background: var(--workspace-inset); border-radius: 13px; }
+        .activity-filter-controls .activity-filter-count { inset-inline-end: 0; }
+        #activity-filters { border: 0; border-radius: 0; }
+        #activity-filters > summary {
+          min-block-size: 44px; margin: 4px; background: var(--workspace-inset);
+          border-radius: 12px;
+        }
+        .activity-filter-controls:has(> .activity-clear-filters:not([hidden]))
+          #activity-filters > summary { inline-size: calc(100% - 112px); }
         #activity-filters > summary[data-active] { background: var(--workspace-tint); }
-        #filter-editor { padding-inline: 12px; }
+        #filter-editor { margin-block: 8px 12px; padding-inline: 12px; }
         .activity-filter-choices > fieldset { gap: 12px; }
         .activity-filter-choices .assignment-group + .assignment-group { margin-block-start: 16px; }
         #filter-editor legend { font-weight: 600; margin-block-end: 8px; }
@@ -1769,7 +1788,7 @@ class TrackAtlasPanel extends HTMLElement {
         .road-setup li + li { margin-top: 8px; }
         .road-settings .detail-actions { align-items: end; margin-top: 8px; }
 
-        @container trackatlas-panel (min-width: 860px) {
+        @container activity-workspace (min-width: 860px) {
           .activity-grid[data-detail] {
             grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start;
           }
@@ -1878,11 +1897,21 @@ class TrackAtlasPanel extends HTMLElement {
         .workspace[data-area="activities"] {
           --activity-list-width: 658px;
           --drawer-header-padding: 16px;
+          container: activity-workspace / inline-size;
           width: min(var(--activity-list-width), calc(100% - 24px));
           scroll-padding-block-start: calc(44px + 2 * var(--drawer-header-padding) + 1px);
         }
         .workspace[data-area="activities"]:has(.activity-grid[data-detail]) {
           width: min(calc(2 * var(--activity-list-width)), calc(100% - 24px));
+        }
+        @media (min-width: 1280px) {
+          .workspace[data-area="activities"] {
+            --activity-list-width: min(658px, 50vw);
+            max-width: 1000px;
+          }
+          .workspace[data-area="activities"]:has(.activity-grid[data-detail]) {
+            width: min(1000px, 50vw, calc(100% - 24px));
+          }
         }
         @media (prefers-reduced-motion: no-preference) {
           .workspace[data-area="activities"] { transition: width 320ms cubic-bezier(.22, 1, .36, 1); }
@@ -2039,7 +2068,7 @@ class TrackAtlasPanel extends HTMLElement {
         .activity-detail #activity-editor :is(input:not([type="checkbox"]), select, textarea) {
           background: var(--workspace-inset); border-color: var(--workspace-border); border-radius: 10px;
         }
-        @container trackatlas-panel (min-width: 860px) {
+        @container activity-workspace (min-width: 860px) {
           .activity-grid[data-detail] .activity-detail {
             border-inline-start: 1px solid var(--workspace-border); padding-inline-start: 18px;
           }
@@ -2236,6 +2265,7 @@ class TrackAtlasPanel extends HTMLElement {
                   </details>
                   <button type="button" class="activity-clear-filters" hidden>
                     ${broomIcon}
+                    <span class="activity-clear-label"></span>
                     <span class="activity-filter-count" aria-hidden="true"></span>
                   </button>
                 </div>
@@ -3041,6 +3071,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#activitySearchPending = false;
     this.#mapAbort?.abort();
     this.#mapAbort = undefined;
+    this.#focusRouteAbort?.abort();
+    this.#focusRouteAbort = undefined;
     this.#map.clear(true);
     this.#mapResult = undefined;
     this.#libraryCount = undefined;
@@ -3694,6 +3726,8 @@ class TrackAtlasPanel extends HTMLElement {
   async #loadLibraryMap(view, cameraRefresh = false) {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" || !this.#transportPermitted()) return;
+    this.#focusRouteAbort?.abort();
+    this.#focusRouteAbort = undefined;
     this.#mapAbort?.abort();
     const controller = new AbortController();
     this.#mapAbort = controller;
@@ -3782,6 +3816,81 @@ class TrackAtlasPanel extends HTMLElement {
           this.#render(false);
         }
         this.#queueMapDetail();
+      }
+    }
+  }
+
+  /** @param {string} id */
+  async #loadFocusedActivityRoute(id) {
+    const hass = this.#hass;
+    if (!hass || !this.isConnected || this.#state !== "unlocked" ||
+        !this.#transportPermitted()) return;
+
+    this.#focusRouteAbort?.abort();
+    this.#focusRouteAbort = undefined;
+    this.#mapAbort?.abort();
+    this.#mapAbort = undefined;
+    window.clearTimeout(this.#mapDetailTimer);
+    const controller = new AbortController();
+    this.#focusRouteAbort = controller;
+    const filters = structuredClone(this.#mapFilters);
+    const filterSnapshot = JSON.stringify(filters);
+    try {
+      const response = await hass.fetchWithAuth("/api/trackatlas/activity-map", {
+        method: "POST",
+        cache: "no-store",
+        signal: controller.signal,
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          filters,
+          mode: "routes",
+          focus_activity_id: id,
+        }),
+      });
+      const result = await response.json().catch(() => undefined);
+      if (controller.signal.aborted) return;
+      if ([401, 403].includes(response.status) || result?.error === "vault_locked") {
+        this.#resetSession();
+        void this.#load();
+        return;
+      }
+      if (this.#selectedId !== id || this.#mapMode !== "routes" ||
+          JSON.stringify(this.#mapFilters) !== filterSnapshot) return;
+      if (!response.ok || !Array.isArray(result?.files) ||
+          !result.routes || typeof result.routes !== "object" || !result.routes[id]) {
+        this.#mapFailed = true;
+        return;
+      }
+
+      const previous = this.#mapResult;
+      if (!previous) {
+        this.#mapFailed = true;
+        return;
+      }
+      const routes = {...(previous.routes ?? {}), ...result.routes};
+      const routeColors = {...previous.route_colors, ...result.route_colors};
+      this.#mapResult = {...previous, routes, route_colors: routeColors};
+      const colors = this.#mapFilters.speed_range
+        ? Object.fromEntries(Object.keys(routes).map((routeId) => [routeId, RED_ROUTE_COLOR]))
+        : routeColors;
+      this.#map.setRoutes(routes, this.#homeLocation(), colors);
+      this.#map.selectRoute(id);
+      this.#map.setSpeedGradient(
+        id,
+        this.#detailSpeeds?.id === id
+          ? this.#detailSpeeds.values?.speed_legs ?? [] : [],
+      );
+      if (!this.#map.fitRoute(id)) {
+        this.#mapFailed = true;
+        return;
+      }
+      this.#mapFailed = false;
+    } catch {
+      if (!controller.signal.aborted) this.#mapFailed = true;
+    } finally {
+      if (!controller.signal.aborted && this.#focusRouteAbort === controller) {
+        this.#focusRouteAbort = undefined;
+        this.#render(false);
       }
     }
   }
@@ -4945,6 +5054,8 @@ class TrackAtlasPanel extends HTMLElement {
 
   #closeActivityDetail() {
     const previous = this.#selectedId;
+    this.#focusRouteAbort?.abort();
+    this.#focusRouteAbort = undefined;
     this.#clearMetadata();
     this.#clearDeleteForm();
     this.#selectedId = undefined;
@@ -4990,6 +5101,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#activitySelection.clear();
     this.#selectedActivityFiles.clear();
     this.#selectedId = undefined;
+    this.#focusRouteAbort?.abort();
+    this.#focusRouteAbort = undefined;
     this.#clearDeleteForm();
     this.#clearMetadata();
     this.#closeActivityFilters();
@@ -5252,6 +5365,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#clearFilterButton.disabled = activityOperation;
     this.#clearFilterButton.setAttribute("aria-label", text.clearFilters);
     this.#clearFilterButton.title = text.clearFilters;
+    const clearLabel = this.#clearFilterButton.querySelector(".activity-clear-label");
+    if (clearLabel) clearLabel.textContent = text.clearFiltersShort;
     this.#clearFilterButton.setAttribute("aria-description", text.filterSelectionCount.replace("{count}", String(filterCount)));
     this.#activityFilterCounter.textContent = String(filterCount);
     for (const choice of this.#classificationChoices) {
@@ -5473,11 +5588,19 @@ class TrackAtlasPanel extends HTMLElement {
           this.#closeActivityDetail();
           return;
         }
+        const needsRouteLayer = this.#mapMode !== "routes" || !this.#mapResult?.routes;
         this.#mapMode = "routes";
         this.#selectedId = file.id;
         this.#fileActionStatus = "";
         this.#map.selectRoute(file.id);
         this.#render(false);
+        if (needsRouteLayer) {
+          void this.#loadLibraryMap().then(() => {
+            if (this.#selectedId === file.id) void this.#loadFocusedActivityRoute(file.id);
+          });
+        } else {
+          void this.#loadFocusedActivityRoute(file.id);
+        }
         this.#detailHeading.focus();
       });
       row.append(button);

@@ -210,6 +210,7 @@ def _select_activities(
     today: date,
     limit: int,
     recorded_calendar: bool = False,
+    activity_id: str | None = None,
 ) -> tuple[list[ActivityRow], ActivityDatePage]:
     """Share the complete activity predicate between the list and both map modes."""
     start, end, calendar = _calendar_window(filters, today)
@@ -224,6 +225,9 @@ def _select_activities(
     if end is not None:
         conditions.append("sort_us < ?")
         values.append(_utc_us(end, zone))
+    if activity_id is not None:
+        conditions.append("id = ?")
+        values.append(activity_id)
     if recorded_calendar:
         columns = (
             "trackatlas_recorded_month_rank(recorded_us)",
@@ -812,6 +816,7 @@ def library_map(
     quality: str = "balanced",
     speed_bounds: bool = False,
     date_months: bool = False,
+    focus_activity_id: str | None = None,
 ) -> dict[str, object]:
     """Start at the newest filtered activity, independently of list pagination."""
     if date_months:
@@ -842,6 +847,33 @@ def library_map(
         DETAIL_POINTS_PER_ACTIVITY if detail else OVERVIEW_POINTS_PER_ACTIVITY,
         budget // max(1, len(files)),
     )
+    if focus_activity_id is not None:
+        focused_rows, _ = _select_activities(
+            connection,
+            filters,
+            None,
+            zone,
+            today,
+            1,
+            activity_id=focus_activity_id,
+        )
+        if not focused_rows:
+            result["_focus_matched"] = False
+            return result
+        focused_file = _activity_files(connection, focused_rows[:1], zone)[0]
+        geometry = activity_map(
+            connection,
+            [focused_file],
+            min(DETAIL_POINTS_PER_ACTIVITY, budget),
+            use_road_matches=use_road_matches,
+            tolerance_scale=tolerance_scale,
+            speed_range=filters.get("speed_range"),
+        )
+        result["routes"] = geometry["routes"]
+        result["truncated"] = geometry["truncated"]
+        result["_focus_matched"] = True
+        return result
+
     geometry = activity_map(
         connection,
         files,
