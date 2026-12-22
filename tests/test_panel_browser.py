@@ -2440,9 +2440,9 @@ def test_map_restores_the_unlocked_vault_view_on_page_load(chromium):
     expect(heatmap).to_have_attribute("aria-pressed", "true")
     expect(page.locator(".map-summary dd").first).to_have_text("1")
     activities = page.get_by_role("button", name="Activity list", exact=True)
-    expect(activities.locator("strong")).to_have_text("2 activities")
+    expect(activities.locator("strong")).to_have_text("1 activity")
     expect(activities).to_have_attribute(
-        "aria-description", "2 activities · Full history"
+        "aria-description", "1 activity · Full history"
     )
     page.get_by_role("button", name="Filter by rating").click()
     expect(page.get_by_role("slider", name="Lowest rating")).to_have_value("5")
