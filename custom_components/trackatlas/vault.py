@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, tzinfo
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
 from sqlite3 import Connection
 from typing import Any, NotRequired, TypedDict, TypeGuard
@@ -113,34 +114,6 @@ def parse_heatmap_style(
     return {"start": start_color, "end": end_color, "steps": steps}
 
 
-class TrackHighlightStyle(TypedDict):
-    """Selected-route border settings in CSS pixels."""
-
-    color: str | None
-    thickness: int
-    shadow_radius: int
-
-
-def parse_track_highlight(
-    color: object, thickness: object, shadow_radius: object
-) -> TrackHighlightStyle | None:
-    """Validate the selected-track style from the API or stored options."""
-    border_color = category_color(color)
-    if (
-        (color is not None and border_color is None)
-        or type(thickness) is not int
-        or not 1 <= thickness <= 8
-        or type(shadow_radius) is not int
-        or not 0 <= shadow_radius <= 16
-    ):
-        return None
-    return {
-        "color": border_color,
-        "thickness": thickness,
-        "shadow_radius": shadow_radius,
-    }
-
-
 def valid_top_speed_limit(value: object) -> TypeGuard[int]:
     """Accept only non-negative whole km/h representable in the panel."""
     return type(value) is int and 0 <= value <= 2**53 - 1
@@ -160,7 +133,6 @@ class VaultStatus(TypedDict):
     map_fit: NotRequired[bool]
     map_quality: NotRequired[str]
     heatmap_style: NotRequired[HeatmapStyle]
-    track_highlight: NotRequired[TrackHighlightStyle]
     top_speed_display_limit_kmh: NotRequired[int]
     top_speed_display_limit_enabled: NotRequired[bool]
 
@@ -274,15 +246,6 @@ class Vault:
             )
             if style is not None:
                 status["heatmap_style"] = style
-        highlight = options.get("track_highlight")
-        if isinstance(highlight, dict):
-            track_style = parse_track_highlight(
-                highlight.get("color"),
-                highlight.get("thickness"),
-                highlight.get("shadow_radius"),
-            )
-            if track_style is not None:
-                status["track_highlight"] = track_style
         display_limit = options.get("top_speed_display_limit_kmh")
         if valid_top_speed_limit(display_limit):
             status["top_speed_display_limit_kmh"] = display_limit
@@ -478,18 +441,6 @@ class Vault:
             if self._database is None:
                 raise VaultError("vault_locked", 409)
             self._store_options({**self._options(), "heatmap_style": style})
-            return self._status()
-
-    async def async_set_track_highlight(
-        self, user_id: str, transport: Transport, style: TrackHighlightStyle
-    ) -> VaultStatus:
-        """Save the owner's selected-track display preference."""
-        async with self._mutex:
-            await self._authorize(user_id)
-            self._require_transport(transport)
-            if self._database is None:
-                raise VaultError("vault_locked", 409)
-            self._store_options({**self._options(), "track_highlight": style})
             return self._status()
 
     async def async_set_top_speed_limit(
@@ -726,6 +677,7 @@ class Vault:
         detail: MapDetail | None = None,
         speed_bounds: bool = False,
         date_months: bool = False,
+        focus_activity_id: str | None = None,
     ) -> dict[str, object]:
         """Read bounded library geometry under the same authorization as the list."""
         async with self._mutex:
@@ -754,6 +706,7 @@ class Vault:
                     quality,
                     speed_bounds,
                     date_months,
+                    focus_activity_id,
                 )
             except STORAGE_ERRORS:
                 raise VaultError("list_failed", 503) from None
@@ -798,7 +751,12 @@ class Vault:
             self._schedule_idle()
 
     async def async_activity_speeds(
-        self, user_id: str, transport: Transport, activity_id: str
+        self,
+        user_id: str,
+        transport: Transport,
+        activity_id: str,
+        *,
+        include_gradient: bool = False,
     ) -> ActivitySpeeds:
         """Read speed statistics for one saved GPX activity."""
         async with self._mutex:
@@ -808,7 +766,12 @@ class Vault:
                 raise VaultError("vault_locked", 409)
             try:
                 speeds = await self.hass.async_add_executor_job(
-                    activity_speeds, self._database, activity_id
+                    partial(
+                        activity_speeds,
+                        self._database,
+                        activity_id,
+                        include_gradient=include_gradient,
+                    )
                 )
             except (*STORAGE_ERRORS, GPXError):
                 raise VaultError("metrics_failed", 503) from None
@@ -1091,6 +1054,22 @@ class VaultRuntime:
 
     async def async_load(self) -> None:
         """Read the legacy binding so the upgrade can preserve the original vault."""
+        options = dict(self.entry.options)
+        changed = "track_highlight" in options
+        options.pop("track_highlight", None)
+        user_options = options.get(USER_OPTIONS)
+        if isinstance(user_options, dict):
+            cleaned_users = dict(user_options)
+            for user_id, value in user_options.items():
+                if isinstance(value, dict) and "track_highlight" in value:
+                    cleaned = dict(value)
+                    cleaned.pop("track_highlight")
+                    cleaned_users[user_id] = cleaned
+                    changed = True
+            if changed:
+                options[USER_OPTIONS] = cleaned_users
+        if changed:
+            self.hass.config_entries.async_update_entry(self.entry, options=options)
         await self.legacy.async_load()
         if self.legacy.owner is not None:
             self._vaults[self.legacy.owner] = self.legacy

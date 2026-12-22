@@ -646,6 +646,38 @@ Superseded for account eligibility and vault selection by ADR-017.
   are light. Selected routes keep their assigned color with a wider outline,
   superseding ADR-037's separate selected-route color.
 
+### ADR-039 — Color the active GPX route by relative speed
+
+- Status: Accepted for M07 (2026-12-22), following the requested product
+  behavior.
+- Keep the existing moving average as the single denominator for the active
+  route's segment-speed ratios. Derive segment speeds with the same accepted
+  timed-GPS analysis and spike rejection used by the existing speed metrics.
+  Draw the active route over the other routes with a uniform green base, then
+  overlay only valid original legs using a continuous, fixed ratio-to-color
+  ramp. Missing timestamps, non-positive averages and rejected legs do not
+  invent speed evidence; the uncovered route remains green.
+- Apply this behavior to a map-selected route and an individually opened
+  activity. A focused activity can be included in the route query even when
+  current map filters would omit it. Checkbox multi-selection does not replace
+  the individually opened activity as the focus. In heatmap mode no individual
+  route is active. The legend and interactive ratio tooltip live with activity
+  metrics, not as a floating map control.
+- Remove the old selected-route color, width and shadow preferences, including
+  their API action and UI. Remove only the legacy option keys on load and
+  preserve other saved preferences. Do not persist derived speed legs; compute
+  them from the immutable encrypted GPX when requested.
+- The new renderer uses round Canvas joins/caps and the same map projection as
+  the base path, including OSM's local tile projection. Unselected routes keep
+  their existing styling. This supersedes ADR-038's selected-route center-color
+  behavior while retaining its map palette for other routes.
+- Evidence: all 234 tests passed, including ratio stops/interpolation,
+  timestamp and spike fallbacks, focused route queries, legacy-option cleanup,
+  and Chromium map/legend checks. Strict TypeScript, JavaScript syntax, Ruff,
+  mypy and `git diff --check` passed. No dependencies or database migrations.
+- Deployed Home Assistant, real-device and OSM live-service behavior remain
+  unverified.
+
 ### Scrollable activity library and monthly summaries
 
 - The maintainer requested a continuous scrollable library instead of paging.

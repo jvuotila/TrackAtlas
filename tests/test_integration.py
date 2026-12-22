@@ -69,6 +69,9 @@ async def test_first_ui_setup_and_lifecycle(
     palette_asset = await client.get("/trackatlas-assets/route-colors.js")
     assert palette_asset.status == 200 and "javascript" in palette_asset.content_type
     assert "export const routeColors" in await palette_asset.text()
+    gradient_asset = await client.get("/trackatlas-assets/speed-gradient.js")
+    assert gradient_asset.status == 200 and "javascript" in gradient_asset.content_type
+    assert "speedGradientColor" in await gradient_asset.text()
     pig = await client.get("/trackatlas-assets/ajolasipossu.svg")
     assert pig.status == 200 and pig.content_type == "image/svg+xml"
     assert "<svg" in await pig.text()

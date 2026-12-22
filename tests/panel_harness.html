@@ -59,6 +59,8 @@
     window.mapRequests = 0;
     window.speedBoundsRequests = 0;
     window.mapDetails = [];
+    window.mapFocusIds = [];
+    window.activityRoutes = {};
     const importedSources = new Map();
     if (params.has("delayFiles") || params.has("legacyMetrics") || params.has("metadata") || params.has("bulk")) {
       importedSources.set("seeded", {
@@ -154,7 +156,6 @@
     let mapFit = false;
     let mapQuality = "balanced";
     let heatmapStyle;
-    let trackHighlight;
     let topSpeedLimit = 120;
     let topSpeedLimitEnabled = true;
     let roadMatching = params.has("roadHistory");
@@ -175,6 +176,9 @@
           }
           const query = JSON.parse(options.body);
           const {before, view, recorded_calendar: recordedCalendar} = query;
+          if (path === "/api/trackatlas/activity-map") {
+            window.mapFocusIds.push(query.focus_activity_id ?? null);
+          }
           let {filters, mode} = query;
           if (path === "/api/trackatlas/activity-map" && view === "restore" && params.has("restoreMap")) {
             filters = {...filters, rating_range: [5, 5]};
@@ -210,6 +214,7 @@
               const longitude = params.has("farTrack") && file.id === "seeded" ? 6 : 0;
               return [file.id, [[[0.001 * index, longitude + 0.02], [0.001 * index, longitude + (longitude ? 0.2 : 0.05)]]]];
             }));
+            window.activityRoutes = routes;
             if (query.speed_bounds) {
               window.speedBoundsRequests += 1;
               const {maximum} = syntheticSpeedRoutes(routes);
@@ -346,7 +351,7 @@
               resolve(Response.json({result: "deleted"}));
             }
           } else if (options.method === "POST") {
-            const {id, speed} = JSON.parse(options.body);
+            const {id, speed, gradient} = JSON.parse(options.body);
             const file = files.find((candidate) => candidate.id === id);
             if (!file) {
               resolve(Response.json({error: "file_not_found"}, {status: 404}));
@@ -354,11 +359,28 @@
             }
             if (speed) {
               if (params.has("highSpeed")) {
-                resolve(Response.json({moving_average_kmh: 135.4, top_speed_kmh: 168}));
+                const route = window.activityRoutes[id] ?? [[[0, 0.02], [0, 0.05]]];
+                resolve(Response.json({
+                  moving_average_kmh: 135.4,
+                  top_speed_kmh: 168,
+                  ...(gradient && {
+                    speed_legs: [[
+                      ...route[0][0], ...route[0][1], 1, 135.4,
+                    ]],
+                  }),
+                }));
                 return;
               }
-              const maximum = file.route ? syntheticSpeedRoutes({[id]: file.route}).maximum : 100.1;
-              resolve(Response.json({moving_average_kmh: file.route ? 92.4 : 57.2, top_speed_kmh: maximum}));
+              const route = window.activityRoutes[id] ?? [[[0, 0.02], [0, 0.05]]];
+              resolve(Response.json({
+                moving_average_kmh: 57.2,
+                top_speed_kmh: 100.1,
+                ...(gradient && {
+                  speed_legs: [[
+                    ...route[0][0], ...route[0][1], 1, 57.2,
+                  ]],
+                }),
+              }));
               return;
             }
             Object.assign(file, {metrics_ready: true, distance_m: 1200, elapsed_us: 65000000});
@@ -567,9 +589,6 @@
           set_map_framing: () => { mapRadius = body.radius_km; mapFit = body.fit; },
           set_map_quality: () => { mapQuality = body.quality; },
           set_heatmap_style: () => { heatmapStyle = {start: body.start, end: body.end, steps: body.steps}; },
-          set_track_highlight: () => {
-            trackHighlight = {color: body.color, thickness: body.thickness, shadow_radius: body.shadow_radius};
-          },
           set_top_speed_limit: () => {
             topSpeedLimit = body.limit_kmh;
             topSpeedLimitEnabled = body.enabled;
@@ -592,7 +611,7 @@
             state, idle_minutes: idleMinutes, transport, local_http_enabled: localHttpEnabled,
             osm_allowed: osmAllowed,
             map_radius_km: mapRadius, map_fit: mapFit, map_quality: mapQuality,
-            heatmap_style: heatmapStyle, track_highlight: trackHighlight,
+            heatmap_style: heatmapStyle,
             top_speed_display_limit_kmh: topSpeedLimit,
             top_speed_display_limit_enabled: topSpeedLimitEnabled,
             ...((params.has("roadMatching") || params.has("roadHistory")) && {
