@@ -3005,6 +3005,8 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {boolean} keepFiltersOpen */
   #clearFiles(keepFiltersOpen = false) {
     if (!keepFiltersOpen) this.#closeActivityFilters();
+    window.clearTimeout(this.#filterSearchTimer);
+    this.#filterSearchTimer = 0;
     this.#searchRefreshDeferred = false;
     this.#clearDeleteForm();
     this.#clearBulkEdit();
