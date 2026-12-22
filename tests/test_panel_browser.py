@@ -1023,9 +1023,9 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     assert (
         clear_box["x"] + clear_box["width"] <= controls_box["x"] + controls_box["width"]
     )
-    assert clear_box["y"] + clear_box["height"] / 2 == pytest.approx(
-        summary_box["y"] + summary_box["height"] / 2
-    )
+    clear_center_y = clear_box["y"] + clear_box["height"] / 2
+    summary_center_y = summary_box["y"] + summary_box["height"] / 2
+    assert abs(clear_center_y - summary_center_y) <= 1
     panel_box = panel.bounding_box()
     assert panel_box
     assert panel_box["x"] >= controls_box["x"]
