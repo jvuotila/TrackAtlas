@@ -1002,6 +1002,8 @@ class TrackAtlasPanel extends HTMLElement {
   #detailDate;
   #mapTrackDetail;
   #mapTrackHeading;
+  #mapTrackCategory;
+  #mapTrackDate;
   #mapTrackFacts;
   /** @type {{id: string, controller: AbortController, revealed: boolean, values?: ActivitySpeeds} | undefined} */
   #detailSpeeds;
@@ -1286,9 +1288,12 @@ class TrackAtlasPanel extends HTMLElement {
         }
         .activity-filter-controls {
           position: relative; display: grid;
-          grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 12px;
+          grid-template-columns: minmax(0, 1fr); align-items: start; gap: 4px;
           margin-block: 4px 16px; padding: 4px;
           border: 1px solid var(--workspace-border); border-radius: 16px;
+        }
+        .activity-filter-controls:has(> .activity-clear-filters:not([hidden])) {
+          grid-template-columns: minmax(0, 1fr) auto;
         }
         .activity-clear-filters {
           position: relative; display: grid; place-items: center;
@@ -1565,7 +1570,10 @@ class TrackAtlasPanel extends HTMLElement {
           box-shadow: var(--ha-card-box-shadow, 0 8px 32px rgb(0 0 0 / 18%));
         }
         :is(.map-track-detail, .activity-detail) header { display: flex; align-items: start; gap: 10px; }
-        .map-track-detail h2 { flex: 1; margin: 8px 0; font-size: 1.15rem; overflow-wrap: anywhere; }
+        :is(.map-track-detail, .activity-detail) h2 {
+          min-inline-size: 0; margin: 0; font-size: 1.25rem;
+          overflow-wrap: anywhere; scroll-margin-block-start: 12px;
+        }
         .detail-close { flex: none; width: 44px; padding: 0; }
         .map-track-detail .detail-data { margin-top: 8px; }
         .drawer-header { display: flex; align-items: center; gap: 12px; }
@@ -1667,10 +1675,6 @@ class TrackAtlasPanel extends HTMLElement {
         .activity-detail-date {
           display: block; margin-block-start: 5px;
           color: var(--secondary-text-color, CanvasText); font-size: .875rem;
-        }
-        .activity-detail h2 {
-          min-inline-size: 0; margin: 0; font-size: 1.25rem;
-          overflow-wrap: anywhere; scroll-margin-block-start: 12px;
         }
         .rating-stars { white-space: nowrap; letter-spacing: .06em; line-height: 1.2; }
         .detail-data {
@@ -2231,7 +2235,11 @@ class TrackAtlasPanel extends HTMLElement {
         </section>
         <section class="map-track-detail" role="dialog" aria-labelledby="map-track-heading" hidden>
           <header>
-            <h2 id="map-track-heading"></h2>
+            <div class="activity-detail-heading">
+              <div class="activity-detail-category"></div>
+              <h2 id="map-track-heading"></h2>
+              <time class="activity-detail-date"></time>
+            </div>
             <button type="button" class="map-track-close detail-close">×</button>
           </header>
           <div class="map-track-facts"></div>
@@ -2526,10 +2534,12 @@ class TrackAtlasPanel extends HTMLElement {
     this.#importControls = /** @type {HTMLFieldSetElement} */ (root.querySelector("#import-controls"));
     this.#importMessage = /** @type {HTMLElement} */ (root.querySelector(".import-message"));
     this.#detailHeading = /** @type {HTMLElement} */ (root.querySelector("#detail-heading"));
-    this.#detailCategory = /** @type {HTMLElement} */ (root.querySelector(".activity-detail-category"));
-    this.#detailDate = /** @type {HTMLTimeElement} */ (root.querySelector(".activity-detail-date"));
+    this.#detailCategory = /** @type {HTMLElement} */ (root.querySelector(".activity-detail .activity-detail-category"));
+    this.#detailDate = /** @type {HTMLTimeElement} */ (root.querySelector(".activity-detail .activity-detail-date"));
     this.#mapTrackDetail = /** @type {HTMLElement} */ (root.querySelector(".map-track-detail"));
     this.#mapTrackHeading = /** @type {HTMLElement} */ (root.querySelector("#map-track-heading"));
+    this.#mapTrackCategory = /** @type {HTMLElement} */ (root.querySelector(".map-track-detail .activity-detail-category"));
+    this.#mapTrackDate = /** @type {HTMLTimeElement} */ (root.querySelector(".map-track-detail .activity-detail-date"));
     this.#mapTrackFacts = /** @type {HTMLElement} */ (root.querySelector(".map-track-facts"));
     this.#mapTrackClose = /** @type {HTMLButtonElement} */ (root.querySelector(".map-track-close"));
     this.#mapTrackClose.addEventListener("click", () => this.#closeMapTrack(true));
@@ -5109,7 +5119,7 @@ class TrackAtlasPanel extends HTMLElement {
   #openDrawer(side, area, opener) {
     this.#closeMapFilter();
     this.#closeMapTrack(false);
-    const refresh = area === "activities" && this.#area !== "activities";
+    const refresh = area === "activities" && (!this.#drawerSide || this.#area !== "activities");
     if (this.#drawerSide && !this.#closeDrawer(false)) return;
     this.#drawerSide = side;
     this.#drawerOpener = opener;
@@ -5202,11 +5212,15 @@ class TrackAtlasPanel extends HTMLElement {
       ? this.#findActivity(this.#map.selection) : undefined;
     this.#mapTrackDetail.hidden = !selected;
     this.#mapTrackClose.setAttribute("aria-label", text.closeTrackDetails);
-    this.#mapTrackHeading.textContent = selected ? selected.name || selected.filename : "";
+    this.#renderActivityHeading(
+      selected, this.#mapTrackHeading, this.#mapTrackCategory, this.#mapTrackDate, text,
+    );
     // Viewport responses can arrive while a reveal is turning on the same activity.
     if (!selected || this.#detailSpeeds?.id !== selected.id ||
         !this.#mapTrackFacts.querySelector("[data-top-speed-flipping]")) {
-      this.#mapTrackFacts.replaceChildren(...(selected ? this.#activityFacts(selected, text, language) : []));
+      this.#mapTrackFacts.replaceChildren(
+        ...(selected ? this.#activityFacts(selected, text, language, false) : []),
+      );
     }
     const layer = this.#mapSurface.querySelector(".map-layers");
     layer?.setAttribute("aria-label", text.mapLayer);
@@ -5849,36 +5863,10 @@ class TrackAtlasPanel extends HTMLElement {
     if (file && this.#detailSpeeds?.id === file.id && this.#metadataForm.hidden && this.#deleteForm.hidden &&
         this.#detailContent.querySelector("[data-top-speed-flipping]")) return;
     this.#detailContent.replaceChildren();
-    this.#detailHeading.textContent = file?.name || file?.filename || "";
-    this.#detailCategory.replaceChildren();
-    this.#detailDate.textContent = "";
-    this.#detailDate.removeAttribute("datetime");
+    this.#renderActivityHeading(file, this.#detailHeading, this.#detailCategory, this.#detailDate, text);
     this.#detailClose.setAttribute("aria-label", text.closeTrackDetails);
     this.#detailContent.hidden = !this.#metadataForm.hidden || !this.#deleteForm.hidden;
     if (!file) return;
-    const categories = file.labels?.category ?? [];
-    const categoryIcons = file.category_icons ?? {};
-    if (categories.length) {
-      for (const name of categories) {
-        const category = document.createElement("span");
-        category.textContent = name;
-        prependCategoryIcon(
-          category,
-          Object.hasOwn(categoryIcons, name) ? categoryIcons[name] : null,
-        );
-        this.#detailCategory.append(category);
-      }
-    } else {
-      this.#detailCategory.textContent = text.noCategory;
-    }
-    if (file.effective_date) {
-      const [year, month, day] = file.effective_date.split("-");
-      this.#detailDate.dateTime = file.effective_date;
-      this.#detailDate.textContent = year && month && day
-        ? `${Number(day)}.${Number(month)}.${year}` : text.undated;
-    } else {
-      this.#detailDate.textContent = text.undated;
-    }
     const actions = document.createElement("div");
     actions.className = "detail-actions";
     /** @param {string} action @param {string} title @param {() => void} run */
@@ -5903,6 +5891,40 @@ class TrackAtlasPanel extends HTMLElement {
     remove.dataset.deleteId = file.id;
     remove.className = "danger";
     this.#detailContent.append(...this.#activityFacts(file, text, language, false), actions);
+  }
+
+  /** @param {GPXFile | undefined} file @param {HTMLElement} heading
+   * @param {HTMLElement} categoryHost @param {HTMLTimeElement} dateHost
+   * @param {typeof messages.en} text */
+  #renderActivityHeading(file, heading, categoryHost, dateHost, text) {
+    heading.textContent = file?.name || file?.filename || "";
+    categoryHost.replaceChildren();
+    dateHost.textContent = "";
+    dateHost.removeAttribute("datetime");
+    if (!file) return;
+    const categories = file.labels?.category ?? [];
+    const categoryIcons = file.category_icons ?? {};
+    if (categories.length) {
+      for (const name of categories) {
+        const category = document.createElement("span");
+        category.textContent = name;
+        prependCategoryIcon(
+          category,
+          Object.hasOwn(categoryIcons, name) ? categoryIcons[name] : null,
+        );
+        categoryHost.append(category);
+      }
+    } else {
+      categoryHost.textContent = text.noCategory;
+    }
+    if (file.effective_date) {
+      const [year, month, day] = file.effective_date.split("-");
+      dateHost.dateTime = file.effective_date;
+      dateHost.textContent = year && month && day
+        ? `${Number(day)}.${Number(month)}.${year}` : text.undated;
+    } else {
+      dateHost.textContent = text.undated;
+    }
   }
 
   /** @param {GPXFile} file @param {typeof messages.en} text @param {string} language

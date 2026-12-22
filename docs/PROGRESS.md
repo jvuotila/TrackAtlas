@@ -1,10 +1,24 @@
 # TrackAtlas — development progress
 
-### Session — 2026-12-22 / Activity detail header hierarchy
+### Session — 2026-12-22 / Refresh list after map filters change
+
+- Reopening the activity drawer now reloads its results even when the last
+  drawer area was already the activity list. Previously, map filters changed
+  while the drawer was closed could leave stale list results beside the newly
+  filtered map.
+- Added a browser regression test that filters the map while the activity
+  drawer is closed, then verifies the reopened list matches the map result.
+- The filter-reset button now has the same 4 px gap from the accordion as its
+  right-side inset. When hidden, the accordion spans the full control wrapper.
+- The regression test, frontend type/build checks, Ruff and `git diff --check`
+  passed. Home Assistant and real-device behavior remain unverified.
+
+### Session — 2026-12-22 / Unified activity detail headers
 
 - Move the activity category above the title and the effective date directly
-  below it. Keep multiple categories and their icons, and retain the existing
-  no-category and undated fallbacks.
+  below it in both the activity-list detail pane and map-route popup. Share the
+  header typography, preserve multiple categories and their icons, and retain
+  the no-category and undated fallbacks.
 - Preserve the workspace's outer frame and desktop list/detail divider. Keep
   the existing metrics and speed-gradient legend; do not add planned elevation
   or profile data.
