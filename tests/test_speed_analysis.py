@@ -175,6 +175,59 @@ def test_speed_gradient_does_not_color_rejected_gps_spikes(analysis):
     assert all(leg[5] == pytest.approx(36.0) for leg in legs)
 
 
+def test_display_geometry_splits_an_isolated_long_distance_and_time_gap(analysis):
+    points = [analysis.Point(0.0, 0.0, None, 0)]
+    longitude = 0.0
+    for index in range(8):
+        longitude += degrees(30.0 / 6_371_000)
+        points.append(analysis.Point(0.0, longitude, None, (index + 1) * 1_000_000))
+
+    longitude += degrees(20_000 / 6_371_000)
+    points.append(analysis.Point(0.0, longitude, None, 608_000_000))
+    for index in range(8):
+        longitude += degrees(30.0 / 6_371_000)
+        points.append(analysis.Point(0.0, longitude, None, (index + 609) * 1_000_000))
+
+    paths = analysis.reliable_display_paths([points])
+
+    assert len(paths) == 2
+    assert paths[0][-1] is points[8]
+    assert paths[1][0] is points[9]
+    assert (
+        analysis.leg_m(
+            (paths[0][-1].latitude, paths[0][-1].longitude),
+            (paths[1][0].latitude, paths[1][0].longitude),
+        )
+        > 19_000
+    )
+
+
+def test_display_geometry_keeps_consistently_sparse_and_untimed_tracks(analysis):
+    sparse = route(analysis, [10.0] * 8, interval=600)
+    untimed = [
+        replace(point, recorded_at_us=None) for point in route(analysis, [10.0] * 8)
+    ]
+
+    assert analysis.reliable_display_paths([sparse]) == [sparse]
+    assert analysis.reliable_display_paths([untimed]) == [untimed]
+
+
+def test_display_geometry_splits_non_increasing_timestamps_and_speed_spikes(
+    analysis,
+):
+    timed = route(analysis, [10.0] * 12 + [35.0] + [10.0] * 12)
+    timed[15] = replace(timed[15], recorded_at_us=timed[14].recorded_at_us)
+
+    paths = analysis.reliable_display_paths([timed])
+
+    assert len(paths) >= 3
+    assert all(
+        first.recorded_at_us < second.recorded_at_us
+        for path in paths
+        for first, second in zip(path, path[1:])
+    )
+
+
 def test_fast_interval_after_signal_gap_needs_neighboring_evidence(analysis):
     opening = route(analysis, [65.0], interval=38)
     steady = route(analysis, [26.0] * 24, start=38, longitude=opening[-1].longitude)

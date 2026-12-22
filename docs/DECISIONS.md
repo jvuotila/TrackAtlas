@@ -967,3 +967,23 @@ Superseded for account eligibility and vault selection by ADR-017.
   existing shape simplifier at a 2-metre tolerance. Keep longer legs, original
   chunk endpoints, and the original gap check. If a match is rejected, render
   the full recorded chunk. This sampling does not feed speed calculations.
+
+### ADR-042 — Split isolated unreliable legs in route display
+
+- Status: Accepted for M07 (2026-12-23), following the requested map cleanup.
+- Preserve original GPX bytes, normalized points, and activity metrics. Apply
+  screening only to derived route geometry; never join the two sides of a
+  rejected interval with a new line.
+- For fully timed GPX segments, split on non-increasing timestamps and reuse
+  the existing local speed-spike screen. Also split an interval only when its
+  distance exceeds 5 km, its duration exceeds 60 seconds, and both values are
+  more than four times the median of up to six neighboring legs on either
+  side. This relative check avoids treating a consistently sparse recording as
+  an isolated gap. Require at least two neighboring legs for that distance/time
+  check. If a segment has missing timestamps, retain its existing display
+  geometry rather than guessing where a gap begins.
+- Apply the same rule to the cached overview, viewport detail, and speed-filter
+  route paths. Bump the overview algorithm version so old cached geometry is
+  rebuilt. Timestamp fields remain internal to the owner-authorized map query;
+  no database migration or frontend dependency is added. Existing rounded
+  route caps and joins continue to render the separate paths.

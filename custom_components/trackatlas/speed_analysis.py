@@ -18,6 +18,9 @@ _EXTREME_SPEED_MPS = 12_000.0
 _MOVING_SPEED_MPS = 1 / 3.6
 _LOCAL_RADIUS = 6
 _PEAK_CONTEXT_RADIUS = 8
+_DISPLAY_GAP_DISTANCE_M = 5_000.0
+_DISPLAY_GAP_SECONDS = 60.0
+_DISPLAY_GAP_LOCAL_MULTIPLIER = 4.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +166,75 @@ def speed_gradient_legs(
     return gradient_legs
 
 
+def reliable_display_paths(
+    segments: Iterable[Iterable[Point]],
+) -> list[list[Point]]:
+    """Split display geometry at unreliable legs without changing GPX samples."""
+    paths: list[list[Point]] = []
+
+    def append_timed_run(points: list[Point]) -> None:
+        if len(points) < 2:
+            return
+
+        legs = _legs(points)
+        accepted_runs, _ = _screen_speeds(legs, None)
+        accepted = {id(leg) for run in accepted_runs for leg in run}
+        current: list[Point] = []
+
+        def finish_path() -> None:
+            if len(current) > 1:
+                paths.append(current.copy())
+            current.clear()
+
+        for index, leg in enumerate(legs):
+            neighbors = legs[max(0, index - _LOCAL_RADIUS) : index]
+            neighbors += legs[index + 1 : index + 1 + _LOCAL_RADIUS]
+            local_gap = False
+            if len(neighbors) >= 2:
+                typical_distance = median(item.distance for item in neighbors)
+                typical_seconds = median(item.seconds for item in neighbors)
+                local_gap = (
+                    leg.distance > _DISPLAY_GAP_DISTANCE_M
+                    and leg.seconds > _DISPLAY_GAP_SECONDS
+                    and leg.distance > typical_distance * _DISPLAY_GAP_LOCAL_MULTIPLIER
+                    and leg.seconds > typical_seconds * _DISPLAY_GAP_LOCAL_MULTIPLIER
+                )
+
+            if id(leg) not in accepted or local_gap:
+                finish_path()
+                continue
+            if current and current[-1] is not leg.first:
+                finish_path()
+            if not current:
+                current.append(leg.first)
+            current.append(leg.second)
+        finish_path()
+
+    for segment in segments:
+        points = list(segment)
+        if not points:
+            continue
+        if len(points) == 1:
+            paths.append(points)
+            continue
+        if any(type(point.recorded_at_us) is not int for point in points):
+            paths.append(points)
+            continue
+
+        run = [points[0]]
+        for point in points[1:]:
+            point_stamp = point.recorded_at_us
+            previous_stamp = run[-1].recorded_at_us
+            assert point_stamp is not None and previous_stamp is not None
+            if point_stamp <= previous_stamp:
+                append_timed_run(run)
+                run = [point]
+            else:
+                run.append(point)
+        append_timed_run(run)
+    return paths
+
+
 def _local_limit(legs: list[_Leg], start: int, end: int, lower_quality: bool) -> float:
     """Hampel-style upper bound with a noise floor for near-constant motion."""
     before = legs[max(0, start - _LOCAL_RADIUS) : start]
@@ -214,7 +286,9 @@ def _remove_excursions(
     return kept, dropped
 
 
-def _screen_speeds(legs: list[_Leg], max_gap_s: float) -> tuple[list[list[_Leg]], int]:
+def _screen_speeds(
+    legs: list[_Leg], max_gap_s: float | None
+) -> tuple[list[list[_Leg]], int]:
     runs: list[list[_Leg]] = []
     current: list[_Leg] = []
     dropped = 0
@@ -230,7 +304,7 @@ def _screen_speeds(legs: list[_Leg], max_gap_s: float) -> tuple[list[list[_Leg]]
             isolated = leg.speed > adjacent * 1.4 and leg.speed > _local_limit(
                 legs, index, index + 1, leg.lower_quality
             )
-        if extreme or isolated or leg.seconds > max_gap_s:
+        if extreme or isolated or (max_gap_s is not None and leg.seconds > max_gap_s):
             if extreme or isolated:
                 dropped += 1
             if current:
