@@ -1795,6 +1795,15 @@ async def test_activity_filters_combine_dimensions_and_require_unlocked_owner(
         assert result.status == 400 and await result.json() == {
             "error": "filters_invalid"
         }
+    unfiltered = await (await client.post(ACTIVITY_LIST_URL, json=request)).json()
+    speed_filtered = await client.post(
+        ACTIVITY_LIST_URL,
+        json=request | {"filters": activity_filters(speed_range=[20, 40])},
+    )
+    assert speed_filtered.status == 200
+    assert [file["id"] for file in (await speed_filtered.json())["files"]] == [
+        file["id"] for file in unfiltered["files"]
+    ]
     assert (
         await client.post(ACTIVITY_LIST_URL, json=request | {"before": "1:0:bad"})
     ).status == 400
@@ -2299,9 +2308,7 @@ async def test_activity_speeds_exclude_pauses_and_missing_times(entry, hass_clie
     assert (await untimed_gradient.json())["speed_legs"] == []
 
 
-async def test_focused_activity_is_returned_even_when_map_filters_exclude_it(
-    entry, hass_client
-):
+async def test_map_rejects_focus_activity_filter_bypass(entry, hass_client):
     client = await hass_client()
     await initialize(client)
     await unlock(client)
@@ -2316,11 +2323,7 @@ async def test_focused_activity_is_returned_even_when_map_filters_exclude_it(
             "focus_activity_id": activity["id"],
         },
     )
-    assert response.status == 200
-    result = await response.json()
-    assert result["activity_count"] == 0
-    assert [file["id"] for file in result["files"]] == [activity["id"]]
-    assert result["routes"][activity["id"]]
+    assert response.status == 400
 
 
 async def test_speed_filter_uses_timed_edges_before_simplifying(entry, hass_client):

@@ -778,13 +778,17 @@ export class ActivityMap {
       const {path} = route;
       const color = routeColor(this.#routeColors[id]);
       if (id === selected) {
-        ctx.strokeStyle = outlineColor;
-        ctx.globalAlpha = 0.9;
-        ctx.lineWidth = ROUTE_OUTLINE_WIDTH;
+        const selectedLineWidth = ROUTE_WIDTH * 1.5;
+        ctx.save();
+        ctx.strokeStyle = "#000000";
+        ctx.lineWidth = selectedLineWidth + 4;
+        ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
+        ctx.shadowBlur = 3;
         ctx.stroke(path);
+        ctx.restore();
         ctx.globalAlpha = 1;
         ctx.strokeStyle = SPEED_GRADIENT_GREEN;
-        ctx.lineWidth = ROUTE_WIDTH;
+        ctx.lineWidth = selectedLineWidth;
         ctx.stroke(path);
         if (this.#speedGradient?.id === id) {
           for (const [firstX, firstY, secondX, secondY, speedRatio] of this.#projectedSpeedLegs) {
@@ -792,7 +796,7 @@ export class ActivityMap {
             ctx.moveTo(firstX * scale, -firstY * scale);
             ctx.lineTo(secondX * scale, -secondY * scale);
             ctx.strokeStyle = speedGradientColor(speedRatio);
-            ctx.lineWidth = ROUTE_WIDTH;
+            ctx.lineWidth = selectedLineWidth;
             ctx.stroke();
           }
         }

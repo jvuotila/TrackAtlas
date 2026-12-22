@@ -658,25 +658,53 @@ Superseded for account eligibility and vault selection by ADR-017.
   ramp. Missing timestamps, non-positive averages and rejected legs do not
   invent speed evidence; the uncovered route remains green.
 - Apply this behavior to a map-selected route and an individually opened
-  activity. A focused activity can be included in the route query even when
-  current map filters would omit it. Checkbox multi-selection does not replace
-  the individually opened activity as the focus. In heatmap mode no individual
-  route is active. The legend and interactive ratio tooltip live with activity
-  metrics, not as a floating map control.
+  activity only when it belongs to the shared filtered activity set. A detail
+  selection cannot bypass filters. Checkbox multi-selection does not replace
+  the individually opened activity as the focus. Opening or closing details
+  changes local selection without reloading route geometry. In heatmap mode no
+  individual route is active. The legend and interactive ratio tooltip live
+  with activity metrics, not as a floating map control.
 - Remove the old selected-route color, width and shadow preferences, including
   their API action and UI. Remove only the legacy option keys on load and
   preserve other saved preferences. Do not persist derived speed legs; compute
   them from the immutable encrypted GPX when requested.
 - The new renderer uses round Canvas joins/caps and the same map projection as
   the base path, including OSM's local tile projection. Unselected routes keep
-  their existing styling. This supersedes ADR-038's selected-route center-color
-  behavior while retaining its map palette for other routes.
+  their existing styling. The selected route uses a black outline, subtle
+  shadow and 1.5× stroke width; its center is speed-gradient colored when
+  reliable speed legs exist, otherwise green. This supersedes ADR-038's
+  selected-route center-color behavior while retaining its map palette for
+  other routes.
 - Evidence: all 234 tests passed, including ratio stops/interpolation,
   timestamp and spike fallbacks, focused route queries, legacy-option cleanup,
   and Chromium map/legend checks. Strict TypeScript, JavaScript syntax, Ruff,
   mypy and `git diff --check` passed. No dependencies or database migrations.
 - Deployed Home Assistant, real-device and OSM live-service behavior remain
   unverified.
+
+### ADR-040 — Share map and activity-list filters
+
+- Status: Accepted for M07 (2026-12-22).
+- Keep one frontend filter state for map and activity-list requests. Activity
+  name/notes search, date, rating, favorites, and classifications therefore
+  select the same activity set in both views. The speed range remains a
+  geometry-only map filter, so the activity list still represents the same
+  underlying activities rather than only legs that intersect the range.
+- An individually opened activity may become the active route only within the
+  filtered set. Checkbox selection remains independent. Selection and detail
+  close are renderer-local updates; map geometry reloads only when filters or
+  underlying activity data change.
+- Apply name/notes search from the shared filter state to both requests.
+  Filter the current list locally during the debounce, preserve checked
+  activities across list refreshes, and defer a list refresh while its
+  activity editor is open. A pending list refresh is superseded by a later
+  full list refresh.
+- Reject the former `focus_activity_id` map-query bypass so a selected list
+  item cannot escape active filters. No persisted data or migrations change.
+- Evidence: all 234 tests passed, including map/list filter parity, search,
+  checkbox selection, bulk edits, and route styling. Strict TypeScript,
+  JavaScript syntax, mypy, Ruff and `git diff --check` passed. Deployed Home
+  Assistant, real-device and live OSM behavior remain unverified.
 
 ### Scrollable activity library and monthly summaries
 

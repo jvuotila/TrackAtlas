@@ -60,25 +60,28 @@ All core functions must be available on both mobile and desktop: setup/unlock, G
   checkmark for the selected palette color. Names are accessible labels only;
   no visible HEX/name text accompanies the swatches. Tab, arrow keys, Home/End,
   Enter/Space and Escape support keyboard operation.
-- Route strokes retain their color in all map appearances and on selection.
-  Normal strokes are 4 px at full opacity over a 6 px outline at 0.9 opacity,
-  with round caps and joins. Unselected routes use a white outline on light
-  maps and `#161B22` on dark maps. The selected route draws above other routes
-  with a user-configurable border and a shadow in the same color. The default
-  is a red 2 px border and a 4 px blur radius. The solid outline defines the
-  hit area. OSM Routes imagery remains light independently of the HA theme;
-  the local grid uses its actual rendered background.
-- Integration settings reuse the route swatches for the selection border and
-  the side-by-side heatmap endpoints. Small track samples update while adjusting
-  a control. Settings save on committed changes, such as selecting a swatch or
-  releasing a slider.
+- Normal route strokes are 4 px at full opacity over a 6 px outline at 0.9
+  opacity, with round caps and joins. Unselected routes use a white outline on
+  light maps and `#161B22` on dark maps. The active route draws above other
+  routes with a black outline, subtle shadow, and strokes 1.5× wider than
+  normal. Its accepted timed legs use the speed-relative gradient; missing or
+  unreliable speed evidence leaves the route uniformly green. Checkbox
+  multi-selection does not change the active route. OSM Routes imagery remains
+  light independently of the HA theme; the local grid uses its actual
+  rendered background.
+- The speed-gradient legend lives below the activity distance, duration and
+  moving-speed tiles. It labels only the low/high bounds and the 1.0× average;
+  hovering or focusing the bar reveals the ratio at that color.
+  The heatmap color controls use side-by-side endpoints. Small track samples
+  update while adjusting a control. Settings save on committed changes, such
+  as selecting a swatch or releasing a slider.
   The heatmap uses one color for a single activity and advances one color per
   overlap until it reaches the last color. Choose 0–10 intermediate colors,
   giving 2–12 total levels. The map legend shows the intermediate-step count
   alongside the route overlap range. Existing vaults keep the original five-color ramp
   until customized.
 - Group Integration settings into accordions. Open the inactivity lock section
-  by default. Keep map framing, heatmap colors, and selected-track styling
-  together in the collapsed Map settings accordion. Activity details and local
+  by default. Keep map framing and heatmap colors together in the collapsed
+  Map settings accordion. Activity details and local
   road matching also start collapsed. Opening an accordion closes the previous
   one. Settings save on committed changes.

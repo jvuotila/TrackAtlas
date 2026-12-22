@@ -75,10 +75,10 @@ def test_speed_gradient_colors_cover_ratio_stops_and_interpolation(chromium):
         "#1B8A2A",
         "#E6D625",
         "#F59E0B",
-        "#DC2626",
+        "#8B0000",
         "#8B0000",
     ]
-    assert colors["interpolated"] == ["#0E4595", "#81B028", "#EEBA18", "#E96219"]
+    assert colors["interpolated"] == ["#0E4595", "#81B028", "#EEBA18", "#C04F06"]
     assert colors["fallback"] == ["#1B8A2A"] * 2
     assert colors["ratios"] == [None, 0.5, 2, float("inf")]
     assert not unexpected
@@ -966,6 +966,12 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     expect(ratings.get_by_role("button", name="Any rating")).to_have_count(0)
     rating = ratings.get_by_role("button", name="At least 4 stars")
     rating.click()
+    page.wait_for_function(
+        "JSON.stringify(window.lastMapFilters) === "
+        "JSON.stringify(window.lastListFilters) && "
+        "JSON.stringify(window.lastMapActivityIds) === "
+        "JSON.stringify(window.lastListActivityIds)"
+    )
     expect(rating).to_have_attribute("aria-pressed", "true")
     expect(clear.locator(".activity-filter-count")).to_have_text("1")
     expect(clear).to_have_accessible_description("1 selected")
@@ -1020,6 +1026,11 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     search = page.get_by_role("searchbox", name="Search activity names")
     search.fill("another")
     expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
+    page.wait_for_function(
+        "JSON.stringify(window.lastMapFilters) === "
+        "JSON.stringify(window.lastListFilters) && "
+        "window.lastMapFilters.search === 'another'"
+    )
     rating.click()
     expect(listing.locator("summary")).to_have_count(0)
     expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
@@ -1669,13 +1680,17 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     popup.get_by_role("button", name="Close activity details").click()
 
     page.get_by_role("button", name="Activity list", exact=True).click()
+    map_requests = page.evaluate("window.mapRequests")
     open_activity(page, "previously-imported.gpx")
-    page.wait_for_function("window.mapFocusIds.includes('seeded')")
+    assert page.evaluate("window.mapRequests") == map_requests
     detail = page.locator(".activity-detail")
     expect(detail.get_by_role("button", name="Show top speed")).to_be_visible()
     expect(detail.locator("[data-speed=average]")).to_have_text("135.4 km/h")
     gradient = detail.locator(".speed-gradient-bar")
     expect(gradient).to_be_visible()
+    expect(detail.locator(".speed-gradient-labels span")).to_have_text(
+        ["<0.5", "1.0x", ">2.0"]
+    )
     gradient.focus()
     expect(gradient).to_have_attribute(
         "aria-valuetext", "Track speed is 1x times the moving average"
@@ -1881,9 +1896,9 @@ def test_trash_count_tracks_search_selections_and_confirms_deletion(chromium):
     page.once("dialog", lambda dialog: dialog.accept())
     trash.click()
     expect(page.get_by_text("Selected tracks deleted.")).to_be_visible()
-    expect(page.get_by_text("No activity names match your search.")).to_be_visible()
+    expect(page.get_by_text("No activities match your search.")).to_be_visible()
     search.fill("previously-imported")
-    expect(page.get_by_text("No activity names match your search.")).to_be_visible()
+    expect(page.get_by_text("No activities match your search.")).to_be_visible()
     search.fill("another")
     expect(
         page.get_by_role("button", name="View activity another-synthetic.gpx")
@@ -2549,10 +2564,10 @@ def test_route_strokes_keep_colors_and_follow_actual_map_background(chromium):
       const ctx = canvas.getContext('2d');
       const strokes = [];
       const stroke = ctx.stroke.bind(ctx);
-      ctx.stroke = path => {
+      ctx.stroke = (...args) => {
         strokes.push([ctx.strokeStyle, ctx.lineWidth, ctx.globalAlpha,
-                      ctx.lineCap, ctx.lineJoin]);
-        stroke(path);
+                      ctx.lineCap, ctx.lineJoin, ctx.shadowColor, ctx.shadowBlur]);
+        stroke(...args);
       };
       const map = new ActivityMap(canvas, tiles, attribution, () => {}, () => {});
       map.setRoutes({route: [[[0, 0], [1, 1]]]}, [0, 0]);
@@ -2561,18 +2576,34 @@ def test_route_strokes_keep_colors_and_follow_actual_map_background(chromium):
       const light = strokes.slice(-2);
       map.setRoutes({route: [[[0, 0], [1, 1]]]}, [0, 0], {route: '#FF1493'});
       const legacy = strokes.slice(-2);
+      map.selectRoute('route');
+      map.setSpeedGradient('route', [[0, 0, 1, 1, 1, 1]]);
+      const selected = strokes.slice(-3);
+      map.selectRoute(undefined);
+      map.setSpeedGradient(undefined, []);
       map.setRoutes({route: [[[0, 0], [1, 1]]]}, [0, 0]);
       surface.style.backgroundColor = '#161B22'; map.setBasemap(true);
       const osm = strokes.slice(-2);
       map.disconnect(); surface.remove();
-      return {dark, light, legacy, osm};
+      return {dark, light, legacy, selected, osm};
     }""")
     for mode in ("dark", "light", "osm"):
-        assert result[mode][1] == ["#2563eb", 4, 1, "round", "round"]
+        assert result[mode][1] == [
+            "#2563eb",
+            4,
+            1,
+            "round",
+            "round",
+            "rgba(0, 0, 0, 0)",
+            0,
+        ]
         expected_outline = "#161b22" if mode == "dark" else "#ffffff"
         assert result[mode][0][:2] == [expected_outline, 6]
         assert result[mode][0][2] == pytest.approx(0.9)
     assert result["legacy"][1][0] == "#ff1493"
+    assert result["selected"][0][0:2] == ["#000000", 10]
+    assert result["selected"][0][5:] == ["rgba(0, 0, 0, 0.65)", 3]
+    assert [stroke[1] for stroke in result["selected"][1:]] == [6, 6]
     assert not unexpected
 
 
@@ -2667,7 +2698,7 @@ def test_name_search_and_calendar_share_bulk_selection(chromium, width):
         "checkbox", name="Select activity another-synthetic.gpx"
     ).check()
     search.fill("%")
-    expect(page.get_by_text("No activity names match your search.")).to_be_visible()
+    expect(page.get_by_text("No activities match your search.")).to_be_visible()
     expect(listing.locator(".activity-row")).to_have_count(0)
     search.clear()
     expect(listing.locator("summary").first).to_be_visible()
@@ -2756,7 +2787,7 @@ def test_select_all_edits_the_calendar_and_deletes_search_results(chromium):
     page.once("dialog", confirm)
     page.get_by_role("button", name="Delete selected tracks (66)").click()
     expect(page.get_by_text("Selected tracks deleted.")).to_be_visible()
-    expect(page.get_by_text("No activity names match your search.")).to_be_visible()
+    expect(page.get_by_text("No activities match your search.")).to_be_visible()
     search.fill("another")
     expect(
         page.get_by_role("button", name="View activity another-synthetic.gpx")
