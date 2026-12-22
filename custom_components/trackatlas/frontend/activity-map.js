@@ -6,6 +6,7 @@ import { SPEED_GRADIENT_GREEN, speedGradientColor } from "./speed-gradient.js";
 /** @typedef {Record<string, Coordinate[][]>} Routes Separate segments for each activity. */
 /** @typedef {Coordinate[][][]} HeatTracks Display paths grouped by activity. */
 /** @typedef {[number, number, number, number]} MapDetail Center, buffered radius in km, tolerance in m. */
+/** @typedef {{left?: number, right?: number}} MapInsets */
 
 const DEFAULT_RANGE_KM = 300;
 const MIN_RANGE_KM = 0.1;
@@ -491,19 +492,23 @@ export class ActivityMap {
     this.#updateProjection();
   }
 
-  /** @param {string} id @returns {boolean} */
-  fitRoute(id) {
+  /** @param {string} id @param {MapInsets} [insets] @returns {boolean} */
+  fitRoute(id, insets = {}) {
     const route = (this.#mercator?.routes ?? this.#routes)[id];
-    if (!route || !this.#fitGeometry([route])) return false;
+    if (!route || !this.#fitGeometry([route], insets)) return false;
     this.draw();
     return true;
   }
 
-  /** @param {Point[][][]} tracks */
-  #fitGeometry(tracks) {
+  /** @param {Point[][][]} tracks @param {MapInsets} [insets] */
+  #fitGeometry(tracks, insets = {}) {
     const width = this.#canvas.clientWidth;
     const height = this.#canvas.clientHeight;
     if (!width || !height) return false;
+    const leftInset = Math.max(0, Math.min(width, insets.left ?? 0));
+    const rightInset = Math.max(0, Math.min(width - leftInset, insets.right ?? 0));
+    const visibleWidth = width - leftInset - rightInset;
+    if (!visibleWidth) return false;
 
     let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
     for (const track of tracks) {
@@ -518,11 +523,12 @@ export class ActivityMap {
     }
     if (!Number.isFinite(west)) return false;
 
-    this.#moveCenter((west + east) / 2, (south + north) / 2);
-    const span = Math.max((east - west) / width, (north - south) / height);
+    const span = Math.max((east - west) / visibleWidth, (north - south) / height);
     const range = span * Math.min(width, height) * 0.6 /
       (this.#mercator?.scaleAdjustment ?? 1);
     this.#range = Math.max(MIN_RANGE_KM, Math.min(WORLD_KM / 2, range));
+    const centerOffset = (rightInset - leftInset) / (2 * this.#scale());
+    this.#moveCenter((west + east) / 2 + centerOffset, (south + north) / 2);
     return true;
   }
 
