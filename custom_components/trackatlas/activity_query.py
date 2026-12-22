@@ -14,7 +14,7 @@ from .classifications import (
     category_color,
     category_icon,
 )
-from .gpx import Point, recorded_date
+from .gpx import Point, parse_gpx, recorded_date
 from .heatmap import Coordinate, leg_m
 from .map_geometry import (
     OVERVIEW_POINTS_PER_ACTIVITY,
@@ -33,6 +33,7 @@ from .speed_analysis import (
     SpeedDiagnostics,
     analyze_gpx_speed,
     analyze_speed,
+    speed_gradient_legs,
 )
 from .storage import GPX_PAGE_SIZE, GPXFile, read_original_gpx
 
@@ -354,6 +355,28 @@ def _activity_files(
     return files
 
 
+def _activity_file_by_id(
+    connection: Connection, activity_id: str, zone: tzinfo
+) -> GPXFile | None:
+    row = connection.execute(
+        f"""
+        SELECT source.rowid, activity.id, source.filename, activity.name,
+               activity.revision, activity.rating, activity.favorite,
+               metrics.distance_m, metrics.elapsed_us, metrics.algorithm_version,
+               activity.date_override,
+               COALESCE(metrics.recorded_start_us, first.recorded_at_us),
+               1, 0
+        {_ACTIVITY_SOURCE_JOINS}
+        WHERE activity.id = ? AND source.format = 'gpx'
+        """,
+        (activity_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    files = _activity_files(connection, [row], zone)
+    return files[0]
+
+
 def list_activities(
     connection: Connection,
     filters: ActivityFilters,
@@ -663,10 +686,15 @@ class ActivitySpeeds(TypedDict):
     moving_average_kmh: float | None
     top_speed_kmh: float | None
     diagnostics: SpeedDiagnostics
+    speed_legs: NotRequired[list[tuple[float, float, float, float, float, float]]]
 
 
 def activity_speeds(
-    connection: Connection, activity_id: str, config: SpeedConfig = SpeedConfig()
+    connection: Connection,
+    activity_id: str,
+    config: SpeedConfig = SpeedConfig(),
+    *,
+    include_gradient: bool = False,
 ) -> ActivitySpeeds | None:
     """Cache analysis by immutable source identity, algorithm and parameters."""
     key = dumps((SPEED_ALGORITHM_VERSION, config.max_gap_s, config.window_s))
@@ -676,17 +704,54 @@ def activity_speeds(
         (activity_id, key),
     ).fetchone()
     if cached is not None:
-        return cast(ActivitySpeeds, loads(cached[0]))
+        cached_result = cast(ActivitySpeeds, loads(cached[0]))
+        cached_speeds: ActivitySpeeds = {
+            "moving_average_kmh": cached_result["moving_average_kmh"],
+            "top_speed_kmh": cached_result["top_speed_kmh"],
+            "diagnostics": cached_result["diagnostics"],
+        }
+        if not include_gradient:
+            return cached_speeds
+        original = read_original_gpx(connection, activity_id)
+        if original is None:
+            return None
+        cached_gpx = parse_gpx(original, speed_analysis=True)
+        average = cached_speeds["moving_average_kmh"]
+        cached_speeds["speed_legs"] = speed_gradient_legs(
+            (segment for track in cached_gpx.tracks for segment in track),
+            average / 3.6 if average is not None else None,
+            config,
+        )
+        return cached_speeds
     original = read_original_gpx(connection, activity_id)
     if original is None:
         return None
-    analysis = analyze_gpx_speed(original, config)
+    gradient_gpx = (
+        parse_gpx(original, speed_analysis=True) if include_gradient else None
+    )
+    if gradient_gpx is not None:
+        analysis = analyze_speed(
+            (segment for track in gradient_gpx.tracks for segment in track), config
+        )
+    else:
+        analysis = analyze_gpx_speed(original, config)
     average = analysis.moving_average_mps
     top = analysis.diagnostics["filtered_top_mps"]
     result: ActivitySpeeds = {
         "moving_average_kmh": average * 3.6 if average is not None else None,
         "top_speed_kmh": top * 3.6 if top is not None else None,
         "diagnostics": analysis.diagnostics,
+    }
+    if gradient_gpx is not None:
+        result["speed_legs"] = speed_gradient_legs(
+            (segment for track in gradient_gpx.tracks for segment in track),
+            average,
+            config,
+        )
+    cached_result = {
+        "moving_average_kmh": result["moving_average_kmh"],
+        "top_speed_kmh": result["top_speed_kmh"],
+        "diagnostics": result["diagnostics"],
     }
     with connection:
         connection.execute(
@@ -695,7 +760,7 @@ def activity_speeds(
             ON CONFLICT(activity_id) DO UPDATE SET
                 config_key = excluded.config_key, result = excluded.result
             """,
-            (activity_id, key, dumps(result)),
+            (activity_id, key, dumps(cached_result)),
         )
     return result
 
@@ -769,6 +834,7 @@ def library_map(
     quality: str = "balanced",
     speed_bounds: bool = False,
     date_months: bool = False,
+    focus_activity_id: str | None = None,
 ) -> dict[str, object]:
     """Start at the newest filtered activity, independently of list pagination."""
     if date_months:
@@ -791,6 +857,14 @@ def library_map(
         "elapsed_us": sum(duration) if duration else None,
     }
     files = _activity_files(connection, rows, zone)
+    if (
+        not heatmap
+        and focus_activity_id
+        and all(file["id"] != focus_activity_id for file in files)
+    ):
+        focus_file = _activity_file_by_id(connection, focus_activity_id, zone)
+        if focus_file is not None:
+            files.append(focus_file)
     result["files"] = files
     if use_road_matches:
         result["road_status"] = road_status(connection, [file["id"] for file in files])

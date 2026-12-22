@@ -9,6 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 PANEL = ROOT / "custom_components" / "trackatlas" / "frontend" / "panel.js"
+SPEED_GRADIENT = PANEL.with_name("speed-gradient.js")
 HARNESS = Path(__file__).with_name("panel_harness.html")
 ORIGIN = "https://trackatlas.test"
 
@@ -47,6 +48,42 @@ def test_panel_fits_viewport_without_external_requests(chromium, width, height):
     assert not unexpected
 
 
+def test_speed_gradient_colors_cover_ratio_stops_and_interpolation(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(ORIGIN)
+    colors = page.evaluate(
+        """async () => {
+          const {speedGradientColor, speedRatioAtPosition} =
+            await import("/speed-gradient.js");
+          return {
+            stops: [0.4, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.2]
+              .map(speedGradientColor),
+            interpolated: [0.625, 1.375, 1.625, 1.875]
+              .map(speedGradientColor),
+            fallback: [null, NaN].map(speedGradientColor),
+            ratios: [0.124, 0.125, 0.875, 0.876]
+              .map(speedRatioAtPosition),
+          };
+        }"""
+    )
+    assert colors["stops"] == [
+        "#0000FF",
+        "#0000FF",
+        "#1B8A2A",
+        "#1B8A2A",
+        "#1B8A2A",
+        "#E6D625",
+        "#F59E0B",
+        "#DC2626",
+        "#8B0000",
+    ]
+    assert colors["interpolated"] == ["#0E4595", "#81B028", "#EEBA18", "#E96219"]
+    assert colors["fallback"] == ["#1B8A2A"] * 2
+    assert colors["ratios"] == [None, 0.5, 2, float("inf")]
+    assert not unexpected
+
+
 @pytest.mark.parametrize(
     ("query", "message"),
     [
@@ -74,6 +111,7 @@ def serve_panel(page, tile_requests=None):
         files = {
             "/": HARNESS,
             "/panel.js": PANEL,
+            "/speed-gradient.js": SPEED_GRADIENT,
             "/activity-map.js": PANEL.with_name("activity-map.js"),
             "/route-colors.js": PANEL.with_name("route-colors.js"),
             "/ajolasipossu.svg": PANEL.with_name("ajolasipossu.svg"),
@@ -1514,9 +1552,6 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
         return Array.from(pixel.data);
     }"""
     route_color = page.evaluate(pixel)
-    outline_pixel = pixel.replace("400 * scale", "403 * scale")
-    halo_pixel = pixel.replace("400 * scale", "407 * scale")
-    halo_before = page.evaluate(halo_pixel)
     canvas = page.locator(".map-surface canvas")
     page.mouse.move(603, 400)
     expect(canvas).to_have_css("cursor", "pointer")
@@ -1526,10 +1561,24 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     expect(detail).to_be_visible()
     expect(detail.locator("[data-speed=average]")).to_have_text("57.2 km/h")
     expect(detail.locator("[data-speed=top]")).to_have_text("100.1 km/h")
-    assert page.evaluate(pixel) == route_color
-    assert page.evaluate(outline_pixel) == [227, 38, 54, 255]
-    halo = page.evaluate(halo_pixel)
-    assert halo[0] > halo[1] and 0 < halo[3] < 255
+    page.wait_for_function(
+        "document.querySelector('trackatlas-panel').shadowRoot.querySelector('.speed-gradient-legend')"
+    )
+    gradient = detail.locator(".speed-gradient-bar")
+    gradient.focus()
+    expect(gradient).to_have_attribute(
+        "aria-valuetext", "Track speed is 1x times the moving average"
+    )
+    bounds = gradient.bounding_box()
+    assert bounds
+    page.mouse.move(
+        bounds["x"] + bounds["width"] * 0.625,
+        bounds["y"] + bounds["height"] / 2,
+    )
+    expect(gradient).to_have_attribute(
+        "aria-valuetext", "Track speed is 1.5x times the moving average"
+    )
+    assert page.evaluate(pixel) == [27, 138, 42, 255]
     expect(detail.locator(".detail-data dd").first).to_have_text("2.1.2024")
     expect(detail.locator(".detail-data dt").first).to_have_text("Activity date")
     expect(detail.locator(".detail-data dt").last).to_have_text("Original file")
@@ -1540,31 +1589,18 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     expect(page.get_by_role("button", name="View selected activity")).to_have_count(0)
     page.mouse.click(100, 400)
     expect(detail).not_to_be_visible()
-    assert page.evaluate(halo_pixel) == halo_before
+    assert page.evaluate(pixel) == route_color
     page.mouse.click(603, 400)
     expect(detail).to_be_visible()
     detail.get_by_role("button", name="Close activity details").click()
     expect(detail).not_to_be_visible()
     page.get_by_role("button", name="Integration settings").click()
     open_settings_section(page, "Map settings")
-    settings = page.get_by_role("form", name="Selected track")
-    preview = settings.locator("canvas")
-    original_preview = preview.evaluate("canvas => canvas.toDataURL()")
-    settings.get_by_label("Border color · #E32636").click()
-    settings.get_by_role("button", name="Purple", exact=True).click()
-    settings.get_by_role("slider", name="Border thickness").press("ArrowRight")
-    expect(settings.get_by_role("slider", name="Border thickness")).to_have_attribute(
-        "aria-valuetext", "3 px"
-    )
-    settings.get_by_role("slider", name="Shadow radius").press("Home")
-    assert preview.evaluate("canvas => canvas.toDataURL()") != original_preview
-    expect(settings.get_by_role("button", name=re.compile(r"^Save"))).to_have_count(0)
-    expect(settings.get_by_role("status")).to_have_text("Selected track style saved.")
+    expect(page.get_by_role("form", name="Selected track")).to_have_count(0)
     page.get_by_role("button", name="Close panel").click()
     page.mouse.click(603, 400)
     expect(detail).to_be_visible()
-    assert page.evaluate(outline_pixel) == [147, 51, 234, 255]
-    assert page.evaluate(halo_pixel) == halo_before
+    assert page.evaluate(pixel) == [27, 138, 42, 255]
     detail.get_by_role("button", name="Close activity details").click()
 
     page.get_by_role("button", name="Heatmap", exact=True).click()
@@ -1634,9 +1670,16 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
 
     page.get_by_role("button", name="Activity list", exact=True).click()
     open_activity(page, "previously-imported.gpx")
+    page.wait_for_function("window.mapFocusIds.includes('seeded')")
     detail = page.locator(".activity-detail")
     expect(detail.get_by_role("button", name="Show top speed")).to_be_visible()
     expect(detail.locator("[data-speed=average]")).to_have_text("135.4 km/h")
+    gradient = detail.locator(".speed-gradient-bar")
+    expect(gradient).to_be_visible()
+    gradient.focus()
+    expect(gradient).to_have_attribute(
+        "aria-valuetext", "Track speed is 1x times the moving average"
+    )
     assert detail.locator("[data-speed=average] button").count() == 0
     page.emulate_media(reduced_motion="reduce")
     detail.get_by_role("button", name="Show top speed").click()
@@ -2136,7 +2179,7 @@ def test_map_framing_settings_and_zoom_request_details(chromium):
         "Map settings"
     )
     expect(map_settings.get_by_role("heading")).to_have_text(
-        ["Starting map view", "Heatmap colors", "Selected track"]
+        ["Starting map view", "Heatmap colors"]
     )
 
     radius = page.get_by_role("slider", name=re.compile("Starting radius"))

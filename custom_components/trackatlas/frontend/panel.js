@@ -1,5 +1,6 @@
 import { routeColors, DEFAULT_ROUTE_COLOR, RED_ROUTE_COLOR, routeColor } from "./route-colors.js";
-import { ActivityMap, DEFAULT_HEATMAP_END, DEFAULT_HEATMAP_START, DEFAULT_HEATMAP_STYLE, DEFAULT_TRACK_BORDER_COLOR, DEFAULT_TRACK_HIGHLIGHT, heatmapPalette, strokeSelectedTrack, supportsBasemap } from "./activity-map.js";
+import { ActivityMap, DEFAULT_HEATMAP_END, DEFAULT_HEATMAP_START, DEFAULT_HEATMAP_STYLE, heatmapPalette, supportsBasemap } from "./activity-map.js";
+import { SPEED_GRADIENT_BACKGROUND, speedRatioAtPosition } from "./speed-gradient.js";
 
 /** @typedef {{language: string, user?: {id: string}, config?: {latitude?: number, longitude?: number, location_name?: string}, fetchWithAuth(path: string, options?: RequestInit): Promise<Response>}} HomeAssistant */
 /** @typedef {"loading" | "uninitialized" | "locked" | "unlocked" | "unavailable"} State */
@@ -80,7 +81,9 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
  * distance_m: number | null, elapsed_us: number | null, gpx_date?: string | null, effective_date?: string | null,
  * rating?: number | null, favorite?: boolean, category_icon?: string, category_icons?: Record<string, string>,
  * labels?: Record<ClassificationKind, string[]>}} GPXFile */
-/** @typedef {{moving_average_kmh: number | null, top_speed_kmh: number | null}} ActivitySpeeds */
+/** @typedef {[number, number, number, number, number, number]} SpeedGradientLeg */
+/** @typedef {{moving_average_kmh: number | null, top_speed_kmh: number | null,
+ * speed_legs?: SpeedGradientLeg[]}} ActivitySpeeds */
 /** @typedef {"routes" | "heatmap"} MapMode */
 /** @typedef {{files: GPXFile[], activity_count: number, library_count?: number, activities_limited: boolean,
  * distance_m: number | null, elapsed_us: number | null, truncated: boolean,
@@ -100,6 +103,16 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 /** @typedef {"add" | "remove" | "replace"} BulkOperation */
 /** @typedef {{activities: Record<string, number>,
  * operation: BulkOperation, labels_by_kind: Partial<Record<ClassificationKind, string[]>>, confirm: boolean}} BulkEdit */
+
+/** @param {unknown} value @returns {value is SpeedGradientLeg} */
+function isSpeedGradientLeg(value) {
+  if (!Array.isArray(value) || value.length !== 6) return false;
+  for (const part of /** @type {unknown[]} */ (value)) {
+    if (typeof part !== "number" || !Number.isFinite(part)) return false;
+  }
+  return true;
+}
+
 const classificationKinds = /** @type {const} */ (["category", "equipment", "tag"]);
 const MAX_BULK_ACTIVITIES = 1_000;
 const MAX_FILTER_LABELS = 50;
@@ -303,12 +316,6 @@ const messages = {
     mapFraming: "Starting map view",
     mapRadius: "Starting radius",
     mapFit: "Fit to screen",
-    trackHighlight: "Selected track",
-    trackBorderColor: "Border color",
-    trackBorderThickness: "Border thickness",
-    trackShadowRadius: "Shadow radius",
-    trackHighlightSaved: "Selected track style saved.",
-    trackHighlightSaveFailed: "Selected track style could not be saved.",
     heatmapColors: "Heatmap colors",
     heatmapStart: "Start color",
     heatmapEnd: "End color",
@@ -320,6 +327,17 @@ const messages = {
     mapQualityBalanced: "Balanced",
     mapQualityHigh: "High",
     mapQualityHint: "Fast draws fewer points. High keeps finer bends and may take longer.",
+    speedGradientTitle: "GPX track speed relative to moving average",
+    speedGradientTooltip: "Track speed is {ratio} times the moving average",
+    speedGradientLow: "<0.5",
+    speedGradientHalf: "0.5",
+    speedGradientThreeQuarter: "0.75",
+    speedGradientAverage: "1.0x",
+    speedGradientFiveQuarter: "1.25",
+    speedGradientOneHalf: "1.5",
+    speedGradientSevenQuarter: "1.75",
+    speedGradientDouble: "2.0",
+    speedGradientHigh: ">2.0",
     roadMatchTitle: "Local road matching",
     roadMatchEnable: "Use road-matched geometry",
     roadMatchInfo: "Match filtered tracks to roads using local Valhalla road data. Both map modes use accepted matches at every zoom; uncertain and off-road stretches stay as recorded. The original GPX stays intact.",
@@ -626,12 +644,6 @@ const messages = {
     mapFraming: "Kartan aloitusnäkymä",
     mapRadius: "Aloitussäde",
     mapFit: "Sovita näytölle",
-    trackHighlight: "Valittu reitti",
-    trackBorderColor: "Reunuksen väri",
-    trackBorderThickness: "Reunuksen paksuus",
-    trackShadowRadius: "Varjon säde",
-    trackHighlightSaved: "Valitun reitin tyyli tallennettu.",
-    trackHighlightSaveFailed: "Valitun reitin tyyliä ei voitu tallentaa.",
     heatmapColors: "Lämpökartan värit",
     heatmapStart: "Aloitusväri",
     heatmapEnd: "Lopetusväri",
@@ -643,6 +655,17 @@ const messages = {
     mapQualityBalanced: "Tasapainoinen",
     mapQualityHigh: "Tarkka",
     mapQualityHint: "Nopea piirtää vähemmän pisteitä. Tarkka säilyttää pienemmät mutkat, mutta voi latautua hitaammin.",
+    speedGradientTitle: "GPX-jäljen nopeus suhteessa liikkeen keskinopeuteen",
+    speedGradientTooltip: "Reitin nopeus on {ratio} kertaa liikkeen keskinopeus",
+    speedGradientLow: "<0,5",
+    speedGradientHalf: "0,5",
+    speedGradientThreeQuarter: "0,75",
+    speedGradientAverage: "1,0x",
+    speedGradientFiveQuarter: "1,25",
+    speedGradientOneHalf: "1,5",
+    speedGradientSevenQuarter: "1,75",
+    speedGradientDouble: "2,0",
+    speedGradientHigh: ">2,0",
     roadMatchTitle: "Paikallinen teille kohdistus",
     roadMatchEnable: "Näytä teille kohdistetut reitit",
     roadMatchInfo: "Kohdista suodatetut reitit teille paikallisen Valhallan tieaineistolla. Molemmat karttatilat käyttävät hyväksyttyjä kohdistuksia kaikilla zoomaustasoilla. Epävarmat ja teiden ulkopuoliset osuudet sekä alkuperäinen GPX säilyvät ennallaan.",
@@ -946,12 +969,9 @@ class TrackAtlasPanel extends HTMLElement {
   #queuedFraming;
   /** @type {Map<string, () => Promise<void>>} */
   #queuedSettings = new Map();
-  #trackHighlightForm;
   #topSpeedLimitForm;
   #topSpeedLimit = DEFAULT_TOP_SPEED_DISPLAY_LIMIT;
   #topSpeedLimitEnabled = true;
-  /** @type {import("./activity-map.js").TrackHighlightStyle} */
-  #trackHighlight = DEFAULT_TRACK_HIGHLIGHT;
   #heatmapForm;
   /** @type {import("./activity-map.js").HeatmapStyle} */
   #heatmapStyle = DEFAULT_HEATMAP_STYLE;
@@ -1986,6 +2006,26 @@ class TrackAtlasPanel extends HTMLElement {
           margin: 0; font-size: 1.1rem; font-weight: 700; font-variant-numeric: tabular-nums;
         }
         .detail-metrics svg { color: var(--workspace-accent); }
+        .speed-gradient-legend { grid-column: 1 / -1; display: grid; gap: 5px; min-width: 0; }
+        .speed-gradient-title { color: var(--secondary-text-color, CanvasText); font-size: .78rem; }
+        .speed-gradient-bar {
+          position: relative; block-size: 16px; border: 1px solid var(--workspace-border);
+          border-radius: 999px; background-repeat: no-repeat;
+        }
+        .speed-gradient-bar:focus-visible { outline: 2px solid var(--primary-color, Highlight); outline-offset: 3px; }
+        .speed-gradient-tooltip {
+          position: absolute; inset-block-start: -30px; z-index: 1; transform: translateX(-50%);
+          padding: 3px 7px; border-radius: 6px; background: var(--primary-text-color, CanvasText);
+          color: var(--primary-background-color, Canvas); font-size: .75rem; white-space: nowrap;
+          pointer-events: none;
+        }
+        .speed-gradient-labels {
+          display: grid; grid-template-columns: repeat(9, minmax(0, 1fr));
+          color: var(--secondary-text-color, CanvasText); font-size: .68rem; font-variant-numeric: tabular-nums;
+        }
+        .speed-gradient-labels span { text-align: center; white-space: nowrap; }
+        .speed-gradient-labels span:first-child { text-align: start; }
+        .speed-gradient-labels span:last-child { text-align: end; }
         .detail-metrics [data-speed="top"] { min-block-size: 1lh; }
         .detail-metrics > .top-speed-interactive { position: relative; }
         .detail-metrics > .top-speed-concealed { background: transparent; }
@@ -2294,11 +2334,6 @@ class TrackAtlasPanel extends HTMLElement {
                   <fieldset></fieldset>
                   <p role="status" hidden></p>
                 </form>
-                <form class="appearance-settings track-highlight-settings" aria-labelledby="track-highlight-heading">
-                  <h3 id="track-highlight-heading" data-settings-title="trackHighlight"></h3>
-                  <fieldset></fieldset>
-                  <p role="status" hidden></p>
-                </form>
               </div>
             </details>
             <details class="settings-section" name="integration-settings">
@@ -2406,7 +2441,6 @@ class TrackAtlasPanel extends HTMLElement {
     this.#settingsForm = /** @type {HTMLFormElement} */ (root.querySelector("#settings-form"));
     this.#settingsControls = /** @type {HTMLFieldSetElement} */ (this.#settingsForm.querySelector("fieldset"));
     this.#heatmapForm = /** @type {HTMLFormElement} */ (root.querySelector(".heatmap-settings"));
-    this.#trackHighlightForm = /** @type {HTMLFormElement} */ (root.querySelector(".track-highlight-settings"));
     this.#topSpeedLimitForm = /** @type {HTMLFormElement} */ (root.querySelector(".top-speed-limit-settings"));
     this.#framingSettings = /** @type {HTMLElement} */ (root.querySelector(".framing-settings"));
     this.#radiusInput = /** @type {HTMLInputElement} */ (root.querySelector(".framing-radius-label input"));
@@ -2771,12 +2805,6 @@ class TrackAtlasPanel extends HTMLElement {
         }
         this.#topSpeedLimit = result.top_speed_display_limit_kmh ?? DEFAULT_TOP_SPEED_DISPLAY_LIMIT;
         this.#topSpeedLimitEnabled = result.top_speed_display_limit_enabled !== false;
-        const highlight = result.track_highlight ?? DEFAULT_TRACK_HIGHLIGHT;
-        if (highlight.color !== this.#trackHighlight.color || highlight.thickness !== this.#trackHighlight.thickness ||
-            highlight.shadow_radius !== this.#trackHighlight.shadow_radius) {
-          this.#trackHighlight = highlight;
-          this.#map.setTrackHighlight(highlight);
-        }
         this.#map.setFraming(this.#initialRadius, this.#fitTracks);
         if (previousRadius !== this.#initialRadius || previousFit !== this.#fitTracks) {
           this.#framingPending = true;
@@ -3572,47 +3600,6 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   /** @param {typeof messages.en} text */
-  #renderTrackHighlightSettings(text) {
-    const form = this.#trackHighlightForm;
-    const fields = /** @type {HTMLFieldSetElement} */ (form.querySelector("fieldset"));
-    const style = this.#trackHighlight;
-    const color = this.#colorPicker(text, text.trackBorderColor, style.color, DEFAULT_TRACK_BORDER_COLOR);
-    const thickness = document.createElement("input");
-    const shadow = document.createElement("input");
-    fields.replaceChildren(color.field);
-    for (const [input, label, min, max, initial] of /** @type {const} */ ([
-      [thickness, text.trackBorderThickness, 1, 8, style.thickness],
-      [shadow, text.trackShadowRadius, 0, 16, style.shadow_radius],
-    ])) {
-      input.type = "range";
-      input.min = String(min);
-      input.max = String(max);
-      input.step = "1";
-      input.value = String(initial);
-      addField(fields, label, input);
-      const output = document.createElement("output");
-      output.setAttribute("aria-hidden", "true");
-      input.parentElement?.append(output);
-      const update = () => {
-        output.value = `${input.value} px`;
-        input.setAttribute("aria-valuetext", output.value);
-      };
-      input.addEventListener("input", update);
-      update();
-    }
-    const draft = () => ({color: color.color, thickness: Number(thickness.value), shadow_radius: Number(shadow.value)});
-    const preview = appearancePreview(fields, (ctx, path) =>
-      strokeSelectedTrack(ctx, path, DEFAULT_ROUTE_COLOR, draft())
-    );
-    fields.oninput = preview;
-    fields.onchange = () => {
-      this.#saveAppearance(form, {action: "set_track_highlight", ...draft()},
-        text.trackHighlightSaved, text.trackHighlightSaveFailed);
-    };
-    form.onsubmit = (event) => event.preventDefault();
-  }
-
-  /** @param {typeof messages.en} text */
   #renderTopSpeedLimitSettings(text) {
     const form = this.#topSpeedLimitForm;
     const fields = /** @type {HTMLFieldSetElement} */ (form.querySelector("fieldset"));
@@ -3703,6 +3690,8 @@ class TrackAtlasPanel extends HTMLElement {
     window.clearTimeout(this.#mapDetailTimer);
     const frame = view === "restore" || this.#framingPending;
     const detail = frame ? undefined : this.#map.detail(this.#mapDetail);
+    const focusActivityId = this.#drawerSide && this.#area === "activities"
+      ? this.#selectedId : undefined;
     this.#mapDetail = detail;
     if (!cameraRefresh) {
       this.#map.clear();
@@ -3717,7 +3706,13 @@ class TrackAtlasPanel extends HTMLElement {
         cache: "no-store",
         signal: controller.signal,
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({filters: this.#mapFilters, mode: this.#mapMode, view, detail}),
+        body: JSON.stringify({
+          filters: this.#mapFilters,
+          mode: this.#mapMode,
+          view,
+          detail,
+          ...(focusActivityId ? {focus_activity_id: focusActivityId} : {}),
+        }),
       });
       const result = await response.json().catch(() => undefined);
       if (controller.signal.aborted) return;
@@ -3748,6 +3743,14 @@ class TrackAtlasPanel extends HTMLElement {
           ? Object.fromEntries(Object.keys(routes).map((id) => [id, RED_ROUTE_COLOR]))
           : result.route_colors;
         this.#map.setRoutes(routes, home, colors);
+        const selectedActivityId = this.#drawerSide && this.#area === "activities"
+          ? this.#selectedId : this.#map.selection;
+        this.#map.selectRoute(selectedActivityId);
+        this.#map.setSpeedGradient(
+          selectedActivityId,
+          this.#detailSpeeds?.id === selectedActivityId
+            ? this.#detailSpeeds?.values?.speed_legs ?? [] : [],
+        );
       }
       if (frame) {
         this.#framingPending = false;
@@ -4890,7 +4893,10 @@ class TrackAtlasPanel extends HTMLElement {
     this.#clearMetadata();
     this.#clearDeleteForm();
     this.#selectedId = undefined;
+    this.#map.selectRoute(undefined);
+    this.#map.setSpeedGradient(undefined, []);
     this.#render(false);
+    void this.#loadLibraryMap("remember");
     if (previous) this.#focusRow(previous);
   }
 
@@ -4908,6 +4914,8 @@ class TrackAtlasPanel extends HTMLElement {
   #openDrawer(side, area, opener) {
     this.#closeMapFilter();
     this.#closeMapTrack(false);
+    const removeFocusedRoute = this.#drawerSide &&
+      this.#area === "activities" && Boolean(this.#selectedId);
     const refresh = area === "activities" && this.#area !== "activities";
     if (this.#drawerSide && !this.#closeDrawer(false)) return;
     this.#drawerSide = side;
@@ -4917,6 +4925,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#fileActionStatus = "";
     if (refresh) void this.#loadFiles("", false);
     else this.#render(area === "settings");
+    if (removeFocusedRoute) void this.#loadLibraryMap("remember");
     const heading = area === "settings" ? this.#settingsHeading
       : area === "classifications" ? this.#classificationHeading
       : area === "import" ? this.#importHeading : this.#filesHeading;
@@ -4926,6 +4935,7 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {boolean} restoreFocus */
   #closeDrawer(restoreFocus) {
     if (!this.#drawerSide || this.#drawerClose.disabled) return false;
+    const removeFocusedRoute = this.#area === "activities" && Boolean(this.#selectedId);
     this.#drawerSide = "";
     this.#activitySearch.value = "";
     this.#activitySelection.clear();
@@ -4938,6 +4948,7 @@ class TrackAtlasPanel extends HTMLElement {
     const opener = this.#drawerOpener;
     this.#drawerOpener = undefined;
     this.#render(false);
+    if (removeFocusedRoute) void this.#loadLibraryMap("remember");
     if (restoreFocus) opener?.focus();
     return true;
   }
@@ -5144,6 +5155,16 @@ class TrackAtlasPanel extends HTMLElement {
       ? (this.#area === "activities" ? selected?.id : undefined)
       : (this.#mapMode === "routes" ? this.#map.selection : undefined);
     void this.#loadActivitySpeeds(speedId, text, language);
+    const activeMapTrackId = !unlocked || this.#mapMode !== "routes" ? undefined
+      : this.#drawerSide
+        ? (this.#area === "activities" ? selected?.id : undefined)
+        : this.#map.selection;
+    this.#map.selectRoute(activeMapTrackId);
+    this.#map.setSpeedGradient(
+      speedId,
+      this.#detailSpeeds?.id === speedId
+        ? this.#detailSpeeds?.values?.speed_legs ?? [] : [],
+    );
     this.#filesSection.hidden = this.#area !== "activities";
     this.#filesSection.toggleAttribute("data-detail", Boolean(selected));
     this.#importArea.hidden = this.#area !== "import";
@@ -5387,9 +5408,12 @@ class TrackAtlasPanel extends HTMLElement {
           this.#closeActivityDetail();
           return;
         }
+        this.#mapMode = "routes";
         this.#selectedId = file.id;
         this.#fileActionStatus = "";
+        this.#map.selectRoute(file.id);
         this.#render(false);
+        void this.#loadLibraryMap("remember");
         this.#detailHeading.focus();
       });
       row.append(button);
@@ -5427,7 +5451,7 @@ class TrackAtlasPanel extends HTMLElement {
         cache: "no-store",
         signal: controller.signal,
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({id, speed: true}),
+        body: JSON.stringify({id, speed: true, gradient: true}),
       });
       const result = await response.json();
       if (controller.signal.aborted) return;
@@ -5437,9 +5461,13 @@ class TrackAtlasPanel extends HTMLElement {
         return;
       }
       if (response.ok) {
+        const speedLegs = Array.isArray(result?.speed_legs)
+          ? result.speed_legs.filter(isSpeedGradientLeg)
+          : [];
         speeds = {
           moving_average_kmh: Number.isFinite(result?.moving_average_kmh) ? result.moving_average_kmh : null,
           top_speed_kmh: Number.isFinite(result?.top_speed_kmh) ? result.top_speed_kmh : null,
+          speed_legs: speedLegs,
         };
       }
     } catch {
@@ -5447,6 +5475,7 @@ class TrackAtlasPanel extends HTMLElement {
     }
     if (controller.signal.aborted || this.#detailSpeeds?.controller !== controller) return;
     this.#detailSpeeds.values = speeds;
+    this.#map.setSpeedGradient(id, speeds.speed_legs ?? []);
     for (const host of [this.#detailContent, this.#mapTrackFacts]) {
       const average = host.querySelector("[data-speed=average]");
       const top = host.querySelector("[data-speed=top]");
@@ -5519,6 +5548,90 @@ class TrackAtlasPanel extends HTMLElement {
       }
     });
     tile.append(toggle);
+  }
+
+  /** @param {typeof messages.en} text @param {string} language */
+  #speedGradientLegend(text, language) {
+    const legend = document.createElement("section");
+    legend.className = "speed-gradient-legend";
+    const heading = document.createElement("span");
+    heading.className = "speed-gradient-title";
+    heading.textContent = text.speedGradientTitle;
+
+    const bar = document.createElement("div");
+    bar.className = "speed-gradient-bar";
+    bar.role = "slider";
+    bar.tabIndex = 0;
+    bar.setAttribute("aria-label", text.speedGradientTitle);
+    bar.setAttribute("aria-valuemin", "0.5");
+    bar.setAttribute("aria-valuemax", "2");
+    bar.setAttribute("aria-valuenow", "1");
+    bar.style.backgroundImage = SPEED_GRADIENT_BACKGROUND;
+
+    const tooltip = document.createElement("span");
+    tooltip.className = "speed-gradient-tooltip";
+    tooltip.hidden = true;
+    bar.append(tooltip);
+
+    const labels = document.createElement("div");
+    labels.className = "speed-gradient-labels";
+    for (const label of [
+      text.speedGradientLow,
+      text.speedGradientHalf,
+      text.speedGradientThreeQuarter,
+      text.speedGradientAverage,
+      text.speedGradientFiveQuarter,
+      text.speedGradientOneHalf,
+      text.speedGradientSevenQuarter,
+      text.speedGradientDouble,
+      text.speedGradientHigh,
+    ]) {
+      const tick = document.createElement("span");
+      tick.textContent = label;
+      labels.append(tick);
+    }
+
+    let position = 0.375;
+    /** @param {number} nextPosition */
+    const updateTooltip = (nextPosition) => {
+      position = Math.max(0, Math.min(1, nextPosition));
+      const ratio = speedRatioAtPosition(position);
+      const ratioLabel = ratio === null ? `${text.speedGradientLow}x`
+        : !Number.isFinite(ratio) ? `${text.speedGradientHigh}x`
+          : `${new Intl.NumberFormat(language, {maximumFractionDigits: 2}).format(ratio)}x`;
+      tooltip.textContent = text.speedGradientTooltip.replace("{ratio}", ratioLabel);
+      tooltip.hidden = false;
+      tooltip.style.left = `${position * 100}%`;
+      tooltip.style.transform = position < 0.12 ? "translateX(0)"
+        : position > 0.88 ? "translateX(-100%)" : "translateX(-50%)";
+      bar.setAttribute("aria-valuenow", String(ratio === null ? 0.5
+        : Number.isFinite(ratio) ? ratio : 2));
+      bar.setAttribute("aria-valuetext", tooltip.textContent);
+    };
+    bar.addEventListener("pointermove", (event) => {
+      const bounds = bar.getBoundingClientRect();
+      if (bounds.width) updateTooltip((event.clientX - bounds.left) / bounds.width);
+    });
+    bar.addEventListener("pointerleave", () => {
+      if (document.activeElement !== bar) tooltip.hidden = true;
+    });
+    bar.addEventListener("focus", () => updateTooltip(position));
+    bar.addEventListener("blur", () => { tooltip.hidden = true; });
+    bar.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        updateTooltip(position + (event.key === "ArrowRight" ? 0.01 : -0.01));
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        updateTooltip(0);
+      } else if (event.key === "End") {
+        event.preventDefault();
+        updateTooltip(1);
+      }
+    });
+
+    legend.append(heading, bar, labels);
+    return legend;
   }
 
   /** @param {GPXFile | undefined} file @param {typeof messages.en} text
@@ -5625,7 +5738,7 @@ class TrackAtlasPanel extends HTMLElement {
       else description.textContent = value;
       metrics.append(tile);
     }
-    return [metrics, details];
+    return [metrics, this.#speedGradientLegend(text, language), details];
   }
 
   /** @param {typeof messages.en} text @param {string} language */
@@ -5765,7 +5878,7 @@ class TrackAtlasPanel extends HTMLElement {
       for (const section of this.#settingsArea.querySelectorAll("details.settings-section")) {
         if (section instanceof HTMLDetailsElement) section.open = section.hasAttribute("data-default-open");
       }
-      for (const form of [this.#heatmapForm, this.#trackHighlightForm, this.#topSpeedLimitForm]) {
+      for (const form of [this.#heatmapForm, this.#topSpeedLimitForm]) {
         if (!form.onsubmit) continue;
         form.onsubmit = null;
         const fields = form.querySelector("fieldset");
@@ -5805,7 +5918,6 @@ class TrackAtlasPanel extends HTMLElement {
           heading.textContent = text[label];
         }
         if (!this.#heatmapForm.onsubmit) this.#renderHeatmapSettings(text);
-        if (!this.#trackHighlightForm.onsubmit) this.#renderTrackHighlightSettings(text);
         if (!this.#topSpeedLimitForm.onsubmit) this.#renderTopSpeedLimitSettings(text);
       }
       this.#renderImportForm(text);

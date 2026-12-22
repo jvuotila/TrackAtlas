@@ -51,6 +51,8 @@ class SpeedAnalysis(NamedTuple):
 
 
 class _Leg(NamedTuple):
+    first: Point
+    second: Point
     distance: float
     seconds: float
     speed: float
@@ -106,6 +108,8 @@ def _legs(points: list[Point]) -> list[_Leg]:
         distance = _distance(first, second)
         edges.append(
             _Leg(
+                first,
+                second,
                 distance,
                 seconds,
                 distance / seconds,
@@ -113,6 +117,50 @@ def _legs(points: list[Point]) -> list[_Leg]:
             )
         )
     return edges
+
+
+def speed_gradient_legs(
+    segments: Iterable[Iterable[Point]],
+    average_mps: float | None,
+    config: SpeedConfig = SpeedConfig(),
+) -> list[tuple[float, float, float, float, float, float]]:
+    """Return accepted original GPX legs with speed ratios for map rendering."""
+    if average_mps is None or not isfinite(average_mps) or average_mps <= 0:
+        return []
+
+    gradient_legs = []
+    for segment in segments:
+        for points in _timed_segments([segment], config.max_gap_s):
+            original_edges = {
+                (id(first), id(second)) for first, second in pairwise(points)
+            }
+            legs = _legs(points)
+            cadence = median(leg.seconds for leg in legs)
+            cleaned, excursions = _remove_excursions(points, legs, cadence)
+            if excursions:
+                legs = _legs(cleaned)
+            runs, _ = _screen_speeds(legs, config.max_gap_s)
+            for run in runs:
+                for leg in run:
+                    if (
+                        id(leg.first),
+                        id(leg.second),
+                    ) not in original_edges or leg.speed < _MOVING_SPEED_MPS:
+                        continue
+                    ratio = leg.speed / average_mps
+                    if not isfinite(ratio):
+                        continue
+                    gradient_legs.append(
+                        (
+                            leg.first.latitude,
+                            leg.first.longitude,
+                            leg.second.latitude,
+                            leg.second.longitude,
+                            ratio,
+                            leg.speed * 3.6,
+                        )
+                    )
+    return gradient_legs
 
 
 def _local_limit(legs: list[_Leg], start: int, end: int, lower_quality: bool) -> float:

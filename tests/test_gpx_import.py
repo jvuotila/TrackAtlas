@@ -2265,6 +2265,21 @@ async def test_activity_speeds_exclude_pauses_and_missing_times(entry, hass_clie
     assert diagnostics["segment_count"] == 1
     assert diagnostics["dropped_spike_count"] == 0
     assert diagnostics["multi_regime"] is False
+    gradient_response = await client.post(
+        FILES_URL, json=request | {"id": file["id"], "gradient": True}
+    )
+    assert gradient_response.status == 200
+    gradient = await gradient_response.json()
+    assert gradient["moving_average_kmh"] == speeds["moving_average_kmh"]
+    assert gradient["speed_legs"]
+    assert all(
+        leg[5] / gradient["moving_average_kmh"] == pytest.approx(leg[4])
+        for leg in gradient["speed_legs"]
+    )
+    ordinary_speeds = await (
+        await client.post(FILES_URL, json=request | {"id": file["id"]})
+    ).json()
+    assert "speed_legs" not in ordinary_speeds
     assert (await client.post(FILES_URL, json=request)).status == 404
     assert (await client.post(FILES_URL, json=request | {"speed": False})).status == 400
 
@@ -2278,6 +2293,34 @@ async def test_activity_speeds_exclude_pauses_and_missing_times(entry, hass_clie
     assert untimed_speeds["top_speed_kmh"] is None
     assert untimed_speeds["diagnostics"]["raw_max_mps"] is None
     assert untimed_speeds["diagnostics"]["segment_count"] == 0
+    untimed_gradient = await client.post(
+        FILES_URL, json=request | {"id": untimed_id, "gradient": True}
+    )
+    assert (await untimed_gradient.json())["speed_legs"] == []
+
+
+async def test_focused_activity_is_returned_even_when_map_filters_exclude_it(
+    entry, hass_client
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    assert (await upload(client, FIXTURE.read_bytes())).status == 201
+    (activity,) = await saved_activities(client)
+
+    response = await client.post(
+        "/api/trackatlas/activity-map",
+        json={
+            "mode": "routes",
+            "filters": activity_filters(search="no matching activity"),
+            "focus_activity_id": activity["id"],
+        },
+    )
+    assert response.status == 200
+    result = await response.json()
+    assert result["activity_count"] == 0
+    assert [file["id"] for file in result["files"]] == [activity["id"]]
+    assert result["routes"][activity["id"]]
 
 
 async def test_speed_filter_uses_timed_edges_before_simplifying(entry, hass_client):

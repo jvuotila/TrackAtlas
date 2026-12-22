@@ -38,7 +38,6 @@ from .vault import (
     VaultRuntime,
     VaultStatus,
     parse_heatmap_style,
-    parse_track_highlight,
     valid_top_speed_limit,
 )
 
@@ -223,23 +222,6 @@ class VaultView(HomeAssistantView):
                 if style is not None:
                     return self._status(
                         await vault.async_set_heatmap_style(user_id, transport, style),
-                        transport,
-                    )
-
-            if action == "set_track_highlight" and data.keys() == {
-                "action",
-                "color",
-                "thickness",
-                "shadow_radius",
-            }:
-                highlight = parse_track_highlight(
-                    data["color"], data["thickness"], data["shadow_radius"]
-                )
-                if highlight is not None:
-                    return self._status(
-                        await vault.async_set_track_highlight(
-                            user_id, transport, highlight
-                        ),
                         transport,
                     )
 
@@ -1102,11 +1084,24 @@ class ActivityMapView(HomeAssistantView):
 
     async def post(self, request: web.Request) -> web.Response:
         data = await _read_json(request, 32 * 1024)
+        focus_activity_id: str | None = None
+        if isinstance(data, dict) and "focus_activity_id" in data:
+            focus_activity_id = _activity_id(data["focus_activity_id"])
+            if focus_activity_id is None:
+                return _response({"error": "filters_invalid"}, 400)
         if (
             data is None
             or not {"filters", "mode"}
             <= data.keys()
-            <= {"filters", "mode", "view", "detail", "speed_bounds", "date_months"}
+            <= {
+                "filters",
+                "mode",
+                "view",
+                "detail",
+                "speed_bounds",
+                "date_months",
+                "focus_activity_id",
+            }
             or ("speed_bounds" in data and data["speed_bounds"] is not True)
             or ("date_months" in data and data["date_months"] is not True)
             or (data.get("speed_bounds") and data.get("date_months"))
@@ -1133,6 +1128,7 @@ class ActivityMapView(HomeAssistantView):
                 detail=detail,
                 speed_bounds=data.get("speed_bounds") is True,
                 date_months=data.get("date_months") is True,
+                focus_activity_id=focus_activity_id,
             )
         )
         return await asyncio.shield(task)
@@ -1148,6 +1144,7 @@ class ActivityMapView(HomeAssistantView):
         detail: MapDetail | None,
         speed_bounds: bool,
         date_months: bool,
+        focus_activity_id: str | None,
     ) -> web.Response:
         try:
             vault = await _vault(request)
@@ -1161,6 +1158,7 @@ class ActivityMapView(HomeAssistantView):
                 detail=detail,
                 speed_bounds=speed_bounds,
                 date_months=date_months,
+                focus_activity_id=focus_activity_id,
             )
             return _response(result)
         except VaultError as error:
@@ -1231,11 +1229,18 @@ class GPXFilesView(HomeAssistantView):
         data = await _read_json(request, 128)
         if data is None or (activity_id := _activity_id(data.get("id"))) is None:
             return _response({"error": "invalid_request"}, 400)
-        speed_only = data.keys() == {"id", "speed"} and data["speed"] is True
-        if not speed_only and data.keys() != {"id"}:
+        include_gradient = (
+            data.keys() == {"id", "speed", "gradient"}
+            and data["speed"] is True
+            and data["gradient"] is True
+        )
+        speed_only = include_gradient or (
+            data.keys() == {"id", "speed"} and data["speed"] is True
+        )
+        if not speed_only and not include_gradient and data.keys() != {"id"}:
             return _response({"error": "invalid_request"}, 400)
         task = request.app[KEY_HASS].async_create_task(
-            self._calculate_metrics(request, activity_id, speed_only)
+            self._calculate_metrics(request, activity_id, speed_only, include_gradient)
         )
         return await asyncio.shield(task)
 
@@ -1272,7 +1277,11 @@ class GPXFilesView(HomeAssistantView):
             return _response({"error": error.code}, error.status)
 
     async def _calculate_metrics(
-        self, request: web.Request, activity_id: str, speed_only: bool
+        self,
+        request: web.Request,
+        activity_id: str,
+        speed_only: bool,
+        include_gradient: bool,
     ) -> web.Response:
         try:
             vault = await _vault(request)
@@ -1280,7 +1289,12 @@ class GPXFilesView(HomeAssistantView):
             transport = _classify_transport(request)
             if speed_only:
                 return _response(
-                    await vault.async_activity_speeds(user_id, transport, activity_id)
+                    await vault.async_activity_speeds(
+                        user_id,
+                        transport,
+                        activity_id,
+                        include_gradient=include_gradient,
+                    )
                 )
             await vault.async_calculate_gpx_metrics(user_id, transport, activity_id)
             return _response({"result": "calculated"})

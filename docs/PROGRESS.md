@@ -1,5 +1,20 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-22 / Speed-relative GPX track highlighting
+
+- Always color the active route by each accepted timed GPS leg's speed relative
+  to the existing moving average. Keep unselected routes unchanged; opening one
+  activity from the library focuses it on the map independently of list filters.
+  Checkbox selection does not change the active route. Missing or invalid speed
+  evidence leaves the selected route uniformly green.
+- Add the interpolated blue/green/yellow/orange/red scale and accessible
+  activity-detail legend with ratio tooltip; remove the selected-route style
+  settings and clean their saved values on vault load without changing other
+  preferences. Speed legs are returned on demand and are not cached.
+- All 234 tests passed. Strict TypeScript, JavaScript syntax, Ruff, mypy and
+  `git diff --check` passed. No dependencies or database migrations. Deployed
+  Home Assistant and real-device verification remain pending.
+
 ### Session — 2026-12-20 / Top-speed display limit
 
 - Add an enabled-by-default 120 km/h display limit and a switch in activity
@@ -94,7 +109,7 @@
   next, verify the switch on the maintainer's installation.
 
 **Target:** `v0.1.0-alpha.1`
-**Last updated:** 2026-12-20
+**Last updated:** 2026-12-22
 **Current milestone:** M07 maps and shared filters, synthetic data only.
 
 This file is the handover between development sessions. Read the relevant

@@ -138,6 +138,43 @@ def test_stationary_and_missing_gpx_have_distinct_unknown_results(analysis):
     assert untimed.diagnostics["segment_count"] == 0
 
 
+def test_speed_gradient_uses_the_moving_average_and_omits_invalid_legs(analysis):
+    points = route(analysis, [10.0] * 8)
+    average = analysis.analyze_speed([points]).moving_average_mps
+    legs = analysis.speed_gradient_legs([points], average)
+
+    assert average == pytest.approx(10.0)
+    assert len(legs) == 8
+    assert all(leg[4] == pytest.approx(1.0) for leg in legs)
+
+    stopped = analysis.analyze_speed([route(analysis, [0.0] * 4)])
+    assert (
+        analysis.speed_gradient_legs(
+            [route(analysis, [0.0] * 4)], stopped.moving_average_mps
+        )
+        == []
+    )
+
+    untimed = [[replace(point, recorded_at_us=None) for point in points]]
+    assert analysis.speed_gradient_legs(untimed, average) == []
+
+    non_increasing = list(points)
+    non_increasing[4] = replace(
+        non_increasing[4], recorded_at_us=non_increasing[3].recorded_at_us
+    )
+    invalid_time_legs = analysis.speed_gradient_legs([non_increasing], average)
+    assert len(invalid_time_legs) < len(points) - 1
+
+
+def test_speed_gradient_does_not_color_rejected_gps_spikes(analysis):
+    points = route(analysis, [10.0] * 12 + [35.0] + [10.0] * 12)
+    average = analysis.analyze_speed([points]).moving_average_mps
+    legs = analysis.speed_gradient_legs([points], average)
+
+    assert legs
+    assert all(leg[5] == pytest.approx(36.0) for leg in legs)
+
+
 def test_fast_interval_after_signal_gap_needs_neighboring_evidence(analysis):
     opening = route(analysis, [65.0], interval=38)
     steady = route(analysis, [26.0] * 24, start=38, longitude=opening[-1].longitude)

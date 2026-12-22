@@ -246,27 +246,54 @@ async def test_heatmap_style_is_validated_and_persists_per_owner(
         "end": None,
         "steps": 6,
     }
-    highlight = {
-        "action": "set_track_highlight",
-        "color": "#00897b",
-        "thickness": 3,
-        "shadow_radius": 0,
-    }
-    for invalid in ({"thickness": 0}, {"shadow_radius": 17}, {"color": "red"}):
-        assert (await owner.post(URL, json=highlight | invalid)).status == 400
-    assert (await owner.post(URL, json=highlight)).status == 200
+    assert (
+        await owner.post(
+            URL,
+            json={
+                "action": "set_track_highlight",
+                "color": "#00897b",
+                "thickness": 3,
+                "shadow_radius": 0,
+            },
+        )
+    ).status == 400
     assert await hass.config_entries.async_reload(entry.entry_id)
     await initialize(regular)
     other_status = await (await regular.get(URL)).json()
-    assert "heatmap_style" not in other_status and "track_highlight" not in other_status
+    assert "heatmap_style" not in other_status
+    assert "track_highlight" not in other_status
     status = await (await owner.get(URL)).json()
     assert status["heatmap_style"]["steps"] == 6
-    assert status["track_highlight"] == {
+    assert "track_highlight" not in status
+
+
+async def test_removed_track_highlight_options_are_cleaned_on_load(hass, entry):
+    legacy_style = {
         "color": "#00897B",
         "thickness": 3,
-        "shadow_radius": 0,
+        "shadow_radius": 4,
     }
-    assert (await owner.post(URL, json=highlight)).status == 409
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            "track_highlight": legacy_style,
+            "vault_users": {
+                "legacy-user": {
+                    "idle_minutes": 30,
+                    "map_radius_km": 75,
+                    "track_highlight": legacy_style,
+                }
+            },
+        },
+    )
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+
+    assert "track_highlight" not in entry.options
+    assert entry.options["vault_users"]["legacy-user"] == {
+        "idle_minutes": 30,
+        "map_radius_km": 75,
+    }
 
 
 async def test_top_speed_display_limit_is_validated_and_persists_per_owner(

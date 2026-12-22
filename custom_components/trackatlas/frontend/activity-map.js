@@ -1,4 +1,5 @@
 import { routeColor } from "./route-colors.js";
+import { SPEED_GRADIENT_GREEN, speedGradientColor } from "./speed-gradient.js";
 
 /** @typedef {[number, number]} Coordinate Latitude and longitude in degrees. */
 /** @typedef {[number, number]} Point East and north in kilometers. */
@@ -10,10 +11,7 @@ const DEFAULT_RANGE_KM = 300;
 const MIN_RANGE_KM = 0.1;
 const ROUTE_OUTLINE_WIDTH = 6;
 const ROUTE_WIDTH = 4;
-export const DEFAULT_TRACK_BORDER_COLOR = "#E32636";
-export const DEFAULT_TRACK_HIGHLIGHT = {color: null, thickness: 2, shadow_radius: 4};
-
-/** @typedef {{color: string | null, thickness: number, shadow_radius: number}} TrackHighlightStyle */
+/** @typedef {Array<[number, number, number, number, number, number]>} SpeedGradientLegs */
 const EARTH_RADIUS_KM = 6371;
 const RAD = Math.PI / 180;
 const defaultHeatPalette = [
@@ -44,28 +42,6 @@ export function heatmapPalette({start, end, steps}) {
   ));
 }
 
-
-/** @param {CanvasRenderingContext2D} ctx @param {Path2D} path @param {string} route
- * @param {TrackHighlightStyle} style @param {number} [pixelRatio] */
-export function strokeSelectedTrack(ctx, path, route, style, pixelRatio = 1) {
-  const color = style.color ?? DEFAULT_TRACK_BORDER_COLOR;
-  ctx.save();
-  ctx.globalAlpha = 1;
-  ctx.strokeStyle = color;
-  ctx.lineWidth = ROUTE_WIDTH + 2 * style.thickness;
-  if (style.shadow_radius > 0) {
-    // Canvas shadows use backing pixels independently of the drawing transform.
-    ctx.shadowBlur = style.shadow_radius * pixelRatio;
-    ctx.shadowColor = `${color}66`;
-  }
-  ctx.stroke(path);
-  ctx.shadowBlur = 0;
-  ctx.shadowColor = "transparent";
-  ctx.strokeStyle = route;
-  ctx.lineWidth = ROUTE_WIDTH;
-  ctx.stroke(path);
-  ctx.restore();
-}
 
 /** @param {Coordinate} coordinate @param {Coordinate} home @returns {Point} */
 export function projectFromHome([latitude, longitude], [homeLatitude, homeLongitude]) {
@@ -128,8 +104,10 @@ export class ActivityMap {
   #drawCenterY = 0;
   /** @type {string | undefined} */
   #selection;
-  /** @type {TrackHighlightStyle} */
-  #trackHighlight = DEFAULT_TRACK_HIGHLIGHT;
+  /** @type {{id: string, legs: SpeedGradientLegs} | undefined} */
+  #speedGradient;
+  /** @type {Array<[number, number, number, number, number]>} */
+  #projectedSpeedLegs = [];
   #tiles;
   #attribution;
   /** @type {Map<string, HTMLImageElement>} */
@@ -288,6 +266,20 @@ export class ActivityMap {
     this.draw();
   }
 
+  /** @param {string | undefined} id @param {SpeedGradientLegs} legs */
+  setSpeedGradient(id, legs) {
+    if (!id) {
+      if (!this.#speedGradient) return;
+      this.#speedGradient = undefined;
+      this.#projectedSpeedLegs = [];
+      this.draw();
+      return;
+    }
+    this.#speedGradient = {id, legs};
+    this.#projectedSpeedLegs = this.#projectSpeedLegs(legs);
+    this.draw();
+  }
+
   /** @param {HeatTracks} tracks @param {Coordinate | undefined} home */
   setHeat(tracks, home) {
     const origin = home ?? this.#origin ?? tracks[0]?.[0]?.[0];
@@ -296,6 +288,8 @@ export class ActivityMap {
     this.#routes = {};
     this.#routeColors = {};
     this.#selection = undefined;
+    this.#speedGradient = undefined;
+    this.#projectedSpeedLegs = [];
     this.#heat = origin ? tracks.map((activity) =>
       activity.map((segment) => segment.map((point) => projectFromHome(point, origin)))
     ) : [];
@@ -307,12 +301,6 @@ export class ActivityMap {
   setHeatPalette(palette) {
     this.#heatPalette = palette;
     if (this.#heat.length) this.draw();
-  }
-
-  /** @param {TrackHighlightStyle} style */
-  setTrackHighlight(style) {
-    this.#trackHighlight = style;
-    if (this.#selection) this.draw();
   }
 
   /** @param {boolean} enabled */
@@ -329,6 +317,9 @@ export class ActivityMap {
     const home = this.#home;
     if (!this.#osmEnabled || !home || !supportsBasemap(home)) {
       this.#clearTiles();
+      this.#projectedSpeedLegs = this.#projectSpeedLegs(
+        this.#speedGradient?.legs ?? []
+      );
       return;
     }
     const center = mercatorWorld(home);
@@ -347,6 +338,31 @@ export class ActivityMap {
       )),
       heat: this.#heat.map((activity) => activity.map((segment) => segment.map(project))),
     };
+    this.#projectedSpeedLegs = this.#projectSpeedLegs(
+      this.#speedGradient?.legs ?? []
+    );
+  }
+
+  /** @param {SpeedGradientLegs} legs @returns {Array<[number, number, number, number, number]>} */
+  #projectSpeedLegs(legs) {
+    const origin = this.#origin;
+    if (!origin) return [];
+    const home = this.#home ?? origin;
+    const mercator = this.#mercator;
+    /** @type {(point: Point) => Point} */
+    const project = mercator
+      ? (point) => projectForTiles(point, home, mercator.center, mercator.worldSize)
+      : (point) => point;
+    /** @type {Array<[number, number, number, number, number]>} */
+    const projectedLegs = [];
+    for (const [firstLat, firstLon, secondLat, secondLon, ratio] of legs) {
+      const first = projectFromHome([firstLat, firstLon], origin);
+      const second = projectFromHome([secondLat, secondLon], origin);
+      const start = project(first);
+      const end = project(second);
+      projectedLegs.push([start[0], start[1], end[0], end[1], ratio]);
+    }
+    return projectedLegs;
   }
 
   #clearTiles() {
@@ -393,7 +409,14 @@ export class ActivityMap {
   selectRoute(id) {
     if (id === this.#selection) return;
     this.#selection = id;
+    if (this.#speedGradient?.id !== id) this.#setSpeedGradient(undefined, []);
     this.draw();
+  }
+
+  /** @param {string | undefined} id @param {SpeedGradientLegs} legs */
+  #setSpeedGradient(id, legs) {
+    this.#speedGradient = id ? {id, legs} : undefined;
+    this.#projectedSpeedLegs = this.#projectSpeedLegs(legs);
   }
 
   /** @returns {Coordinate | undefined} */
@@ -544,8 +567,7 @@ export class ActivityMap {
     for (const id of ids) {
       const route = this.#drawn.get(id);
       if (!route) continue;
-      const width = id === selected
-        ? ROUTE_WIDTH + 2 * this.#trackHighlight.thickness : ROUTE_OUTLINE_WIDTH;
+      const width = ROUTE_OUTLINE_WIDTH;
       // Include the single-point marker radius before testing the actual stroke.
       const margin = width / 2 + 2.5;
       if (relativeX < route.minX - margin || relativeX > route.maxX + margin ||
@@ -756,7 +778,24 @@ export class ActivityMap {
       const {path} = route;
       const color = routeColor(this.#routeColors[id]);
       if (id === selected) {
-        strokeSelectedTrack(ctx, path, color, this.#trackHighlight, ratio);
+        ctx.strokeStyle = outlineColor;
+        ctx.globalAlpha = 0.9;
+        ctx.lineWidth = ROUTE_OUTLINE_WIDTH;
+        ctx.stroke(path);
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = SPEED_GRADIENT_GREEN;
+        ctx.lineWidth = ROUTE_WIDTH;
+        ctx.stroke(path);
+        if (this.#speedGradient?.id === id) {
+          for (const [firstX, firstY, secondX, secondY, speedRatio] of this.#projectedSpeedLegs) {
+            ctx.beginPath();
+            ctx.moveTo(firstX * scale, -firstY * scale);
+            ctx.lineTo(secondX * scale, -secondY * scale);
+            ctx.strokeStyle = speedGradientColor(speedRatio);
+            ctx.lineWidth = ROUTE_WIDTH;
+            ctx.stroke();
+          }
+        }
         continue;
       }
       ctx.strokeStyle = outlineColor;

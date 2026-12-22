@@ -68,6 +68,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 cache_headers=False,
             ),
             StaticPathConfig(
+                "/trackatlas-assets/speed-gradient.js",
+                str(frontend_path / "speed-gradient.js"),
+                cache_headers=False,
+            ),
+            StaticPathConfig(
                 "/trackatlas-assets/ajolasipossu.svg",
                 str(frontend_path / "ajolasipossu.svg"),
                 cache_headers=False,
