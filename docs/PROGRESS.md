@@ -1,5 +1,19 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-22 / Activity filter layout and route framing
+
+- Group the activity-list filter accordion and its clear action in one bordered
+  header layout, keeping the clear action aligned and visible in English and
+  Finnish.
+- At desktop widths of 1280 px and above, cap the activity workspace at half
+  the viewport and 1000 px, including when an activity detail is open.
+- When opening one activity from the list, request only its geometry, fit the
+  viewport to the complete route bounds, and retain other visible routes. The
+  API verifies the selected activity against the active filters.
+- Validation: 84 browser tests and 70 GPX/API tests passed; Ruff, mypy,
+  JavaScript syntax checks and `git diff --check` passed. HA deployment,
+  real-device and live OSM behavior remain unverified.
+
 ### Session — 2026-12-22 / Shared map filters and active-route styling
 
 - Activity-list filters and name/notes search now share the map's filter state,

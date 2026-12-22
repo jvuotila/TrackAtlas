@@ -942,10 +942,11 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     ) == ["category", "equipment", "tag", "rating", "date", "speed"]
     accordion = page.locator("#activity-filters")
     summary = accordion.locator("summary")
+    filter_controls = page.locator(".activity-filter-controls")
     clear = page.get_by_role("button", name="Clear filters", exact=True)
     expect(accordion).not_to_have_attribute("open", "")
     expect(clear).to_have_count(0)
-    expect(accordion).to_have_css("border-radius", "14px")
+    expect(filter_controls).to_have_css("border-radius", "16px")
     expect(summary).to_have_css("cursor", "pointer")
     arrow = """element => {
       const {transform} = getComputedStyle(element, '::after');
@@ -1015,8 +1016,24 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     expect(clear.locator(".activity-filter-count")).to_have_text("4")
     summary_box = summary.bounding_box()
     clear_box = clear.bounding_box()
-    assert summary_box and clear_box
+    controls_box = filter_controls.bounding_box()
+    assert summary_box and clear_box and controls_box
     assert summary_box["x"] + summary_box["width"] < clear_box["x"]
+    assert clear_box["x"] >= controls_box["x"]
+    assert (
+        clear_box["x"] + clear_box["width"]
+        <= controls_box["x"] + controls_box["width"]
+    )
+    assert clear_box["y"] + clear_box["height"] / 2 == pytest.approx(
+        summary_box["y"] + summary_box["height"] / 2
+    )
+    panel_box = panel.bounding_box()
+    assert panel_box
+    assert panel_box["x"] >= controls_box["x"]
+    assert (
+        panel_box["x"] + panel_box["width"]
+        <= controls_box["x"] + controls_box["width"]
+    )
     clear.click()
     expect(clear).to_have_count(0)
     expect(accordion).to_have_attribute("open", "")
@@ -1170,7 +1187,7 @@ def test_add_category_repeats_creation_and_search_keeps_assignments(chromium):
     ("width", "split", "reduced_motion"),
     [
         (320, False, "no-preference"),
-        (1440, True, "no-preference"),
+        (1440, False, "no-preference"),
         (2160, True, "reduce"),
     ],
 )
@@ -1209,7 +1226,11 @@ def test_activity_workspace_navigation_and_detail_layout(
         "button", name="View activity another-synthetic.gpx", exact=True
     )
     open_activity(page, "another-synthetic.gpx")
-    expect(drawer).to_have_css("width", f"{min(1316, width - 24)}px")
+    expect(drawer).to_have_css(
+        "width", f"{int(min(1000, width / 2, width - 24))}px"
+        if width >= 1280
+        else f"{min(1316, width - 24)}px"
+    )
     heading = page.get_by_role("heading", name="another-synthetic.gpx", exact=True)
     expect(heading).to_be_focused()
     detail = page.get_by_role("region", name="another-synthetic.gpx")
@@ -1275,6 +1296,26 @@ def test_activity_workspace_navigation_and_detail_layout(
     expect(heading).to_have_count(0)
     assert not unexpected
 
+@pytest.mark.parametrize("width", [1280, 1440, 1920, 2560])
+def test_activity_drawer_stays_within_half_desktop_map(chromium, width):
+    page = chromium.new_page(
+        viewport={"width": width, "height": 844}, reduced_motion="reduce"
+    )
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk")
+    page.get_by_label("Vault passphrase").fill("synthetic desktop drawer sizing test")
+    unlock_and_open_activities(page)
+    drawer = page.locator("#activity-drawer")
+    width_limit = min(1000, width / 2)
+
+    drawer_box = drawer.bounding_box()
+    assert drawer_box and drawer_box["width"] <= width_limit
+    open_activity(page, "another-synthetic.gpx")
+    detail_box = drawer.bounding_box()
+    assert detail_box and detail_box["width"] <= width_limit
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
 
 def test_activity_drawer_keeps_header_padding_when_opened_from_scrolled_results(
     chromium,
@@ -1296,7 +1337,7 @@ def test_activity_drawer_keeps_header_padding_when_opened_from_scrolled_results(
         initial_top, abs=1
     )
     row.click()
-    expect(drawer).to_have_css("width", "1316px")
+    expect(drawer).to_have_css("width", "720px")
     expect(header).to_have_css("padding-top", "16px")
     assert title.bounding_box()["y"] - drawer.bounding_box()["y"] == pytest.approx(
         initial_top, abs=1
@@ -2282,6 +2323,34 @@ def test_map_reuses_buffered_geometry_for_a_short_pan(chromium):
     page.mouse.up()
     page.clock.run_for(300)
     page.wait_for_function("count => window.mapRequests > count", arg=window_count)
+    assert not unexpected
+
+
+def test_opening_activity_centers_and_fits_its_route(chromium):
+    page = chromium.new_page(viewport={"width": 390, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX route framing test")
+    unlock_and_open_activities(page)
+    page.wait_for_function("window.mapDetails.some(detail => detail !== null)")
+    initial_detail = page.evaluate("window.mapDetails.filter(Boolean).at(-1)")
+    initial_request_count = page.evaluate("window.mapRequests")
+
+    open_activity(page, "another-synthetic.gpx")
+    page.wait_for_function(
+        "window.mapFocusRequests.length === 1"
+    )
+    page.wait_for_function(
+        "initial => window.mapDetails.filter(Boolean).at(-1)?.[2] < initial",
+        arg=initial_detail[2],
+    )
+    fitted_detail = page.evaluate("window.mapDetails.filter(Boolean).at(-1)")
+
+    assert fitted_detail[2] < initial_detail[2]
+    assert fitted_detail[:2] != initial_detail[:2]
+    assert page.evaluate("window.mapFocusRequests") == ["other"]
+    assert page.evaluate("window.mapRequests") > initial_request_count
+    expect(page.get_by_role("heading", name="another-synthetic.gpx")).to_be_focused()
     assert not unexpected
 
 

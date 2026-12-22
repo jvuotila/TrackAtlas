@@ -2326,6 +2326,29 @@ async def test_map_rejects_focus_activity_filter_bypass(entry, hass_client):
     assert response.status == 400
 
 
+async def test_map_focus_returns_only_a_matching_activity(entry, hass_client):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    assert (await upload(client, FIXTURE.read_bytes())).status == 201
+    (activity,) = await saved_activities(client)
+
+    response = await client.post(
+        "/api/trackatlas/activity-map",
+        json={
+            "mode": "routes",
+            "filters": activity_filters(),
+            "detail": [-50, 100, 0.1, 0.01],
+            "focus_activity_id": activity["id"],
+        },
+    )
+    result = await response.json()
+
+    assert response.status == 200
+    assert list(result["routes"]) == [activity["id"]]
+    assert result["truncated"] is False
+
+
 async def test_speed_filter_uses_timed_edges_before_simplifying(entry, hass_client):
     client = await hass_client()
     await initialize(client)

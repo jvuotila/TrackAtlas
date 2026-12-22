@@ -57,6 +57,7 @@
     window.vaultRequests = [];
     window.importYearOptions = [];
     window.mapRequests = 0;
+    window.mapFocusRequests = [];
     window.speedBoundsRequests = 0;
     window.mapDetails = [];
     window.lastMapFilters = null;
@@ -181,6 +182,7 @@
           const {before, view, recorded_calendar: recordedCalendar} = query;
           if (path === "/api/trackatlas/activity-map") {
             window.lastMapFilters = structuredClone(query.filters);
+            if (query.focus_activity_id) window.mapFocusRequests.push(query.focus_activity_id);
           } else {
             window.lastListFilters = structuredClone(query.filters);
           }
@@ -233,8 +235,10 @@
               resolve(Response.json({speed_max: maximum, truncated: false}));
               return;
             }
-            window.mapRequests += 1;
-            window.mapDetails.push(query.detail ?? null);
+            if (!query.focus_activity_id) {
+              window.mapRequests += 1;
+              window.mapDetails.push(query.detail ?? null);
+            }
             window.lastMapSpeedRange = filters.speed_range;
             if (filters.speed_range) routes = syntheticSpeedRoutes(routes, filters.speed_range).filtered;
             const routeColors = Object.fromEntries(files.flatMap((file) => {
