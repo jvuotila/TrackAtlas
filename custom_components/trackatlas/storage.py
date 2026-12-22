@@ -35,6 +35,7 @@ from .map_geometry import (
     store_overviews,
 )
 from .map_index import insert_segment_bounds, install_spatial_index
+from .speed_analysis import reliable_display_paths
 
 DATABASE = "vault.db"
 OWNER = "owner"
@@ -265,17 +266,20 @@ def import_gpx(
             segment for track_segments in track.tracks for segment in track_segments
         )
         _insert_metrics(connection, activity_id, metrics)
-        raw_paths = [
+        display_paths = [
             [(point.latitude, point.longitude) for point in points]
             for segments in track.tracks
-            for points in segments
+            for points in reliable_display_paths(segments)
         ]
         overview, limited = simplify_paths(
-            raw_paths, OVERVIEW_TOLERANCE_M, OVERVIEW_POINTS_PER_ACTIVITY
+            display_paths, OVERVIEW_TOLERANCE_M, OVERVIEW_POINTS_PER_ACTIVITY
         )
         if not limited:
             row = overview_row(
-                activity_id, OVERVIEW_TOLERANCE_M, sum(map(len, raw_paths)), overview
+                activity_id,
+                OVERVIEW_TOLERANCE_M,
+                sum(len(segment) for segments in track.tracks for segment in segments),
+                overview,
             )
             store_overviews(connection, [row])
         if year_tag_zone is not None and metrics.recorded_start_us is not None:

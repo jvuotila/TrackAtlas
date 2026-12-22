@@ -1,5 +1,19 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Split unreliable route legs
+
+- Route overlays now break at non-increasing timestamps, locally detected GPS
+  speed spikes, and isolated gaps that exceed 5 km and 60 seconds and are more
+  than four times the nearby median distance and duration. Consistently sparse
+  tracks are retained; segments with missing timestamps keep the prior display.
+- Apply the display-only screening to imported overview geometry, viewport
+  detail, and speed-filtered routes. Original GPX and metrics remain unchanged;
+  cached overviews are invalidated by an algorithm-version bump. No schema
+  migration or dependency was added.
+- All 246 tests passed. Mypy, Ruff, frontend checks/build, and `git diff
+  --check` passed. Deployed Home Assistant, real-device, and live OSM behavior
+  remain unverified.
+
 ### Session — 2026-12-22 / Refresh list after map filters change
 
 - Reopening the activity drawer now reloads its results even when the last

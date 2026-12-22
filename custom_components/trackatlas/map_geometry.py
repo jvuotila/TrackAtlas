@@ -7,7 +7,7 @@ from sqlite3 import Connection
 
 from .heatmap import EARTH_RADIUS_M, Coordinate
 
-OVERVIEW_VERSION = 1
+OVERVIEW_VERSION = 2
 OVERVIEW_TOLERANCE_M = 100.0
 OVERVIEW_POINTS_PER_ACTIVITY = 1_000
 

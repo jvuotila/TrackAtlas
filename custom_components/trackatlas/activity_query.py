@@ -33,6 +33,7 @@ from .speed_analysis import (
     SpeedDiagnostics,
     analyze_gpx_speed,
     analyze_speed,
+    reliable_display_paths,
     speed_gradient_legs,
 )
 from .storage import GPX_PAGE_SIZE, GPXFile, read_original_gpx
@@ -593,6 +594,37 @@ def _timed_map_points(
     return rows, False
 
 
+def _reliable_map_paths(rows: list[TimedMapPoint]) -> list[list[Coordinate]]:
+    """Apply display-only gap screening independently to each original segment."""
+    return [
+        [(point[2], point[3]) for point in path]
+        for path in _reliable_map_point_paths(rows)
+    ]
+
+
+def _reliable_map_point_paths(
+    rows: list[TimedMapPoint],
+) -> list[list[TimedMapPoint]]:
+    """Keep source timestamps available while screening map display paths."""
+    paths: list[list[TimedMapPoint]] = []
+    for _, segment in groupby(rows, key=lambda point: point[:2]):
+        segment_rows = list(segment)
+        points = [
+            Point(latitude, longitude, None, recorded_at_us)
+            for _, _, latitude, longitude, recorded_at_us in segment_rows
+        ]
+        source_rows = {
+            id(point): row for point, row in zip(points, segment_rows, strict=True)
+        }
+        paths.extend(
+            [
+                [source_rows[id(point)] for point in path]
+                for path in reliable_display_paths([points])
+            ]
+        )
+    return paths
+
+
 def _viewport_points(
     connection: Connection,
     activity_id: str,
@@ -637,7 +669,7 @@ def _speed_paths(
 ) -> list[list[Coordinate]]:
     minimum, maximum = speed_range
     paths: list[list[Coordinate]] = []
-    for _, segment in groupby(rows, key=lambda point: point[:2]):
+    for segment in _reliable_map_point_paths(rows):
         run: list[Coordinate] | None = None
         for first, second in pairwise(segment):
             leg = _timed_leg(first, second)
@@ -999,20 +1031,14 @@ def activity_map(
             paths = _speed_paths(timed_points, speed_range)
         elif segments is not None:
             timed_points, input_limited = _viewport_points(
-                connection, activity_id, segments, input_budget, timed=False
+                connection, activity_id, segments, input_budget, timed=True
             )
             if input_limited:
                 rows = _overview_points(connection, activity_id, input_budget, segments)
             else:
-                rows = [
-                    (track, segment, lat, lon)
-                    for track, segment, lat, lon, _ in timed_points
-                ]
+                rows = timed_points
             remaining_input -= len(rows)
-            paths = [
-                [(lat, lon) for _, _, lat, lon in segment]
-                for _, segment in groupby(rows, key=lambda point: point[:2])
-            ]
+            paths = _reliable_map_paths(rows)
         else:
             matches = (
                 read_road_matches(connection, activity_id) if use_road_matches else {}
@@ -1023,7 +1049,8 @@ def activity_map(
             if matched_points <= input_budget:
                 rows = connection.execute(
                     """
-                    SELECT track_index, segment_index, latitude, longitude
+                    SELECT track_index, segment_index, latitude, longitude,
+                           recorded_at_us
                     FROM activity_point AS point
                     WHERE activity_id = ? AND (NOT ? OR NOT EXISTS (
                         SELECT 1 FROM activity_road_match AS matched
@@ -1040,12 +1067,12 @@ def activity_map(
                 # to a bounded overview of the original across its entire length.
                 paths = []
                 rows = _overview_points(connection, activity_id, input_budget)
+                remaining_input -= len(rows)
                 input_limited = True
-            remaining_input -= sum(map(len, paths)) + len(rows)
-            paths.extend(
-                [(lat, lon) for _, _, lat, lon in segment]
-                for _, segment in groupby(rows, key=lambda point: point[:2])
-            )
+                paths.extend(_reliable_map_paths(rows))
+            else:
+                remaining_input -= matched_points + len(rows)
+                paths.extend(_reliable_map_paths(rows))
         # Clip before allocating the output budget. Out-of-view portions must
         # not force visible road bends back to a coarse whole-track overview.
         visible = _visible_paths(paths, bounds)
@@ -1075,7 +1102,7 @@ def _overview_points(
     activity_id: str,
     budget: int,
     segments: list[SegmentKey] | None = None,
-) -> list[tuple[int, int, float, float]]:
+) -> list[TimedMapPoint]:
     """Read a bounded original overview, keeping both ends of each segment."""
     sources = "activity_point AS point"
     scope = "point.activity_id = ?"
@@ -1093,7 +1120,7 @@ def _overview_points(
     stride = max(1, (2 * count + budget - 1) // budget)
     return connection.execute(
         f"""
-        SELECT track_index, segment_index, latitude, longitude
+        SELECT track_index, segment_index, latitude, longitude, recorded_at_us
         FROM {sources}
         WHERE {scope} AND (
             point_index % ? = 0 OR NOT EXISTS (

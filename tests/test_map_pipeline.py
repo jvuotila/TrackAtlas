@@ -38,6 +38,35 @@ def gpx_segments(*segments):
     ).encode()
 
 
+def gpx_with_isolated_long_gap():
+    points = []
+    timestamp = datetime(2026, 1, 1, tzinfo=UTC)
+    longitude = 0.0
+
+    def append_point(interval_seconds):
+        nonlocal timestamp
+        timestamp += timedelta(seconds=interval_seconds)
+        points.append(
+            f'<trkpt lat="0" lon="{longitude}"><time>{timestamp.isoformat()}'
+            "</time></trkpt>"
+        )
+
+    append_point(0)
+    for _ in range(8):
+        longitude += 0.00027
+        append_point(1)
+    longitude += 0.18
+    append_point(600)
+    for _ in range(8):
+        longitude += 0.00027
+        append_point(1)
+    return (
+        '<gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1"><trk><trkseg>'
+        + "".join(points)
+        + "</trkseg></trk></gpx>"
+    ).encode()
+
+
 def map_result(query, db, **options):
     filters = {
         "search": "",
@@ -53,6 +82,27 @@ def map_result(query, db, **options):
     if "speed_range" in options:
         filters["speed_range"] = options.pop("speed_range")
     return query.library_map(db, filters, UTC, date(2026, 1, 1), False, **options)
+
+
+def test_map_geometry_cuts_an_unreliable_gap_without_changing_original_gpx(
+    pipeline, tmp_path
+):
+    storage, query, _ = pipeline
+    path = tmp_path / "vault"
+    content = gpx_with_isolated_long_gap()
+    storage.create_vault(path, OWNER, PASSPHRASE)
+    with closing(storage.open_vault(path, OWNER, PASSPHRASE)) as db:
+        assert storage.import_gpx(db, "gap.gpx", content) == "imported"
+        activity_id = db.execute("SELECT id FROM activity").fetchone()[0]
+
+        result = map_result(query, db)
+        map_paths = result["routes"][activity_id]
+
+        assert len(map_paths) == 2
+        assert abs(map_paths[1][0][1] - map_paths[0][-1][1]) > 0.1
+        filtered = map_result(query, db, speed_range=(0, 2_000))
+        assert len(filtered["routes"][activity_id]) == 2
+        assert storage.read_original_gpx(db, activity_id) == content
 
 
 def test_source_and_algorithm_version_control_encrypted_cache_reuse(

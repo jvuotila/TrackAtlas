@@ -16,7 +16,7 @@ Target: `0.1.0-alpha.1`. This checklist tracks release evidence; it does not rep
 - [ ] A07 — Missing measurements remain unknown; date override does not modify recorded timestamps; distance/duration algorithms and boundaries verified.
 - [ ] A08 — Activity metadata edit/bulk edit, classification CRUD/archive and multi-association behavior preserve immutable sources and refresh affected views.
 - [ ] A09 — Shared date/category/equipment/tag/rating/favorite/search filters select the same activities in list, maps and statistics; calendar/DST/undated and overlapping associations verified.
-- [ ] A10 — Track display and zoom-dependent heatmap preserve segment gaps, avoid stationary oversampling and use understandable legends; no external map calls by default.
+- [ ] A10 — Track display and zoom-dependent heatmap preserve segment gaps; route overlays avoid connecting isolated unreliable GPS legs; heatmaps avoid stationary oversampling and use understandable legends; no external map calls by default.
 - [ ] A11 — Statistics and equipment/category views are correct, without global double counting; original export is byte-identical with plaintext warning; confirmed deletion removes dependent private records/caches.
 
 ## Privacy and usability
