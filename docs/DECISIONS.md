@@ -998,6 +998,15 @@ Superseded for account eligibility and vault selection by ADR-017.
   instead of the saved match. This prevents a road-match fallback from drawing
   a connector over an interval already rejected from the original route.
 
+- Treat a leg of at least 10 km as an absolute display gap only when it also
+  exceeds 60 seconds. Shorter long legs require a three-times local
+  distance-and-time outlier check or membership in an unstable cluster of
+  changing kilometre-scale, minute-scale intervals. A cluster must contain at
+  least three such legs and show more than two-times median distance or time
+  spread. This removes corrupt point sequences that the earlier 5 km/60-second
+  rule missed while preserving consistently sparse recordings. Bump the
+  overview cache version whenever these display rules change.
+
 ### ADR-043 — Derive and display GPX elevation profiles
 
 - Status: Accepted for the activity-detail elevation feature.

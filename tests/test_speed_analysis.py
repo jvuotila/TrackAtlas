@@ -212,6 +212,39 @@ def test_display_geometry_keeps_consistently_sparse_and_untimed_tracks(analysis)
     assert analysis.reliable_display_paths([untimed]) == [untimed]
 
 
+def test_display_geometry_splits_multiple_unstable_long_leg_clusters(analysis):
+    points = [analysis.Point(0.0, 0.0, None, 0)]
+    longitude = 0.0
+    recorded_us = 0
+    for _ in range(8):
+        longitude += 0.00027
+        recorded_us += 1_000_000
+        points.append(analysis.Point(0.0, longitude, None, recorded_us))
+
+    for distance_delta, interval_s in (
+        (0.067, 370),
+        (0.027, 208),
+        (0.027, 149),
+        (0.011, 67),
+    ):
+        longitude += distance_delta
+        recorded_us += interval_s * 1_000_000
+        points.append(analysis.Point(0.0, longitude, None, recorded_us))
+
+    for _ in range(8):
+        longitude += 0.00027
+        recorded_us += 1_000_000
+        points.append(analysis.Point(0.0, longitude, None, recorded_us))
+
+    paths = analysis.reliable_display_paths([points])
+
+    assert len(paths) >= 2
+    first = paths[0]
+    last = paths[-1]
+    assert first[-1] is points[8]
+    assert last[0] is points[12]
+
+
 def test_display_geometry_splits_non_increasing_timestamps_and_speed_spikes(
     analysis,
 ):
