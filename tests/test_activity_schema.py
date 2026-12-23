@@ -387,10 +387,7 @@ def test_v5_backfills_bounds_without_parsing_or_replacing_original(storage, tmp_
         ] == {"old": [[(0, 179.97), (0, -179.97)]]}
 
 
-
-def test_v6_migration_adds_elevation_cache_without_changing_original(
-    storage, tmp_path
-):
+def test_v6_migration_adds_elevation_cache_without_changing_original(storage, tmp_path):
     directory = tmp_path / "vault"
     storage.create_vault(directory, OWNER, PASSPHRASE)
     with keyed_connection(directory) as db, db:

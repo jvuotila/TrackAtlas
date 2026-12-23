@@ -107,10 +107,7 @@ def calculate_elevation(
         for segment in source_segments
         for point in segment
     )
-    if (
-        valid_count < _MIN_ELEVATION_POINTS
-        or valid_count / point_count < _MIN_COVERAGE
-    ):
+    if valid_count < _MIN_ELEVATION_POINTS or valid_count / point_count < _MIN_COVERAGE:
         return None
 
     distance_m = 0.0

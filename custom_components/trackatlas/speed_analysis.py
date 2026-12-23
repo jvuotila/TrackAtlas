@@ -169,14 +169,9 @@ def speed_gradient_legs(
     return gradient_legs
 
 
-def _in_unstable_long_leg_cluster(
-    legs: list[_Leg], index: int
-) -> bool:
+def _in_unstable_long_leg_cluster(legs: list[_Leg], index: int) -> bool:
     """Reject changing clusters of multi-kilometre, minute-scale legs."""
-    context = legs[
-        max(0, index - _LOCAL_RADIUS * 2):
-        index + _LOCAL_RADIUS * 2 + 1
-    ]
+    context = legs[max(0, index - _LOCAL_RADIUS * 2) : index + _LOCAL_RADIUS * 2 + 1]
     candidates = [
         leg
         for leg in context
@@ -200,8 +195,8 @@ def _is_display_gap_leg(legs: list[_Leg], index: int) -> bool:
     ):
         return True
 
-    neighbors = legs[max(0, index - _LOCAL_RADIUS):index]
-    neighbors += legs[index + 1:index + 1 + _LOCAL_RADIUS]
+    neighbors = legs[max(0, index - _LOCAL_RADIUS) : index]
+    neighbors += legs[index + 1 : index + 1 + _LOCAL_RADIUS]
     if len(neighbors) >= 2:
         typical_distance = median(item.distance for item in neighbors)
         typical_seconds = median(item.seconds for item in neighbors)
