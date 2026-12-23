@@ -4,9 +4,7 @@ const POSTER_MAP_STYLES = [
   {id: "normal", en: "Normal", fi: "Normaali", filter: "none", dark: false},
   {id: "gray", en: "Grayscale", fi: "Harmaasävy", filter: "grayscale(1)", dark: false},
   {id: "parchment", en: "Parchment", fi: "Pergamentti", filter: "grayscale(1) sepia(0.65) saturate(0.7)", dark: false},
-  {id: "sand", en: "Sand", fi: "Hiekka", filter: "grayscale(1) sepia(0.8) saturate(1.3) hue-rotate(335deg)", dark: false},
   {id: "ocean", en: "Ocean", fi: "Meri", filter: "grayscale(1) sepia(0.6) saturate(1.3) hue-rotate(155deg)", dark: false},
-  {id: "forest", en: "Forest", fi: "Metsä", filter: "grayscale(1) sepia(0.7) saturate(1.2) hue-rotate(65deg) brightness(0.85)", dark: false},
   {id: "midnight", en: "Midnight", fi: "Yö", filter: "grayscale(1) invert(1) sepia(0.5) saturate(1.5) hue-rotate(155deg) brightness(0.7)", dark: true},
 ];
 
@@ -416,7 +414,7 @@ export async function drawPoster(activities, options, signal) {
     }
     if (item.needle !== null) {
       const cx = statX + iconSize / 2;
-      const cy = -iconSize * 0.45;
+      const cy = -iconSize * 0.2;
       context.strokeStyle = options.fontColor;
       context.lineWidth = Math.max(1, fontSize * 0.045);
       context.beginPath();
@@ -467,12 +465,11 @@ export async function drawPoster(activities, options, signal) {
 /**
  * @param {ShadowRoot} root
  * @param {Omit<PosterActivity, "data">[]} selected
- * @param {string[]} equipment
  * @param {(id: string, signal: AbortSignal) => Promise<PosterData>} load
  * @param {string} language @param {boolean} osm @param {AbortSignal} sessionSignal
  * @param {() => void} onClose
  */
-export function openPosterDialog(root, selected, equipment, load, language, osm, sessionSignal, onClose) {
+export function openPosterDialog(root, selected, load, language, osm, sessionSignal, onClose) {
   const fi = language.toLowerCase().startsWith("fi");
   const text = fi ? {
     title: "Luo juliste", name: "Otsikko", style: "Karttatyyli",
@@ -530,8 +527,8 @@ export function openPosterDialog(root, selected, equipment, load, language, osm,
       min-width: 0; text-align: center; }
     .poster-dialog .poster-preview h3 { text-align: left; margin: 0 0 18px; }
     .poster-dialog label { display: grid; gap: 4px; }
-    .poster-dialog label.check { display: flex; flex-direction: row-reverse; justify-content: space-between;
-      align-items: center; min-height: 36px; gap: 12px; }
+    .poster-dialog label.check { display: flex; flex-direction: row; justify-content: flex-start;
+      align-items: center; min-height: 44px; gap: 12px; cursor: pointer; }
     .poster-dialog input, .poster-dialog select, .poster-dialog button { font: inherit; }
     .poster-dialog input[type=text], .poster-dialog input[type=number], .poster-dialog select {
       min-height: 44px; box-sizing: border-box; width: 100%; padding: 8px; border-radius: 8px;
@@ -539,9 +536,6 @@ export function openPosterDialog(root, selected, equipment, load, language, osm,
       border: 1px solid var(--divider-color, #aaa); }
     .poster-dialog button { min-height: 44px; padding: 8px 16px; }
     .poster-dialog fieldset { border: 0; padding: 0; margin: 0; }
-    .poster-dialog .poster-gear { display: flex; flex-wrap: wrap; gap: 8px; }
-    .poster-dialog .poster-gear label { flex-direction: row; justify-content: start; border: 1px solid var(--divider-color, #ccc);
-      border-radius: 24px; padding: 4px 12px; }
     .poster-dialog .poster-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .poster-dialog .poster-map-styles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
     .poster-dialog .poster-map-styles label { display: grid; justify-items: center; align-content: start; gap: 4px;
@@ -556,18 +550,22 @@ export function openPosterDialog(root, selected, equipment, load, language, osm,
     .poster-dialog .poster-map-styles input:focus-visible + .poster-map-swatch {
       outline: 3px solid var(--primary-color, #087832); outline-offset: 4px; }
     .poster-dialog .poster-style-note { font-size: .75em; margin: 8px 0 0; color: var(--secondary-text-color, #555); }
-    .poster-dialog label.poster-icon-switch { padding-left: 16px; min-height: 44px; }
-    .poster-dialog .poster-icon-switch input {
+    .poster-dialog label.poster-icon-switch { padding-left: 16px; }
+    .poster-dialog .check input {
       appearance: none; flex: 0 0 42px; width: 42px; height: 24px; margin: 0;
       border: 1px solid var(--divider-color, #777); border-radius: 12px;
       background: var(--disabled-color, #aab5ac); cursor: pointer; }
-    .poster-dialog .poster-icon-switch input::before {
+    .poster-dialog .check input::before {
       content: ""; display: block; width: 18px; height: 18px; margin: 2px;
       border-radius: 50%; background: #fff; }
-    .poster-dialog .poster-icon-switch input:checked { background: var(--primary-color, #087832); }
-    .poster-dialog .poster-icon-switch input:checked::before { transform: translateX(18px); }
-    .poster-dialog .poster-icon-switch input:focus-visible { outline: 2px solid var(--primary-color, #087832); outline-offset: 3px; }
-    .poster-dialog .poster-icon-switch input:disabled { opacity: .5; cursor: not-allowed; }
+    .poster-dialog .check input:checked { background: var(--primary-color, #087832); }
+    .poster-dialog .check input:checked::before { transform: translateX(18px); }
+    .poster-dialog .check input:focus-visible { outline: 2px solid var(--primary-color, #087832); outline-offset: 3px; }
+    .poster-dialog .check input:disabled { opacity: .5; cursor: not-allowed; }
+    @media (forced-colors: active) {
+      .poster-dialog .check input { appearance: auto; }
+      .poster-dialog .check input::before { display: none; }
+    }
     .poster-dialog .poster-orientation { display: flex; gap: 8px; }
     .poster-dialog .poster-orientation label { flex: 1; position: relative; }
     .poster-dialog .poster-orientation input { position: absolute; opacity: 0; }
@@ -647,6 +645,7 @@ export function openPosterDialog(root, selected, equipment, load, language, osm,
     label.className = "check";
     const input = document.createElement("input");
     input.type = "checkbox";
+    input.setAttribute("role", "switch");
     input.checked = checked;
     const caption = document.createElement("span");
     caption.textContent = name;
@@ -767,22 +766,12 @@ export function openPosterDialog(root, selected, equipment, load, language, osm,
   const gain = check(text.gain, true, fields);
   const speed = check(text.speed, true, fields);
   const speedIcon = check(text.speedIcon, true, fields);
-  speedIcon.setAttribute("role", "switch");
   speedIcon.parentElement?.classList.add("poster-icon-switch");
   const topSpeed = check(text.topSpeed, false, fields);
   const topSpeedIcon = check(text.topSpeedIcon, true, fields);
-  topSpeedIcon.setAttribute("role", "switch");
   topSpeedIcon.parentElement?.classList.add("poster-icon-switch");
   topSpeedIcon.disabled = true;
-  const gearGroup = document.createElement("fieldset");
-  const legend = document.createElement("legend");
-  legend.textContent = text.gear;
-  gearGroup.append(legend);
-  gearGroup.className = "poster-gear";
-  /** @type {Map<string, HTMLInputElement>} */
-  const gearInputs = new Map();
-  for (const name of [...new Set(equipment)]) gearInputs.set(name, check(name, false, gearGroup));
-  if (gearInputs.size) fields.append(gearGroup);
+  const gear = check(text.gear, false, fields);
   root.append(dialog);
   dialog.showModal();
   close.focus();
@@ -829,7 +818,7 @@ export function openPosterDialog(root, selected, equipment, load, language, osm,
       speedIcon: speedIcon.checked, topSpeedIcon: topSpeedIcon.checked,
       fontColor: fontColor.value, routeColor: routeColor.value,
       routeWidth: Number(routeWidth.value), routeStyle: routeStyle.value,
-      equipment: [...gearInputs].filter(([, input]) => input.checked).map(([name]) => name),
+      equipment: gear.checked ? combinedStatistics(activities).equipment : [],
       mapStyle: selectedStyle.mapStyle, osm, width, height, language,
     };
   };
