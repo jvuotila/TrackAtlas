@@ -647,6 +647,89 @@ def test_poster_numeric_icons_share_one_switch(chromium):
     assert not unexpected
 
 
+@pytest.mark.parametrize(
+    ("width", "height"), [(320, 568), (768, 1024), (844, 390), (1440, 900)]
+)
+def test_saved_poster_styles_can_be_reused_overwritten_and_deleted(
+    chromium, width, height
+):
+    page = chromium.new_page(viewport={"width": width, "height": height})
+    unexpected = serve_panel(page, tile_requests=[])
+    page.goto(f"{ORIGIN}/?locked&bulk")
+    page.get_by_label("Vault passphrase").fill("synthetic poster style test")
+    unlock_and_open_activities(page)
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    save = dialog.get_by_role("button", name="Save style", exact=True).first
+    selector = dialog.get_by_label("Saved styles")
+    expect(save).to_be_enabled()
+    assert dialog.locator(".poster-actions").evaluate(
+        "element => element.scrollWidth <= element.clientWidth"
+    )
+    assert selector.input_value() == ""
+    dialog.get_by_label("Title").fill("Private title")
+    dialog.get_by_label("Poster margin").fill("80")
+    save.click()
+    modal = dialog.locator(".poster-style-modal")
+    modal.get_by_label("Style name").fill("Synthetic style")
+    modal.get_by_role("button", name="Save style").click()
+    expect(modal).not_to_be_visible()
+    assert selector.input_value() == "Synthetic style"
+    dialog.get_by_label("Poster margin").fill("120")
+    save.click()
+    modal.get_by_role("button", name="Save style").click()
+    expect(modal.get_by_role("status")).to_contain_text("already exists")
+    modal.get_by_role("button", name="Confirm").click()
+    expect(modal).not_to_be_visible()
+    selector.select_option("")
+    assert dialog.get_by_label("Poster margin").input_value() == "50"
+    selector.select_option("Synthetic style")
+    assert dialog.get_by_label("Poster margin").input_value() == "120"
+    assert dialog.get_by_label("Title").input_value() == "Private title"
+    save.click()
+    modal.get_by_label("Style name").fill("Another style")
+    modal.get_by_role("button", name="Save style").click()
+    expect(modal).not_to_be_visible()
+    dialog.get_by_role("button", name="Delete style").click()
+    modal.get_by_role("button", name="Cancel").click()
+    assert selector.input_value() == "Another style"
+    dialog.get_by_role("button", name="Delete style").click()
+    modal.get_by_role("button", name="Confirm").click()
+    expect(modal).not_to_be_visible()
+    assert selector.input_value() == ""
+    assert selector.locator("option").all_text_contents() == [
+        "Default settings",
+        "Synthetic style",
+    ]
+    dialog.get_by_role("button", name="Close", exact=True).click()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    selector = dialog.get_by_label("Saved styles")
+    expect(selector).to_be_enabled()
+    assert selector.input_value() == ""
+    selector.select_option("Synthetic style")
+    assert dialog.get_by_label("Poster margin").input_value() == "120"
+    assert not unexpected
+
+
+def test_poster_remains_usable_if_saved_styles_fail_to_load(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&styleFailed")
+    page.get_by_label("Vault passphrase").fill("synthetic poster style test")
+    unlock_and_open_activities(page)
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    expect(dialog.locator(".poster-style-status")).to_have_text(
+        "Could not manage styles."
+    )
+    expect(dialog.get_by_role("button", name="Save style")).to_be_disabled()
+    expect(dialog.get_by_role("button", name="Create poster")).to_be_enabled()
+    assert not unexpected
+
+
 @pytest.mark.parametrize("width", [320, 390, 1440])
 def test_poster_styles_round_trip_without_activity_specific_state(chromium, width):
     page = chromium.new_page(viewport={"width": width, "height": 844})
@@ -1914,6 +1997,11 @@ def test_poster_arrow_and_frame_lock_labels_in_finnish(chromium):
     expect(dialog.get_by_role("button", name="Luo juliste")).to_be_enabled()
     expect(dialog.get_by_role("button", name="Tuo tyylit")).to_be_enabled()
     expect(dialog.get_by_role("button", name="Vie tyylit")).to_be_enabled()
+    dialog.get_by_role("button", name="Tallenna tyyli", exact=True).click()
+    modal = dialog.get_by_role("dialog", name="Tallenna tyyli")
+    modal.get_by_role("button", name="Tallenna tyyli").click()
+    expect(modal.get_by_role("status")).to_have_text("Anna tyylille nimi.")
+    modal.get_by_role("button", name="Peruuta").click()
     assert dialog.locator(".poster-inclusions").evaluate(
         """container => Array.from(container.children)
           .filter(element => element.matches('label.check, hr'))

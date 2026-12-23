@@ -102,6 +102,70 @@ async def test_owner_setup_and_reload_leave_existing_vault_locked(
     await get_state(client, "locked")
 
 
+async def test_named_poster_styles_require_unlocked_owner_and_survive_reload(
+    hass,
+    entry,
+    hass_client,
+    hass_client_no_auth,
+    hass_read_only_access_token,
+    vault_path,
+):
+    styles_url = "/api/trackatlas/poster-styles"
+    owner = await hass_client()
+    anonymous = await hass_client_no_auth()
+    other = await hass_client(hass_read_only_access_token)
+    assert (await anonymous.post(styles_url, json={"action": "list"})).status == 401
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(styles_url, json={"action": "list"})).status == 409
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    marker = "SYNTHETIC_POSTER_STYLE_PRIVATE"
+    create = {
+        "action": "save",
+        "name": marker,
+        "settings": {"margin": 80},
+        "overwrite": False,
+    }
+    assert (await owner.post(styles_url, json=create)).status == 200
+    replacement = create | {"settings": {"margin": 120}}
+    assert (await owner.post(styles_url, json=replacement)).status == 409
+    response = await owner.post(styles_url, json={"action": "list"})
+    assert (await response.json())["result"] == [
+        {"name": marker, "settings": {"margin": 80}}
+    ]
+    assert (
+        await owner.post(styles_url, json=replacement | {"overwrite": True})
+    ).status == 200
+    assert (
+        await owner.post(styles_url, json=create | {"settings": {"title": "private"}})
+    ).status == 400
+    assert (await other.post(styles_url, json={"action": "list"})).status != 200
+    assert (await initialize(other)).status == 200
+    assert (await other.post(URL, json=unlock_body())).status == 200
+    response = await other.post(styles_url, json={"action": "list"})
+    assert (await response.json())["result"] == []
+    assert (
+        await other.post(styles_url, json=create | {"settings": {"margin": 90}})
+    ).status == 200
+    await hass.config_entries.async_reload(entry.entry_id)
+    assert (await owner.post(styles_url, json={"action": "list"})).status == 409
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    response = await owner.post(styles_url, json={"action": "list"})
+    assert response.headers["Cache-Control"] == "no-store"
+    assert (await response.json())["result"] == [
+        {"name": marker, "settings": {"margin": 120}}
+    ]
+    assert (await owner.post(URL, json={"action": "lock"})).status == 200
+    for artifact in vault_path.iterdir():
+        assert marker.encode() not in artifact.read_bytes()
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    assert (
+        await owner.post(styles_url, json={"action": "delete", "name": marker})
+    ).status == 200
+    response = await owner.post(styles_url, json={"action": "list"})
+    assert (await response.json())["result"] == []
+    assert (await owner.post(URL, json={"action": "lock"})).status == 200
+
+
 async def test_vault_accepts_eight_character_passphrase(entry, hass_client):
     owner = await hass_client()
     short = "abc123!"
@@ -389,7 +453,7 @@ async def test_upgrade_preserves_legacy_vault(
             db.execute("PRAGMA cipher_compatibility = 4")
             return db.execute("PRAGMA user_version").fetchone()
 
-    assert await hass.async_add_executor_job(check_schema_version) == (7,)
+    assert await hass.async_add_executor_job(check_schema_version) == (8,)
     await get_state(regular, "uninitialized")
     assert (await initialize(regular)).status == 200
     assert (await (await regular.get(URL)).json())["local_http_enabled"] is False

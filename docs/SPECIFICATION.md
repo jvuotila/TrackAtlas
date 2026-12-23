@@ -47,6 +47,12 @@ Product identity: TrackAtlas; domain `trackatlas`; target `0.1.0-alpha.1`. Engli
   malformed or unsupported files without changing the editor, and keeps
   temporarily unavailable settings for a later style export. The file
   contains no activity names, geometry or other route data.
+- Offer up to 100 named poster styles in the user's encrypted vault, using the
+  same settings and defaults as style import/export. Open each poster with
+  default settings; users can select a saved style, save the current settings
+  under a name, or delete a style. Ask for the name in a dialog and confirm
+  replacements and deletions. Names are case-sensitive and limited to 80
+  characters. Place the save button before import and export.
 - Offer poster map styles in this order: Normal (default), Parchment, Ocean, Graphite, Grayscale, Light monochrome, Midnight, Propia, Camilo, and Fantic. Light monochrome, Propia, Camilo and Fantic are illustrative color-filter approximations of the referenced Google Maps styles, not reproductions. Arrange styles in a three-column grid with locally generated illustrative thumbnails. Apply local color filters only to the existing consented OSM tiles; without a basemap, apply the selected style to the local blank background. Keep the route visible on dark styles and retain readable OSM attribution. Raster tile labels and features cannot be selectively removed or colored by these filters; disclose this limitation in the style selector.
 - Allow the user to pan the map within the preview by pointer drag or arrow keys; Escape resets the pan. Move route geometry and map tiles together, but keep the OSM attribution and frame fixed over the map. Export the same panned composition shown in the preview.
 - Use a consistent layout for posters with the same aspect ratio, orientation

@@ -871,10 +871,11 @@ export function createPosterIcon() {
  * @param {ShadowRoot} root
  * @param {Omit<PosterActivity, "data">[]} selected
  * @param {(id: string, signal: AbortSignal) => Promise<PosterData>} load
+ * @param {(data: {action: string, name?: string, settings?: Record<string, string | number | boolean>, overwrite?: boolean}, signal: AbortSignal) => Promise<{name: string, settings: Record<string, unknown>}[]>} styleRequest
  * @param {string} language @param {boolean} osm @param {AbortSignal} sessionSignal
  * @param {() => void} onClose
  */
-export function openPosterDialog(root, selected, load, language, osm, sessionSignal, onClose) {
+export function openPosterDialog(root, selected, load, styleRequest, language, osm, sessionSignal, onClose) {
   const fi = language.toLowerCase().startsWith("fi");
   const text = fi ? {
     title: "Luo juliste", name: "Otsikko", style: "Karttatyyli",
@@ -899,6 +900,13 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     directionRight: "Oikealla ajosuuntaan nähden", directionLeft: "Vasemmalla ajosuuntaan nähden",
     pauses: "Lisää tauot", pauseDuration: "Tauon pituus (h)",
     importStyle: "Tuo tyylit", exportStyle: "Vie tyylit",
+    savedStyles: "Tallennetut tyylit", defaultStyle: "Oletusasetukset",
+    saveStyle: "Tallenna tyyli", styleName: "Tyylin nimi", cancel: "Peruuta",
+    deleteStyle: "Poista tyyli", confirmDelete: "Poistetaanko valittu tyyli?",
+    confirmOverwrite: "Samanniminen tyyli on jo olemassa. Korvataanko se?",
+    confirm: "Vahvista", styleSaved: "Tyyli tallennettu.", styleDeleted: "Tyyli poistettu.",
+    styleNameRequired: "Anna tyylille nimi.",
+    styleFailed: "Tyylien käsittely epäonnistui.", styleLimit: "Tallennettujen tyylien enimmäismäärä on saavutettu.",
     styleImported: "Tyylit tuotu. Puuttuvat tai tuntemattomat asetukset käyttävät oletuksia.",
     styleImportFailed: "Tyylitiedostoa ei voitu lukea. Tarkista tiedoston muoto ja koko.",
     styleExportFailed: "Tyylejä ei voitu viedä. Tarkista asetusten arvot.",
@@ -935,6 +943,13 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     directionRight: "Right of travel direction", directionLeft: "Left of travel direction",
     pauses: "Add pauses", pauseDuration: "Pause duration (hours)",
     importStyle: "Import styles", exportStyle: "Export styles",
+    savedStyles: "Saved styles", defaultStyle: "Default settings",
+    saveStyle: "Save style", styleName: "Style name", cancel: "Cancel",
+    deleteStyle: "Delete style", confirmDelete: "Delete the selected style?",
+    confirmOverwrite: "A style with this name already exists. Replace it?",
+    confirm: "Confirm", styleSaved: "Style saved.", styleDeleted: "Style deleted.",
+    styleNameRequired: "Enter a style name.",
+    styleFailed: "Could not manage styles.", styleLimit: "The maximum number of saved styles has been reached.",
     styleImported: "Styles imported. Missing or unknown settings use their defaults.",
     styleImportFailed: "Could not read the style file. Check its format and size.",
     styleExportFailed: "Could not export styles. Check the setting values.",
@@ -1122,6 +1137,14 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     .poster-dialog .poster-style-actions { display: flex; flex-wrap: wrap; gap: 8px; }
     .poster-dialog .poster-actions > .poster-create { margin-left: auto; }
     .poster-dialog .poster-style-status { flex-basis: 100%; margin: 0; }
+    .poster-dialog .poster-saved-styles { display: flex; gap: 8px; align-items: end; }
+    .poster-dialog .poster-saved-styles label { flex: 1; min-width: 0; }
+    .poster-dialog .poster-style-modal {
+      width: min(90vw, 400px); padding: 20px; box-sizing: border-box;
+      border: 0; border-radius: 12px; color: var(--primary-text-color, #222);
+      background: var(--card-background-color, #fff); }
+    .poster-dialog .poster-style-modal::backdrop { background: rgb(0 0 0 / 65%); }
+    .poster-dialog .poster-style-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
     .poster-dialog .poster-notice, .poster-dialog [role=status] { font-size: .85em; }
     @media (max-width: 1100px) {
       .poster-dialog .poster-layout { grid-template-columns: 1fr; }
@@ -1198,6 +1221,18 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   styleFile.type = "file";
   styleFile.accept = ".json,application/json";
   styleFile.hidden = true;
+  const styleSave = document.createElement("button");
+  styleSave.type = "button";
+  styleSave.className = "poster-create";
+  styleSave.disabled = true;
+  const saveIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  saveIcon.setAttribute("viewBox", "0 0 24 24");
+  saveIcon.setAttribute("fill", "none");
+  saveIcon.setAttribute("stroke", "currentColor");
+  saveIcon.setAttribute("stroke-width", "2");
+  saveIcon.setAttribute("aria-hidden", "true");
+  saveIcon.innerHTML = '<path d="M4 3h13l3 3v15H4z M7 3v6h9V3 M7 21v-8h10v8"/>';
+  styleSave.append(saveIcon, document.createTextNode(text.saveStyle));
   const styleImport = document.createElement("button");
   styleImport.type = "button";
   styleImport.className = "poster-create";
@@ -1223,7 +1258,7 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   };
   styleImport.append(styleIcon("import"), document.createTextNode(text.importStyle));
   styleExport.append(styleIcon("export"), document.createTextNode(text.exportStyle));
-  styleActions.append(styleImport, styleExport, styleFile);
+  styleActions.append(styleSave, styleImport, styleExport, styleFile);
   const download = document.createElement("button");
   download.type = "button";
   download.className = "poster-create";
@@ -1300,6 +1335,42 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     target.append(heading);
   };
   section(text.format);
+  const savedStyleRow = document.createElement("div");
+  savedStyleRow.className = "poster-saved-styles";
+  fields.append(savedStyleRow);
+  const savedStyle = select(text.savedStyles, [["", text.defaultStyle]], savedStyleRow);
+  savedStyle.disabled = true;
+  const deleteStyle = document.createElement("button");
+  deleteStyle.type = "button";
+  deleteStyle.className = "poster-create";
+  deleteStyle.textContent = text.deleteStyle;
+  deleteStyle.disabled = true;
+  savedStyleRow.append(deleteStyle);
+  const styleModal = document.createElement("dialog");
+  styleModal.className = "poster-style-modal";
+  styleModal.setAttribute("aria-label", text.saveStyle);
+  const styleForm = document.createElement("form");
+  styleForm.noValidate = true;
+  const styleName = document.createElement("input");
+  styleName.type = "text";
+  styleName.maxLength = 80;
+  styleName.required = true;
+  const styleNameLabel = document.createElement("label");
+  styleNameLabel.append(document.createTextNode(text.styleName), styleName);
+  const styleMessage = document.createElement("p");
+  styleMessage.setAttribute("role", "status");
+  const styleModalActions = document.createElement("div");
+  styleModalActions.className = "poster-style-modal-actions";
+  const styleCancel = document.createElement("button");
+  styleCancel.type = "button";
+  styleCancel.textContent = text.cancel;
+  const styleConfirm = document.createElement("button");
+  styleConfirm.type = "submit";
+  styleConfirm.className = "poster-create";
+  styleModalActions.append(styleCancel, styleConfirm);
+  styleForm.append(styleNameLabel, styleMessage, styleModalActions);
+  styleModal.append(styleForm);
+  dialog.append(styleModal);
   const nameInput = document.createElement("input");
   nameInput.type = "text";
   nameInput.maxLength = 100;
@@ -1551,6 +1622,7 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   let drawVersion = 0;
   let timer = 0;
   let exporting = false;
+  let importing = false;
   let ready = false;
   let mapPan = {x: 0, y: 0};
   /** @type {{left: number, top: number, width: number, height: number} | null} */
@@ -1788,12 +1860,101 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     updateColorLock();
     showIcons.disabled = !distance.checked && !gain.checked && !speed.checked && !topSpeed.checked;
   };
+  /** @type {{name: string, settings: Record<string, unknown>}[]} */
+  let savedStyles = [];
+  let styleMode = "save";
+  let overwriteStyle = false;
+  const refreshStyles = async (selectedName = "") => {
+    savedStyles = await styleRequest({action: "list"}, controller.signal);
+    if (controller.signal.aborted) return;
+    savedStyle.replaceChildren(new Option(text.defaultStyle, ""));
+    for (const style of savedStyles) savedStyle.add(new Option(style.name, style.name));
+    savedStyle.value = savedStyles.some((style) => style.name === selectedName) ? selectedName : "";
+    savedStyle.disabled = false;
+    deleteStyle.disabled = !savedStyle.value;
+    styleSave.disabled = exporting || importing;
+  };
+  savedStyle.addEventListener("change", () => {
+    const style = savedStyles.find((item) => item.name === savedStyle.value);
+    applyStyle(style?.settings ?? {});
+    deleteStyle.disabled = !style;
+    schedulePreviewUpdate();
+  });
+  styleSave.addEventListener("click", () => {
+    styleMode = "save";
+    styleModal.setAttribute("aria-label", text.saveStyle);
+    overwriteStyle = false;
+    styleName.value = savedStyle.value;
+    styleNameLabel.hidden = false;
+    styleMessage.textContent = "";
+    styleConfirm.textContent = text.saveStyle;
+    styleModal.showModal();
+    styleName.focus();
+  });
+  deleteStyle.addEventListener("click", () => {
+    styleMode = "delete";
+    styleModal.setAttribute("aria-label", text.deleteStyle);
+    styleNameLabel.hidden = true;
+    styleMessage.textContent = text.confirmDelete;
+    styleConfirm.textContent = text.confirm;
+    styleModal.showModal();
+    styleConfirm.focus();
+  });
+  styleCancel.addEventListener("click", () => styleModal.close());
+  styleName.addEventListener("input", () => {
+    overwriteStyle = false;
+    styleMessage.textContent = "";
+    styleConfirm.textContent = text.saveStyle;
+  });
+  styleForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = styleMode === "delete" ? savedStyle.value : styleName.value.trim();
+    if (!name) {
+      styleMessage.textContent = text.styleNameRequired;
+      styleName.focus();
+      return;
+    }
+    styleConfirm.disabled = true;
+    styleCancel.disabled = true;
+    styleName.disabled = true;
+    try {
+      if (styleMode === "delete") {
+        await styleRequest({action: "delete", name}, controller.signal);
+        await refreshStyles();
+        styleStatus.textContent = text.styleDeleted;
+      } else {
+        await styleRequest({action: "save", name, settings: readStyle(), overwrite: overwriteStyle}, controller.signal);
+        await refreshStyles(name);
+        styleStatus.textContent = text.styleSaved;
+      }
+      if (!controller.signal.aborted) {
+        styleStatus.hidden = false;
+        styleModal.close();
+      }
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof Error && error.message === "style_exists") {
+        overwriteStyle = true;
+        styleMessage.textContent = text.confirmOverwrite;
+        styleConfirm.textContent = text.confirm;
+      } else {
+        styleMessage.textContent = error instanceof Error && error.message === "style_limit"
+          ? text.styleLimit : text.styleFailed;
+      }
+    } finally {
+      styleConfirm.disabled = false;
+      styleCancel.disabled = false;
+      styleName.disabled = false;
+    }
+  });
   styleImport.addEventListener("click", () => styleFile.click());
   styleFile.addEventListener("change", async () => {
     const file = styleFile.files?.[0];
     if (!file) return;
+    importing = true;
     styleImport.disabled = true;
     styleExport.disabled = true;
+    styleSave.disabled = true;
     fieldsLayout.inert = true;
     download.disabled = true;
     window.clearTimeout(timer);
@@ -1814,12 +1975,14 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     } catch {
       if (!controller.signal.aborted) styleStatus.textContent = text.styleImportFailed;
     } finally {
+      importing = false;
       styleFile.value = "";
       if (!controller.signal.aborted) {
         styleStatus.hidden = false;
         fieldsLayout.inert = false;
         styleImport.disabled = false;
         styleExport.disabled = false;
+        styleSave.disabled = savedStyle.disabled;
         schedulePreviewUpdate();
       }
     }
@@ -1899,6 +2062,7 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     fieldsLayout.inert = true;
     styleImport.disabled = true;
     styleExport.disabled = true;
+    styleSave.disabled = true;
     download.disabled = true;
     status.textContent = text.drawing;
     drawController.abort();
@@ -1929,6 +2093,7 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
       if (!controller.signal.aborted) {
         styleImport.disabled = false;
         styleExport.disabled = false;
+        styleSave.disabled = savedStyle.disabled;
       }
     }
   });
@@ -2043,6 +2208,12 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
       ready = true;
       styleImport.disabled = false;
       styleExport.disabled = false;
+      void refreshStyles().catch(() => {
+        if (!controller.signal.aborted) {
+          styleStatus.textContent = text.styleFailed;
+          styleStatus.hidden = false;
+        }
+      });
       await updatePreview();
     } catch (error) {
       if (!controller.signal.aborted) {

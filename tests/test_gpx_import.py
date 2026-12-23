@@ -693,6 +693,7 @@ async def test_v2_upgrade_finds_legacy_match_without_replacing_source(
             db.execute("DROP TABLE activity_road_match")
             db.execute("DROP TABLE activity_gpx_fingerprint")
             db.execute("DROP INDEX activity_gpx_first_point")
+            db.execute("DROP TABLE poster_style")
             db.execute("PRAGMA user_version = 2")
 
     await hass.async_add_executor_job(simulate_v2)

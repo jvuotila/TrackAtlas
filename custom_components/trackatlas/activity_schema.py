@@ -2,7 +2,7 @@
 
 from sqlite3 import Connection
 
-ACTIVITY_SCHEMA_VERSION = 7
+ACTIVITY_SCHEMA_VERSION = 8
 
 _STATEMENTS = (
     """
@@ -278,7 +278,7 @@ def create_map_cache_schema(connection: Connection) -> None:
         ) STRICT
         """
     )
-    connection.execute(f"PRAGMA user_version = {ACTIVITY_SCHEMA_VERSION}")
+    connection.execute("PRAGMA user_version = 6")
 
 
 def create_elevation_cache_schema(connection: Connection) -> None:
@@ -290,6 +290,19 @@ def create_elevation_cache_schema(connection: Connection) -> None:
                 REFERENCES activity_source(activity_id) ON DELETE CASCADE,
             algorithm_version INTEGER NOT NULL CHECK (algorithm_version > 0),
             result TEXT NOT NULL
+        ) STRICT
+        """
+    )
+    connection.execute("PRAGMA user_version = 7")
+
+
+def create_poster_style_schema(connection: Connection) -> None:
+    """Keep named poster styles inside the encrypted vault."""
+    connection.execute(
+        """
+        CREATE TABLE poster_style (
+            name TEXT PRIMARY KEY NOT NULL,
+            settings TEXT NOT NULL
         ) STRICT
         """
     )

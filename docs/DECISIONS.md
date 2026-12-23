@@ -2,14 +2,24 @@
 
 This log records decisions and evidence, not implementation progress. Read [SPECIFICATION.md](SPECIFICATION.md), [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Product requirements below summarize the agreed direction; technical proposals are not approved or verified merely by appearing here.
 
+### Named poster styles — 2026-12-23
+
+- Store user-named style settings in the owner's encrypted vault, not browser
+  storage or Home Assistant configuration. Names can contain private text.
+  Reuse the versioned import/export setting set and exclude activity-specific
+  state. Bound names and the total style count; require explicit replacement.
+- Migrate vault schema 7 to 8 transactionally. Private style operations use
+  the existing owner authorization, transport and unlocked-vault checks.
+
 ### Printable route posters — 2026-12-23
 
 - Use checkbox-selected activities and validate adjacent original endpoints
   against a 500 m WGS84 distance. Chronologically order activities when every
   recorded start is available; otherwise preserve selection order.
 - Generate the preview and PNG in browser memory. Derive geometry and metrics
-  through the authenticated vault without persisting poster data or modifying
-  source files. Weight existing moving averages by their cleaned moving times.
+  through the authenticated vault without persisting rendered poster data or
+  modifying source files. Weight existing moving averages by their cleaned
+  moving times.
 - Frame only the route, not countries; no country boundary data is bundled.
   Existing OSM consent controls tile requests and attribution. Without
   consent, use a local blank background. Export explicitly warns about private
