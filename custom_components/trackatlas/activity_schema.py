@@ -2,7 +2,7 @@
 
 from sqlite3 import Connection
 
-ACTIVITY_SCHEMA_VERSION = 6
+ACTIVITY_SCHEMA_VERSION = 7
 
 _STATEMENTS = (
     """
@@ -275,6 +275,21 @@ def create_map_cache_schema(connection: Connection) -> None:
             point_count INTEGER NOT NULL,
             scan_budget INTEGER NOT NULL,
             max_kmh REAL
+        ) STRICT
+        """
+    )
+    connection.execute(f"PRAGMA user_version = {ACTIVITY_SCHEMA_VERSION}")
+
+
+def create_elevation_cache_schema(connection: Connection) -> None:
+    """Cache bounded elevation profiles inside the encrypted vault."""
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS activity_elevation_cache (
+            activity_id TEXT PRIMARY KEY NOT NULL
+                REFERENCES activity_source(activity_id) ON DELETE CASCADE,
+            algorithm_version INTEGER NOT NULL CHECK (algorithm_version > 0),
+            result TEXT NOT NULL
         ) STRICT
         """
     )

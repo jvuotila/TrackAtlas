@@ -46,7 +46,7 @@ def legacy_vault(tmp_path):
     return directory
 
 
-def test_v1_migrates_in_place_and_reopens_as_v6(storage, legacy_vault):
+def test_v1_migrates_in_place_and_reopens_as_v7(storage, legacy_vault):
     database = legacy_vault / "vault.db"
     original_inode = database.stat().st_ino
     with pytest.raises(sqlcipher.DatabaseError):
@@ -55,11 +55,11 @@ def test_v1_migrates_in_place_and_reopens_as_v6(storage, legacy_vault):
         assert db.execute("PRAGMA user_version").fetchone() == (1,)
 
     with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (6,)
+        assert db.execute("PRAGMA user_version").fetchone() == (7,)
         assert db.execute("SELECT owner FROM vault").fetchone() == (OWNER,)
         assert db.execute("SELECT count(*) FROM activity").fetchone() == (0,)
     with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (6,)
+        assert db.execute("PRAGMA user_version").fetchone() == (7,)
     assert database.stat().st_ino == original_inode
 
 
@@ -86,7 +86,7 @@ def test_failed_migration_rolls_back_schema_and_version(storage, legacy_vault):
             db.execute("DROP TABLE activity_segment")
 
     with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (6,)
+        assert db.execute("PRAGMA user_version").fetchone() == (7,)
         assert db.execute("SELECT owner FROM vault").fetchone() == (OWNER,)
 
 
@@ -115,7 +115,7 @@ def test_failed_fingerprint_migration_leaves_v2_schema_intact(storage, legacy_va
         )
 
 
-@pytest.mark.parametrize("version", [0, 7])
+@pytest.mark.parametrize("version", [0, 8])
 def test_unsupported_version_leaves_encrypted_database_intact(
     storage, legacy_vault, version
 ):
@@ -146,7 +146,7 @@ def test_activity_schema_preserves_original_and_enforces_relationships(
     directory = tmp_path / "vault"
     storage.create_vault(directory, OWNER, PASSPHRASE)
     with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (6,)
+        assert db.execute("PRAGMA user_version").fetchone() == (7,)
         with db:
             db.execute("INSERT INTO activity (id, name) VALUES ('a', 'Synthetic')")
             db.execute(
@@ -377,7 +377,7 @@ def test_v5_backfills_bounds_without_parsing_or_replacing_original(storage, tmp_
         )
 
     with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (6,)
+        assert db.execute("PRAGMA user_version").fetchone() == (7,)
         assert storage.read_original_gpx(db, "old") == SOURCE
         assert db.execute(
             "SELECT min_lat, max_lat, min_lon, max_lon FROM activity_segment_bounds"
@@ -385,3 +385,26 @@ def test_v5_backfills_bounds_without_parsing_or_replacing_original(storage, tmp_
         assert query.activity_map(db, [{"id": "old"}], detail=(0, 179.99, 5, 5))[
             "routes"
         ] == {"old": [[(0, 179.97), (0, -179.97)]]}
+
+
+
+def test_v6_migration_adds_elevation_cache_without_changing_original(
+    storage, tmp_path
+):
+    directory = tmp_path / "vault"
+    storage.create_vault(directory, OWNER, PASSPHRASE)
+    with keyed_connection(directory) as db, db:
+        db.execute("DROP TABLE activity_elevation_cache")
+        db.execute("PRAGMA user_version = 6")
+        db.execute("INSERT INTO activity (id, name) VALUES ('old', 'Synthetic v6')")
+        db.execute(
+            "INSERT INTO activity_source VALUES (?, ?, ?, ?, ?)",
+            ("old", "gpx", "original.gpx", SOURCE, sha256(SOURCE).digest()),
+        )
+
+    with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (7,)
+        assert db.execute(
+            "SELECT name FROM sqlite_schema WHERE name = 'activity_elevation_cache'"
+        ).fetchone() == ("activity_elevation_cache",)
+        assert storage.read_original_gpx(db, "old") == SOURCE

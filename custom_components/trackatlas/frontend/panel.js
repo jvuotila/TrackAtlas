@@ -82,8 +82,12 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
  * rating?: number | null, favorite?: boolean, category_icon?: string, category_icons?: Record<string, string>,
  * labels?: Record<ClassificationKind, string[]>}} GPXFile */
 /** @typedef {[number, number, number, number, number, number]} SpeedGradientLeg */
+/** @typedef {[number, number]} ElevationProfilePoint */
+/** @typedef {ElevationProfilePoint[]} ElevationProfilePath */
+/** @typedef {{gain_m: number, loss_m: number, distance_m: number | null,
+ * profile: ElevationProfilePath[]}} ElevationResult */
 /** @typedef {{moving_average_kmh: number | null, top_speed_kmh: number | null,
- * speed_legs?: SpeedGradientLeg[]}} ActivitySpeeds */
+ * speed_legs?: SpeedGradientLeg[], elevation?: ElevationResult | null}} ActivitySpeeds */
 /** @typedef {"routes" | "heatmap"} MapMode */
 /** @typedef {{files: GPXFile[], activity_count: number, library_count?: number, activities_limited: boolean,
  * distance_m: number | null, elapsed_us: number | null, truncated: boolean,
@@ -111,6 +115,18 @@ function isSpeedGradientLeg(value) {
     if (typeof part !== "number" || !Number.isFinite(part)) return false;
   }
   return true;
+}
+
+/** @param {unknown} value @returns {value is ElevationResult} */
+function isElevationResult(value) {
+  if (!value || typeof value !== "object") return false;
+  const result = /** @type {Record<string, unknown>} */ (value);
+  if (!Number.isFinite(result.gain_m) || !Number.isFinite(result.loss_m)
+    || (result.distance_m !== null && !Number.isFinite(result.distance_m))
+    || !Array.isArray(result.profile) || result.profile.length === 0) return false;
+  return result.profile.every((path) => Array.isArray(path) && path.length >= 2
+    && path.every((point) => Array.isArray(point) && point.length === 2
+      && point.every((coordinate) => typeof coordinate === "number" && Number.isFinite(coordinate))));
 }
 
 const classificationKinds = /** @type {const} */ (["category", "equipment", "tag"]);
@@ -332,6 +348,12 @@ const messages = {
     speedGradientLow: "<0.5",
     speedGradientAverage: "1.0x",
     speedGradientHigh: ">2.0",
+    elevationGain: "Elevation gain",
+    elevationLoss: "Elevation loss",
+    elevationProfile: "Elevation profile",
+    elevationHeight: "Elevation",
+    elevationDistance: "Distance",
+    elevationPoint: "Point",
     roadMatchTitle: "Local road matching",
     roadMatchEnable: "Use road-matched geometry",
     roadMatchInfo: "Match filtered tracks to roads using local Valhalla road data. Both map modes use accepted matches at every zoom; uncertain and off-road stretches stay as recorded. The original GPX stays intact.",
@@ -654,6 +676,12 @@ const messages = {
     speedGradientLow: "<0,5",
     speedGradientAverage: "1,0x",
     speedGradientHigh: ">2,0",
+    elevationGain: "Nousu",
+    elevationLoss: "Lasku",
+    elevationProfile: "Korkeusprofiili",
+    elevationHeight: "Korkeus",
+    elevationDistance: "Matka",
+    elevationPoint: "Piste",
     roadMatchTitle: "Paikallinen teille kohdistus",
     roadMatchEnable: "Näytä teille kohdistetut reitit",
     roadMatchInfo: "Kohdista suodatetut reitit teille paikallisen Valhallan tieaineistolla. Molemmat karttatilat käyttävät hyväksyttyjä kohdistuksia kaikilla zoomaustasoilla. Epävarmat ja teiden ulkopuoliset osuudet sekä alkuperäinen GPX säilyvät ennallaan.",
@@ -2056,6 +2084,19 @@ class TrackAtlasPanel extends HTMLElement {
         .speed-gradient-labels span:first-child { text-align: start; }
         .speed-gradient-labels span:nth-child(2) { position: absolute; left: 37.5%; transform: translateX(-50%); }
         .speed-gradient-labels span:last-child { text-align: end; }
+        .elevation-profile { grid-column: 1 / -1; min-width: 0; margin: 0; }
+        .elevation-profile figcaption {
+          margin-block-end: 6px; color: var(--secondary-text-color, CanvasText); font-size: .82rem;
+        }
+        .elevation-profile svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+        .elevation-grid { stroke: var(--divider-color, #cdd1d6); stroke-dasharray: 3 4; }
+        .elevation-axis-label {
+          fill: var(--secondary-text-color, CanvasText); font-size: 11px;
+          font-variant-numeric: tabular-nums;
+        }
+        .elevation-area { fill: rgb(27 138 42 / 12%); }
+        .elevation-line { fill: none; stroke: #1b8a2a; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.5; }
+        .elevation-sample { fill: #1b8a2a; stroke: var(--card-background-color, Canvas); stroke-width: 1.5; }
         .detail-metrics [data-speed="top"] { min-block-size: 1lh; }
         .detail-metrics > .top-speed-interactive { position: relative; }
         .detail-metrics > .top-speed-concealed { background: transparent; }
@@ -5704,6 +5745,7 @@ class TrackAtlasPanel extends HTMLElement {
           moving_average_kmh: Number.isFinite(result?.moving_average_kmh) ? result.moving_average_kmh : null,
           top_speed_kmh: Number.isFinite(result?.top_speed_kmh) ? result.top_speed_kmh : null,
           speed_legs: speedLegs,
+          elevation: isElevationResult(result?.elevation) ? result.elevation : null,
         };
       }
     } catch {
@@ -5717,6 +5759,7 @@ class TrackAtlasPanel extends HTMLElement {
       const top = host.querySelector("[data-speed=top]");
       if (average) average.textContent = formatActivitySpeed(speeds.moving_average_kmh, text, language);
       if (top instanceof HTMLElement) this.#renderTopSpeed(top, speeds.top_speed_kmh, text, language);
+      this.#updateActivityElevation(host, speeds.elevation ?? null, text, language);
     }
   }
 
@@ -5862,6 +5905,167 @@ class TrackAtlasPanel extends HTMLElement {
 
     legend.append(heading, bar, labels);
     return legend;
+  }
+
+  /** @param {ElevationResult} elevation @param {typeof messages.en} text @param {string} language */
+  #elevationMetricTiles(elevation, text, language) {
+    const values = [
+      {label: text.elevationGain, meters: elevation.gain_m, direction: "up"},
+      {label: text.elevationLoss, meters: elevation.loss_m, direction: "down"},
+    ];
+    return values.map(({label, meters, direction}) => {
+      const tile = document.createElement("div");
+      tile.dataset.elevationMetric = direction;
+      tile.innerHTML = direction === "up"
+        ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>'
+        : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m6-6-6 6-6-6"/></svg>';
+      const term = document.createElement("dt");
+      term.textContent = label;
+      const description = document.createElement("dd");
+      description.textContent = new Intl.NumberFormat(language, {
+        style: "unit", unit: "meter", maximumFractionDigits: 0,
+      }).format(meters);
+      tile.append(term, description);
+      return tile;
+    });
+  }
+
+  /** @param {HTMLElement} host @param {ElevationResult | null} elevation
+   * @param {typeof messages.en} text @param {string} language */
+  #updateActivityElevation(host, elevation, text, language) {
+    const metrics = host.querySelector(".detail-metrics");
+    if (!(metrics instanceof HTMLElement)) return;
+    metrics.querySelectorAll("[data-elevation-metric]").forEach((tile) => tile.remove());
+    if (elevation) metrics.append(...this.#elevationMetricTiles(elevation, text, language));
+    const profile = host.querySelector("[data-elevation-profile]");
+    if (profile instanceof HTMLElement) {
+      profile.replaceWith(this.#elevationProfile(elevation, text, language));
+    }
+  }
+
+  /** @param {ElevationResult | null | undefined} elevation
+   * @param {typeof messages.en} text @param {string} language */
+  #elevationProfile(elevation, text, language) {
+    const figure = document.createElement("figure");
+    figure.className = "elevation-profile";
+    figure.dataset.elevationProfile = "";
+    figure.hidden = !elevation;
+    if (!elevation) return figure;
+
+    const caption = document.createElement("figcaption");
+    caption.textContent = text.elevationProfile;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 640 220");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", text.elevationProfile);
+    const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+    title.textContent = text.elevationProfile;
+    svg.append(title);
+
+    const points = elevation.profile.flat();
+    const positions = points.map(([position]) => position);
+    const heights = points.map(([, height]) => height);
+    const positionMaximum = elevation.distance_m ?? Math.max(...positions);
+    const positionRange = positionMaximum > 0 ? positionMaximum : 1;
+    let minimumHeight = Math.min(...heights);
+    let maximumHeight = Math.max(...heights);
+    if (minimumHeight === maximumHeight) {
+      const padding = Math.max(2, Math.abs(minimumHeight) * 0.02);
+      minimumHeight -= padding;
+      maximumHeight += padding;
+    }
+    const heightRange = maximumHeight - minimumHeight;
+    const left = 54;
+    const right = 12;
+    const top = 12;
+    const bottom = 178;
+    const plotWidth = 640 - left - right;
+    const plotHeight = bottom - top;
+    /** @param {number} position */
+    const x = (position) => left + position / positionRange * plotWidth;
+    /** @param {number} height */
+    const y = (height) => bottom - (height - minimumHeight) / heightRange * plotHeight;
+    const grid = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    const fills = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    const lines = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    for (let index = 0; index <= 4; index += 1) {
+      const elevationValue = maximumHeight - heightRange * index / 4;
+      const gridY = y(elevationValue);
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      line.setAttribute("x1", String(left));
+      line.setAttribute("x2", String(640 - right));
+      line.setAttribute("y1", String(gridY));
+      line.setAttribute("y2", String(gridY));
+      line.setAttribute("class", "elevation-grid");
+      grid.append(line);
+      const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      label.setAttribute("x", "0");
+      label.setAttribute("y", String(gridY + 4));
+      label.setAttribute("class", "elevation-axis-label");
+      label.textContent = new Intl.NumberFormat(language, {maximumFractionDigits: 0})
+        .format(elevationValue);
+      grid.append(label);
+    }
+    for (const path of elevation.profile) {
+      const linePath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      const lineCommands = path.map(([position, height], index) =>
+        `${index === 0 ? "M" : "L"}${x(position)} ${y(height)}`).join(" ");
+      linePath.setAttribute("d", lineCommands);
+      linePath.setAttribute("class", "elevation-line");
+      lines.append(linePath);
+
+      const firstPoint = path[0];
+      const lastPoint = path[path.length - 1];
+      if (!firstPoint || !lastPoint) continue;
+      const area = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      const firstX = x(firstPoint[0]);
+      const lastX = x(lastPoint[0]);
+      area.setAttribute(
+        "d",
+        `M${firstX} ${bottom} ${lineCommands} L${lastX} ${bottom} Z`,
+      );
+      area.setAttribute("class", "elevation-area");
+      fills.append(area);
+
+      for (const [position, height] of path) {
+        const sample = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        sample.setAttribute("cx", String(x(position)));
+        sample.setAttribute("cy", String(y(height)));
+        sample.setAttribute("r", "3");
+        sample.setAttribute("class", "elevation-sample");
+        const pointTitle = document.createElementNS("http://www.w3.org/2000/svg", "title");
+        const distanceText = elevation.distance_m === null
+          ? `${text.elevationPoint} ${Math.round(position) + 1}`
+          : `${text.elevationDistance}: ${new Intl.NumberFormat(language, {
+            maximumFractionDigits: 2,
+          }).format(position / 1000)} km`;
+        const heightText = new Intl.NumberFormat(language, {
+          style: "unit", unit: "meter", maximumFractionDigits: 1,
+        }).format(height);
+        pointTitle.textContent = `${distanceText} · ${text.elevationHeight}: ${heightText}`;
+        sample.append(pointTitle);
+        lines.append(sample);
+      }
+    }
+    svg.append(fills, grid, lines);
+
+    const startLabel = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    startLabel.setAttribute("x", String(left));
+    startLabel.setAttribute("y", "207");
+    startLabel.setAttribute("class", "elevation-axis-label");
+    startLabel.textContent = elevation.distance_m === null ? "1" : "0 km";
+    const endLabel = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    endLabel.setAttribute("x", String(640 - right));
+    endLabel.setAttribute("y", "207");
+    endLabel.setAttribute("text-anchor", "end");
+    endLabel.setAttribute("class", "elevation-axis-label");
+    endLabel.textContent = elevation.distance_m === null
+      ? String(Math.round(Math.max(...positions)) + 1)
+      : `${new Intl.NumberFormat(language, {maximumFractionDigits: 1})
+        .format(elevation.distance_m / 1000)} km`;
+    svg.append(startLabel, endLabel);
+    figure.append(caption, svg);
+    return figure;
   }
 
   /** @param {GPXFile | undefined} file @param {typeof messages.en} text
@@ -6011,7 +6215,15 @@ class TrackAtlasPanel extends HTMLElement {
       else description.textContent = value;
       metrics.append(tile);
     }
-    return [metrics, this.#speedGradientLegend(text, language), details];
+    if (speeds?.elevation) {
+      metrics.append(...this.#elevationMetricTiles(speeds.elevation, text, language));
+    }
+    return [
+      metrics,
+      this.#elevationProfile(speeds?.elevation, text, language),
+      this.#speedGradientLegend(text, language),
+      details,
+    ];
   }
 
   /** @param {typeof messages.en} text @param {string} language */

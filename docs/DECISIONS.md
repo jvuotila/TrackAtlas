@@ -997,3 +997,28 @@ Superseded for account eligibility and vault selection by ADR-017.
   removes any source edges, render the screened source paths for that segment
   instead of the saved match. This prevents a road-match fallback from drawing
   a connector over an interval already rejected from the original route.
+
+### ADR-043 — Derive and display GPX elevation profiles
+
+- Status: Accepted for the activity-detail elevation feature.
+- Preserve original GPX bytes, normalized elevations and existing distance,
+  duration and speed calculations. Elevation gain and loss are separate
+  reproducible derived values; they never modify source data.
+- Require at least three plausible elevation samples and at least 80% valid
+  elevation coverage. Split calculation and drawing at missing elevations and
+  source segment boundaries. Apply a three-point median to each continuous
+  elevation run, then a 3 m directional hysteresis before accumulating gain or
+  loss. This suppresses isolated spikes and small stationary/barometric noise
+  without connecting across recording gaps.
+- Use the existing WGS84 Vincenty distance helper for the profile x-axis.
+  If a leg prevents reliable distance accumulation, use point order and omit
+  distance labels. Bound the cached profile to 700 samples and 250 separate
+  paths; values are cached lazily in the encrypted SQLCipher vault using a
+  versioned v7 schema table.
+- Show whole-meter gain and loss tiles and a localized, responsive profile in
+  both activity-detail surfaces. SVG paths remain split across source gaps;
+  tooltips expose the plotted distance/point and filtered elevation. No new
+  runtime dependency or plaintext persistence is introduced.
+- Tests use synthetic points for flat, monotonic, noisy, incomplete and
+  multi-segment tracks, plus migration and both detail views. Home Assistant
+  deployment and real-device rendering still require separate verification.

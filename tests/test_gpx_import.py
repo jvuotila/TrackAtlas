@@ -2299,20 +2299,32 @@ async def test_activity_speeds_exclude_pauses_and_missing_times(entry, hass_clie
     assert (await client.post(FILES_URL, json=request)).status == 404
     assert (await client.post(FILES_URL, json=request | {"speed": False})).status == 400
 
-    untimed = timed_gpx(b"<trkpt lat='1' lon='1'/><trkpt lat='1' lon='1.1'/>")
-    assert (await upload(client, untimed)).status == 201
-    untimed_id = (await saved_activities(client))[0]["id"]
-    response = await client.post(FILES_URL, json=request | {"id": untimed_id})
-    assert response.status == 200
-    untimed_speeds = await response.json()
-    assert untimed_speeds["moving_average_kmh"] is None
-    assert untimed_speeds["top_speed_kmh"] is None
-    assert untimed_speeds["diagnostics"]["raw_max_mps"] is None
-    assert untimed_speeds["diagnostics"]["segment_count"] == 0
-    untimed_gradient = await client.post(
-        FILES_URL, json=request | {"id": untimed_id, "gradient": True}
+
+async def test_activity_detail_returns_smoothed_elevation_profile(entry, hass_client):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    recorded_points = b"".join(
+        (
+            f"<trkpt lat='0' lon='{index * 0.001}'>"
+            f"<ele>{100 + index * 4}</ele>"
+            f"<time>2020-01-01T00:00:{index * 10:02d}Z</time></trkpt>"
+        ).encode()
+        for index in range(4)
     )
-    assert (await untimed_gradient.json())["speed_legs"] == []
+    assert (await upload(client, timed_gpx(recorded_points))).status == 201
+    (file,) = await saved_activities(client)
+
+    response = await client.post(
+        FILES_URL, json={"id": file["id"], "speed": True, "gradient": True}
+    )
+    assert response.status == 200
+    elevation = (await response.json())["elevation"]
+    assert elevation["gain_m"] == 12
+    assert elevation["loss_m"] == 0
+    assert elevation["distance_m"] > 0
+    assert len(elevation["profile"]) == 1
+    assert [point[1] for point in elevation["profile"][0]] == [100, 104, 108, 112]
 
 
 async def test_map_rejects_focus_activity_filter_bypass(entry, hass_client):

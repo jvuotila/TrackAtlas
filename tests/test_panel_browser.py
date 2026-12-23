@@ -1725,7 +1725,7 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
 def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     page = chromium.new_page(viewport={"width": 800, "height": 800})
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&bulk&farTrack&highSpeed")
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack&highSpeed&elevation")
     page.get_by_label("Vault passphrase").fill("synthetic speed display test")
     page.get_by_role("button", name="Unlock vault").click()
     expect(page.locator(".map-summary dd").first).to_have_text("2")
@@ -1752,6 +1752,9 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     popup = page.get_by_role("dialog", name="previously-imported.gpx")
     reveal = popup.get_by_role("button", name="Show top speed")
     expect(popup.locator("[data-speed=average]")).to_have_text("135.4 km/h")
+    expect(popup.locator('[data-elevation-metric="up"] dd')).to_have_text("1,121 m")
+    expect(popup.locator('[data-elevation-metric="down"] dd')).to_have_text("1,124 m")
+    expect(popup.locator(".elevation-profile svg")).to_be_visible()
     expect(popup.get_by_text("168 km/h")).to_have_count(0)
     expect(reveal.locator("img")).to_have_attribute(
         "src", re.compile(r"/ajolasipossu.svg$")
@@ -1786,6 +1789,8 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     detail = page.locator(".activity-detail")
     expect(detail.get_by_role("button", name="Show top speed")).to_be_visible()
     expect(detail.locator("[data-speed=average]")).to_have_text("135.4 km/h")
+    expect(detail.locator('[data-elevation-metric="up"] dd')).to_have_text("1,121 m")
+    expect(detail.locator(".elevation-profile svg")).to_be_visible()
     gradient = detail.locator(".speed-gradient-bar")
     expect(gradient).to_be_visible()
     expect(detail.locator(".speed-gradient-labels span")).to_have_text(
