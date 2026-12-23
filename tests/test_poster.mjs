@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  combinedStatistics, distanceBetween, fitRoute, formatPosterPeriod, orderAndCheckActivities,
-  overnightStops, posterDimensions,
+  combinedStatistics, distanceBetween, fitRoute, formatPosterPeriod, lightenFrameColor,
+  orderAndCheckActivities,
+  pauseStops, posterDimensions, routeDirectionArrows,
 } from "../custom_components/trackatlas/frontend/poster.js";
 
 function activity(name, start, end, timestamp, speed = 10, seconds = 100, equipment = []) {
@@ -50,24 +51,47 @@ test("combines averages by moving time and deduplicates equipment", () => {
   assert.equal(combinedStatistics([first, second]).top_speed_kmh, null);
 });
 
-test("keeps the latest location on each day and omits the final day", () => {
+test("filters pause markers by the selected duration", () => {
+  const minimumPause = 6 * 60 * 60 * 1_000_000;
+  const quarterHour = 15 * 60 * 1_000_000;
   const first = activity("first", [0, 0], [0, 0.01], 1);
-  first.data.end_date = "2024-01-02";
-  first.data.daily_endpoints = [
-    ["2024-01-01", 100, 0, 0.004],
-    ["2024-01-02", 200, 0, 0.01],
+  first.data.end_us = 10_000_000;
+  first.data.pause_candidates = [
+    [quarterHour - 1, 0, 0.002, 0, 0.003],
+    [quarterHour, 0, 0.004, 0, 0.005],
+    [minimumPause, 0, 0.006, 0, 0.007],
   ];
   const second = activity("second", [0, 0.01], [0, 0.02], 2);
-  second.data.end_date = "2024-01-03";
-  second.data.daily_endpoints = [
-    ["2024-01-02", 250, 0, 0.015],
-    ["2024-01-03", 300, 0, 0.02],
+  second.data.start_us = first.data.end_us + minimumPause - 1;
+  second.data.end_us = second.data.start_us + 1_000_000;
+
+  assert.deepEqual(pauseStops([first, second]), [[0, 0.006]]);
+  assert.deepEqual(pauseStops([first, second], 0.25), [
+    [0, 0.004], [0, 0.006], [0, 0.01],
+  ]);
+  second.data.start_us = first.data.end_us + minimumPause;
+  assert.deepEqual(pauseStops([first, second]), [[0, 0.006], [0, 0.01]]);
+  assert.deepEqual(pauseStops([first], 0.25), [[0, 0.004], [0, 0.006]]);
+});
+
+test("places route arrows at one third of each pause-delimited section", () => {
+  const first = activity("first", [0, 0], [0, 0.01], 1);
+  first.data.paths = [[
+    [0, 0], [0, 0.002], [0, 0.004], [0, 0.006], [0, 0.008], [0, 0.01],
+  ]];
+  first.data.pause_candidates = [
+    [6 * 60 * 60 * 1_000_000, 0, 0.002, 0, 0.004],
+    [9 * 60 * 60 * 1_000_000, 0, 0.006, 0, 0.008],
   ];
 
-  assert.deepEqual(overnightStops([first, second]), [[0, 0.004], [0, 0.015]]);
-  assert.deepEqual(overnightStops([first]), [[0, 0.004]]);
-  second.data.end_date = null;
-  assert.deepEqual(overnightStops([first, second]), []);
+  const routeArrows = routeDirectionArrows([first], 6, false);
+  const pauseArrows = routeDirectionArrows([first], 6, true);
+  assert.equal(routeArrows.length, 1);
+  assert.equal(pauseArrows.length, 3);
+  assert.deepEqual(pauseArrows.map((arrow) => arrow.first), [
+    [0, 0], [0, 0.004], [0, 0.008],
+  ]);
+  assert.ok(pauseArrows.every((arrow) => arrow.progress >= 0 && arrow.progress <= 1));
 });
 
 test("formats Finnish dates across months and years", () => {
@@ -75,6 +99,12 @@ test("formats Finnish dates across months and years", () => {
   assert.equal(formatPosterPeriod(["2026-06-29", "2026-06-22"], "fi"), "22.-29.6.2026");
   assert.equal(formatPosterPeriod(["2026-06-29", "2026-07-02"], "fi"), "29.6.-2.7.2026");
   assert.equal(formatPosterPeriod(["2026-12-29", "2027-01-02"], "fi"), "29.12.2026–2.1.2027");
+});
+
+test("lightens frame edges by ten percent toward white", () => {
+  assert.equal(lightenFrameColor("#0000ff"), "#1a1aff");
+  assert.equal(lightenFrameColor("#12ab34"), "#2ab348");
+  assert.equal(lightenFrameColor("#ffffff"), "#ffffff");
 });
 
 test("dimensions respect the long side, ratio and orientation", () => {

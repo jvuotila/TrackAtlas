@@ -2376,9 +2376,7 @@ async def test_poster_data_requires_unlocked_vault_and_matches_activity_metrics(
     assert (await client.post(FILES_URL, json=request)).status == 404
 
 
-async def test_poster_daily_endpoints_use_local_dates_and_last_timestamp(
-    hass, entry, hass_client
-):
+async def test_poster_exposes_timestamped_pause_candidates(hass, entry, hass_client):
     await hass.config.async_set_time_zone("Europe/Helsinki")
     client = await hass_client()
     await initialize(client)
@@ -2391,8 +2389,9 @@ async def test_poster_daily_endpoints_use_local_dates_and_last_timestamp(
             (
                 "2020-01-01T21:00:00Z",
                 "2020-01-01T22:30:00Z",
-                "2020-01-02T19:00:00Z",
-                "2020-01-02T22:00:00Z",
+                "2020-01-02T03:00:00Z",
+                "2020-01-02T09:00:00Z",
+                "2020-01-02T10:00:00Z",
             )
         )
     )
@@ -2401,15 +2400,11 @@ async def test_poster_daily_endpoints_use_local_dates_and_last_timestamp(
     response = await client.post(FILES_URL, json={"id": file["id"], "poster": True})
     assert response.status == 200
     result = await response.json()
-    assert [endpoint[0] for endpoint in result["daily_endpoints"]] == [
-        "2020-01-01",
-        "2020-01-02",
-        "2020-01-03",
-    ]
-    assert [endpoint[2:] for endpoint in result["daily_endpoints"]] == [
-        [0, 0],
-        [0, 0.002],
-        [0, 0.003],
+    assert result["pause_candidates"] == [
+        [5_400_000_000, 0, 0, 0, 0.001],
+        [16_200_000_000, 0, 0.001, 0, 0.002],
+        [21_600_000_000, 0, 0.002, 0, 0.003],
+        [3_600_000_000, 0, 0.003, 0, 0.004],
     ]
 
 
