@@ -181,6 +181,27 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
     assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
     assert dialog.get_by_role("switch").count() == 8
     assert dialog.get_by_role("checkbox").count() == 0
+    orientation_shapes = dialog.locator(".poster-orientation label").evaluate_all(
+        """labels => labels.map(label => {
+          const box = label.getBoundingClientRect();
+          const shape = getComputedStyle(label.querySelector("span"), "::before");
+          const select = label.closest(".poster-dialog").querySelector("select");
+          return {
+            square: Math.abs(box.width - box.height) < 1,
+            ratio: shape.aspectRatio,
+            arrow: getComputedStyle(select),
+          };
+        })"""
+    )
+    assert all(item["square"] for item in orientation_shapes)
+    assert [item["ratio"] for item in orientation_shapes] == ["3 / 4", "4 / 3"]
+    select_style = orientation_shapes[0]["arrow"]
+    assert select_style["appearance"] == "none"
+    assert float(select_style["paddingRight"].removesuffix("px")) >= 32
+    assert "13px" in select_style["backgroundPosition"]
+    assert dialog.get_by_label("Resolution").locator("option").evaluate_all(
+        "options => options.map(option => option.value)"
+    ) == ["1000", "2000", "4000", "8000"]
     positions = dialog.locator("label.check").evaluate_all(
         """labels => labels.map(label => {
           const input = label.querySelector("input").getBoundingClientRect();
@@ -198,6 +219,7 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
     date_range.focus()
     page.keyboard.press("Space")
     expect(date_range).not_to_be_checked()
+    assert dialog.get_by_label("Route line width (px / 1000 px)").input_value() == "3.0"
     dialog.get_by_label("Landscape").check()
     dialog.get_by_label("Aspect ratio").select_option("2")
     dialog.get_by_label("Resolution").select_option(str(size))
@@ -231,11 +253,35 @@ def test_poster_customization_and_speed_gradient_export(
     dialog = page.locator("dialog.poster-dialog")
     download = dialog.get_by_role("button", name="Download PNG")
     expect(download).to_be_enabled()
-    dialog.get_by_label("Font color").fill("invalid")
-    expect(download).to_be_disabled()
-    expect(dialog.get_by_role("status")).to_contain_text("#RRGGBB")
-    dialog.get_by_label("Font color").fill("#123456")
-    dialog.get_by_label("Route color").fill("#aa00aa")
+    font_color = dialog.get_by_label("Font color")
+    route_color_input = dialog.get_by_label("Route color")
+    expect(font_color).to_have_attribute("type", "color")
+    expect(route_color_input).to_have_attribute("type", "color")
+    assert dialog.locator(".poster-color-control").count() == 2
+    font_color.evaluate(
+        """input => {
+          input.value = "#123456";
+          input.dispatchEvent(new Event("input", {bubbles: true}));
+        }"""
+    )
+    route_color_input.evaluate(
+        """input => {
+          input.value = "#aa00aa";
+          input.dispatchEvent(new Event("input", {bubbles: true}));
+        }"""
+    )
+    assert (
+        font_color.evaluate(
+            "input => getComputedStyle(input.parentElement).backgroundColor"
+        )
+        == "rgb(18, 52, 86)"
+    )
+    assert (
+        route_color_input.evaluate(
+            "input => getComputedStyle(input.parentElement).backgroundColor"
+        )
+        == "rgb(170, 0, 170)"
+    )
     dialog.get_by_label("Route line width (px / 1000 px)").fill("0")
     expect(download).to_be_disabled()
     expect(dialog.get_by_role("status")).to_contain_text("0.5 to 10")
@@ -399,10 +445,12 @@ def test_poster_equipment_option_uses_only_selected_activity_equipment(chromium)
     page.evaluate(
         """() => {
           window.posterGear = [];
+          window.posterStatFont = null;
           const fillText = CanvasRenderingContext2D.prototype.fillText;
           CanvasRenderingContext2D.prototype.fillText = function(text, ...args) {
-            if (["Synthetic bicycle", "Synthetic bag", "Unused gear"].includes(text)) {
-              window.posterGear.push(text);
+            if (text.endsWith("km/h")) window.posterStatFont = this.font;
+            if (text.includes("Synthetic")) {
+              window.posterGear.push({text, font: this.font});
             }
             return fillText.call(this, text, ...args);
           };
@@ -413,12 +461,20 @@ def test_poster_equipment_option_uses_only_selected_activity_equipment(chromium)
     assert page.evaluate("window.posterGear") == []
     gear.check()
     expect(download).to_be_enabled()
-    expected_gear = ["Synthetic bag", "Synthetic bicycle"]
-    assert sorted(page.evaluate("window.posterGear")) == expected_gear
+    expected_text = "Synthetic bag  |  Synthetic bicycle"
+    captured = page.evaluate("window.posterGear")
+    assert [item["text"] for item in captured].count(expected_text) >= 1
+    assert next(
+        item["font"] for item in captured if item["text"] == expected_text
+    ) == page.evaluate("window.posterStatFont")
     page.evaluate("window.posterGear = []")
     with page.expect_download():
         download.click()
-    assert sorted(page.evaluate("window.posterGear")) == expected_gear
+    captured = page.evaluate("window.posterGear")
+    assert [item["text"] for item in captured].count(expected_text) >= 1
+    assert next(
+        item["font"] for item in captured if item["text"] == expected_text
+    ) == page.evaluate("window.posterStatFont")
     page.evaluate("window.posterGear = []")
     gear.uncheck()
     expect(download).to_be_enabled()
@@ -574,6 +630,68 @@ def test_poster_uses_consented_tiles_and_clears_on_lock(chromium):
           .querySelector('button[aria-label="Lock vault"]').click()"""
     )
     expect(dialog).to_have_count(0)
+    assert not unexpected
+
+
+def test_poster_can_remove_map_details_without_tile_requests(chromium):
+    page = chromium.new_page()
+    tile_requests = []
+    unexpected = serve_panel(page, tile_requests)
+    page.goto(f"{ORIGIN}/?locked&bulk&osmAllowed&posterRounding")
+    page.get_by_label("Vault passphrase").fill("synthetic poster map details test")
+    unlock_and_open_activities(page)
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
+    map_details = dialog.get_by_role("switch", name="Remove map details")
+    expect(map_details).not_to_be_checked()
+    request_count = len(tile_requests)
+    page.evaluate(
+        """() => {
+          window.osmAttributions = 0;
+          const fillText = CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText = function(text, ...args) {
+            if (text === "© OpenStreetMap contributors") window.osmAttributions++;
+            return fillText.call(this, text, ...args);
+          };
+        }"""
+    )
+    map_details.check()
+    expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
+    assert len(tile_requests) == request_count
+    assert page.evaluate("window.osmAttributions") == 0
+    map_details.uncheck()
+    expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
+    assert page.evaluate("window.osmAttributions") > 0
+    assert not unexpected
+
+
+def test_poster_overnight_switch_uses_multiday_points_not_activity_count(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&posterMultiDay")
+    page.get_by_label("Vault passphrase").fill("synthetic overnight stops test")
+    unlock_and_open_activities(page)
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    overnight = dialog.get_by_role("switch", name="Add overnight stops")
+    expect(overnight).to_be_visible()
+    expect(overnight).not_to_be_checked()
+    page.evaluate(
+        """() => {
+          window.posterMarkerCurves = 0;
+          const curve = CanvasRenderingContext2D.prototype.bezierCurveTo;
+          CanvasRenderingContext2D.prototype.bezierCurveTo = function(...args) {
+            if (this.fillStyle === "#d62828") window.posterMarkerCurves++;
+            return curve.apply(this, args);
+          };
+        }"""
+    )
+    overnight.check()
+    page.wait_for_function("window.posterMarkerCurves >= 6")
+    assert page.evaluate("window.posterMarkerCurves") == 6
     assert not unexpected
 
 

@@ -13,7 +13,7 @@ This log records decisions and evidence, not implementation progress. Read [SPEC
 - Frame only the route, not countries; no country boundary data is bundled.
   Existing OSM consent controls tile requests and attribution. Without
   consent, use a local blank background. Export explicitly warns about private
-  data. The selected long-side sizes are 1000, 2000 and 4000 pixels.
+  data. The selected long-side sizes are 1000, 2000, 4000 and 8000 pixels.
 - For a multi-activity speed-colored poster, use each activity's existing
   moving-average reference and accepted speed legs, intersected with its
   screened display geometry. Missing speed evidence is green. Top speed is
@@ -21,6 +21,12 @@ This log records decisions and evidence, not implementation progress. Read [SPEC
 - Map style thumbnails are illustrative and generated locally. Apply the same
   color filters to the consented OSM tiles or local blank background; the
   styles do not introduce new map providers or network requests.
+- Standard OSM raster tiles bake place labels into the map image. The poster's
+  optional map-details switch therefore omits the tiles entirely rather than
+  trying to erase labels or use another provider. Overnight pins use the last
+  timestamped sample per Home Assistant local date, excluding the final date;
+  the switch is offered only for routes spanning at least two dates.
+- Default poster route width is 3.0 pixels per 1000 output pixels.
 - Tests use synthetic data and mocked tiles. Actual HA deployment, live tile
   behavior and real-device rendering remain unverified.
 

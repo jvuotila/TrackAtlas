@@ -1,5 +1,32 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / 8k poster export
+
+- Added 8k (8000 px long side) to poster resolution choices and dimension
+  coverage. No new dependencies or storage changes.
+
+### Session — 2026-12-23 / Poster map and overnight options
+
+- Added a map-details switch that omits consented OSM raster tiles and their
+  attribution, leaving the route on the selected local background. Added an
+  overnight-stop switch only when timestamps cover multiple local dates;
+  markers use each date's last timestamped sample and omit the final date.
+  Raised the default route width to 3.0.
+- Added API, browser and JavaScript regression tests. Targeted poster tests
+  passed (20); JavaScript tests (7), frontend type/build checks, Ruff and
+  `git diff --check` passed. No dependencies or storage changes. Live OSM,
+  Home Assistant and real-device behavior remain unverified.
+
+### Session — 2026-12-23 / Poster equipment text
+
+- Replaced equipment badges in poster exports with a right-aligned plain-text
+  line using the statistics font and ` | ` separators. OSM attribution remains
+  visible for consented OSM tiles; the local blank map does not add attribution.
+- Fifteen poster browser tests and Ruff checks passed. No dependencies or
+  storage changes. Frontend type/build and JavaScript tests were previously
+  verified for this change; live Home Assistant and real devices remain
+  unverified.
+
 ### Session — 2026-12-23 / Poster controls and alignment
 
 - Removed the Sand and Forest map styles and lowered the speed icons to align

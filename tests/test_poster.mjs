@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  combinedStatistics, distanceBetween, fitRoute, formatPosterPeriod, orderAndCheckActivities, posterDimensions,
+  combinedStatistics, distanceBetween, fitRoute, formatPosterPeriod, orderAndCheckActivities,
+  overnightStops, posterDimensions,
 } from "../custom_components/trackatlas/frontend/poster.js";
 
 function activity(name, start, end, timestamp, speed = 10, seconds = 100, equipment = []) {
@@ -49,6 +50,26 @@ test("combines averages by moving time and deduplicates equipment", () => {
   assert.equal(combinedStatistics([first, second]).top_speed_kmh, null);
 });
 
+test("keeps the latest location on each day and omits the final day", () => {
+  const first = activity("first", [0, 0], [0, 0.01], 1);
+  first.data.end_date = "2024-01-02";
+  first.data.daily_endpoints = [
+    ["2024-01-01", 100, 0, 0.004],
+    ["2024-01-02", 200, 0, 0.01],
+  ];
+  const second = activity("second", [0, 0.01], [0, 0.02], 2);
+  second.data.end_date = "2024-01-03";
+  second.data.daily_endpoints = [
+    ["2024-01-02", 250, 0, 0.015],
+    ["2024-01-03", 300, 0, 0.02],
+  ];
+
+  assert.deepEqual(overnightStops([first, second]), [[0, 0.004], [0, 0.015]]);
+  assert.deepEqual(overnightStops([first]), [[0, 0.004]]);
+  second.data.end_date = null;
+  assert.deepEqual(overnightStops([first, second]), []);
+});
+
 test("formats Finnish dates across months and years", () => {
   assert.equal(formatPosterPeriod(["2026-05-01"], "fi"), "1.5.2026");
   assert.equal(formatPosterPeriod(["2026-06-29", "2026-06-22"], "fi"), "22.-29.6.2026");
@@ -57,7 +78,7 @@ test("formats Finnish dates across months and years", () => {
 });
 
 test("dimensions respect the long side, ratio and orientation", () => {
-  for (const size of [1000, 2000, 4000]) {
+  for (const size of [1000, 2000, 4000, 8000]) {
     for (const ratio of [1, 4 / 3, 3 / 2, 16 / 9, 2]) {
       assert.deepEqual(posterDimensions(size, ratio, "landscape"), [size, Math.round(size / ratio)]);
       assert.deepEqual(posterDimensions(size, ratio, "portrait"), [Math.round(size / ratio), size]);
