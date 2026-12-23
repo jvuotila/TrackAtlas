@@ -4,8 +4,6 @@ from importlib import import_module
 
 import pytest
 
-from custom_components.trackatlas.gpx import Point
-
 
 @pytest.fixture
 def calculate_elevation(hass, enable_custom_integrations):
@@ -13,6 +11,7 @@ def calculate_elevation(hass, enable_custom_integrations):
 
 
 def points(elevations):
+    Point = import_module("custom_components.trackatlas.gpx").Point
     return [
         Point(0.0, index * 0.001, elevation, None)
         for index, elevation in enumerate(elevations)
