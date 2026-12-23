@@ -1,5 +1,63 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Add illustrative poster palettes
+
+- Added Propia, Camilo and Fantic color filters inspired by the linked Google
+  Maps styles, with explicit disclosure that OSM raster features cannot be
+  colored independently. These are approximations, not the original styles;
+  no new tile provider or dependency was introduced.
+- Three targeted Chromium cases passed for preview, PNG export and mocked OSM
+  tiles. Frontend type/syntax checks and ten JavaScript tests passed. Actual
+  OSM tiles and real-device appearance remain unverified.
+
+### Session — 2026-12-23 / Add light monochrome poster style
+
+- Added a pale monochrome option inspired by Snazzy Maps' Light Monochrome
+  using local filtering of the existing OSM tiles. Raster features and labels
+  remain visible; no additional provider or dependency was introduced.
+- All 19 poster Chromium tests passed with synthetic activities and mocked
+  tiles. Frontend type/syntax checks, ten JavaScript tests, Ruff and
+  `git diff --check` passed. Live OSM and real-device appearance are unverified.
+
+### Session — 2026-12-23 / Standardize poster layout
+
+- Fixed map, elevation-profile and footer positions for matching aspect ratio,
+  orientation and margin, including routes without elevation data. Positioned
+  the footer closer to the bottom and used the available space for the map.
+- Kept preview map interaction and exported images on the same proportional
+  layout; reserved enough room between the profile and title on short posters.
+- Portrait and landscape Chromium regressions passed for two synthetic
+  tracks, elevation presence/absence, preview and 1k/4k exports.
+
+### Session — 2026-12-23 / Adjust poster details
+
+- Aligned distance and elevation icons to the vertical center of their values,
+  enlarged equipment text by 30%, and scaled pause pins to 1.5 times their
+  previous size in the shared preview/export renderer.
+- Nine targeted Chromium cases, ten poster unit tests, frontend type/syntax
+  checks, Ruff and `git diff --check` passed. Live HA and real devices remain
+  unverified.
+
+### Session — 2026-12-23 / Refine activity controls and poster layout
+
+- Kept activity-list actions, search, filters and select-all visible while
+  scrolling, with independently scrollable controls on short screens. Reused
+  the poster creation icon in the list toolbar.
+- Widened the poster settings columns on desktop and inset both orientations
+  of the OSM attribution from the map and frame edges.
+- Added a shared left/right selector for all driving-direction arrows,
+  relative to travel direction; the previous right-side placement remains the default.
+- Focused Chromium regressions passed for list scrolling and filters, poster
+  preview/export, attribution and arrow side. Frontend type/syntax checks,
+  ten poster unit tests, Ruff and `git diff --check` passed. Live Home Assistant
+  and real-device behavior remain unverified.
+
+### Session — 2026-12-23 / Remove activity heading focus outline
+
+- Kept initial focus on the activity-list heading for context, but removed its
+  non-interactive focus outline. Added a browser regression assertion during
+  delayed activity loading.
+
 ### Session — 2026-12-23 / Refine poster editor controls
 
 - Added map panning in the preview, horizontal/vertical OSM attribution,

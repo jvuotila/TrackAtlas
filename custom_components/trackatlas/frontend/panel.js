@@ -1,7 +1,7 @@
 import { routeColors, DEFAULT_ROUTE_COLOR, RED_ROUTE_COLOR, routeColor } from "./route-colors.js";
 import { ActivityMap, DEFAULT_HEATMAP_END, DEFAULT_HEATMAP_START, DEFAULT_HEATMAP_STYLE, heatmapPalette, supportsBasemap } from "./activity-map.js";
 import { SPEED_GRADIENT_BACKGROUND, speedRatioAtPosition } from "./speed-gradient.js";
-import { openPosterDialog } from "./poster.js";
+import { createPosterIcon, openPosterDialog } from "./poster.js";
 
 /** @typedef {{language: string, user?: {id: string}, config?: {latitude?: number, longitude?: number, location_name?: string}, fetchWithAuth(path: string, options?: RequestInit): Promise<Response>}} HomeAssistant */
 /** @typedef {"loading" | "uninitialized" | "locked" | "unlocked" | "unavailable"} State */
@@ -1740,6 +1740,8 @@ class TrackAtlasPanel extends HTMLElement {
         .detail-actions, .list-toolbar {
           display: flex; flex-wrap: wrap; gap: 8px;
         }
+        .poster-button { display: inline-flex; align-items: center; gap: 8px; }
+        .poster-button svg { flex: none; width: 16px; height: 16px; }
         .detail-actions .danger { color: var(--error-color, CanvasText); }
         .classifications-panel, .settings-panel { max-inline-size: 42rem; }
         .classification-collection[aria-pressed="true"] { border-color: var(--primary-color, Highlight); }
@@ -1887,6 +1889,7 @@ class TrackAtlasPanel extends HTMLElement {
           background: var(--secondary-background-color, Canvas); cursor: pointer;
         }
         :focus-visible { outline: 2px solid var(--primary-color, Highlight); }
+        #saved-files-heading:focus-visible { outline: none; }
         #transport { margin: 0 0 16px; }
         #transport p { margin: 0; }
         .gpx-selection-error { margin: 0; color: var(--error-color, #b3261e); }
@@ -1960,7 +1963,7 @@ class TrackAtlasPanel extends HTMLElement {
           --drawer-header-padding: 16px;
           container: activity-workspace / inline-size;
           width: min(var(--activity-list-width), calc(100% - 24px));
-          scroll-padding-block-start: calc(44px + 2 * var(--drawer-header-padding) + 1px);
+          scroll-padding-block-start: calc(var(--drawer-header-height, 77px) + var(--activity-controls-height, 0px));
         }
         .workspace[data-area="activities"]:has(.activity-grid[data-detail]) {
           width: min(calc(2 * var(--activity-list-width)), calc(100% - 24px));
@@ -1990,8 +1993,19 @@ class TrackAtlasPanel extends HTMLElement {
           border-bottom: 1px solid var(--workspace-border);
         }
         .workspace[data-area="activities"] > .drawer-header {
-          position: sticky; inset-block-start: 0; z-index: 2;
+          position: sticky; inset-block-start: 0; z-index: 3;
           background: var(--workspace-surface);
+        }
+        .activity-list-controls {
+          position: sticky; inset-block-start: var(--drawer-header-height, 77px); z-index: 2;
+          box-sizing: border-box;
+          max-block-size: max(0px, min(
+            calc((var(--drawer-height, 400px) - var(--drawer-header-height, 77px)) * .65),
+            calc(var(--drawer-height, 400px) - var(--drawer-header-height, 77px) - 48px)
+          ));
+          overflow: auto; padding: 12px 12px 8px 4px;
+          background: var(--workspace-surface);
+          border-block-end: 1px solid var(--workspace-border);
         }
         .drawer-close, .detail-close {
           display: grid; place-items: center; flex: none;
@@ -2330,33 +2344,35 @@ class TrackAtlasPanel extends HTMLElement {
           <section id="saved-files" class="work-area activity-grid" aria-labelledby="saved-files-heading">
             <div class="activity-index">
               <div class="work-card">
-                <div class="list-toolbar" hidden>
-                  <button type="button" class="poster-button"></button>
-                  <button type="button" class="bulk-classifications"></button>
-                  <button type="button" class="bulk-delete-button">
-                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
-                    <span class="bulk-delete-count" aria-hidden="true"></span>
-                  </button>
+                <div class="activity-list-controls">
+                  <div class="list-toolbar" hidden>
+                    <button type="button" class="poster-button"><span></span></button>
+                    <button type="button" class="bulk-classifications"></button>
+                    <button type="button" class="bulk-delete-button">
+                      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
+                      <span class="bulk-delete-count" aria-hidden="true"></span>
+                    </button>
+                  </div>
+                  <p class="bulk-action-limit" role="status" hidden></p>
+                  <form id="bulk-editor" autocomplete="off" hidden></form>
+                  <input type="search" class="activity-search" autocomplete="off" maxlength="255">
+                  <div class="activity-filter-controls">
+                    <details id="activity-filters">
+                      <summary id="activity-filter-heading"></summary>
+                      <section id="filter-editor" aria-labelledby="activity-filter-heading">
+                        <div class="activity-filter-choices"></div>
+                      </section>
+                    </details>
+                    <button type="button" class="activity-clear-filters" hidden>
+                      ${broomIcon}
+                      <span class="activity-filter-count" aria-hidden="true"></span>
+                    </button>
+                  </div>
+                  <label class="consent activity-select-all" hidden>
+                    <input type="checkbox">
+                    <span></span>
+                  </label>
                 </div>
-                <p class="bulk-action-limit" role="status" hidden></p>
-                <form id="bulk-editor" autocomplete="off" hidden></form>
-                <input type="search" class="activity-search" autocomplete="off" maxlength="255">
-                <div class="activity-filter-controls">
-                  <details id="activity-filters">
-                    <summary id="activity-filter-heading"></summary>
-                    <section id="filter-editor" aria-labelledby="activity-filter-heading">
-                      <div class="activity-filter-choices"></div>
-                    </section>
-                  </details>
-                  <button type="button" class="activity-clear-filters" hidden>
-                    ${broomIcon}
-                    <span class="activity-filter-count" aria-hidden="true"></span>
-                  </button>
-                </div>
-                <label class="consent activity-select-all" hidden>
-                  <input type="checkbox">
-                  <span></span>
-                </label>
                 <p class="files-message" aria-live="polite"></p>
                 <ul class="activity-list" role="list" aria-labelledby="saved-files-heading"></ul>
               </div>
@@ -2662,6 +2678,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesMessage = /** @type {HTMLParagraphElement} */ (root.querySelector(".files-message"));
     this.#bulkButton = /** @type {HTMLButtonElement} */ (root.querySelector(".bulk-classifications"));
     this.#posterButton = /** @type {HTMLButtonElement} */ (root.querySelector(".poster-button"));
+    this.#posterButton.prepend(createPosterIcon());
     this.#posterButton.addEventListener("click", () => this.#openPoster());
     this.#bulkForm = /** @type {HTMLFormElement} */ (root.querySelector("#bulk-editor"));
     this.#bulkButton.addEventListener("click", () => void this.#bulkEdit());
@@ -2699,6 +2716,13 @@ class TrackAtlasPanel extends HTMLElement {
         const top = this.#mapToolbar.offsetTop + this.#mapToolbar.offsetHeight + 10;
         this.#mapSurface.parentElement?.style.setProperty("--map-panel-top", `${top}px`);
         this.#positionMapFilter();
+      }
+      const header = /** @type {HTMLElement} */ (root.querySelector(".drawer-header"));
+      const controls = /** @type {HTMLElement} */ (root.querySelector(".activity-list-controls"));
+      if (this.#workspace.clientHeight && header.offsetHeight) {
+        this.#workspace.style.setProperty("--drawer-height", `${this.#workspace.clientHeight}px`);
+        this.#workspace.style.setProperty("--drawer-header-height", `${header.offsetHeight}px`);
+        this.#workspace.style.setProperty("--activity-controls-height", `${controls.offsetHeight}px`);
       }
     });
     this.#mapMessages = /** @type {HTMLElement} */ (root.querySelector(".map-status"));
@@ -2829,6 +2853,9 @@ class TrackAtlasPanel extends HTMLElement {
   connectedCallback() {
     this.#toolbarObserver.observe(this.#mapToolbar);
     this.#toolbarObserver.observe(this.#mapSurface);
+    this.#toolbarObserver.observe(this.#workspace);
+    this.#toolbarObserver.observe(/** @type {HTMLElement} */ (this.shadowRoot?.querySelector(".drawer-header")));
+    this.#toolbarObserver.observe(/** @type {HTMLElement} */ (this.shadowRoot?.querySelector(".activity-list-controls")));
     this.#map.connect();
     if (this.#hass) void this.#load();
   }
@@ -5516,7 +5543,7 @@ class TrackAtlasPanel extends HTMLElement {
       ? text.bulkActionLimit.replace("{count}", MAX_BULK_ACTIVITIES.toLocaleString(language)) : "";
     this.#bulkButton.textContent = `${text.bulkEdit} (${selectedCount})`;
     this.#bulkButton.disabled = activityOperation || exceedsBulkLimit;
-    this.#posterButton.textContent = text.createPoster;
+    /** @type {HTMLElement} */ (this.#posterButton.querySelector("span")).textContent = text.createPoster;
     this.#posterButton.disabled = activityOperation || exceedsBulkLimit || Boolean(this.#posterAbort);
     this.#activitySearch.hidden = !this.#files.length && !this.#activitySearch.value;
     this.#activitySearch.disabled = activityOperation;
