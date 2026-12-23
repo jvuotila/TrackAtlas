@@ -285,6 +285,16 @@ def test_poster_customization_and_speed_gradient_export(
     page.get_by_role("button", name="Create poster").click()
     dialog = page.locator("dialog.poster-dialog")
     expect(dialog.get_by_label("Title")).to_have_value("previously-imported.gpx")
+    direction = dialog.get_by_role("switch", name="Route direction")
+    expect(direction).to_be_visible()
+    assert not direction.evaluate(
+        "input => input.parentElement.classList.contains('poster-indented')"
+    )
+    arrow_position = dialog.get_by_label("Arrow position (%)")
+    expect(arrow_position).to_be_hidden()
+    assert arrow_position.evaluate(
+        "input => input.parentElement.classList.contains('poster-indented')"
+    )
     download = dialog.get_by_role("button", name="Download PNG")
     expect(download).to_be_enabled()
     font_color = dialog.get_by_label("Font color")
@@ -546,6 +556,16 @@ def test_poster_equipment_option_uses_only_selected_activity_equipment(chromium)
     page.get_by_role("button", name="Create poster").click()
     dialog = page.locator("dialog.poster-dialog")
     expect(dialog.get_by_label("Title")).to_have_value("previously-imported.gpx")
+    direction = dialog.get_by_role("switch", name="Route direction")
+    expect(direction).to_be_visible()
+    assert direction.evaluate(
+        "input => input.parentElement.classList.contains('poster-indented')"
+    )
+    arrow_position = dialog.get_by_label("Arrow position (%)")
+    expect(arrow_position).to_be_hidden()
+    assert arrow_position.evaluate(
+        "input => input.parentElement.classList.contains('poster-indented')"
+    )
     download = dialog.get_by_role("button", name="Download PNG")
     expect(download).to_be_enabled()
     gear = dialog.get_by_role("switch", name="Equipment", exact=True)
@@ -731,6 +751,79 @@ def test_poster_uses_consented_tiles_and_clears_on_lock(chromium):
         int(urlsplit(request.url).path.split("/")[1]) >= 8
         for request in tile_requests[existing_tile_requests:]
     )
+    dialog.get_by_role("switch", name="Add frame").check()
+    frame_color = dialog.get_by_label("Frame color")
+    frame_color.evaluate(
+        """input => {
+          input.value = "#123456";
+          input.dispatchEvent(new Event("input", {bubbles: true}));
+        }"""
+    )
+    dialog.get_by_label("Frame width").fill("50")
+    page.evaluate(
+        """() => {
+          const overlay = document.querySelector("trackatlas-panel").shadowRoot
+            .querySelector(".poster-map-overlay");
+          const prototype = CanvasRenderingContext2D.prototype;
+          const paths = new WeakMap();
+          const originalBeginPath = prototype.beginPath;
+          const originalMoveTo = prototype.moveTo;
+          const originalLineTo = prototype.lineTo;
+          const originalFill = prototype.fill;
+          const originalFillText = prototype.fillText;
+          window.posterFrameEvents = [];
+          prototype.beginPath = function(...args) {
+            if (this.canvas === overlay) paths.set(this, []);
+            return originalBeginPath.apply(this, args);
+          };
+          prototype.moveTo = function(x, y, ...args) {
+            if (this.canvas === overlay) paths.get(this)?.push([x, y]);
+            return originalMoveTo.call(this, x, y, ...args);
+          };
+          prototype.lineTo = function(x, y, ...args) {
+            if (this.canvas === overlay) paths.get(this)?.push([x, y]);
+            return originalLineTo.call(this, x, y, ...args);
+          };
+          prototype.fill = function(...args) {
+            if (this.canvas === overlay) {
+              window.posterFrameEvents.push({
+                type: "fill", points: paths.get(this), color: this.fillStyle,
+              });
+            }
+            return originalFill.apply(this, args);
+          };
+          prototype.fillText = function(text, x, y, ...args) {
+            if (this.canvas === overlay && String(text).includes("OpenStreetMap")) {
+              window.posterFrameEvents.push({type: "attribution", x, y});
+            }
+            return originalFillText.call(this, text, x, y, ...args);
+          };
+        }"""
+    )
+    dialog.get_by_role("switch", name="Add frame").check()
+    dialog.locator("label.check").filter(has_text="Shadow").locator("input").check()
+    expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
+    frame_events = page.evaluate("window.posterFrameEvents")
+    attribution = next(
+        event for event in frame_events if event["type"] == "attribution"
+    )
+    highlights = [event for event in frame_events if event["type"] == "fill"]
+    assert len(highlights) == 2
+    for highlight in highlights:
+        points = highlight["points"]
+        assert len(points) == 4
+        edges = list(zip(points, points[1:] + points[:1], strict=True))
+        assert any(
+            abs(abs(second[0] - first[0]) - abs(second[1] - first[1])) < 0.5
+            and abs(second[0] - first[0]) > 0
+            for first, second in edges
+        )
+    assert frame_events.index(attribution) < min(
+        index for index, event in enumerate(frame_events) if event["type"] == "fill"
+    )
+    right_face = highlights[0]["points"]
+    assert attribution["x"] < right_face[2][0]
+    assert attribution["y"] < right_face[2][1]
     with page.expect_download() as downloaded:
         dialog.get_by_role("button", name="Download PNG").click()
     assert downloaded.value.suggested_filename == "trackatlas-poster.png"
@@ -753,11 +846,16 @@ def test_poster_pause_switch_filters_stops_by_configured_duration(chromium):
     dialog = page.locator("dialog.poster-dialog")
     pauses = dialog.get_by_role("switch", name="Add pauses")
     direction = dialog.get_by_role("switch", name="Route direction")
+    arrow_position = dialog.get_by_label("Arrow position (%)")
     duration = dialog.get_by_label("Pause duration (hours)")
     expect(pauses).to_be_visible()
     expect(pauses).not_to_be_checked()
     expect(direction).not_to_be_checked()
     expect(duration).to_be_hidden()
+    expect(arrow_position).to_be_hidden()
+    assert not direction.evaluate(
+        "input => input.parentElement.classList.contains('poster-indented')"
+    )
     page.evaluate(
         """() => {
           const dialog = document.querySelector("trackatlas-panel").shadowRoot
@@ -786,8 +884,18 @@ def test_poster_pause_switch_filters_stops_by_configured_duration(chromium):
     preview = dialog.get_by_label("Poster preview")
     without_arrows = preview.evaluate("canvas => canvas.toDataURL()")
     direction.check()
+    expect(arrow_position).to_be_visible()
+    at_default_position = preview.evaluate("canvas => canvas.toDataURL()")
+    arrow_position.evaluate(
+        """input => {
+          input.value = "50";
+          input.dispatchEvent(new Event("input", {bubbles: true}));
+        }"""
+    )
+    expect(arrow_position.locator("xpath=..").locator("output")).to_have_text("50%")
     expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
     assert preview.evaluate("canvas => canvas.toDataURL()") != without_arrows
+    assert preview.evaluate("canvas => canvas.toDataURL()") != at_default_position
     assert not unexpected
 
 
@@ -806,8 +914,8 @@ def test_poster_map_style_thumbnails_update_preview_and_export(chromium, width):
     download = dialog.get_by_role("button", name="Download PNG")
     expect(download).to_be_enabled()
     group = dialog.get_by_role("group", name="Map style")
-    assert group.get_by_role("radio").count() == 6
-    assert group.locator("svg").count() == 6
+    assert group.get_by_role("radio").count() == 7
+    assert group.locator("svg").count() == 7
     assert (
         group.locator(".poster-map-styles").evaluate(
             "element => getComputedStyle(element).gridTemplateColumns.split(' ').length"
@@ -820,19 +928,20 @@ def test_poster_map_style_thumbnails_update_preview_and_export(chromium, width):
     assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
     expect(dialog.get_by_text("Style thumbnails are illustrative.")).to_be_visible()
     expect(dialog.get_by_text(re.compile("basemap is disabled"))).to_be_visible()
-    group.get_by_role("radio", name="City Atlas", exact=True).focus()
+    group.get_by_role("radio", name="Normal", exact=True).focus()
     page.keyboard.press("ArrowRight")
-    expect(group.get_by_role("radio", name="Graphite", exact=True)).to_be_checked()
+    expect(group.get_by_role("radio", name="Grayscale", exact=True)).to_be_checked()
     dialog.get_by_label("Resolution").select_option("1000")
     preview = dialog.get_by_label("Poster preview")
     colors = {}
     for name in [
-        "City Atlas",
-        "Graphite",
-        "Soft Pastel",
+        "Normal",
+        "Grayscale",
         "Parchment",
         "Ocean",
         "Midnight",
+        "City Atlas",
+        "Graphite",
     ]:
         group.get_by_role("radio", name=name, exact=True).check()
         expect(download).to_be_enabled()
@@ -841,8 +950,9 @@ def test_poster_map_style_thumbnails_update_preview_and_export(chromium, width):
                 Math.round(canvas.width * 0.1), Math.round(canvas.height * 0.1), 1, 1
             ).data).slice(0, 3)"""
         )
-    assert len({tuple(color) for color in colors.values()}) == 6
-    assert sum(colors["Midnight"]) < sum(colors["City Atlas"]) / 2
+    assert len({tuple(color) for color in colors.values()}) == 7
+    assert sum(colors["Midnight"]) < sum(colors["Normal"]) / 2
+    group.get_by_role("radio", name="Midnight", exact=True).check()
     with page.expect_download() as downloaded:
         download.click()
     with Image.open(downloaded.value.path()) as image:
