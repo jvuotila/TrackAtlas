@@ -57,6 +57,7 @@
     window.vaultRequests = [];
     window.importYearOptions = [];
     window.mapRequests = 0;
+    window.listRequests = 0;
     window.mapFocusRequests = [];
     window.speedBoundsRequests = 0;
     window.mapDetails = [];
@@ -152,6 +153,7 @@
       const metadata = defaultMetadata();
       metadata.rating = 5;
       metadata.favorite = true;
+      metadata.notes = "Unique note content";
       metadata.associations = {category: ["hills"], equipment: ["bike"], tag: ["weekend"]};
       metadataById.set("other", metadata);
     }
@@ -196,6 +198,7 @@
             window.lastMapFilters = structuredClone(query.filters);
             if (query.focus_activity_id) window.mapFocusRequests.push(query.focus_activity_id);
           } else {
+            window.listRequests += 1;
             window.lastListFilters = structuredClone(query.filters);
             window.lastListRecordedCalendar = recordedCalendar;
           }
@@ -312,6 +315,13 @@
                 .sort((first, second) => first.name.localeCompare(second.name));
               return {
                 ...row,
+                ...(recordedCalendar && {
+                  effective_order: [
+                    Number(Boolean(metadata?.date_override || row.gpx_date)),
+                    String((Date.parse(metadata?.date_override || row.gpx_date) || 0) * 1000),
+                    String([...importedSources.keys()].indexOf(row.id) + 1),
+                  ],
+                }),
                 ...(metadata && {
                   rating: metadata.rating,
                   favorite: metadata.favorite,

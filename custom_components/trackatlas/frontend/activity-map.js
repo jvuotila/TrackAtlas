@@ -130,6 +130,9 @@ export class ActivityMap {
   #routeColors = {};
   /** @type {Point[][][]} */
   #heat = [];
+  /** @type {Array<{path: Path2D, minX: number, minY: number, maxX: number, maxY: number}>} */
+  #heatDrawn = [];
+  #heatPathScale = 0;
   #heatPalette = defaultHeatPalette;
   #heatCanvas = document.createElement("canvas");
   #backgroundCanvas = document.createElement("canvas");
@@ -275,6 +278,8 @@ export class ActivityMap {
 
   /** @param {string | undefined} id @param {SpeedGradientLegs} legs */
   setSpeedGradient(id, legs) {
+    if (id && this.#speedGradient?.id === id &&
+        (this.#speedGradient.legs === legs || (!this.#speedGradient.legs.length && !legs.length))) return;
     if (!id) {
       if (!this.#speedGradient) return;
       this.#speedGradient = undefined;
@@ -320,6 +325,8 @@ export class ActivityMap {
 
   #updateProjection() {
     this.#pathScale = 0;
+    this.#heatPathScale = 0;
+    this.#heatDrawn = [];
     this.#mercator = undefined;
     const home = this.#home;
     if (!this.#osmEnabled || !home || !supportsBasemap(home)) {
@@ -383,6 +390,8 @@ export class ActivityMap {
     if (resetBasemap) {
       this.#osmEnabled = false;
       this.#selection = undefined;
+      this.#speedGradient = undefined;
+      this.#projectedSpeedLegs = [];
       this.#range = DEFAULT_RANGE_KM;
       this.#east = this.#north = 0;
     }
@@ -391,6 +400,8 @@ export class ActivityMap {
     this.#routes = {};
     this.#routeColors = {};
     this.#heat = [];
+    this.#heatDrawn = [];
+    this.#heatPathScale = 0;
     this.#drawn.clear();
     this.#pathScale = 0;
     this.#drag = undefined;
@@ -653,6 +664,27 @@ export class ActivityMap {
   #drawHeat(ctx, centerX, centerY, scale, width, height) {
     const heat = this.#mercator?.heat ?? this.#heat;
     const maximumStep = (this.#mercator?.worldSize ?? WORLD_KM) / 2;
+    if (this.#heatPathScale !== scale) {
+      // Paths are relative to the origin, so panning only changes the translation.
+      this.#heatPathScale = scale;
+      this.#heatDrawn = heat.map((activity) => {
+        const path = new Path2D();
+        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+        for (const segment of activity) {
+          for (const [index, [east, north]] of segment.entries()) {
+            const x = east * scale;
+            const y = -north * scale;
+            if (index === 0 || Math.abs(east - segment[index - 1][0]) > maximumStep) path.moveTo(x, y);
+            else path.lineTo(x, y);
+            minX = Math.min(minX, x);
+            minY = Math.min(minY, y);
+            maxX = Math.max(maxX, x);
+            maxY = Math.max(maxY, y);
+          }
+        }
+        return {path, minX, minY, maxX, maxY};
+      });
+    }
     const buffer = this.#heatCanvas;
     const density = buffer.getContext("2d", {willReadFrequently: true});
     if (!density) return;
@@ -672,25 +704,21 @@ export class ActivityMap {
     let top = height;
     let right = 0;
     let bottom = 0;
-    for (const activity of heat) {
-      const path = new Path2D();
-      for (const segment of activity) {
-        for (const [index, [east, north]] of segment.entries()) {
-          const x = centerX + east * scale;
-          const y = centerY - north * scale;
-          if (index === 0 || Math.abs(east - segment[index - 1][0]) > maximumStep) path.moveTo(x, y);
-          else path.lineTo(x, y);
-          left = Math.min(left, x);
-          top = Math.min(top, y);
-          right = Math.max(right, x);
-          bottom = Math.max(bottom, y);
-        }
-      }
+    const padding = Math.ceil(HEAT_LINE_WIDTH / 2 + 1);
+    density.save();
+    density.translate(centerX, centerY);
+    for (const {path, minX, minY, maxX, maxY} of this.#heatDrawn) {
+      if (centerX + maxX < -padding || centerX + minX > width + padding ||
+          centerY + maxY < -padding || centerY + minY > height + padding) continue;
+      left = Math.min(left, centerX + minX);
+      top = Math.min(top, centerY + minY);
+      right = Math.max(right, centerX + maxX);
+      bottom = Math.max(bottom, centerY + maxY);
       density.stroke(path);
     }
+    density.restore();
 
     // Read only the visible bounds of the strokes at CSS pixel resolution.
-    const padding = Math.ceil(HEAT_LINE_WIDTH / 2 + 1);
     left = Math.max(0, Math.floor(left) - padding);
     top = Math.max(0, Math.floor(top) - padding);
     right = Math.min(width, Math.ceil(right) + padding);
@@ -865,6 +893,9 @@ export class ActivityMap {
         }
         continue;
       }
+      const margin = ROUTE_OUTLINE_WIDTH / 2 + 2.5;
+      if (centerX + route.maxX < -margin || centerX + route.minX > width + margin ||
+          centerY + route.maxY < -margin || centerY + route.minY > height + margin) continue;
       ctx.strokeStyle = outlineColor;
       ctx.lineWidth = ROUTE_OUTLINE_WIDTH;
       ctx.globalAlpha = 0.9;

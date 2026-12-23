@@ -85,7 +85,9 @@ test("places arrows per connected route or pause-delimited section, not per sour
   ];
 
   const routeArrows = routeDirectionArrows([first], 6, false);
-  const repositionedArrow = routeDirectionArrows([first], 6, false, 0.5)[0];
+  const repositionedArrow = routeDirectionArrows(
+    [first], 6, false, new Map([[routeArrows[0].sectionKey, 0.5]]),
+  )[0];
   const pauseArrows = routeDirectionArrows([first], 6, true);
   assert.equal(routeArrows.length, 1);
   assert.deepEqual(repositionedArrow.first, [0, 0.004]);
@@ -95,6 +97,20 @@ test("places arrows per connected route or pause-delimited section, not per sour
     [0, 0], [0, 0.004], [0, 0.008],
   ]);
   assert.ok(pauseArrows.every((arrow) => arrow.progress >= 0 && arrow.progress <= 1));
+  const positions = new Map([
+    [pauseArrows[0].sectionKey, 0.05],
+    [pauseArrows[1].sectionKey, 0.5],
+    [pauseArrows[2].sectionKey, 0.95],
+  ]);
+  const adjusted = routeDirectionArrows([first], 6, true, positions);
+  assert.deepEqual(adjusted.map((arrow) => arrow.first), pauseArrows.map((arrow) => arrow.first));
+  assert.ok(adjusted.every((arrow, index) =>
+    Math.abs(arrow.progress - [0.05, 0.5, 0.95][index]) < 0.001));
+  const changedSections = routeDirectionArrows([first], 8, true, positions);
+  assert.equal(changedSections.length, 2);
+  assert.equal(changedSections[1].sectionKey, pauseArrows[2].sectionKey);
+  assert.ok(Math.abs(changedSections[1].progress - 0.95) < 0.001);
+  assert.ok(!positions.has(changedSections[0].sectionKey));
 
   const fragmented = activity("fragmented", [0, 0], [0, 0.01], 1);
   fragmented.data.paths = [

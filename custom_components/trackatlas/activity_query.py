@@ -375,6 +375,9 @@ def list_activities(
         connection, filters, cursor, zone, today, GPX_PAGE_SIZE, recorded_calendar
     )
     files = _activity_files(connection, rows[:GPX_PAGE_SIZE], zone)
+    if recorded_calendar:
+        for file, row in zip(files, rows[:GPX_PAGE_SIZE], strict=True):
+            file["effective_order"] = (row[-2], str(row[-1]), str(row[0]))
     next_cursor = None
     if len(rows) > GPX_PAGE_SIZE:
         row = rows[GPX_PAGE_SIZE - 1]

@@ -2101,6 +2101,14 @@ async def test_recorded_calendar_pagination_and_year_tags(
         "january.gpx",
         "previous.gpx",
     ]
+    assert [
+        row["filename"]
+        for row in sorted(
+            ordered,
+            key=lambda row: tuple(map(int, row["effective_order"])),
+            reverse=True,
+        )
+    ] == [row["filename"] for row in filtered]
     assert [row["labels"]["tag"] for row in ordered] == [
         ["2025"],
         [],

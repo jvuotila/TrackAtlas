@@ -240,7 +240,7 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
         dialog.get_by_label("Landscape").check()
         assert preview.bounding_box()["width"] > 480
     assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
-    assert dialog.get_by_role("switch").count() == 12
+    assert dialog.get_by_role("switch").count() == 9
     expect(dialog.get_by_role("switch", name="Add pauses")).to_have_count(0)
     assert dialog.get_by_role("checkbox").count() == 0
     orientation_shapes = dialog.locator(".poster-orientation label").evaluate_all(
@@ -277,15 +277,32 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
     assert all(
         item["input"] < item["text"] and item["height"] >= 44 for item in positions
     )
-    icon_offsets = dialog.locator("label.poster-icon-switch").evaluate_all(
-        """labels => labels.map(label => {
-          const input = label.querySelector("input").getBoundingClientRect();
-          return input.left - label.getBoundingClientRect().left;
-        })"""
+    inclusion_order = dialog.locator(".poster-inclusions").evaluate(
+        """container => Array.from(container.children)
+          .filter(element => element.matches('label.check, hr'))
+          .map(element => element.tagName === 'HR' ? 'separator'
+            : element.querySelector('span').textContent)"""
     )
-    assert icon_offsets == [16, 16, 16, 16]
+    assert inclusion_order == [
+        "Dates",
+        "Equipment",
+        "separator",
+        "Distance",
+        "Elevation gain",
+        "Average speed",
+        "Top speed",
+        "Driving direction",
+        "Add icons",
+    ]
+    expect(dialog.locator(".poster-inclusions hr")).to_have_count(1)
     date_range = dialog.get_by_role("switch", name="Dates")
     expect(date_range).to_be_checked()
+    for name in (
+        "Equipment", "Distance", "Elevation gain", "Average speed",
+        "Top speed", "Driving direction", "Add icons",
+    ):
+        expect(dialog.get_by_role("switch", name=name, exact=True)).not_to_be_checked()
+    expect(dialog.get_by_role("switch", name="Add icons")).to_be_disabled()
     date_range.focus()
     page.keyboard.press("Space")
     expect(date_range).not_to_be_checked()
@@ -332,16 +349,17 @@ def test_poster_customization_and_speed_gradient_export(
     assert not direction.evaluate(
         "input => input.parentElement.classList.contains('poster-indented')"
     )
-    arrow_position = dialog.get_by_label("Arrow position (%)")
+    arrow_position = dialog.get_by_label("Arrow 1 position (%)")
     expect(arrow_position).to_be_hidden()
     assert arrow_position.evaluate(
-        "input => input.parentElement.classList.contains('poster-indented')"
+        "input => input.closest('.poster-position-fields')"
+        ".classList.contains('poster-indented')"
     )
     download = dialog.get_by_role("button", name="Create poster")
     expect(download).to_be_enabled()
     font_color = dialog.get_by_label("Font color")
     route_color_input = dialog.get_by_label("Route color")
-    color_lock = dialog.locator(".poster-color-lock")
+    color_lock = dialog.locator(".poster-color-lock").first
     expect(color_lock).to_have_attribute("aria-label", "Unlock colors")
     expect(font_color).to_have_attribute("type", "color")
     expect(route_color_input).to_have_attribute("type", "color")
@@ -387,7 +405,8 @@ def test_poster_customization_and_speed_gradient_export(
     frame_toggle = dialog.get_by_role("switch", name="Add frame")
     frame_shadow_label = dialog.locator("label.check").filter(has_text="Shadow")
     frame_shadow = frame_shadow_label.locator("input")
-    frame_color = dialog.get_by_label("Frame color")
+    frame_color = dialog.get_by_label("Frame color", exact=True)
+    frame_lock = dialog.get_by_role("button", name="Unlock frame color")
     frame_width = dialog.get_by_label("Frame width")
     expect(frame_toggle).not_to_be_checked()
     expect(frame_shadow_label).to_be_hidden()
@@ -401,8 +420,43 @@ def test_poster_customization_and_speed_gradient_export(
     expect(frame_shadow).to_be_enabled()
     expect(frame_color).to_be_visible()
     expect(frame_width).to_be_visible()
+    expect(frame_color).to_be_disabled()
+    expect(frame_color).to_have_value("#123456")
+    expect(frame_color).to_have_css("cursor", "not-allowed")
+    expect(frame_lock).to_have_attribute("aria-pressed", "true")
+    assert (
+        frame_color.evaluate("input => getComputedStyle(input.parentElement).opacity")
+        == "1"
+    )
+    frame_lock.click()
+    frame_lock = dialog.get_by_role("button", name="Lock frame color")
     expect(frame_color).to_be_enabled()
+    frame_color.fill("#aa6633")
+    font_color.fill("#345678")
+    expect(frame_color).to_have_value("#aa6633")
+    frame_lock.click()
+    frame_lock = dialog.get_by_role("button", name="Unlock frame color")
+    expect(frame_color).to_have_value("#345678")
+    expect(frame_color).to_be_disabled()
+    expect(route_color_input).to_have_value("#aa00aa")
     expect(frame_width).to_be_enabled()
+    dialog.get_by_label("Resolution").select_option("1000")
+    expect(download).to_be_enabled()
+    assert dialog.locator(".poster-map-overlay").evaluate(
+        """canvas => {
+          const pixels = canvas.getContext("2d").getImageData(
+            0, 0, canvas.width, canvas.height
+          ).data;
+          return pixels.some((value, index) => index % 4 === 0 &&
+            value === 52 && pixels[index + 1] === 86 &&
+            pixels[index + 2] === 120 && pixels[index + 3] > 0);
+        }"""
+    )
+    with page.expect_download() as downloaded:
+        download.click()
+    with Image.open(downloaded.value.path()) as image:
+        colors = image.convert("RGB").getcolors(image.width * image.height)
+        assert (52, 86, 120) in dict((color, count) for count, color in colors)
     frame_toggle.uncheck()
     expect(frame_shadow_label).to_be_hidden()
     expect(frame_shadow).to_be_disabled()
@@ -411,6 +465,9 @@ def test_poster_customization_and_speed_gradient_export(
     expect(frame_color).to_be_disabled()
     expect(frame_width).to_be_disabled()
     frame_toggle.check()
+    expect(frame_color).to_be_disabled()
+    frame_lock.click()
+    expect(frame_color).to_be_enabled()
     expect(frame_width).to_have_attribute("type", "range")
     expect(frame_width).to_have_attribute("min", "10")
     expect(frame_width).to_have_attribute("max", "80")
@@ -483,13 +540,13 @@ def test_poster_customization_and_speed_gradient_export(
         colors = image.convert("RGB").getcolors(image.width * image.height)
     color_counts = {color: count for count, color in colors}
     assert color_counts[(170, 0, 170)] > 100
-    assert color_counts[(18, 52, 86)] > 100
+    assert color_counts[(52, 86, 120)] > 100
     assert color_counts[(18, 171, 52)] > 100
 
     color_lock.click()
     expect(color_lock).to_have_attribute("aria-pressed", "true")
     expect(route_color_input).to_be_disabled()
-    expect(route_color_input).to_have_value("#123456")
+    expect(route_color_input).to_have_value("#345678")
     dialog.get_by_label("Route style").select_option("speed")
     expect(dialog.get_by_label("Route color")).to_be_disabled()
     expect(download).to_be_enabled()
@@ -501,7 +558,7 @@ def test_poster_customization_and_speed_gradient_export(
     assert not unexpected
 
 
-def test_poster_speed_icons_can_be_toggled_independently(chromium):
+def test_poster_numeric_icons_share_one_switch(chromium):
     from PIL import Image, ImageChops
 
     page = chromium.new_page()
@@ -515,15 +572,20 @@ def test_poster_speed_icons_can_be_toggled_independently(chromium):
     expect(dialog.get_by_label("Title")).to_have_value("previously-imported.gpx")
     download = dialog.get_by_role("button", name="Create poster")
     expect(download).to_be_enabled()
-    icon_switches = dialog.get_by_role("switch", name="Add icon")
-    assert icon_switches.count() == 4
-    average_icon = icon_switches.nth(2)
-    top_icon = icon_switches.nth(3)
-    expect(average_icon).to_be_checked()
-    expect(top_icon).to_be_disabled()
-    dialog.get_by_label("Top speed", exact=True).check()
-    expect(top_icon).to_be_enabled()
-    expect(top_icon).to_be_checked()
+    icon_switch = dialog.get_by_role("switch", name="Add icons", exact=True)
+    expect(icon_switch).to_have_count(1)
+    expect(icon_switch).not_to_be_checked()
+    for name in ("Distance", "Elevation gain", "Average speed", "Top speed"):
+        dialog.get_by_label(name, exact=True).check()
+    icon_switch.check()
+    expect(icon_switch).to_have_css("background-color", "rgb(27, 138, 42)")
+    assert icon_switch.evaluate(
+        """input => input.parentElement ===
+          input.closest('.poster-inclusions').lastElementChild"""
+    )
+    assert icon_switch.evaluate(
+        "input => getComputedStyle(input.parentElement).paddingLeft"
+    ) == "0px"
     dialog.get_by_label("Resolution").select_option("1000")
     expect(download).to_be_enabled()
     page.evaluate(
@@ -537,23 +599,21 @@ def test_poster_speed_icons_can_be_toggled_independently(chromium):
         }"""
     )
     images = []
-    for average, top in [(True, True), (False, True), (False, False), (True, False)]:
-        average_icon.set_checked(average)
-        top_icon.set_checked(top)
+    for checked in (True, False):
+        icon_switch.set_checked(checked)
         expect(download).to_be_enabled()
         with page.expect_download() as downloaded:
             download.click()
         with Image.open(downloaded.value.path()) as image:
             images.append(image.convert("RGB").copy())
-    assert all(
-        ImageChops.difference(first, second).getbbox()
-        for first, second in zip(images, images[1:], strict=False)
-    )
+    assert ImageChops.difference(*images).getbbox()
     assert {"57.2 km/h", "100.1 km/h"} <= set(page.evaluate("window.posterSpeedText"))
-    dialog.get_by_label("Average speed", exact=True).uncheck()
-    expect(average_icon).to_be_disabled()
+    for name in ("Distance", "Elevation gain", "Average speed", "Top speed"):
+        dialog.get_by_label(name, exact=True).uncheck()
+    expect(icon_switch).to_be_disabled()
     dialog.get_by_label("Average speed", exact=True).check()
-    expect(average_icon).to_be_checked()
+    expect(icon_switch).to_be_enabled()
+    expect(icon_switch).not_to_be_checked()
     assert not unexpected
 
 
@@ -618,7 +678,9 @@ def test_poster_stat_icons_align_with_text_in_preview_and_export(chromium):
           };
         }"""
     )
-    dialog.get_by_label("Top speed", exact=True).check()
+    for name in ("Distance", "Elevation gain", "Average speed", "Top speed"):
+        dialog.get_by_label(name, exact=True).check()
+    dialog.get_by_role("switch", name="Add icons").check()
     dialog.get_by_label("Resolution").select_option("1000")
     expect(download).to_be_enabled()
     preview_width = dialog.get_by_label("Poster preview").evaluate(
@@ -684,6 +746,8 @@ def test_poster_layout_is_consistent_across_tracks_and_resolutions(
                   window.posterLayout.push({
                     kind, canvasWidth: this.canvas.width,
                     canvasHeight: this.canvas.height,
+                    font: this.font,
+                    scaleX: transform.a,
                     y: transform.f + transform.d * y,
                     top: transform.f + transform.d *
                       (y - metrics.actualBoundingBoxAscent),
@@ -713,6 +777,7 @@ def test_poster_layout_is_consistent_across_tracks_and_resolutions(
         dialog.get_by_label("Aspect ratio").select_option(ratio)
         dialog.get_by_label("Poster margin").fill(margin)
         dialog.get_by_role("switch", name="Equipment", exact=True).check()
+        dialog.get_by_role("switch", name="Average speed", exact=True).check()
         expect(download).to_be_enabled()
         page.evaluate("window.posterLayout = []")
         dialog.get_by_label("Title").fill("Synthetic poster")
@@ -767,7 +832,11 @@ def test_poster_layout_is_consistent_across_tracks_and_resolutions(
                 "equipment": selected["equipment"]["y"] / height,
             }
             results.append(layout)
-            assert selected["title"]["y"] == pytest.approx(selected["speed"]["y"])
+            assert selected["title"]["y"] == pytest.approx(selected["equipment"]["y"])
+            assert selected["title"]["font"] == selected["equipment"]["font"]
+            assert selected["date"]["font"] == selected["speed"]["font"]
+            assert selected["date"]["scaleX"] == 1
+            assert selected["speed"]["y"] > selected["equipment"]["y"]
             content_height = height - 2 * map_area["y"]
             profile_bottom = (
                 map_area["y"] + map_area["height"] + content_height * (0.025 + 0.065)
@@ -791,6 +860,51 @@ def test_poster_layout_is_consistent_across_tracks_and_resolutions(
             assert layout[name] == pytest.approx(value, abs=0.001)
 
 
+def test_poster_date_is_not_scaled_with_long_numeric_statistics(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(ORIGIN)
+    result = page.evaluate("""async () => {
+      const {drawPoster} = await import('/poster.js');
+      const originalFillText = CanvasRenderingContext2D.prototype.fillText;
+      const text = {};
+      CanvasRenderingContext2D.prototype.fillText = function(value, ...args) {
+        const key = value.includes('2026') ? 'date'
+          : value.endsWith('km/h') ? 'speed' : null;
+        if (key) text[key] = {font: this.font, scaleX: this.getTransform().a};
+        return originalFillText.call(this, value, ...args);
+      };
+      try {
+        const data = {
+          paths: [[[0, 0], [0, 0.1]]],
+          distance_m: 1e16, moving_average_kmh: 123456789, moving_time_s: 60,
+          top_speed_kmh: 123456789, elevation: null, speed_legs: [],
+          start_date: '2026-01-02', end_date: '2026-01-02',
+        };
+        const options = {
+          title: 'Poster', period: true, distance: true, gain: true,
+          speed: true, topSpeed: true, showIcons: false, equipment: [],
+          mapStyle: {filter: 'none', dark: false}, osm: false,
+          posterMargin: 50, mapPan: {x: 0, y: 0}, showPauses: false,
+          fontColor: '#000000', routeColor: '#000000', routeWidth: 3,
+          routeStyle: 'plain', showFrame: false, routeDirection: false,
+          width: 1000, height: 1000, language: 'en',
+        };
+        await drawPoster(
+          [{id: 'synthetic', name: 'Poster', date: '2026-01-02', equipment: [], data}],
+          options, new AbortController().signal,
+        );
+        return text;
+      } finally {
+        CanvasRenderingContext2D.prototype.fillText = originalFillText;
+      }
+    }""")
+    assert result["date"]["font"] == result["speed"]["font"]
+    assert result["date"]["scaleX"] == 1
+    assert result["speed"]["scaleX"] < 1
+    assert not unexpected
+
+
 def test_poster_equipment_option_uses_only_selected_activity_equipment(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
@@ -810,10 +924,11 @@ def test_poster_equipment_option_uses_only_selected_activity_equipment(chromium)
     assert direction.evaluate(
         "input => input.parentElement.classList.contains('poster-indented')"
     )
-    arrow_position = dialog.get_by_label("Arrow position (%)")
+    arrow_position = dialog.get_by_label("Arrow 1 position (%)")
     expect(arrow_position).to_be_hidden()
     assert arrow_position.evaluate(
-        "input => input.parentElement.classList.contains('poster-indented')"
+        "input => input.closest('.poster-position-fields')"
+        ".classList.contains('poster-indented')"
     )
     download = dialog.get_by_role("button", name="Create poster")
     expect(download).to_be_enabled()
@@ -823,40 +938,57 @@ def test_poster_equipment_option_uses_only_selected_activity_equipment(chromium)
     page.evaluate(
         """() => {
           window.posterGear = [];
-          window.posterStatFont = null;
+          window.posterTitleFont = null;
+          window.posterTitleY = null;
+          window.posterStatY = null;
           const fillText = CanvasRenderingContext2D.prototype.fillText;
-          CanvasRenderingContext2D.prototype.fillText = function(text, ...args) {
-            if (text.endsWith("km/h")) window.posterStatFont = parseFloat(this.font);
-            if (text.includes("Synthetic")) {
-              window.posterGear.push({text, fontSize: parseFloat(this.font)});
+          CanvasRenderingContext2D.prototype.fillText = function(text, x, y, ...args) {
+            const transform = this.getTransform();
+            const positionY = transform.f + transform.d * y;
+            if (text === "PREVIOUSLY-IMPORTED.GPX") {
+              window.posterTitleFont = this.font;
+              window.posterTitleY = positionY;
             }
-            return fillText.call(this, text, ...args);
+            if (text.endsWith("km/h")) window.posterStatY = positionY;
+            if (text.includes("Synthetic")) {
+              window.posterGear.push({text, font: this.font});
+            }
+            return fillText.call(this, text, x, y, ...args);
           };
         }"""
     )
+    dialog.get_by_role("switch", name="Average speed", exact=True).check()
     dialog.get_by_label("Resolution").select_option("1000")
     expect(download).to_be_enabled()
+    page.wait_for_function(
+        "window.posterTitleY !== null && window.posterStatY !== null"
+    )
     assert page.evaluate("window.posterGear") == []
+    title_y, stat_y = page.evaluate("[window.posterTitleY, window.posterStatY]")
+    assert stat_y == pytest.approx(title_y, abs=0.01)
     gear.check()
     expect(download).to_be_enabled()
+    assert page.evaluate("window.posterStatY > window.posterTitleY")
     expected_text = "Synthetic bag  |  Synthetic bicycle"
     captured = page.evaluate("window.posterGear")
     assert [item["text"] for item in captured].count(expected_text) >= 1
     assert next(
-        item["fontSize"] for item in captured if item["text"] == expected_text
-    ) == pytest.approx(page.evaluate("window.posterStatFont") * 1.3, rel=0.01)
+        item["font"] for item in captured if item["text"] == expected_text
+    ) == page.evaluate("window.posterTitleFont")
     page.evaluate("window.posterGear = []")
     with page.expect_download():
         download.click()
     captured = page.evaluate("window.posterGear")
     assert [item["text"] for item in captured].count(expected_text) >= 1
     assert next(
-        item["fontSize"] for item in captured if item["text"] == expected_text
-    ) == pytest.approx(page.evaluate("window.posterStatFont") * 1.3, rel=0.01)
+        item["font"] for item in captured if item["text"] == expected_text
+    ) == page.evaluate("window.posterTitleFont")
     page.evaluate("window.posterGear = []")
     gear.uncheck()
     expect(download).to_be_enabled()
     assert page.evaluate("window.posterGear") == []
+    title_y, stat_y = page.evaluate("[window.posterTitleY, window.posterStatY]")
+    assert stat_y == pytest.approx(title_y, abs=0.01)
     assert not unexpected
 
 
@@ -1087,7 +1219,8 @@ def test_poster_uses_consented_tiles_and_clears_on_lock(chromium):
         for request in tile_requests[existing_tile_requests:]
     )
     dialog.get_by_role("switch", name="Add frame").check()
-    frame_color = dialog.get_by_label("Frame color")
+    dialog.get_by_role("button", name="Unlock frame color").click()
+    frame_color = dialog.get_by_label("Frame color", exact=True)
     frame_color.evaluate(
         """input => {
           input.value = "#123456";
@@ -1258,11 +1391,14 @@ def test_poster_pause_switch_filters_stops_by_configured_duration(chromium):
     dialog = page.locator("dialog.poster-dialog")
     pauses = dialog.get_by_role("switch", name="Add pauses")
     direction = dialog.get_by_role("switch", name="Driving direction")
-    arrow_position = dialog.get_by_label("Arrow position (%)")
+    arrow_position = dialog.get_by_label("Arrow 1 position (%)")
     arrow_offset = dialog.get_by_label("Arrow distance from route")
     arrow_side = dialog.get_by_label("Arrow side")
     duration = dialog.get_by_label("Pause duration (hours)")
     expect(pauses).to_be_visible()
+    assert pauses.evaluate(
+        "input => input.parentElement.previousElementSibling.tagName"
+    ) == "HR"
     expect(pauses).not_to_be_checked()
     expect(direction).not_to_be_checked()
     expect(duration).to_be_hidden()
@@ -1272,9 +1408,7 @@ def test_poster_pause_switch_filters_stops_by_configured_duration(chromium):
     assert not direction.evaluate(
         "input => input.parentElement.classList.contains('poster-indented')"
     )
-    icon_switches = dialog.get_by_role("switch", name="Add icon")
-    icon_switches.nth(0).uncheck()
-    icon_switches.nth(1).uncheck()
+    expect(dialog.locator(".poster-inclusions hr")).to_have_count(2)
     page.evaluate(
         """() => {
           const dialog = document.querySelector("trackatlas-panel").shadowRoot
@@ -1400,6 +1534,145 @@ def test_poster_pause_switch_filters_stops_by_configured_duration(chromium):
     assert not unexpected
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+def test_poster_arrow_positions_are_independent_across_pause_changes_and_export(
+    chromium, width
+):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&posterMultiDay")
+    page.get_by_label("Vault passphrase").fill("synthetic poster arrows test")
+    unlock_and_open_activities(page)
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    download = dialog.get_by_role("button", name="Create poster")
+    expect(download).to_be_enabled()
+    page.evaluate(
+        """() => {
+          window.posterArrowPositions = [];
+          const moveTo = CanvasRenderingContext2D.prototype.moveTo;
+          CanvasRenderingContext2D.prototype.moveTo = function(x, y) {
+            const size = Math.max(12, this.canvas.width * 0.015);
+            if (Math.abs(x - size * 0.65) < 0.001 && y === 0) {
+              const {e, f} = this.getTransform();
+              window.posterArrowPositions.push({
+                x: e, y: f, width: this.canvas.width
+              });
+            }
+            return moveTo.call(this, x, y);
+          };
+        }"""
+    )
+    pauses = dialog.get_by_role("switch", name="Add pauses")
+    direction = dialog.get_by_role("switch", name="Driving direction")
+    duration = dialog.get_by_label("Pause duration (hours)")
+    pauses.check()
+    expect(download).to_be_enabled()
+    page.evaluate("window.posterArrowPositions = []")
+    direction.check()
+    expect(download).to_be_enabled()
+    sliders = [
+        dialog.get_by_label(f"Arrow {index} position (%)") for index in range(1, 4)
+    ]
+    for slider in sliders:
+        expect(slider).to_be_visible()
+        expect(slider).to_have_value("33")
+    initial = page.evaluate("window.posterArrowPositions")
+    assert len(initial) == 3
+
+    page.evaluate("window.posterArrowPositions = []")
+    sliders[1].fill("60")
+    expect(download).to_be_enabled()
+    adjusted = page.evaluate("window.posterArrowPositions")
+    assert len(adjusted) == 3
+    assert adjusted[0]["x"] == pytest.approx(initial[0]["x"], abs=0.01)
+    assert adjusted[1]["x"] != pytest.approx(initial[1]["x"], abs=0.1)
+    assert adjusted[2]["x"] == pytest.approx(initial[2]["x"], abs=0.01)
+    sliders[1].focus()
+    page.keyboard.press("ArrowRight")
+    expect(sliders[1]).to_have_value("61")
+    sliders[2].fill("75")
+    expect(download).to_be_enabled()
+    page.evaluate("window.posterArrowPositions = []")
+    dialog.get_by_label("Resolution").select_option("1000")
+    expect(download).to_be_enabled()
+    preview_arrows = page.evaluate("window.posterArrowPositions")
+    page.evaluate("window.posterArrowPositions = []")
+    with page.expect_download():
+        download.click()
+    exported_arrows = page.evaluate("window.posterArrowPositions")
+    assert len(preview_arrows) == len(exported_arrows) == 3
+    for preview, exported in zip(preview_arrows, exported_arrows, strict=True):
+        scale = exported["width"] / preview["width"]
+        assert exported["x"] == pytest.approx(preview["x"] * scale, abs=2)
+        assert exported["y"] == pytest.approx(preview["y"] * scale, abs=2)
+
+    duration.fill("8")
+    expect(download).to_be_enabled()
+    expect(sliders[0]).to_have_value("33")
+    expect(sliders[1]).to_have_value("75")
+    expect(sliders[2]).to_have_count(0)
+    duration.fill("")
+    expect(download).to_be_disabled()
+    expect(sliders[1]).to_have_value("75")
+    duration.fill("6")
+    expect(download).to_be_enabled()
+    for slider, value in zip(sliders, ("33", "61", "75"), strict=True):
+        expect(slider).to_have_value(value)
+    pauses.uncheck()
+    expect(download).to_be_enabled()
+    expect(sliders[0]).to_have_value("33")
+    expect(sliders[1]).to_have_count(0)
+    pauses.check()
+    expect(download).to_be_enabled()
+    for slider, value in zip(sliders, ("33", "61", "75"), strict=True):
+        expect(slider).to_have_value(value)
+    direction.uncheck()
+    expect(sliders[0]).to_be_hidden()
+    direction.check()
+    expect(sliders[1]).to_have_value("61")
+    assert not unexpected
+
+
+def test_poster_arrow_and_frame_lock_labels_in_finnish(chromium):
+    page = chromium.new_page(viewport={"width": 390, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&posterMultiDay&language=fi-FI")
+    page.get_by_label("Holvin tunnuslause").fill("synthetic poster controls")
+    page.get_by_role("button", name="Avaa holvin lukitus").click()
+    page.get_by_role("button", name="Aktiviteettiluettelo", exact=True).click()
+    page.get_by_role(
+        "checkbox", name="Valitse aktiviteetti previously-imported.gpx"
+    ).check()
+    page.get_by_role("button", name="Luo juliste").click()
+    dialog = page.locator("dialog.poster-dialog")
+    expect(dialog.get_by_role("button", name="Luo juliste")).to_be_enabled()
+    assert dialog.locator(".poster-inclusions").evaluate(
+        """container => Array.from(container.children)
+          .filter(element => element.matches('label.check, hr'))
+          .map(element => element.tagName === 'HR' ? 'erotin'
+            : element.querySelector('span').textContent)"""
+    ) == [
+        "Päivämäärät", "Varusteet", "erotin", "Matka", "Nousumetrit",
+        "Keskituntinopeus", "Huippunopeus", "Ajosuunta", "erotin",
+        "Lisää tauot", "Lisää ikonit",
+    ]
+    expect(dialog.get_by_role("switch", name="Päivämäärät")).to_be_checked()
+    expect(dialog.get_by_role("switch", name="Lisää ikonit")).to_be_disabled()
+    dialog.get_by_role("switch", name="Lisää tauot").check()
+    dialog.get_by_role("switch", name="Ajosuunta").check()
+    for index in range(1, 4):
+        expect(dialog.get_by_label(f"{index}. nuolen sijainti (%)")).to_be_visible()
+    dialog.get_by_role("switch", name="Lisää kehys").check()
+    frame_color = dialog.get_by_label("Kehyksen väri", exact=True)
+    expect(frame_color).to_be_disabled()
+    dialog.get_by_role("button", name="Avaa kehyksen värin lukitus").click()
+    expect(frame_color).to_be_enabled()
+    expect(dialog.get_by_role("button", name="Lukitse kehyksen väri")).to_be_visible()
+    assert not unexpected
+
+
 @pytest.mark.parametrize("width", [320, 1440])
 def test_poster_map_style_thumbnails_update_preview_and_export(chromium, width):
     from PIL import Image
@@ -1440,6 +1713,15 @@ def test_poster_map_style_thumbnails_update_preview_and_export(chromium, width):
         == 3
     )
     expect(group.locator(".poster-map-swatch").first).to_have_css("width", "72px")
+    dialog.get_by_role("switch", name="Add frame").check()
+    assert dialog.get_by_label("Frame color", exact=True).evaluate(
+        """input => {
+          const control = input.parentElement.getBoundingClientRect();
+          const value = input.parentElement.querySelector("span")
+            .getBoundingClientRect();
+          return value.left >= control.left && value.right <= control.right;
+        }"""
+    )
     assert group.get_by_role("radio", name="Sand", exact=True).count() == 0
     assert group.get_by_role("radio", name="Forest", exact=True).count() == 0
     assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
@@ -1489,7 +1771,7 @@ def test_poster_map_style_thumbnails_update_preview_and_export(chromium, width):
     if width == 1440:
         group.get_by_role("radio", name="Midnight", exact=True).check()
         expect(download).to_be_enabled()
-        dialog.locator(".poster-color-lock").click()
+        dialog.locator(".poster-color-lock").first.click()
         dialog.get_by_label("Route color").fill("#000000")
         dialog.get_by_label("Route line width").evaluate(
             """input => {
@@ -2425,11 +2707,8 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     search = page.get_by_role("searchbox", name="Search activity names")
     search.fill("another")
     expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
-    page.wait_for_function(
-        "JSON.stringify(window.lastMapFilters) === "
-        "JSON.stringify(window.lastListFilters) && "
-        "window.lastMapFilters.search === 'another'"
-    )
+    assert page.evaluate("window.lastMapFilters.search") == ""
+    assert page.evaluate("window.lastListFilters.search") == ""
     rating.click()
     expect(listing.locator("summary")).to_have_count(0)
     expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
@@ -4273,6 +4552,166 @@ def test_year_distance_includes_closed_months_and_marks_missing_data(chromium):
     assert not unexpected
 
 
+def test_heatmap_reuses_paths_and_culls_only_offscreen_activities(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(ORIGIN)
+    result = page.evaluate("""async () => {
+      const {ActivityMap} = await import('/activity-map.js');
+      const surface = document.createElement('div');
+      const canvas = document.createElement('canvas');
+      canvas.style.width = '500px'; canvas.style.height = '400px';
+      const tiles = document.createElement('div');
+      const attribution = document.createElement('div');
+      surface.append(canvas, tiles, attribution); document.body.append(surface);
+      const OriginalPath = window.Path2D;
+      const originalStroke = CanvasRenderingContext2D.prototype.stroke;
+      let paths = 0, strokes = 0;
+      window.Path2D = class extends OriginalPath {
+        constructor() { super(); paths++; }
+      };
+      CanvasRenderingContext2D.prototype.stroke = function(...args) {
+        if (this.canvas !== canvas && this.canvas.width === 500) strokes++;
+        return originalStroke.apply(this, args);
+      };
+      const map = new ActivityMap(canvas, tiles, attribution, () => {}, () => {});
+      try {
+        const crossing = [[[0, -10], [0, 10]]];
+        const visible = [[[0, -0.3], [0, 0.3]]];
+        const offscreen = [[[5, 0], [5, 0.1]]];
+        map.setHeat([crossing, visible, offscreen], [0, 0]);
+        const image = canvas.toDataURL();
+        const first = {paths, strokes, color: [...canvas.getContext('2d')
+          .getImageData(240, 200, 1, 1).data]};
+        paths = strokes = 0;
+        map.draw();
+        const repeated = {paths, strokes, identical: image === canvas.toDataURL()};
+        paths = strokes = 0;
+        map.zoom(2);
+        const zoomed = {paths, strokes};
+        paths = strokes = 0;
+        map.setHeat([visible], [0, 0]);
+        const replaced = {paths, strokes};
+        map.clear(true);
+        const cleared = [canvas.width, canvas.height];
+        paths = strokes = 0;
+        map.setHeat([offscreen], [0, 0]);
+        const afterClear = {paths, strokes};
+        return {first, repeated, zoomed, replaced, cleared, afterClear};
+      } finally {
+        map.disconnect(); surface.remove();
+        window.Path2D = OriginalPath;
+        CanvasRenderingContext2D.prototype.stroke = originalStroke;
+      }
+    }""")
+    assert result["first"] == {
+        "paths": 3,
+        "strokes": 2,
+        "color": [217, 157, 157, 255],
+    }
+    assert result["repeated"] == {"paths": 0, "strokes": 2, "identical": True}
+    assert result["zoomed"] == {"paths": 3, "strokes": 3}
+    assert result["replaced"] == {"paths": 1, "strokes": 1}
+    assert result["cleared"] == [0, 0]
+    assert result["afterClear"] == {"paths": 1, "strokes": 0}
+    assert not unexpected
+
+
+def test_route_culling_preserves_crossing_and_selected_tracks(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(ORIGIN)
+    result = page.evaluate("""async () => {
+      const {ActivityMap} = await import('/activity-map.js');
+      const surface = document.createElement('div');
+      const canvas = document.createElement('canvas');
+      canvas.style.width = '500px'; canvas.style.height = '400px';
+      const tiles = document.createElement('div');
+      const attribution = document.createElement('div');
+      surface.append(canvas, tiles, attribution); document.body.append(surface);
+      const ctx = canvas.getContext('2d');
+      const stroke = ctx.stroke.bind(ctx);
+      let strokes = 0;
+      ctx.stroke = (...args) => { strokes++; stroke(...args); };
+      const map = new ActivityMap(canvas, tiles, attribution, () => {}, () => {});
+      map.setRoutes({
+        crossing: [[[0, -10], [0, 10]]],
+        visible: [[[0, -0.3], [0, 0.3]]],
+        offscreen: [[[5, 0], [5, 0.1]]],
+      }, [0, 0]);
+      const initial = strokes;
+      strokes = 0;
+      map.selectRoute('offscreen');
+      const selected = {strokes, id: map.selection};
+      strokes = 0;
+      map.selectRoute(undefined);
+      strokes = 0;
+      map.zoom(2);
+      const zoomed = strokes;
+      map.disconnect(); surface.remove();
+      return {initial, selected, zoomed};
+    }""")
+    assert result == {
+        "initial": 4,
+        "selected": {"strokes": 6, "id": "offscreen"},
+        "zoomed": 6,
+    }
+    assert not unexpected
+
+
+def test_heatmap_pan_reuses_paths_and_reveals_offscreen_track(chromium):
+    page = chromium.new_page(viewport={"width": 900, "height": 700})
+    unexpected = serve_panel(page)
+    page.goto(ORIGIN)
+    page.evaluate("""async () => {
+      const {ActivityMap} = await import('/activity-map.js');
+      const surface = document.createElement('div');
+      const canvas = document.createElement('canvas');
+      canvas.style.cssText =
+        'position:fixed;left:0;top:0;width:500px;height:400px;z-index:9999';
+      const tiles = document.createElement('div');
+      const attribution = document.createElement('div');
+      surface.append(canvas, tiles, attribution); document.body.append(surface);
+      const OriginalPath = window.Path2D;
+      const originalStroke = CanvasRenderingContext2D.prototype.stroke;
+      window.mapPanStats = {paths: 0, strokes: 0};
+      window.Path2D = class extends OriginalPath {
+        constructor() { super(); window.mapPanStats.paths++; }
+      };
+      CanvasRenderingContext2D.prototype.stroke = function(...args) {
+        if (this.canvas !== canvas && this.canvas.width === 500) {
+          window.mapPanStats.strokes++;
+        }
+        return originalStroke.apply(this, args);
+      };
+      const map = new ActivityMap(canvas, tiles, attribution, () => {}, () => {});
+      map.setHeat([
+        [[[0, -0.3], [0, 0.3]]],
+        [[[5, -0.3], [5, 0.3]]],
+      ], [0, 0]);
+      window.mapPanStats.paths = window.mapPanStats.strokes = 0;
+      window.testPanMap = map;
+      window.cleanPanMap = () => {
+        map.disconnect(); surface.remove();
+        window.Path2D = OriginalPath;
+        CanvasRenderingContext2D.prototype.stroke = originalStroke;
+      };
+    }""")
+    page.mouse.move(250, 200)
+    page.mouse.down()
+    page.mouse.move(250, 550)
+    page.mouse.up()
+    page.wait_for_function("window.mapPanStats.strokes > 0")
+    stats = page.evaluate("""() => ({
+      ...window.mapPanStats, latitude: window.testPanMap.center[0],
+    })""")
+    assert stats["paths"] == 0
+    assert stats["strokes"] == 1
+    assert stats["latitude"] > 4
+    page.evaluate("window.cleanPanMap()")
+    assert not unexpected
+
+
 def test_month_duration_marks_missing_measurements(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
@@ -4282,6 +4721,59 @@ def test_month_duration_marks_missing_measurements(chromium):
     expect(page.locator(".activity-month > summary")).to_have_text(
         "November (3) · 2,307 km · 1 day 10 hr 19 min (2/3)"
     )
+    assert not unexpected
+
+
+@pytest.mark.parametrize("mode", ["routes", "heatmap"])
+def test_name_search_is_local_and_keeps_map_and_filters(chromium, mode):
+    page = chromium.new_page(viewport={"width": 1440, "height": 900})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&mapLibrary=66&liveFilters")
+    page.get_by_label("Vault passphrase").fill("synthetic local search")
+    page.get_by_role("button", name="Unlock vault").click()
+    if mode == "heatmap":
+        page.get_by_role("button", name="Heatmap", exact=True).click()
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    listing = page.locator(".activity-list")
+    expect(listing.locator(".activity-row")).to_have_count(68)
+    page.wait_for_function("window.mapDetails.at(-1)?.length === 4")
+    page.wait_for_timeout(300)
+    before = page.evaluate("""() => ({
+      maps: window.mapRequests,
+      lists: window.listRequests,
+      ids: window.lastMapActivityIds,
+      image: document.querySelector("trackatlas-panel").shadowRoot
+        .querySelector("canvas").toDataURL(),
+    })""")
+    search = page.get_by_role("searchbox", name="Search activity names")
+    search.fill("synthetic-map-6")
+    expect(listing.locator(".activity-row")).to_have_count(7)
+    search.fill("unique note content")
+    expect(listing.locator(".activity-row")).to_have_count(0)
+    search.fill("another")
+    expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
+    search.clear()
+    expect(listing.locator(".activity-row")).to_have_count(68)
+    page.wait_for_timeout(300)
+    after = page.evaluate("""() => ({
+      maps: window.mapRequests,
+      lists: window.listRequests,
+      ids: window.lastMapActivityIds,
+      image: document.querySelector("trackatlas-panel").shadowRoot
+        .querySelector("canvas").toDataURL(),
+    })""")
+    assert after == before
+
+    page.locator("#activity-filter-heading").click()
+    page.get_by_role("button", name="At least 4 stars").click()
+    expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
+    expect(page.locator(".map-summary dd").first).to_have_text("1")
+    assert page.evaluate("window.lastMapActivityIds") == ["other"]
+    search.fill("previously")
+    expect(listing.locator(".activity-row")).to_have_count(0)
+    expect(page.locator(".map-summary dd").first).to_have_text("1")
+    search.clear()
+    expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
     assert not unexpected
 
 
@@ -4332,6 +4824,52 @@ def test_name_search_and_calendar_share_bulk_selection(chromium, width):
         )
         page.get_by_role("button", name="Cancel", exact=True).click()
         page.locator(".activity-detail .detail-close").click()
+    assert not unexpected
+
+
+@pytest.mark.parametrize(
+    ("width", "language", "label"),
+    [
+        (320, "en", "Clear selections"),
+        (1440, "fi", "Tyhjennä valinnat"),
+    ],
+)
+def test_clear_selections_also_clears_hidden_search_results(
+    chromium, width, language, label
+):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&liveFilters&language={language}")
+    passphrase = "Holvin tunnuslause" if language == "fi" else "Vault passphrase"
+    page.get_by_label(passphrase).fill("synthetic clear selections")
+    if language == "fi":
+        page.get_by_role("button", name="Avaa holvin lukitus").click()
+        page.get_by_role("button", name="Aktiviteettiluettelo", exact=True).click()
+        search = page.get_by_role("searchbox", name="Hae aktiviteetin nimellä")
+    else:
+        unlock_and_open_activities(page)
+        search = page.get_by_role("searchbox", name="Search activity names")
+    clear = page.get_by_role("button", name=label)
+    expect(clear).to_be_disabled()
+    search.fill("previously")
+    page.locator('.activity-list input[type="checkbox"]').check()
+    search.fill("another")
+    page.locator('.activity-list input[type="checkbox"]').check()
+    if language == "en":
+        page.locator("#activity-filter-heading").click()
+        page.get_by_role("button", name="At least 4 stars").click()
+        expect(page.locator(".map-summary dd").first).to_have_text("1")
+    search.fill("no match")
+    expect(clear).to_be_enabled()
+    clear.focus()
+    clear.press("Enter")
+    expect(clear).to_be_disabled()
+    expect(search).to_have_value("no match")
+    search.clear()
+    expect(page.locator('.activity-list input[type="checkbox"]:checked')).to_have_count(
+        0
+    )
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert not unexpected
 
 
