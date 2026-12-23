@@ -119,7 +119,9 @@ export function fitRoute(paths, width, height) {
     const next = index + 1 < longitudes.length ? longitudes[index + 1] : longitudes[0] + 1;
     if (next - longitudes[index] > gap) {
       gap = next - longitudes[index];
-      beginning = next % 1;
+      // Reuse the original value: wrapping via modulo can round it upward,
+      // incorrectly moving the first route point into the next world copy.
+      beginning = longitudes[(index + 1) % longitudes.length];
     }
   }
   for (const point of points) if (point[0] < beginning) point[0] += 1;

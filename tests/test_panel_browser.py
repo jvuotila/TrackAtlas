@@ -212,20 +212,59 @@ def test_poster_rejects_disconnected_routes_even_after_settings_change(chromium)
     assert not unexpected
 
 
+def test_poster_export_frames_nearby_route_without_wrapping_the_world(chromium):
+    from PIL import Image
+
+    page = chromium.new_page(viewport={"width": 1200, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&posterRounding")
+    page.get_by_label("Vault passphrase").fill("synthetic poster test")
+    unlock_and_open_activities(page)
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    dialog.get_by_label("Orientation").select_option("landscape")
+    dialog.get_by_label("Aspect ratio").select_option("2")
+    dialog.get_by_label("Resolution").select_option("1000")
+    expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
+    with page.expect_download() as downloaded:
+        dialog.get_by_role("button", name="Download PNG").click()
+    with Image.open(downloaded.value.path()) as image:
+        map_area = image.convert("RGB").crop((45, 45, 955, 425))
+        # The locally rendered route has this exact color, unlike the map background.
+        pixels = map_area.load()
+        positions = [
+            (x, y)
+            for y in range(map_area.height)
+            for x in range(map_area.width)
+            if pixels[x, y] == (49, 76, 86)
+        ]
+    assert positions
+    xs, ys = zip(*positions, strict=True)
+    assert max(xs) - min(xs) > 200
+    assert max(ys) - min(ys) > 100
+    assert not unexpected
+
+
 def test_poster_uses_consented_tiles_and_clears_on_lock(chromium):
     page = chromium.new_page()
     tile_requests = []
     unexpected = serve_panel(page, tile_requests)
-    page.goto(f"{ORIGIN}/?locked&bulk&osmAllowed")
+    page.goto(f"{ORIGIN}/?locked&bulk&osmAllowed&posterRounding")
     page.get_by_label("Vault passphrase").fill("synthetic poster test")
     unlock_and_open_activities(page)
     page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    existing_tile_requests = len(tile_requests)
     page.get_by_role("button", name="Create poster").click()
     dialog = page.locator("dialog.poster-dialog")
     expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
     dialog.get_by_label("Map style").select_option("gray")
     expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
     assert tile_requests
+    assert any(
+        int(urlsplit(request.url).path.split("/")[1]) >= 8
+        for request in tile_requests[existing_tile_requests:]
+    )
     with page.expect_download() as downloaded:
         dialog.get_by_role("button", name="Download PNG").click()
     assert downloaded.value.suggested_filename == "trackatlas-poster.png"

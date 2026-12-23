@@ -1,5 +1,17 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Correct poster route framing
+
+- Fixed a floating-point rounding error in longitude wrapping that could move
+  the westernmost route point into the next world copy and frame the poster
+  around the globe. The original boundary value is now reused without modulo
+  arithmetic; antimeridian routes still use the shortest longitude span.
+- Verified the reported failure and corrected framing locally with the supplied
+  GPX files without persisting them. Synthetic unit and browser tests cover
+  route framing, the exported image, OSM tile zoom and the antimeridian.
+  Five poster browser tests and six JavaScript tests passed; frontend
+  type/build checks, Ruff and `git diff --check` passed.
+
 ### Session — 2026-12-23 / Elevation profile map marker
 
 - Removed visible profile sample circles and corrected each filled area's

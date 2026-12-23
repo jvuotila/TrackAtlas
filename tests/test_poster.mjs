@@ -69,5 +69,22 @@ test("route fitting uses ten percent padding on its limiting axis and handles th
   const [first, second] = fit.paths[0];
   assert.ok(Math.abs((second[0] - first[0]) * fit.scale - 800) < 1e-6);
   assert.ok(Math.abs(fit.centerX - 1) < 1e-6);
+  const seam = fitRoute([[[0, -180], [1, 180]]], 1000, 800);
+  assert.ok(seam);
+  assert.equal(seam.paths[0][0][0], seam.paths[0][1][0]);
   assert.equal(fitRoute([], 1000, 800), null);
+});
+
+test("route fitting keeps nearby longitudes together despite rounding at the wrap boundary", () => {
+  for (const longitude of [0.1, 25.12, -30.12345]) {
+    const fit = fitRoute([
+      [[60, longitude], [60.05, longitude + 0.1]],
+      [[60.02, longitude], [60.03, longitude + 0.05]],
+    ], 1000, 800);
+    assert.ok(fit);
+    const [first, second] = fit.paths[0];
+    assert.ok(Math.abs((second[0] - first[0]) * 360 - 0.1) < 1e-10);
+    assert.equal(first[0], fit.paths[1][0][0]);
+    assert.ok(Math.abs((second[0] - first[0]) * fit.scale) > 400);
+  }
 });
