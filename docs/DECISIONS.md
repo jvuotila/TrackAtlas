@@ -2,6 +2,34 @@
 
 This log records decisions and evidence, not implementation progress. Read [SPECIFICATION.md](SPECIFICATION.md), [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Product requirements below summarize the agreed direction; technical proposals are not approved or verified merely by appearing here.
 
+### Portable vault backup and restore — requested, not implemented
+
+- The maintainer approved restoring an encrypted backup to the authenticated
+  user of a different Home Assistant installation, even when user IDs differ.
+  If a destination vault already exists, replacement requires explicit
+  confirmation and a recommendation to back up the existing vault first.
+- Restore must not silently merge data or activate external-service consent.
+  The design still needs a verified way to validate untrusted uploads without
+  plaintext staging and to recover safely from interrupted replacement.
+
+### Vault passphrase change — 2026-12-23
+
+- Require the unlocked owner's current passphrase and confirmation of the new
+  passphrase. Use SQLCipher's existing rekey API via `sqlcipher3`'s `reset_key`,
+  not SQL containing a passphrase or a plaintext export. Serialize the operation
+  with vault access, wait for an in-flight rekey even if its caller is cancelled,
+  and independently reopen with the new passphrase before reporting success.
+  An error after rekey begins locks the vault and reports an uncertain result.
+- Existing backups retain their original passphrase and are not rewritten.
+  Recommend a closed-vault backup before changing the passphrase. SQLCipher's
+  [rekey documentation](https://www.zetetic.net/sqlcipher/sqlcipher-api/#rekey)
+  describes the supported operation; `sqlcipher3` 0.6.5 forwards `reset_key`
+  to `sqlite3_rekey` and reports errors.
+- Tests use real encrypted vaults, check old and new passphrases, data and
+  backup preservation, authorization, transport, failures and cancellation.
+  One synthetic local process-interruption experiment recovered the old vault;
+  that is not proof of recovery at every interruption point or on HA OS.
+
 ### Named poster styles — 2026-12-23
 
 - Store user-named style settings in the owner's encrypted vault, not browser

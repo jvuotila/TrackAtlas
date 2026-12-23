@@ -241,7 +241,7 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
         dialog.get_by_label("Landscape").check()
         assert preview.bounding_box()["width"] > 480
     assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
-    assert dialog.get_by_role("switch").count() == 9
+    assert dialog.get_by_role("switch").count() == 10
     expect(dialog.get_by_role("switch", name="Add pauses")).to_have_count(0)
     assert dialog.get_by_role("checkbox").count() == 0
     orientation_shapes = dialog.locator(".poster-orientation label").evaluate_all(
@@ -285,7 +285,13 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
     )
     statistics = [
         dialog.get_by_role("switch", name=name, exact=True).locator("..").bounding_box()
-        for name in ("Distance", "Elevation gain", "Average speed", "Top speed")
+        for name in (
+            "Distance",
+            "Total duration",
+            "Elevation gain",
+            "Average speed",
+            "Top speed",
+        )
     ]
     assert all(box["height"] == 36 for box in statistics)
     assert all(
@@ -307,6 +313,7 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
         "Equipment",
         "separator",
         "Distance",
+        "Total duration",
         "Elevation gain",
         "Average speed",
         "Top speed",
@@ -319,6 +326,7 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
     for name in (
         "Equipment",
         "Distance",
+        "Total duration",
         "Elevation gain",
         "Average speed",
         "Top speed",
@@ -599,7 +607,13 @@ def test_poster_numeric_icons_share_one_switch(chromium):
     icon_switch = dialog.get_by_role("switch", name="Add icons", exact=True)
     expect(icon_switch).to_have_count(1)
     expect(icon_switch).not_to_be_checked()
-    for name in ("Distance", "Elevation gain", "Average speed", "Top speed"):
+    for name in (
+        "Distance",
+        "Total duration",
+        "Elevation gain",
+        "Average speed",
+        "Top speed",
+    ):
         dialog.get_by_label(name, exact=True).check()
     icon_switch.check()
     expect(icon_switch).to_have_css("background-color", "rgb(27, 138, 42)")
@@ -638,9 +652,18 @@ def test_poster_numeric_icons_share_one_switch(chromium):
             images.append(image.convert("RGB").copy())
     assert ImageChops.difference(*images).getbbox()
     assert {"57.2 km/h", "100.1 km/h"} <= set(page.evaluate("window.posterSpeedText"))
-    for name in ("Distance", "Elevation gain", "Average speed", "Top speed"):
+    for name in (
+        "Distance",
+        "Total duration",
+        "Elevation gain",
+        "Average speed",
+        "Top speed",
+    ):
         dialog.get_by_label(name, exact=True).uncheck()
     expect(icon_switch).to_be_disabled()
+    dialog.get_by_label("Total duration", exact=True).check()
+    expect(icon_switch).to_be_enabled()
+    dialog.get_by_label("Total duration", exact=True).uncheck()
     dialog.get_by_label("Average speed", exact=True).check()
     expect(icon_switch).to_be_enabled()
     expect(icon_switch).not_to_be_checked()
@@ -670,6 +693,7 @@ def test_saved_poster_styles_can_be_reused_overwritten_and_deleted(
     assert selector.input_value() == ""
     dialog.get_by_label("Title").fill("Private title")
     dialog.get_by_label("Poster margin").fill("80")
+    dialog.get_by_role("switch", name="Total duration").check()
     save.click()
     modal = dialog.locator(".poster-style-modal")
     modal.get_by_label("Style name").fill("Synthetic style")
@@ -684,8 +708,10 @@ def test_saved_poster_styles_can_be_reused_overwritten_and_deleted(
     expect(modal).not_to_be_visible()
     selector.select_option("")
     assert dialog.get_by_label("Poster margin").input_value() == "50"
+    expect(dialog.get_by_role("switch", name="Total duration")).not_to_be_checked()
     selector.select_option("Synthetic style")
     assert dialog.get_by_label("Poster margin").input_value() == "120"
+    expect(dialog.get_by_role("switch", name="Total duration")).to_be_checked()
     assert dialog.get_by_label("Title").input_value() == "Private title"
     save.click()
     modal.get_by_label("Style name").fill("Another style")
@@ -783,6 +809,7 @@ def test_poster_styles_round_trip_without_activity_specific_state(chromium, widt
     for label in (
         "Equipment",
         "Distance",
+        "Total duration",
         "Elevation gain",
         "Average speed",
         "Top speed",
@@ -829,6 +856,7 @@ def test_poster_styles_round_trip_without_activity_specific_state(chromium, widt
         "dates": True,
         "equipment": True,
         "distance": True,
+        "duration": True,
         "elevationGain": True,
         "averageSpeed": True,
         "topSpeed": True,
@@ -846,6 +874,7 @@ def test_poster_styles_round_trip_without_activity_specific_state(chromium, widt
     dialog.get_by_label("Normal", exact=True).check()
     dialog.get_by_label("Portrait").check()
     dialog.get_by_role("switch", name="Distance", exact=True).uncheck()
+    dialog.get_by_role("switch", name="Total duration", exact=True).uncheck()
     dialog.get_by_role("switch", name="Add pauses").uncheck()
     imported = {
         **style,
@@ -869,6 +898,7 @@ def test_poster_styles_round_trip_without_activity_specific_state(chromium, widt
     expect(create).to_be_enabled()
     expect(dialog.get_by_label("Title")).to_have_value("Private synthetic title")
     expect(dialog.get_by_label("Arrow 1 position (%)")).to_have_value("61")
+    expect(dialog.get_by_role("switch", name="Total duration")).to_be_checked()
     assert preview.evaluate("canvas => canvas.toDataURL()") == before
     with page.expect_download() as downloaded:
         style_export.click()
@@ -887,6 +917,7 @@ def test_poster_style_import_defaults_and_rejects_invalid_files(chromium):
     dialog = page.locator("dialog.poster-dialog")
     expect(dialog.get_by_role("button", name="Import styles")).to_be_enabled()
     dialog.get_by_label("Midnight", exact=True).check()
+    dialog.get_by_role("switch", name="Total duration").check()
     dialog.get_by_role("switch", name="Dates").uncheck()
     dialog.get_by_label("Route line width").fill("9")
     picker = dialog.locator("input[type=file]")
@@ -913,6 +944,7 @@ def test_poster_style_import_defaults_and_rejects_invalid_files(chromium):
     expect(dialog.get_by_label("Normal", exact=True)).to_be_checked()
     expect(dialog.get_by_role("switch", name="Dates")).to_be_checked()
     expect(dialog.get_by_role("switch", name="Distance")).to_be_checked()
+    expect(dialog.get_by_role("switch", name="Total duration")).not_to_be_checked()
     expect(dialog.get_by_label("Route line width")).to_have_value("3")
     with page.expect_download() as downloaded:
         dialog.get_by_role("button", name="Export styles").click()
@@ -963,6 +995,55 @@ def test_poster_style_import_defaults_and_rejects_invalid_files(chromium):
     assert not unexpected
 
 
+@pytest.mark.parametrize("missing", [False, True])
+def test_poster_total_duration_sums_selected_activities_and_handles_missing_time(
+    chromium, missing
+):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    suffix = "&posterNoDuration" if missing else ""
+    page.goto(f"{ORIGIN}/?locked&bulk&posterGear&posterDuration&language=fi-FI{suffix}")
+    page.get_by_label("Holvin tunnuslause").fill("synthetic duration test")
+    page.get_by_role("button", name="Avaa holvin lukitus").click()
+    page.get_by_role("button", name="Aktiviteettiluettelo", exact=True).click()
+    search = page.get_by_role("searchbox", name="Hae aktiviteetin nimellä")
+    for filename in ("previously-imported.gpx", "another-synthetic.gpx"):
+        search.fill(filename)
+        page.get_by_role("checkbox", name=f"Valitse aktiviteetti {filename}").check()
+    page.get_by_role("button", name="Luo juliste").click()
+    dialog = page.locator("dialog.poster-dialog")
+    download = dialog.get_by_role("button", name="Luo juliste")
+    expect(download).to_be_enabled()
+    page.evaluate(
+        """() => {
+          window.posterDurationValues = [];
+          const fill = CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText = function(text, ...args) {
+            if (text === "1 pv 10 t 25 min" || text === "–") {
+              window.posterDurationValues.push({text, width: this.canvas.width});
+            }
+            return fill.call(this, text, ...args);
+          };
+        }"""
+    )
+    dialog.get_by_role("switch", name="Päivämäärät").uncheck()
+    dialog.get_by_role("switch", name="Kokonaiskesto").check()
+    dialog.get_by_label("Resoluutio").select_option("1000")
+    expect(download).to_be_enabled()
+    preview_width = dialog.get_by_label("Julisteen esikatselu").evaluate(
+        "canvas => canvas.width"
+    )
+    with page.expect_download():
+        download.click()
+    expected = "–" if missing else "1 pv 10 t 25 min"
+    values = page.evaluate("window.posterDurationValues")
+    assert {item["width"] for item in values if item["text"] == expected} >= {
+        preview_width,
+        667,
+    }
+    assert not unexpected
+
+
 def test_poster_stat_icons_align_with_text_in_preview_and_export(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
@@ -986,7 +1067,8 @@ def test_poster_stat_icons_align_with_text_in_preview_and_export(chromium):
                 width: this.canvas.width, y: y + this.getTransform().f, radius
               });
             }
-            if (x === 6 && y === 6 && radius === 2) {
+            if ((x === 6 && y === 6 && radius === 2) ||
+                (x === 12 && y === 12 && radius === 9)) {
               const transform = this.getTransform();
               window.posterAlignment.otherIcons.push({
                 width: this.canvas.width, center: transform.f + 12 * transform.d,
@@ -1010,7 +1092,8 @@ def test_poster_stat_icons_align_with_text_in_preview_and_export(chromium):
           CanvasRenderingContext2D.prototype.fillText = function(
             text, x, y, ...args
           ) {
-            if (text.endsWith("km/h") || text.endsWith(" km") || text.endsWith(" m")) {
+            if (text.endsWith("km/h") || text.endsWith(" km") ||
+                text.endsWith(" m") || text.endsWith(" min")) {
               const metrics = this.measureText(text);
               const target = text.endsWith("km/h") ? "text" : "otherText";
               window.posterAlignment[target].push({
@@ -1024,7 +1107,13 @@ def test_poster_stat_icons_align_with_text_in_preview_and_export(chromium):
           };
         }"""
     )
-    for name in ("Distance", "Elevation gain", "Average speed", "Top speed"):
+    for name in (
+        "Distance",
+        "Total duration",
+        "Elevation gain",
+        "Average speed",
+        "Top speed",
+    ):
         dialog.get_by_label(name, exact=True).check()
     dialog.get_by_role("switch", name="Add icons").check()
     dialog.get_by_label("Resolution").select_option("1000")
@@ -1050,7 +1139,7 @@ def test_poster_stat_icons_align_with_text_in_preview_and_export(chromium):
         other_text = [
             item for item in alignment["otherText"] if item["width"] == canvas_width
         ]
-        assert len(other_icons) == len(other_text) == 2
+        assert len(other_icons) == len(other_text) == 3
         for icon, value in zip(other_icons, other_text, strict=True):
             assert abs(icon["center"] - value["center"]) < icon["size"] * 0.02
     assert not unexpected
@@ -2012,6 +2101,7 @@ def test_poster_arrow_and_frame_lock_labels_in_finnish(chromium):
         "Varusteet",
         "erotin",
         "Matka",
+        "Kokonaiskesto",
         "Nousumetrit",
         "Keskituntinopeus",
         "Huippunopeus",
@@ -2292,6 +2382,86 @@ def test_owner_can_create_unlock_and_lock_in_ui(chromium):
         "action": "set_local_http",
         "localHttp": True,
     }
+    assert not unexpected
+
+
+@pytest.mark.parametrize(("width", "language"), [(390, "fi"), (1440, "en")])
+def test_change_passphrase_settings_clear_secrets_and_show_result(
+    chromium, width, language
+):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&language={language}")
+    finnish = language == "fi"
+    page.get_by_label("Holvin tunnuslause" if finnish else "Vault passphrase").fill(
+        "synthetic current"
+    )
+    page.get_by_role(
+        "button", name="Avaa holvin lukitus" if finnish else "Unlock vault"
+    ).click()
+    page.get_by_role(
+        "button",
+        name="Integraation asetukset" if finnish else "Integration settings",
+        exact=True,
+    ).click()
+    expect(page.locator(".settings-section[open] > summary")).to_have_text(
+        "Yleisasetukset" if finnish else "General settings"
+    )
+    form = page.locator("#change-passphrase-form")
+    current = form.get_by_label(
+        "Nykyinen tunnuslause" if finnish else "Current passphrase"
+    )
+    new = form.get_by_label(
+        "Uusi tunnuslause" if finnish else "New passphrase", exact=True
+    )
+    confirm = form.get_by_label(
+        "Vahvista uusi tunnuslause" if finnish else "Confirm new passphrase"
+    )
+    submit = form.get_by_role(
+        "button",
+        name="Vaihda holvin tunnuslause" if finnish else "Change vault passphrase",
+    )
+    current.fill("synthetic current")
+    new.fill("synthetic new passphrase")
+    confirm.fill("synthetic mismatch")
+    submit.click()
+    expect(form.get_by_role("status")).to_have_text(
+        "Uudet tunnuslauseet eivät täsmää."
+        if finnish
+        else "The new passphrases do not match."
+    )
+    for field in (current, new, confirm):
+        expect(field).to_have_value("")
+    current.fill("synthetic wrong")
+    new.fill("synthetic new passphrase")
+    confirm.fill("synthetic new passphrase")
+    submit.click()
+    expect(form.get_by_role("status")).to_contain_text(
+        "Tarkista tunnuslause" if finnish else "Check the passphrase"
+    )
+    for field in (current, new, confirm):
+        expect(field).to_have_value("")
+    current.fill("synthetic current")
+    new.fill("synthetic new passphrase")
+    confirm.fill("synthetic new passphrase")
+    submit.click()
+    expect(form.get_by_role("status")).to_have_text(
+        "Tunnuslause vaihdettu." if finnish else "Passphrase changed."
+    )
+    for field in (current, new, confirm):
+        expect(field).to_have_value("")
+    assert page.evaluate("window.vaultRequests.at(-1).action") == "change_passphrase"
+    current.fill("synthetic current")
+    page.get_by_role(
+        "button", name="Sulje paneeli" if finnish else "Close panel"
+    ).click()
+    page.get_by_role(
+        "button",
+        name="Integraation asetukset" if finnish else "Integration settings",
+        exact=True,
+    ).click()
+    expect(current).to_have_value("")
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert not unexpected
 
 
@@ -3281,9 +3451,7 @@ def test_activity_workspace_navigation_and_detail_layout(
         expect(activity_list).to_be_visible()
         assert activity_list.bounding_box()["x"] < detail.bounding_box()["x"]
         index_box = page.locator(".activity-index").bounding_box()
-        assert detail.bounding_box()["width"] == pytest.approx(
-            index_box["width"] * 2, abs=1
-        )
+        assert index_box["width"] == pytest.approx(full_list["width"], abs=1)
         row.click()
         expect(detail_card).to_be_hidden()
         expect(row).to_be_focused()
@@ -3329,6 +3497,46 @@ def test_activity_workspace_navigation_and_detail_layout(
     page.get_by_role("button", name="Lock vault").click()
     expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
     expect(heading).to_have_count(0)
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [940, 1034, 1920, 2560])
+def test_activity_list_and_toolbar_keep_width_with_details_open(chromium, width):
+    page = chromium.new_page(
+        viewport={"width": width, "height": 900}, reduced_motion="reduce"
+    )
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&language=fi")
+    page.get_by_label("Holvin tunnuslause").fill("synthetic activity layout test")
+    page.get_by_role("button", name="Avaa holvin lukitus").click()
+    page.get_by_role("button", name="Aktiviteettiluettelo", exact=True).click()
+    page.get_by_role(
+        "checkbox", name="Valitse aktiviteetti previously-imported.gpx"
+    ).check()
+    index = page.locator(".activity-index")
+    before_width = index.bounding_box()["width"]
+    toolbar = page.locator(".list-toolbar")
+    buttons = toolbar.locator("button")
+    before = buttons.evaluate_all(
+        "buttons => buttons.map(button => button.getBoundingClientRect().top)"
+    )
+    assert max(before) == pytest.approx(min(before), abs=1)
+
+    page.get_by_role(
+        "button", name="Näytä aktiviteetti previously-imported.gpx", exact=True
+    ).click()
+    expect(page.locator(".activity-detail")).to_be_visible()
+    expect(index).to_be_visible()
+    assert index.bounding_box()["width"] == pytest.approx(before_width, abs=1)
+    after = buttons.evaluate_all(
+        "buttons => buttons.map(button => button.getBoundingClientRect().top)"
+    )
+    assert max(after) == pytest.approx(min(after), abs=1)
+    assert index.evaluate("element => element.scrollWidth <= element.clientWidth")
+    assert page.locator(".activity-detail").evaluate(
+        "element => element.scrollWidth <= element.clientWidth"
+    )
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert not unexpected
 
 
@@ -3803,6 +4011,10 @@ def test_elevation_profile_tracks_original_samples_and_hides_at_gaps(chromium, o
     detail = page.locator(".activity-detail")
     profile = detail.locator(".elevation-profile svg")
     expect(profile).to_be_visible()
+    page.locator(".workspace").evaluate(
+        "workspace => Promise.all(workspace.getAnimations({subtree: true})"
+        ".map(animation => animation.finished))"
+    )
     expect(profile.locator("circle")).to_have_count(0)
     areas = profile.locator(".elevation-area")
     expect(areas).to_have_count(2)
@@ -4410,7 +4622,7 @@ def test_map_framing_settings_and_zoom_request_details(chromium):
     expect(page.locator(".settings-panel")).to_have_css("border-top-width", "0px")
     expect(drawer_header.get_by_role("button", name="Close panel")).to_be_visible()
     expect(page.locator(".settings-section[open] > summary")).to_have_text(
-        "Lock after inactivity"
+        "General settings"
     )
     expect(page.locator(".settings-section:not([open]) > summary")).to_have_text(
         [

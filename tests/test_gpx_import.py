@@ -2378,11 +2378,21 @@ async def test_poster_data_requires_unlocked_vault_and_matches_activity_metrics(
     assert result["speed_legs"] == detail["speed_legs"]
     assert result["elevation"] == detail["elevation"]
     assert result["distance_m"] == pytest.approx(file["distance_m"])
+    assert result["elapsed_us"] == file["elapsed_us"] == 30_000_000
     assert result["moving_time_s"] == 30
     assert result["start"] == [0, 0]
     assert result["end"] == [0, 0.003]
     assert len(result["paths"]) == 1
     assert (await client.post(FILES_URL, json=request)).status == 404
+    missing_time = timed_gpx(b"<trkpt lat='1' lon='1'/><trkpt lat='1' lon='1.001'/>")
+    assert (await upload(client, missing_time)).status == 201
+    missing_file = next(
+        row for row in await saved_activities(client) if row["id"] != file["id"]
+    )
+    missing_poster = await client.post(
+        FILES_URL, json=request | {"id": missing_file["id"]}
+    )
+    assert (await missing_poster.json())["elapsed_us"] is None
 
 
 async def test_poster_exposes_timestamped_pause_candidates(hass, entry, hass_client):

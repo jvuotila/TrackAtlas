@@ -25,6 +25,7 @@ class PosterActivity(TypedDict):
     end: tuple[float, float]
     paths: list[list[tuple[float, float]]]
     distance_m: float | None
+    elapsed_us: int | None
     moving_average_kmh: float | None
     top_speed_kmh: float | None
     moving_time_s: float
@@ -101,6 +102,7 @@ def poster_activity(
             [(point.latitude, point.longitude) for point in path] for path in paths
         ],
         "distance_m": metrics.distance_m,
+        "elapsed_us": metrics.elapsed_us,
         "moving_average_kmh": (
             speed.moving_average_mps * 3.6
             if speed.moving_average_mps is not None

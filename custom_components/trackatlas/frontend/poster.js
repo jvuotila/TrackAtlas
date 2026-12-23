@@ -18,7 +18,7 @@ const POSTER_MAP_STYLES = [
  * profile: [number, number][][]}} Elevation */
 /** @typedef {{start_us: number | null, start_date: string | null, end_date: string | null,
  * end_us: number | null, start: Coordinate, end: Coordinate,
- * paths: Coordinate[][], distance_m: number | null, moving_average_kmh: number | null,
+ * paths: Coordinate[][], distance_m: number | null, elapsed_us: number | null, moving_average_kmh: number | null,
  * top_speed_kmh: number | null, speed_legs: [number, number, number, number, number, number][],
  * pause_candidates?: [number, number, number, number, number][],
  * moving_time_s: number, elevation: Elevation | null}} PosterData */
@@ -93,6 +93,7 @@ export function orderAndCheckActivities(activities) {
 /** @param {PosterActivity[]} activities */
 export function combinedStatistics(activities) {
   const distances = activities.map((activity) => activity.data.distance_m);
+  const durations = activities.map((activity) => activity.data.elapsed_us);
   const elevations = activities.map((activity) => activity.data.elevation);
   const hasSpeed = activities.every((activity) =>
     activity.data.moving_average_kmh !== null && activity.data.moving_time_s > 0);
@@ -100,6 +101,9 @@ export function combinedStatistics(activities) {
   return {
     distance_m: distances.every((distance) => distance !== null)
       ? distances.reduce((sum, distance) => /** @type {number} */ (sum) + /** @type {number} */ (distance), 0)
+      : null,
+    elapsed_us: durations.every((duration) => duration !== null)
+      ? durations.reduce((sum, duration) => /** @type {number} */ (sum) + /** @type {number} */ (duration), 0)
       : null,
     gain_m: elevations.every((elevation) => elevation !== null)
       ? elevations.reduce((sum, elevation) => sum + /** @type {Elevation} */ (elevation).gain_m, 0)
@@ -113,6 +117,21 @@ export function combinedStatistics(activities) {
       : null,
     equipment: [...new Set(activities.flatMap((activity) => activity.equipment))],
   };
+}
+
+/** @param {number} microseconds @param {string} language */
+export function formatMapDuration(microseconds, language) {
+  const totalMinutes = Math.floor(microseconds / 60e6);
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor(totalMinutes / 60) % 24;
+  const minutes = totalMinutes % 60;
+  /** @param {number} value @param {string} unit */
+  const formatUnit = (value, unit) => new Intl.NumberFormat(language, {style: "unit", unit}).format(value);
+  return [
+    days ? formatUnit(days, "day") : "",
+    hours ? formatUnit(hours, "hour") : "",
+    minutes || !totalMinutes ? formatUnit(minutes, "minute") : "",
+  ].filter(Boolean).join(" ");
 }
 
 /** @param {PosterActivity[]} activities @param {number} minimumHours */
@@ -364,7 +383,7 @@ export function formatPosterPeriod(dates, language) {
     : format.formatRange(asDate(first), asDate(last));
 }
 
-/** @typedef {{title: string, period: boolean, distance: boolean, gain: boolean,
+/** @typedef {{title: string, period: boolean, distance: boolean, duration: boolean, gain: boolean,
  * speed: boolean, topSpeed: boolean, showIcons: boolean,
  * equipment: string[], mapStyle: {filter: string, dark: boolean}, osm: boolean,
  * attributionOrientation: "horizontal" | "vertical",
@@ -741,6 +760,11 @@ export async function drawPoster(activities, options, signal) {
       icon: options.showIcons ? "route" : null, needle: null,
     },
     {
+      show: options.duration,
+      value: stats.elapsed_us === null ? unknown : formatMapDuration(stats.elapsed_us, options.language),
+      icon: options.showIcons ? "clock" : null, needle: null,
+    },
+    {
       show: options.gain,
       value: stats.gain_m === null ? unknown : `${integer.format(stats.gain_m)} m`,
       icon: options.showIcons ? "elevation" : null, needle: null,
@@ -811,6 +835,11 @@ export async function drawPoster(activities, options, signal) {
         context.lineTo(8, 13);
         context.bezierCurveTo(4.7, 13, 4.7, 18, 8, 18);
         context.lineTo(16, 18);
+      } else if (item.icon === "clock") {
+        context.arc(12, 12, 9, 0, 2 * Math.PI);
+        context.moveTo(12, 7);
+        context.lineTo(12, 12);
+        context.lineTo(15, 14);
       } else {
         context.moveTo(12, 19);
         context.lineTo(12, 5);
@@ -881,6 +910,7 @@ export function openPosterDialog(root, selected, load, styleRequest, language, o
     title: "Luo juliste", name: "Otsikko", style: "Karttatyyli",
     portrait: "Pysty", landscape: "Vaaka", orientation: "Orientaatio",
     ratio: "Kuvasuhde", resolution: "Resoluutio", date: "Päivämäärät", distance: "Matka",
+    duration: "Kokonaiskesto",
     gain: "Nousumetrit", speed: "Keskituntinopeus", gear: "Varusteet", close: "Sulje",
     unlockColors: "Avaa värien lukitus", lockColors: "Lukitse värit",
     unlockFrameColor: "Avaa kehyksen värin lukitus", lockFrameColor: "Lukitse kehyksen väri",
@@ -925,6 +955,7 @@ export function openPosterDialog(root, selected, load, styleRequest, language, o
     title: "Create poster", name: "Title", style: "Map style",
     portrait: "Portrait", landscape: "Landscape", orientation: "Orientation",
     ratio: "Aspect ratio", resolution: "Resolution", date: "Dates", distance: "Distance",
+    duration: "Total duration",
     gain: "Elevation gain", speed: "Average speed", gear: "Equipment", close: "Close",
     unlockColors: "Unlock colors", lockColors: "Lock colors",
     unlockFrameColor: "Unlock frame color", lockFrameColor: "Lock frame color",
@@ -1586,6 +1617,7 @@ export function openPosterDialog(root, selected, load, styleRequest, language, o
   detailsSeparator.className = "poster-separator";
   inclusionFields.append(detailsSeparator);
   const distance = check(text.distance, false, inclusionFields);
+  const duration = check(text.duration, false, inclusionFields);
   const gain = check(text.gain, false, inclusionFields);
   const speed = check(text.speed, false, inclusionFields);
   const topSpeed = check(text.topSpeed, false, inclusionFields);
@@ -1659,7 +1691,7 @@ export function openPosterDialog(root, selected, load, styleRequest, language, o
       /** @type {HTMLInputElement} */ (orientation.querySelector("input:checked")).value === "landscape"
         ? "landscape" : "portrait");
     return {
-      title: nameInput.value, period: period.checked, distance: distance.checked,
+      title: nameInput.value, period: period.checked, distance: distance.checked, duration: duration.checked,
       gain: gain.checked, speed: speed.checked, topSpeed: topSpeed.checked,
       showIcons: showIcons.checked,
       fontColor: fontColor.value, routeColor: routeColor.value,
@@ -1781,6 +1813,7 @@ export function openPosterDialog(root, selected, load, styleRequest, language, o
     {key: "dates", input: period, fallback: true},
     {key: "equipment", input: gear, fallback: false},
     {key: "distance", input: distance, fallback: false},
+    {key: "duration", input: duration, fallback: false},
     {key: "elevationGain", input: gain, fallback: false},
     {key: "averageSpeed", input: speed, fallback: false},
     {key: "topSpeed", input: topSpeed, fallback: false},
@@ -1858,7 +1891,7 @@ export function openPosterDialog(root, selected, load, styleRequest, language, o
     pauses?.dispatchEvent(new Event("change"));
     routeDirection?.dispatchEvent(new Event("change"));
     updateColorLock();
-    showIcons.disabled = !distance.checked && !gain.checked && !speed.checked && !topSpeed.checked;
+    showIcons.disabled = !distance.checked && !duration.checked && !gain.checked && !speed.checked && !topSpeed.checked;
   };
   /** @type {{name: string, settings: Record<string, unknown>}[]} */
   let savedStyles = [];
@@ -2053,7 +2086,7 @@ export function openPosterDialog(root, selected, load, styleRequest, language, o
   fieldsLayout.addEventListener("input", () => {
     if (exporting) return;
     updateColorLock();
-    showIcons.disabled = !distance.checked && !gain.checked && !speed.checked && !topSpeed.checked;
+    showIcons.disabled = !distance.checked && !duration.checked && !gain.checked && !speed.checked && !topSpeed.checked;
     schedulePreviewUpdate();
   });
   download.addEventListener("click", async () => {

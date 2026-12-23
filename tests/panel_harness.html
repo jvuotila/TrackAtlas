@@ -422,7 +422,12 @@
                 start_us: 1000000, end_us: 2000000, start_date: "2024-01-01",
                 end_date: params.has("posterMultiDay") ? "2024-01-03" : "2024-01-02",
                 start: route[0][0], end: route[0].at(-1),
-                paths: route, distance_m: 3000, moving_average_kmh: 57.2, top_speed_kmh: 100.1,
+                paths: route, distance_m: 3000,
+                elapsed_us: params.has("posterNoDuration") && id === "other" ? null
+                  : params.has("posterDuration")
+                    ? (id === "seeded" ? 21 * 60 + 45 : 12 * 60 + 40) * 60_000_000
+                    : 1_000_000,
+                moving_average_kmh: 57.2, top_speed_kmh: 100.1,
                 pause_candidates: params.has("posterMultiDay") ? [
                   [6 * 60 * 60 * 1_000_000, ...route[0][1], ...route[0][2]],
                   [9 * 60 * 60 * 1_000_000, ...route[0][4], ...route[0][5]],
@@ -706,6 +711,14 @@
         window.finishStatus = () => {
           if (params.has("deny")) {
             resolve(Response.json({error: "forbidden"}, {status: 403}));
+            return;
+          }
+          if (body.action === "change_passphrase" && body.new !== body.confirm) {
+            resolve(Response.json({error: "passphrase_mismatch"}, {status: 400}));
+            return;
+          }
+          if (body.action === "change_passphrase" && body.current !== "synthetic current") {
+            resolve(Response.json({error: "unlock_failed"}, {status: 403}));
             return;
           }
           actions[body.action]?.();

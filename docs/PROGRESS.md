@@ -1,5 +1,46 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Portable backup and restore
+
+- The maintainer approved cross-installation restore to the authenticated
+  user and replacement of an existing vault only after confirmation. The
+  feature is not implemented: encrypted upload validation without plaintext
+  staging and crash-safe replacement still need a verified design.
+
+### Session — 2026-12-23 / Change vault passphrase
+
+- Renamed the inactivity section to General settings and added passphrase
+  change with current-passphrase verification and new-passphrase confirmation.
+  SQLCipher rekeys the existing encrypted vault; old backups keep their old
+  passphrase. Failure after rekey begins locks the vault with an uncertain
+  result instead of retrying.
+- All 138 browser and 39 vault tests passed, including authorization,
+  transport, preservation, failure and cancellation cases. Frontend
+  type/syntax checks, 11 JavaScript tests, Ruff and mypy passed. A synthetic
+  interrupted-rekey experiment recovered the old vault, but other interruption
+  points and HA OS remain unverified. No dependencies or database migrations
+  were added.
+
+### Session — 2026-12-23 / Preserve activity list width
+
+- Keep the activity list at its original width when details open beside it,
+  preventing the selection toolbar from wrapping. Narrow layouts still show
+  one view at a time; the existing desktop workspace width cap remains.
+- Fifteen focused Chromium cases passed at phone, tablet and desktop sizes,
+  including Finnish toolbar controls. Frontend type/syntax checks and Ruff
+  passed. Home Assistant and real-device layout remain unverified.
+
+### Session — 2026-12-23 / Poster total duration
+
+- Added an optional total duration and matching clock icon to poster previews
+  and PNGs. It sums the existing elapsed duration of each selected activity;
+  if any duration is unknown, the total is unknown. The setting is included
+  in saved and imported/exported styles and defaults to off for older styles.
+- All 34 poster Chromium cases, four focused backend cases and 11 JavaScript
+  tests passed. Frontend type/syntax checks, Ruff and mypy passed. No dependency
+  or database migration was needed. Live Home Assistant and real-device
+  appearance remain unverified.
+
 ### Session — 2026-12-23 / Named poster styles
 
 - Save up to 100 named styles in the owner's encrypted vault using the
