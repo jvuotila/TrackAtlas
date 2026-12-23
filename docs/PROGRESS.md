@@ -1,5 +1,56 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Rearrange poster footer
+
+- Aligned equipment with the title, using the same font size while preserving
+  its original capitalization. Moved numeric statistics below equipment, or
+  back beside the title when equipment is absent.
+- Gave dates and statistics the same base font size; a long statistics row can
+  shrink independently without scaling the date.
+- Grouped Dates and Equipment above a separator and added another before
+  available pause controls. One green, unindented switch at the end controls
+  all numeric icons. Only Dates is enabled by default.
+- Preview and exported posters use the same layout. Live Home Assistant and
+  real-device appearance remain unverified.
+
+### Session — 2026-12-23 / Reduce map redraw work
+
+- Reuse projected heatmap paths while panning and skip offscreen activities
+  when drawing routes or heatmaps. Overlap counts, route hit testing, selected
+  styling and the original track data remain unchanged. Clear transient paths
+  and speed gradients when locking the vault.
+- Synthetic headless Chromium on macOS, 1500×1000 CSS pixels at DPR 2, 200
+  activities of 300 points and 25 warm redraws: heatmap draws averaged
+  approximately 3.41 ms before and 1.89 ms after with all activities visible;
+  with 10 visible, approximately 1.80 ms before and 0.23 ms after. These
+  measurements exclude data loading and do not represent real-device or
+  Home Assistant performance.
+- Browser regressions exercise overlap colors, viewport crossings, panning,
+  zooming, selection and cache clearing. No dependencies or migrations added.
+
+### Session — 2026-12-23 / Make name search local and clear selections
+
+- Made activity name search local to the fully loaded list, without filtering
+  the map or searching notes. Other filters still apply to both views. List
+  pages include effective ordering keys so search preserves the previous sort.
+- Added a bilingual clear-selections button that also clears selections hidden
+  by search or other filters, without closing an individually opened track.
+- Browser regressions cover routes and heatmaps, request counts, pagination,
+  shared filters, keyboard operation and Finnish/mobile controls. Live Home
+  Assistant and real-device behavior remain unverified.
+
+### Session — 2026-12-23 / Adjust individual poster arrows and frame color
+
+- Added numbered per-arrow position sliders. Pause settings rebuild the
+  controls as route sections change, preserving values for unchanged or
+  returning sections and defaulting new sections to 33%.
+- Added an independent frame-color lock, enabled by default, that keeps the
+  frame synchronized with the font color until unlocked.
+- Poster Chromium tests cover individual arrows, pause changes, preview/PNG
+  agreement, frame locking and Finnish/mobile controls. Frontend type/syntax
+  checks, JavaScript unit tests, Ruff and `git diff --check` passed. Live Home
+  Assistant and real-device behavior remain unverified.
+
 ### Session — 2026-12-23 / Add illustrative poster palettes
 
 - Added Propia, Camilo and Fantic color filters inspired by the linked Google

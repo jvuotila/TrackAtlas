@@ -80,6 +80,7 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 
 /** @typedef {{id: string, filename: string, name?: string, revision: number, metrics_ready: boolean,
  * distance_m: number | null, elapsed_us: number | null, gpx_date?: string | null, effective_date?: string | null,
+ * effective_order?: [number, string, string],
  * rating?: number | null, favorite?: boolean, category_icon?: string, category_icons?: Record<string, string>,
  * labels?: Record<ClassificationKind, string[]>}} GPXFile */
 /** @typedef {[number, number, number, number, number, number]} SpeedGradientLeg */
@@ -273,6 +274,7 @@ const messages = {
     noActivityNames: "No activities match your search.",
     selectAllActivities: "Select all activities",
     selectAllSearchResults: "Select all search results",
+    clearSelections: "Clear selections",
     bulkActionLimit: "Bulk actions support up to {count} activities at a time. Deselect some activities to continue.",
     createPoster: "Create poster",
     poster_failed: "Could not create poster.",
@@ -603,6 +605,7 @@ const messages = {
     noActivityNames: "Hakua vastaavia aktiviteetteja ei ole.",
     selectAllActivities: "Valitse kaikki aktiviteetit",
     selectAllSearchResults: "Valitse kaikki hakutulokset",
+    clearSelections: "Tyhjennä valinnat",
     bulkActionLimit: "Joukkomuutokset voi tehdä enintään {count} aktiviteetille kerrallaan. Jatka poistamalla osa valinnoista.",
     createPoster: "Luo juliste",
     poster_failed: "Julisteen luonti epäonnistui.",
@@ -991,7 +994,6 @@ class TrackAtlasPanel extends HTMLElement {
   #focusRouteAbort;
   #mapDetailTimer = 0;
   #mapSpeedTimer = 0;
-  #filterSearchTimer = 0;
   /** @type {import("./activity-map.js").MapDetail | undefined} */
   #mapDetail;
   #initialRadius = 300;
@@ -1065,6 +1067,7 @@ class TrackAtlasPanel extends HTMLElement {
   #selectAllControl;
   #selectAllCheckbox;
   #selectAllLabel;
+  #clearSelectionsButton;
   /** @type {Set<string>} */
   #activitySelection = new Set();
   /** @type {Map<string, GPXFile>} */
@@ -1077,7 +1080,6 @@ class TrackAtlasPanel extends HTMLElement {
   #activityFilterCounter;
   #activityFilterChoices;
   #mapFilters = emptyFilters();
-  #activitySearchPending = false;
   #searchRefreshDeferred = false;
   #filterPopover;
   /** @type {HTMLButtonElement | undefined} */
@@ -1388,6 +1390,8 @@ class TrackAtlasPanel extends HTMLElement {
           overflow-wrap: anywhere; background: var(--workspace-inset);
         }
         .map-filter-badges button[hidden], label.activity-select-all[hidden] { display: none; }
+        .activity-selection-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+        .activity-selection-controls .activity-select-all { flex: 1 1 auto; }
         .map-filter-badges[data-filter="category"],
         .map-filter-badges[data-filter="equipment"] {
           display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
@@ -2368,10 +2372,13 @@ class TrackAtlasPanel extends HTMLElement {
                       <span class="activity-filter-count" aria-hidden="true"></span>
                     </button>
                   </div>
-                  <label class="consent activity-select-all" hidden>
-                    <input type="checkbox">
-                    <span></span>
-                  </label>
+                  <div class="activity-selection-controls">
+                    <label class="consent activity-select-all" hidden>
+                      <input type="checkbox">
+                      <span></span>
+                    </label>
+                    <button type="button" class="clear-activity-selections"></button>
+                  </div>
                 </div>
                 <p class="files-message" aria-live="polite"></p>
                 <ul class="activity-list" role="list" aria-labelledby="saved-files-heading"></ul>
@@ -2652,13 +2659,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#bulkDeleteButton.addEventListener("click", () => void this.#requestBulkDelete());
     this.#activitySearch = /** @type {HTMLInputElement} */ (root.querySelector(".activity-search"));
     this.#activitySearch.addEventListener("input", () => {
-      this.#mapFilters = {...this.#mapFilters, search: this.#activitySearch.value.trim()};
-      this.#activitySearchPending = true;
       this.#render(false);
-      window.clearTimeout(this.#filterSearchTimer);
-      this.#filterSearchTimer = window.setTimeout(
-        () => this.#refreshFilteredViews(), 180
-      );
     });
     this.#selectAllControl = /** @type {HTMLLabelElement} */ (root.querySelector(".activity-select-all"));
     this.#selectAllLabel = /** @type {HTMLSpanElement} */ (this.#selectAllControl.querySelector("span"));
@@ -2673,6 +2674,12 @@ class TrackAtlasPanel extends HTMLElement {
           this.#selectedActivityFiles.delete(file.id);
         }
       }
+      this.#render(false);
+    });
+    this.#clearSelectionsButton = /** @type {HTMLButtonElement} */ (root.querySelector(".clear-activity-selections"));
+    this.#clearSelectionsButton.addEventListener("click", () => {
+      this.#activitySelection.clear();
+      this.#selectedActivityFiles.clear();
       this.#render(false);
     });
     this.#filesMessage = /** @type {HTMLParagraphElement} */ (root.querySelector(".files-message"));
@@ -3165,8 +3172,6 @@ class TrackAtlasPanel extends HTMLElement {
       this.#posterAbort = undefined;
     }
     if (!keepFiltersOpen) this.#closeActivityFilters();
-    window.clearTimeout(this.#filterSearchTimer);
-    this.#filterSearchTimer = 0;
     this.#searchRefreshDeferred = false;
     this.#clearDeleteForm();
     this.#clearBulkEdit();
@@ -3192,13 +3197,10 @@ class TrackAtlasPanel extends HTMLElement {
     window.clearTimeout(this.#mapDetailTimer);
     this.#mapDetail = undefined;
     window.clearTimeout(this.#mapSpeedTimer);
-    window.clearTimeout(this.#filterSearchTimer);
-    this.#filterSearchTimer = 0;
     this.#searchRefreshDeferred = false;
     this.#closeMapFilter();
     this.#mapFilters = emptyFilters();
     this.#activitySearch.value = "";
-    this.#activitySearchPending = false;
     this.#mapAbort?.abort();
     this.#mapAbort = undefined;
     this.#focusRouteAbort?.abort();
@@ -3901,12 +3903,18 @@ class TrackAtlasPanel extends HTMLElement {
       if (cameraRefresh && this.#map.detail(detail)?.join(",") !== detail?.join(",")) return;
       if (view === "restore" && result.view) {
         const restoredFilters = result.view.filters;
+        const restoredSearch = restoredFilters.search;
+        restoredFilters.search = "";
         const filtersChanged = JSON.stringify(this.#mapFilters) !== JSON.stringify(restoredFilters);
         this.#mapMode = result.view.mode;
         this.#mapFilters = restoredFilters;
-        this.#activitySearch.value = this.#mapFilters.search;
+        this.#activitySearch.value = restoredSearch;
         filteredBySpeed = this.#mapFilters.speed_range !== undefined;
         if (filtersChanged) void this.#loadFiles("", false);
+        if (restoredSearch) {
+          void this.#loadLibraryMap("remember");
+          return;
+        }
       }
       this.#mapResult = result;
       const home = this.#homeLocation();
@@ -4053,7 +4061,7 @@ class TrackAtlasPanel extends HTMLElement {
       this.#selectedActivityFiles.set(id, file);
     }
     const filters = this.#mapFilters;
-    const recordedCalendar = !this.#hasFlatActivityResults();
+    const recordedCalendar = !this.#activityFilterCount() && this.#mapFilters.period === "all";
     const controller = new AbortController();
     this.#filesAbort = controller;
     this.#filesStatus = "filesLoading";
@@ -4093,10 +4101,9 @@ class TrackAtlasPanel extends HTMLElement {
           this.#selectedActivityFiles.set(file.id, file);
         }
       }
-      if (filters.search === this.#mapFilters.search) this.#activitySearchPending = false;
       this.#fileActionStatus = actionStatus;
       this.#filesStatus = files.length ? ""
-        : this.#activityFilterCount() || this.#mapFilters.search
+        : this.#activityFilterCount() || this.#mapFilters.period !== "all"
           ? "filteredEmpty" : "filesEmpty";
     } catch {
       if (!controller.signal.aborted) this.#filesStatus = "list_failed";
@@ -4182,8 +4189,6 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #refreshFilteredViews() {
-    window.clearTimeout(this.#filterSearchTimer);
-    this.#filterSearchTimer = 0;
     void this.#loadLibraryMap("remember");
     if (this.#drawerSide && this.#area === "activities" && this.#activitySearch.disabled) {
       this.#searchRefreshDeferred = true;
@@ -4195,13 +4200,11 @@ class TrackAtlasPanel extends HTMLElement {
 
   #clearSharedFilters() {
     this.#mapFilters = emptyFilters();
-    this.#activitySearch.value = "";
     this.#refreshFilteredViews();
   }
 
   #clearActivityFilters() {
-    const search = this.#mapFilters.search;
-    this.#mapFilters = {...emptyFilters(), search};
+    this.#mapFilters = emptyFilters();
     this.#refreshFilteredViews();
   }
 
@@ -5554,8 +5557,12 @@ class TrackAtlasPanel extends HTMLElement {
     this.#activitySearch.placeholder = text.searchActivityNames;
     this.#activitySearch.setAttribute("aria-label", text.searchActivityNames);
     this.#renderSelectAll(matchingFiles, text, activityOperation, flatResults);
+    this.#clearSelectionsButton.textContent = text.clearSelections;
+    this.#clearSelectionsButton.disabled = activityOperation || selectedCount === 0;
+    this.#clearSelectionsButton.hidden = !this.#files.length && !selectedCount;
     if (this.#filesStatus) {
-      this.#filesMessage.textContent = this.#mapFilters.search && !this.#activityFilterCount()
+      this.#filesMessage.textContent = this.#activitySearch.value.trim() &&
+        ["filesEmpty", "filteredEmpty"].includes(this.#filesStatus)
         ? text.noActivityNames : text[this.#filesStatus];
     } else {
       this.#filesMessage.textContent =
@@ -5577,10 +5584,18 @@ class TrackAtlasPanel extends HTMLElement {
 
   #matchingActivityNames() {
     const query = this.#activitySearch.value.trim().toLocaleLowerCase();
-    return query && this.#activitySearchPending
-      ? this.#files.filter((file) =>
-        (file.name || file.filename).toLocaleLowerCase().includes(query))
-      : this.#files;
+    if (!query) return this.#files;
+    return this.#files.filter((file) =>
+      (file.name || file.filename).toLocaleLowerCase().includes(query)).sort((first, second) => {
+      if (!first.effective_order || !second.effective_order) return 0;
+      const [firstDated, firstTime, firstId] = first.effective_order;
+      const [secondDated, secondTime, secondId] = second.effective_order;
+      if (firstDated !== secondDated) return secondDated - firstDated;
+      const timeDifference = BigInt(secondTime) - BigInt(firstTime);
+      if (timeDifference) return timeDifference > 0n ? 1 : -1;
+      const idDifference = BigInt(secondId) - BigInt(firstId);
+      return idDifference > 0n ? 1 : idDifference < 0n ? -1 : 0;
+    });
   }
 
   /** @param {GPXFile[]} files @param {typeof messages.en} text @param {boolean} busy @param {boolean} flatResults */

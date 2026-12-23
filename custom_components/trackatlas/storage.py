@@ -525,6 +525,7 @@ class GPXFile(TypedDict):
     revision: int
     gpx_date: NotRequired[str | None]
     effective_date: NotRequired[str | None]
+    effective_order: NotRequired[tuple[int, str, str]]
     rating: NotRequired[int | None]
     favorite: NotRequired[bool]
     category_icon: NotRequired[str]

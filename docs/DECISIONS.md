@@ -714,6 +714,7 @@ Superseded for account eligibility and vault selection by ADR-017.
 ### ADR-040 — Share map and activity-list filters
 
 - Status: Accepted for M07 (2026-12-22).
+- Superseded for name/notes search by ADR-048; other shared filters remain.
 - Keep one frontend filter state for map and activity-list requests. Activity
   name/notes search, date, rating, favorites, and classifications therefore
   select the same activity set in both views. The speed range remains a
@@ -1100,3 +1101,14 @@ Superseded for account eligibility and vault selection by ADR-017.
   add a tile provider or send route geometry to another service.
 - Offer City Atlas, Graphite, Soft Pastel, Parchment, Ocean and Midnight.
   Raster labels remain part of the tiles and cannot be removed by these filters.
+
+### ADR-048 — Keep activity name search local to the list
+
+- Status: Accepted (2026-12-23); supersedes the search portion of ADR-040.
+- Search displayed names in the complete in-memory activity list, without
+  searching notes or changing the map. All other shared filters retain their
+  existing behavior. This avoids requests and geometry redraws while typing
+  or clearing the search.
+- Include effective sort keys in calendar-ordered list pages so search results
+  retain the server's effective-date order without another request. Keys and
+  loaded activities are transient and cleared when the vault locks.
