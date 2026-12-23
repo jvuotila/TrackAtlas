@@ -74,7 +74,7 @@ test("filters pause markers by the selected duration", () => {
   assert.deepEqual(pauseStops([first], 0.25), [[0, 0.004], [0, 0.006]]);
 });
 
-test("places one arrow per activity or pause-delimited section, not per source path", () => {
+test("places arrows per connected route or pause-delimited section, not per source path", () => {
   const first = activity("first", [0, 0], [0, 0.01], 1);
   first.data.paths = [[
     [0, 0], [0, 0.002], [0, 0.004], [0, 0.006], [0, 0.008], [0, 0.01],
@@ -115,7 +115,21 @@ test("places one arrow per activity or pause-delimited section, not per source p
     activity("track one", [0, 0], [0, 0.01], 1),
     activity("track two", [0, 0.01], [0, 0.02], 2),
     activity("track three", [0, 0.02], [0, 0.03], 3),
-  ], 6, false).length, 3);
+  ], 6, false).length, 1);
+});
+
+test("splits arrows at qualifying timestamp gaps between activity files", () => {
+  const first = activity("first", [0, 0], [0, 0.01], 0);
+  const second = activity("second", [0, 0.01], [0, 0.02], 0);
+  first.data.end_us = 1_000_000;
+  second.data.start_us = first.data.end_us + 6 * 60 * 60 * 1_000_000;
+
+  assert.equal(routeDirectionArrows([first, second], 6, true).length, 2);
+  assert.equal(routeDirectionArrows([first, second], 6, false).length, 1);
+
+  first.data.end_us = undefined;
+  second.data.start_us = undefined;
+  assert.equal(routeDirectionArrows([first, second], 6, true).length, 1);
 });
 
 test("formats Finnish dates across months and years", () => {
