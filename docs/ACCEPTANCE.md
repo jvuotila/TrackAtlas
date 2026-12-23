@@ -13,7 +13,7 @@ Target: `0.1.0-alpha.1`. This checklist tracks release evidence; it does not rep
 ## Functional behavior
 
 - [ ] A06 — Single and batch GPX import preserve original bytes/segments, reject unsafe inputs, enforce limits and report per-file results and duplicates.
-- [ ] A07 — Missing measurements remain unknown; date override does not modify recorded timestamps; distance/duration algorithms and boundaries verified.
+- [ ] A07 — Missing measurements remain unknown; date override does not modify recorded timestamps; distance/duration and elevation algorithms, reliability thresholds, and boundaries verified.
 - [ ] A08 — Activity metadata edit/bulk edit, classification CRUD/archive and multi-association behavior preserve immutable sources and refresh affected views.
 - [ ] A09 — Shared date/category/equipment/tag/rating/favorite/search filters select the same activities in list, maps and statistics; filtered flat lists are newest-first; calendar/DST/undated and overlapping associations verified.
 - [ ] A10 — Track display and zoom-dependent heatmap preserve segment gaps; route overlays avoid connecting isolated unreliable GPS legs; heatmaps avoid stationary oversampling and use understandable legends; no external map calls by default.

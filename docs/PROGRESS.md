@@ -1,5 +1,21 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / GPX elevation gain, loss and profile
+
+- Added an on-demand elevation analyzer for sufficiently complete GPX
+  `<ele>` data. Continuous runs use a three-sample median and 3 m hysteresis;
+  missing elevations and source segment boundaries remain separate paths.
+  Gain/loss are rounded at display time and profiles are bounded and
+  cached in encrypted vault schema v7.
+- Added gain/loss tiles and a responsive SVG elevation profile to both
+  activity-detail surfaces, with Finnish/English labels and point or
+  cumulative-distance tooltips. Existing source GPX bytes and metrics remain
+  unchanged.
+- Added synthetic unit, migration, API and browser regressions. The elevation
+  and relevant backend suites passed 131 tests; strict frontend type checking,
+  JavaScript syntax/build checks and `git diff --check` passed. Live
+  Home Assistant and real-device rendering remain unverified.
+
 ### Session — 2026-12-23 / Screen road-match fallback geometry
 
 - The supplied GPX tracks were correctly split by the raw-route screen, but

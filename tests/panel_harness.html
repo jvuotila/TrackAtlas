@@ -363,6 +363,14 @@
               return;
             }
             if (speed) {
+              const elevation = params.has("elevation") && gradient ? {
+                elevation: {
+                  gain_m: 1121.4,
+                  loss_m: 1124.2,
+                  distance_m: 3000,
+                  profile: [[[0, 100], [1000, 300], [2000, 150], [3000, 250]]],
+                },
+              } : {};
               if (params.has("highSpeed")) {
                 const route = window.activityRoutes[id] ?? [[[0, 0.02], [0, 0.05]]];
                 resolve(Response.json({
@@ -373,6 +381,7 @@
                       ...route[0][0], ...route[0][1], 1, 135.4,
                     ]],
                   }),
+                  ...elevation,
                 }));
                 return;
               }
@@ -385,6 +394,7 @@
                     ...route[0][0], ...route[0][1], 1, 57.2,
                   ]],
                 }),
+                ...elevation,
               }));
               return;
             }

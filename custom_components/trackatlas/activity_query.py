@@ -14,6 +14,7 @@ from .classifications import (
     category_color,
     category_icon,
 )
+from .elevation import ELEVATION_ALGORITHM_VERSION, ElevationResult, calculate_elevation
 from .gpx import Point, parse_gpx, recorded_date
 from .heatmap import Coordinate, leg_m
 from .map_geometry import (
@@ -749,6 +750,38 @@ class ActivitySpeeds(TypedDict):
     top_speed_kmh: float | None
     diagnostics: SpeedDiagnostics
     speed_legs: NotRequired[list[tuple[float, float, float, float, float, float]]]
+    elevation: NotRequired[ElevationResult | None]
+
+
+def _activity_elevation(
+    connection: Connection,
+    activity_id: str,
+    segments: list[list[Point]],
+) -> ElevationResult | None:
+    cached = connection.execute(
+        """
+        SELECT algorithm_version, result FROM activity_elevation_cache
+        WHERE activity_id = ?
+        """,
+        (activity_id,),
+    ).fetchone()
+    if cached is not None and cached[0] == ELEVATION_ALGORITHM_VERSION:
+        return cast(ElevationResult | None, loads(cached[1]))
+
+    result = calculate_elevation(segments)
+    with connection:
+        connection.execute(
+            """
+            INSERT INTO activity_elevation_cache
+                (activity_id, algorithm_version, result)
+            VALUES (?, ?, ?)
+            ON CONFLICT(activity_id) DO UPDATE SET
+                algorithm_version = excluded.algorithm_version,
+                result = excluded.result
+            """,
+            (activity_id, ELEVATION_ALGORITHM_VERSION, dumps(result)),
+        )
+    return result
 
 
 def activity_speeds(
@@ -784,6 +817,11 @@ def activity_speeds(
             average / 3.6 if average is not None else None,
             config,
         )
+        cached_speeds["elevation"] = _activity_elevation(
+            connection,
+            activity_id,
+            [segment for track in cached_gpx.tracks for segment in track],
+        )
         return cached_speeds
     original = read_original_gpx(connection, activity_id)
     if original is None:
@@ -809,6 +847,11 @@ def activity_speeds(
             (segment for track in gradient_gpx.tracks for segment in track),
             average,
             config,
+        )
+        result["elevation"] = _activity_elevation(
+            connection,
+            activity_id,
+            [segment for track in gradient_gpx.tracks for segment in track],
         )
     cached_result = {
         "moving_average_kmh": result["moving_average_kmh"],
