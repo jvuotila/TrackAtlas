@@ -3304,9 +3304,17 @@ def test_activity_controls_remain_available_when_list_is_scrolled(
     unlock_and_open_activities(page)
     drawer = page.locator("#activity-drawer")
     controls = drawer.locator(".activity-list-controls")
+    expect(page.locator(".map-summary dl dd").first).to_have_text("68")
     page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
     expect(controls.get_by_role("button", name="Create poster")).to_be_visible()
-    drawer.locator(".activity-row").nth(20).scroll_into_view_if_needed()
+    page.wait_for_function(
+        """() => {
+          const drawer = document.querySelector("trackatlas-panel").shadowRoot
+            .querySelector("#activity-drawer");
+          return drawer.scrollHeight > drawer.clientHeight;
+        }"""
+    )
+    drawer.evaluate("element => { element.scrollTop = 800; }")
     assert drawer.evaluate("element => element.scrollTop") > 0
     header = drawer.locator(".drawer-header").bounding_box()
     sticky = controls.bounding_box()
