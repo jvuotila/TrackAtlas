@@ -4011,6 +4011,10 @@ def test_elevation_profile_tracks_original_samples_and_hides_at_gaps(chromium, o
     detail = page.locator(".activity-detail")
     profile = detail.locator(".elevation-profile svg")
     expect(profile).to_be_visible()
+    page.locator(".workspace").evaluate(
+        "workspace => Promise.all(workspace.getAnimations({subtree: true})"
+        ".map(animation => animation.finished))"
+    )
     expect(profile.locator("circle")).to_have_count(0)
     areas = profile.locator(".elevation-area")
     expect(areas).to_have_count(2)
