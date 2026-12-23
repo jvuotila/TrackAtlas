@@ -3403,13 +3403,26 @@ def test_activity_controls_remain_available_when_list_is_scrolled(
         }"""
     )
     drawer.evaluate("element => { element.scrollTop = 800; }")
-    assert drawer.evaluate("element => element.scrollTop") > 0
-    header = drawer.locator(".drawer-header").bounding_box()
-    sticky = controls.bounding_box()
-    assert sticky["y"] == pytest.approx(header["y"] + header["height"], abs=2)
-    assert sticky["y"] + sticky["height"] < (
-        drawer.bounding_box()["y"] + drawer.bounding_box()["height"]
-    )
+    geometry = page.wait_for_function(
+        """() => {
+          const drawer = document.querySelector("trackatlas-panel").shadowRoot
+            .querySelector("#activity-drawer");
+          const header = drawer.querySelector(".drawer-header").getBoundingClientRect();
+          const controls = drawer.querySelector(".activity-list-controls")
+            .getBoundingClientRect();
+          if (drawer.scrollTop <= 0 || Math.abs(controls.top - header.bottom) > 2) {
+            return false;
+          }
+          return {
+            scrollTop: drawer.scrollTop, headerBottom: header.bottom,
+            controlsTop: controls.top, controlsBottom: controls.bottom,
+            drawerBottom: drawer.getBoundingClientRect().bottom
+          };
+        }"""
+    ).json_value()
+    assert geometry["scrollTop"] > 0
+    assert geometry["controlsTop"] == pytest.approx(geometry["headerBottom"], abs=2)
+    assert geometry["controlsBottom"] < geometry["drawerBottom"]
     search = controls.get_by_role("searchbox", name="Search activity names")
     search.fill("synthetic-map-")
     expect(search).to_have_value("synthetic-map-")
