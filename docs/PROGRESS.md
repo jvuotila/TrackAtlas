@@ -1,5 +1,18 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Refine poster editor controls
+
+- Added map panning in the preview, horizontal/vertical OSM attribution,
+  adjustable outer margin and frame width, and distance/elevation icons.
+- Ordered map styles as Normal (default), Parchment, Ocean, Graphite,
+  Grayscale, and Midnight. Added left-column heading spacing, a full-color
+  locked route-color swatch, and a 1–10 route-width slider.
+- Replaced the footer close action with an image-icon “Create poster” button
+  and darker hover state. Driving-direction arrows now use a shaft-and-head
+  shape and have a separate distance-from-route slider.
+- All 16 targeted Chromium tests and 10 poster JavaScript tests passed.
+  Frontend type/syntax checks, Ruff, and `git diff --check` passed.
+
 ### Session — 2026-12-23 / Make poster route arrows adjustable
 
 - Kept the route-direction switch below Equipment for a single activity;
@@ -447,7 +460,7 @@
   next, verify the switch on the maintainer's installation.
 
 **Target:** `v0.1.0-alpha.1`
-**Last updated:** 2026-12-22
+**Last updated:** 2026-12-23
 **Current milestone:** M07 maps and shared filters, synthetic data only.
 
 This file is the handover between development sessions. Read the relevant
