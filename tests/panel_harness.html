@@ -363,9 +363,11 @@
               return;
             }
             if (poster) {
-              const route = params.has("posterBroken") && id === "other"
-                ? [[[1, 1], [1, 1.01]]]
-                : window.activityRoutes[id] ?? [[[0, 0.02], [0, 0.05]]];
+              const route = params.has("posterRounding")
+                ? [[[60, 0.1], [60.05, 0.2]]]
+                : params.has("posterBroken") && id === "other"
+                  ? [[[1, 1], [1, 1.01]]]
+                  : window.activityRoutes[id] ?? [[[0, 0.02], [0, 0.05]]];
               resolve(Response.json({
                 start_us: 1000000, start_date: "2024-01-02", end_date: "2024-01-02",
                 start: route[0][0], end: route[0].at(-1),
