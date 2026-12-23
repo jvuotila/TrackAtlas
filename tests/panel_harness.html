@@ -155,6 +155,18 @@
       metadata.associations = {category: ["hills"], equipment: ["bike"], tag: ["weekend"]};
       metadataById.set("other", metadata);
     }
+    if (params.has("posterGear")) {
+      classifications.set("bag", {kind: "equipment", id: "bag", name: "Synthetic bag"});
+      classifications.set("unused", {kind: "equipment", id: "unused", name: "Unused gear"});
+      const first = defaultMetadata();
+      first.name = "previously-imported.gpx";
+      first.associations.equipment = ["bike", "bag"];
+      metadataById.set("seeded", first);
+      const second = defaultMetadata();
+      second.name = "another-synthetic.gpx";
+      second.associations.equipment = ["bike"];
+      metadataById.set("other", second);
+    }
     let idleMinutes = 15;
     let mapRadius = 300;
     let mapFit = false;
@@ -365,6 +377,8 @@
             if (poster) {
               const route = params.has("posterRounding")
                 ? [[[60, 0.1], [60.05, 0.2]]]
+                : params.has("posterGear")
+                  ? id === "seeded" ? [[[0, 0], [0, 0.001]]] : [[[0, 0.001], [0, 0.002]]]
                 : params.has("posterBroken") && id === "other"
                   ? [[[1, 1], [1, 1.01]]]
                   : window.activityRoutes[id] ?? [[[0, 0.02], [0, 0.05]]];

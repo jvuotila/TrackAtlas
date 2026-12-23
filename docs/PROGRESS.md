@@ -1,5 +1,16 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Poster controls and alignment
+
+- Removed the Sand and Forest map styles and lowered the speed icons to align
+  with their values. Replaced individual equipment choices with one switch
+  that includes the selected activities' deduplicated equipment, if any.
+  All poster inclusion switches now precede their labels; icon switches remain
+  indented. Opening the dialog no longer fetches the classification list.
+- Fifteen poster browser tests and six JavaScript tests passed. Frontend
+  type/build checks, Ruff and `git diff --check` passed. No dependencies or
+  storage changes. Live Home Assistant and real devices remain unverified.
+
 ### Session — 2026-12-23 / Poster map styles and speed icons
 
 - Added seven light-to-dark map styles with local illustrative thumbnail

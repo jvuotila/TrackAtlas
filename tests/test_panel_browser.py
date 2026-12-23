@@ -179,6 +179,25 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
     expect(dialog).to_have_css("background-color", "rgb(255, 255, 255)")
     expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
     assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
+    assert dialog.get_by_role("switch").count() == 8
+    assert dialog.get_by_role("checkbox").count() == 0
+    positions = dialog.locator("label.check").evaluate_all(
+        """labels => labels.map(label => {
+          const input = label.querySelector("input").getBoundingClientRect();
+          const text = label.querySelector("span").getBoundingClientRect();
+          return {input: input.left, text: text.left, height: label.offsetHeight};
+        })"""
+    )
+    assert all(
+        item["input"] < item["text"] and item["height"] >= 44 for item in positions
+    )
+    assert positions[4]["input"] - positions[3]["input"] == 16
+    assert positions[6]["input"] - positions[5]["input"] == 16
+    date_range = dialog.get_by_role("switch", name="Date range")
+    expect(date_range).to_be_checked()
+    date_range.focus()
+    page.keyboard.press("Space")
+    expect(date_range).not_to_be_checked()
     dialog.get_by_label("Landscape").check()
     dialog.get_by_label("Aspect ratio").select_option("2")
     dialog.get_by_label("Resolution").select_option(str(size))
@@ -297,6 +316,132 @@ def test_poster_speed_icons_can_be_toggled_independently(chromium):
     expect(average_icon).to_be_disabled()
     dialog.get_by_label("Average speed", exact=True).check()
     expect(average_icon).to_be_checked()
+    assert not unexpected
+
+
+def test_poster_speed_icons_align_with_text_in_preview_and_export(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&posterRounding")
+    page.get_by_label("Vault passphrase").fill("synthetic poster alignment test")
+    unlock_and_open_activities(page)
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    download = dialog.get_by_role("button", name="Download PNG")
+    expect(download).to_be_enabled()
+    page.evaluate(
+        """() => {
+          window.posterAlignment = {icons: [], text: []};
+          const arc = CanvasRenderingContext2D.prototype.arc;
+          CanvasRenderingContext2D.prototype.arc = function(
+            x, y, radius, start, end, ccw
+          ) {
+            if (Math.abs(start - Math.PI * 0.15) < 0.0001 && ccw) {
+              window.posterAlignment.icons.push({
+                width: this.canvas.width, y: y + this.getTransform().f, radius
+              });
+            }
+            return arc.call(this, x, y, radius, start, end, ccw);
+          };
+          const fillText = CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText = function(text, x, y, ...args) {
+            if (text.endsWith("km/h")) {
+              const metrics = this.measureText(text);
+              window.posterAlignment.text.push({
+                width: this.canvas.width,
+                center: y + this.getTransform().f + (
+                  metrics.actualBoundingBoxDescent - metrics.actualBoundingBoxAscent
+                ) / 2
+              });
+            }
+            return fillText.call(this, text, x, y, ...args);
+          };
+        }"""
+    )
+    dialog.get_by_label("Top speed", exact=True).check()
+    dialog.get_by_label("Resolution").select_option("1000")
+    expect(download).to_be_enabled()
+    preview_width = dialog.locator("canvas").evaluate("canvas => canvas.width")
+    with page.expect_download():
+        download.click()
+    alignment = page.evaluate("window.posterAlignment")
+    for canvas_width in [preview_width, 667]:
+        icons = [item for item in alignment["icons"] if item["width"] == canvas_width]
+        text = [item for item in alignment["text"] if item["width"] == canvas_width]
+        assert len(icons) == len(text) == 2
+        for index, (icon, value) in enumerate(zip(icons, text, strict=True)):
+            radius = icon["radius"]
+            bottom = radius * (0.32 / 0.42 if index else 0.454)
+            center = icon["y"] + (bottom - radius) / 2
+            assert abs(center - value["center"]) < radius * 0.45
+    assert not unexpected
+
+
+def test_poster_equipment_option_uses_only_selected_activity_equipment(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&posterGear")
+    page.get_by_label("Vault passphrase").fill("synthetic poster equipment test")
+    unlock_and_open_activities(page)
+    search = page.get_by_role("searchbox", name="Search activity names")
+    search.fill("previously")
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    search.fill("another")
+    page.get_by_role("checkbox", name="Select activity another-synthetic.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    download = dialog.get_by_role("button", name="Download PNG")
+    expect(download).to_be_enabled()
+    gear = dialog.get_by_role("switch", name="Equipment", exact=True)
+    expect(gear).not_to_be_checked()
+    assert dialog.get_by_role("switch", name="Synthetic bicycle").count() == 0
+    page.evaluate(
+        """() => {
+          window.posterGear = [];
+          const fillText = CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText = function(text, ...args) {
+            if (["Synthetic bicycle", "Synthetic bag", "Unused gear"].includes(text)) {
+              window.posterGear.push(text);
+            }
+            return fillText.call(this, text, ...args);
+          };
+        }"""
+    )
+    dialog.get_by_label("Resolution").select_option("1000")
+    expect(download).to_be_enabled()
+    assert page.evaluate("window.posterGear") == []
+    gear.check()
+    expect(download).to_be_enabled()
+    expected_gear = ["Synthetic bag", "Synthetic bicycle"]
+    assert sorted(page.evaluate("window.posterGear")) == expected_gear
+    page.evaluate("window.posterGear = []")
+    with page.expect_download():
+        download.click()
+    assert sorted(page.evaluate("window.posterGear")) == expected_gear
+    page.evaluate("window.posterGear = []")
+    gear.uncheck()
+    expect(download).to_be_enabled()
+    assert page.evaluate("window.posterGear") == []
+    assert not unexpected
+
+
+def test_poster_equipment_option_handles_activities_without_equipment(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk")
+    page.get_by_label("Vault passphrase").fill("synthetic poster equipment test")
+    unlock_and_open_activities(page)
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    download = dialog.get_by_role("button", name="Download PNG")
+    expect(download).to_be_enabled()
+    preview = dialog.locator("canvas")
+    before = preview.evaluate("canvas => canvas.toDataURL()")
+    dialog.get_by_role("switch", name="Equipment", exact=True).check()
+    expect(download).to_be_enabled()
+    assert preview.evaluate("canvas => canvas.toDataURL()") == before
     assert not unexpected
 
 
@@ -447,8 +592,10 @@ def test_poster_map_style_thumbnails_update_preview_and_export(chromium, width):
     download = dialog.get_by_role("button", name="Download PNG")
     expect(download).to_be_enabled()
     group = dialog.get_by_role("group", name="Map style")
-    assert group.get_by_role("radio").count() == 7
-    assert group.locator("svg").count() == 7
+    assert group.get_by_role("radio").count() == 5
+    assert group.locator("svg").count() == 5
+    assert group.get_by_role("radio", name="Sand", exact=True).count() == 0
+    assert group.get_by_role("radio", name="Forest", exact=True).count() == 0
     assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
     expect(dialog.get_by_text("Style thumbnails are illustrative.")).to_be_visible()
     expect(dialog.get_by_text(re.compile("basemap is disabled"))).to_be_visible()
@@ -462,9 +609,7 @@ def test_poster_map_style_thumbnails_update_preview_and_export(chromium, width):
         "Normal",
         "Grayscale",
         "Parchment",
-        "Sand",
         "Ocean",
-        "Forest",
         "Midnight",
     ]:
         group.get_by_role("radio", name=name, exact=True).check()
@@ -474,7 +619,7 @@ def test_poster_map_style_thumbnails_update_preview_and_export(chromium, width):
                 Math.round(canvas.width * 0.1), Math.round(canvas.height * 0.1), 1, 1
             ).data).slice(0, 3)"""
         )
-    assert len({tuple(color) for color in colors.values()}) == 7
+    assert len({tuple(color) for color in colors.values()}) == 5
     assert sum(colors["Midnight"]) < sum(colors["Normal"]) / 2
     with page.expect_download() as downloaded:
         download.click()

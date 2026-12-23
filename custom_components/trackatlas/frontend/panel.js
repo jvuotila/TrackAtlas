@@ -275,6 +275,7 @@ const messages = {
     selectAllSearchResults: "Select all search results",
     bulkActionLimit: "Bulk actions support up to {count} activities at a time. Deselect some activities to continue.",
     createPoster: "Create poster",
+    poster_failed: "Could not create poster.",
     selectActivity: "Select activity",
     allTime: "All time",
     undated: "Undated",
@@ -604,6 +605,7 @@ const messages = {
     selectAllSearchResults: "Valitse kaikki hakutulokset",
     bulkActionLimit: "Joukkomuutokset voi tehdä enintään {count} aktiviteetille kerrallaan. Jatka poistamalla osa valinnoista.",
     createPoster: "Luo juliste",
+    poster_failed: "Julisteen luonti epäonnistui.",
     selectActivity: "Valitse aktiviteetti",
     allTime: "Kaikki ajat",
     undated: "Päiväämätön",
@@ -2660,7 +2662,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#filesMessage = /** @type {HTMLParagraphElement} */ (root.querySelector(".files-message"));
     this.#bulkButton = /** @type {HTMLButtonElement} */ (root.querySelector(".bulk-classifications"));
     this.#posterButton = /** @type {HTMLButtonElement} */ (root.querySelector(".poster-button"));
-    this.#posterButton.addEventListener("click", () => void this.#openPoster());
+    this.#posterButton.addEventListener("click", () => this.#openPoster());
     this.#bulkForm = /** @type {HTMLFormElement} */ (root.querySelector("#bulk-editor"));
     this.#bulkButton.addEventListener("click", () => void this.#bulkEdit());
     this.#activityFilterAccordion = /** @type {HTMLDetailsElement} */ (root.querySelector("#activity-filters"));
@@ -5754,7 +5756,7 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
-  async #openPoster() {
+  #openPoster() {
     const hass = this.#hass;
     const root = this.shadowRoot;
     if (!hass || !root || this.#posterAbort || !this.#activitySelection.size ||
@@ -5769,10 +5771,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#posterAbort = controller;
     this.#posterButton.disabled = true;
     try {
-      const classifications = await this.#loadClassificationItems(hass, controller.signal);
-      if (controller.signal.aborted) return;
-      const equipment = classifications.filter((item) => item.kind === "equipment").map((item) => item.name);
-      openPosterDialog(root, selected, equipment, async (id, signal) => {
+      openPosterDialog(root, selected, async (id, signal) => {
         const response = await hass.fetchWithAuth("/api/trackatlas/files", {
           method: "POST", cache: "no-store", signal,
           headers: {"Content-Type": "application/json"},
@@ -5790,8 +5789,8 @@ class TrackAtlasPanel extends HTMLElement {
         if (this.#posterAbort === controller) this.#posterAbort = undefined;
         this.#render(false);
       });
-    } catch (error) {
-      if (!controller.signal.aborted) this.#showClassificationError(error, controller.signal);
+    } catch {
+      if (!controller.signal.aborted) this.#fileActionStatus = "poster_failed";
       if (this.#posterAbort === controller) this.#posterAbort = undefined;
       this.#render(false);
     }
