@@ -395,7 +395,7 @@
                 ] : [],
                 speed_legs: params.has("posterNoSpeed") ? [] : route.flatMap((path) =>
                   path.slice(1).map((point, index) => [...path[index], ...point, 0.4, 20])),
-                moving_time_s: 200, elevation: {
+                moving_time_s: 200, elevation: params.has("posterNoElevation") ? null : {
                   gain_m: 120, loss_m: 80, distance_m: 3000,
                   profile: [[[0, 100], [1000, 300], [2000, 150], [3000, 250]]],
                 },

@@ -6,7 +6,11 @@ const POSTER_MAP_STYLES = [
   {id: "ocean", en: "Ocean", fi: "Meri", filter: "grayscale(1) sepia(0.6) saturate(1.3) hue-rotate(155deg)", dark: false},
   {id: "graphite", en: "Graphite", fi: "Grafiitti", filter: "grayscale(1) contrast(1.2) brightness(1.03)", dark: false},
   {id: "gray", en: "Grayscale", fi: "Harmaasävy", filter: "grayscale(1)", dark: false},
+  {id: "light-monochrome", en: "Light monochrome", fi: "Vaalea yksivärinen", filter: "grayscale(1) contrast(0.7) brightness(1.18)", dark: false},
   {id: "midnight", en: "Midnight", fi: "Yö", filter: "grayscale(1) invert(1) sepia(0.5) saturate(1.5) hue-rotate(155deg) brightness(0.7)", dark: true},
+  {id: "propia", en: "Propia", fi: "Propia", filter: "invert(0.8) hue-rotate(180deg) saturate(2) sepia(0.5) hue-rotate(160deg)", dark: true},
+  {id: "camilo", en: "Camilo", fi: "Camilo", filter: "saturate(0.9) hue-rotate(65deg) brightness(1.04)", dark: false},
+  {id: "fantic", en: "Fantic", fi: "Fantic", filter: "saturate(0.5) contrast(0.9) brightness(1.05)", dark: false},
 ];
 
 /** @typedef {[number, number]} Coordinate */
@@ -285,15 +289,20 @@ function mercator([latitude, longitude]) {
 }
 
 /**
- * @param {number} width @param {number} height @param {boolean} hasElevation
- * @param {number} marginPerThousand
+ * @param {number} width @param {number} height @param {number} marginPerThousand
  */
-function posterMapLayout(width, height, hasElevation, marginPerThousand) {
+function posterMapLayout(width, height, marginPerThousand) {
   const margin = width * marginPerThousand / 1000;
   const mapWidth = width - 2 * margin;
   const contentHeight = height - 2 * margin;
-  const mapHeight = contentHeight * (hasElevation ? 0.76 : 0.82);
-  return {margin, mapWidth, mapHeight, contentHeight};
+  const fontSize = Math.min(width * 0.028, height * 0.028);
+  const profileHeight = contentHeight * 0.065;
+  const footerY = height - margin - fontSize * 1.2;
+  const profileGap = contentHeight * 0.025;
+  const footerGap = Math.max(contentHeight * 0.027, fontSize * 1.1);
+  const mapHeight = footerY - margin - profileHeight - profileGap - footerGap;
+  const profileTop = margin + mapHeight + profileGap;
+  return {margin, mapWidth, mapHeight, profileTop, profileHeight, footerY, fontSize};
 }
 
 /** @param {Coordinate[][]} paths @param {number} width @param {number} height */
@@ -362,7 +371,7 @@ export function formatPosterPeriod(dates, language) {
  * fontColor: string, routeColor: string, routeWidth: number, routeStyle: string,
  * showFrame: boolean, frameColor: string, frameWidth: number, frameShadow: boolean,
  * minimumPauseHours: number, routeDirection: boolean, routeDirectionPosition: number,
- * routeDirectionOffset: number,
+ * routeDirectionOffset: number, routeDirectionSide: "left" | "right",
  * width: number, height: number, language: string}} PosterOptions */
 
 /** @param {string} color */
@@ -426,24 +435,30 @@ function drawMapFrame(context, options, margin, mapWidth, mapHeight, outputWidth
 function drawMapAttribution(context, options, margin, mapWidth, mapHeight, outputWidth) {
   if (!options.osm || options.showAttribution === false) return;
   const frameInset = options.showFrame ? outputWidth * options.frameWidth / 1000 : 0;
-  const x = margin + mapWidth - frameInset - 4;
-  const y = margin + mapHeight - frameInset - 4;
+  const padding = Math.max(4, outputWidth * 0.008);
+  const attribution = "© OpenStreetMap contributors";
+  context.save();
   context.font = `${Math.max(9, outputWidth * 0.009)}px sans-serif`;
   context.fillStyle = "#fff";
   context.strokeStyle = "#000";
   context.lineWidth = Math.max(2, outputWidth * 0.0015);
   context.lineJoin = "round";
-  context.save();
-  if (options.attributionOrientation === "vertical") {
+  context.textAlign = "right";
+  const metrics = context.measureText(attribution);
+  const vertical = options.attributionOrientation === "vertical";
+  const strokeInset = context.lineWidth / 2;
+  const x = margin + mapWidth - frameInset - padding - strokeInset
+    - Math.max(0, vertical ? metrics.actualBoundingBoxAscent : metrics.actualBoundingBoxRight);
+  const y = margin + mapHeight - frameInset - padding - strokeInset
+    - Math.max(0, vertical ? metrics.actualBoundingBoxRight : metrics.actualBoundingBoxDescent);
+  if (vertical) {
     context.translate(x, y);
     context.rotate(Math.PI / 2);
-    context.textAlign = "right";
-    context.strokeText("© OpenStreetMap contributors", 0, 0);
-    context.fillText("© OpenStreetMap contributors", 0, 0);
+    context.strokeText(attribution, 0, 0);
+    context.fillText(attribution, 0, 0);
   } else {
-    context.textAlign = "right";
-    context.strokeText("© OpenStreetMap contributors", x, y);
-    context.fillText("© OpenStreetMap contributors", x, y);
+    context.strokeText(attribution, x, y);
+    context.fillText(attribution, x, y);
   }
   context.restore();
 }
@@ -485,10 +500,8 @@ export async function drawPoster(activities, options, signal) {
   const context = canvas.getContext("2d");
   if (!context) throw new Error("canvas_failed");
   const paths = activities.flatMap((activity) => activity.data.paths);
-  const hasElevation = activities.some((activity) => activity.data.elevation?.profile.length);
-  const {margin, mapWidth, mapHeight, contentHeight} = posterMapLayout(
-    width, height, hasElevation, options.posterMargin,
-  );
+  const {margin, mapWidth, mapHeight, profileTop, profileHeight, footerY, fontSize} =
+    posterMapLayout(width, height, options.posterMargin);
   const fit = fitRoute(paths, mapWidth, mapHeight);
   if (!fit) throw new Error("no_geometry");
   const {scale} = fit;
@@ -590,7 +603,7 @@ export async function drawPoster(activities, options, signal) {
     }
   }
   if (options.showPauses) {
-    const markerSize = Math.max(12, width * 0.012);
+    const markerSize = Math.max(12, width * 0.012) * 1.5;
     context.save();
     context.fillStyle = options.fontColor;
     context.strokeStyle = "#fff";
@@ -634,7 +647,8 @@ export async function drawPoster(activities, options, signal) {
   }
   if (options.routeDirection) {
     const arrowSize = Math.max(12, width * 0.015);
-    const arrowOffset = width * options.routeDirectionOffset / 1000;
+    const arrowOffset = width * options.routeDirectionOffset / 1000
+      * (options.routeDirectionSide === "left" ? -1 : 1);
     for (const arrow of routeDirectionArrows(
       activities, options.minimumPauseHours, options.showPauses,
       options.routeDirectionPosition,
@@ -681,8 +695,6 @@ export async function drawPoster(activities, options, signal) {
   if (options.showFrame) drawMapFrame(context, options, margin, mapWidth, mapHeight, width);
   context.restore();
 
-  const profileTop = margin + mapHeight + contentHeight * 0.025;
-  const profileHeight = hasElevation ? contentHeight * 0.065 : 0;
   const elevations = activities.flatMap((activity) => activity.data.elevation?.profile.flat() ?? []);
   if (elevations.length) {
     let minimum = Infinity, maximum = -Infinity;
@@ -742,8 +754,6 @@ export async function drawPoster(activities, options, signal) {
       icon: null, needle: options.topSpeedIcon ? 1 : null,
     },
   ].filter((item) => item.show);
-  const footerY = profileTop + profileHeight + contentHeight * 0.027;
-  const fontSize = Math.max(12, Math.min(width * 0.028, height * 0.028));
   context.fillStyle = options.fontColor;
   context.textAlign = "left";
   context.font = `500 ${fontSize}px sans-serif`;
@@ -775,9 +785,11 @@ export async function drawPoster(activities, options, signal) {
       context.fillText(separator, statX, 0);
       statX += context.measureText(separator).width;
     }
+    const textMetrics = context.measureText(item.value);
     if (item.icon !== null) {
       context.save();
-      context.translate(statX, -iconSize);
+      const textCenter = (textMetrics.actualBoundingBoxDescent - textMetrics.actualBoundingBoxAscent) / 2;
+      context.translate(statX, textCenter - iconSize / 2);
       context.scale(iconSize / 24, iconSize / 24);
       context.strokeStyle = options.fontColor;
       context.lineWidth = 1.65;
@@ -818,17 +830,42 @@ export async function drawPoster(activities, options, signal) {
       statX += iconSize * 1.3;
     }
     context.fillText(item.value, statX, 0);
-    statX += context.measureText(item.value).width;
+    statX += textMetrics.width;
   });
   context.restore();
   if (options.equipment.length) {
-    context.font = `${fontSize * 0.57}px sans-serif`;
+    context.font = `${fontSize * 0.57 * 1.3}px sans-serif`;
     context.fillStyle = options.fontColor;
     context.textAlign = "right";
     context.fillText(options.equipment.join("  |  "), margin + mapWidth,
       footerY + fontSize * 0.85, mapWidth * 0.48);
   }
   return canvas;
+}
+
+export function createPosterIcon() {
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  icon.setAttribute("viewBox", "0 0 16 16");
+  icon.setAttribute("fill", "none");
+  icon.setAttribute("stroke", "currentColor");
+  icon.setAttribute("stroke-width", "1.5");
+  icon.setAttribute("stroke-linecap", "round");
+  icon.setAttribute("stroke-linejoin", "round");
+  icon.setAttribute("aria-hidden", "true");
+  const outline = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  outline.setAttribute("x", "2");
+  outline.setAttribute("y", "2");
+  outline.setAttribute("width", "12");
+  outline.setAttribute("height", "12");
+  outline.setAttribute("rx", "1.5");
+  const contents = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  contents.setAttribute("d", "m3.5 11 3-3 2.1 2.1 1.5-1.5 2.4 2.9");
+  const sun = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  sun.setAttribute("cx", "5.5");
+  sun.setAttribute("cy", "5.5");
+  sun.setAttribute("r", "1");
+  icon.append(outline, contents, sun);
+  return icon;
 }
 
 /**
@@ -857,13 +894,14 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     panMapInstructions: "Vedä karttaa tai liikuta nuolinäppäimillä. Esc palauttaa keskelle.",
     frameShadow: "Varjo",
     direction: "Ajosuunta", directionPosition: "Nuolen sijainti (%)",
-    directionOffset: "Nuolen etäisyys reitistä",
+    directionOffset: "Nuolen etäisyys reitistä", directionSide: "Nuolen puoli",
+    directionRight: "Oikealla ajosuuntaan nähden", directionLeft: "Vasemmalla ajosuuntaan nähden",
     pauses: "Lisää tauot", pauseDuration: "Tauon pituus (h)",
     solid: "Yksivärinen", gradient: "Nopeuden mukaan", format: "Julisteen asetukset",
     include: "Näytä julisteessa", preview: "Julisteen esikatselu",
     invalidFrameWidth: "Valitse kehyksen leveydeksi 10–80 pikseliä kymmenen pikselin välein.",
     invalidPauseDuration: "Anna tauon pituudeksi vähintään 0,25 h varttitunnin välein.",
-    styleSamples: "Tyylikuvat ovat suuntaa antavia.",
+    styleSamples: "Tyylikuvat ja värisävyt ovat suuntaa antavia; kartan kohteita ei voi värittää erikseen.",
     download: "Luo juliste", loading: "Ladataan reittejä…", drawing: "Luodaan kuvaa…",
     failed: "Julisteen luonti epäonnistui.", tiles: "Karttatiiliä ei voitu ladata.",
     geometry: "Reitiltä ei löytynyt piirrettävää geometriaa.", limit: "Valituissa reiteissä on liikaa pisteitä.",
@@ -886,13 +924,14 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     panMapInstructions: "Drag the map or move it with the arrow keys. Escape resets the position.",
     frameShadow: "Shadow",
     direction: "Driving direction", directionPosition: "Arrow position (%)",
-    directionOffset: "Arrow distance from route",
+    directionOffset: "Arrow distance from route", directionSide: "Arrow side",
+    directionRight: "Right of travel direction", directionLeft: "Left of travel direction",
     pauses: "Add pauses", pauseDuration: "Pause duration (hours)",
     solid: "Solid color", gradient: "Speed gradient", format: "Poster format",
     include: "Include on poster", preview: "Poster preview",
     invalidFrameWidth: "Choose a frame width from 10 to 80 pixels in 10-pixel steps.",
     invalidPauseDuration: "Enter a pause duration of at least 0.25 hours in quarter-hour steps.",
-    styleSamples: "Style thumbnails are illustrative.",
+    styleSamples: "Style thumbnails and colors are illustrative; map features cannot be colored separately.",
     download: "Create poster", loading: "Loading activities…", drawing: "Creating image…",
     failed: "Could not create poster.", tiles: "Could not load map tiles.",
     geometry: "No drawable route geometry was found.", limit: "The selected routes have too many points.",
@@ -928,7 +967,7 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     .poster-dialog h3 { font-size: 1em; margin: 12px 0 4px; }
     .poster-dialog .poster-settings > h3,
     .poster-dialog .poster-settings > fieldset > legend { margin-bottom: 8px; }
-    .poster-dialog .poster-layout { display: grid; grid-template-columns: minmax(460px, 520px) minmax(0, 1fr); }
+    .poster-dialog .poster-layout { display: grid; grid-template-columns: minmax(590px, 672px) minmax(0, 1fr); }
     .poster-dialog .poster-fields { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr);
       gap: 16px; align-content: start; padding: 20px 24px;
       border-right: 1px solid var(--divider-color, #ddd); }
@@ -1062,7 +1101,7 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     .poster-dialog .poster-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px;
       padding: 16px 24px; border-top: 1px solid var(--divider-color, #ddd); }
     .poster-dialog .poster-notice, .poster-dialog [role=status] { font-size: .85em; }
-    @media (max-width: 900px) {
+    @media (max-width: 1100px) {
       .poster-dialog .poster-layout { grid-template-columns: 1fr; }
       .poster-dialog .poster-fields { border-right: 0; }
       .poster-dialog .poster-actions { justify-content: stretch; }
@@ -1131,28 +1170,7 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   const download = document.createElement("button");
   download.type = "button";
   download.className = "poster-create";
-  const downloadIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  downloadIcon.setAttribute("viewBox", "0 0 16 16");
-  downloadIcon.setAttribute("fill", "none");
-  downloadIcon.setAttribute("stroke", "currentColor");
-  downloadIcon.setAttribute("stroke-width", "1.5");
-  downloadIcon.setAttribute("stroke-linecap", "round");
-  downloadIcon.setAttribute("stroke-linejoin", "round");
-  downloadIcon.setAttribute("aria-hidden", "true");
-  const imageOutline = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-  imageOutline.setAttribute("x", "2");
-  imageOutline.setAttribute("y", "2");
-  imageOutline.setAttribute("width", "12");
-  imageOutline.setAttribute("height", "12");
-  imageOutline.setAttribute("rx", "1.5");
-  const imageContents = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  imageContents.setAttribute("d", "m3.5 11 3-3 2.1 2.1 1.5-1.5 2.4 2.9");
-  const imageSun = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-  imageSun.setAttribute("cx", "5.5");
-  imageSun.setAttribute("cy", "5.5");
-  imageSun.setAttribute("r", "1");
-  downloadIcon.append(imageOutline, imageContents, imageSun);
-  download.append(downloadIcon, document.createTextNode(text.download));
+  download.append(createPosterIcon(), document.createTextNode(text.download));
   download.disabled = true;
   actions.append(download);
   dialog.append(actions);
@@ -1423,10 +1441,14 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   let routeDirectionPosition = null;
   /** @type {HTMLInputElement | null} */
   let routeDirectionOffset = null;
+  /** @type {HTMLSelectElement | null} */
+  let routeDirectionSide = null;
   /** @type {HTMLLabelElement | null} */
   let routeDirectionPositionField = null;
   /** @type {HTMLLabelElement | null} */
   let routeDirectionOffsetField = null;
+  /** @type {HTMLLabelElement | null} */
+  let routeDirectionSideField = null;
   /** @type {HTMLInputElement | null} */
   let pauses = null;
   /** @type {HTMLInputElement | null} */
@@ -1495,6 +1517,7 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
       routeDirection: routeDirection?.checked ?? false,
       routeDirectionPosition: Number(routeDirectionPosition?.value ?? "33") / 100,
       routeDirectionOffset: Number(routeDirectionOffset?.value ?? "15"),
+      routeDirectionSide: routeDirectionSide?.value === "left" ? "left" : "right",
       equipment: gear.checked ? combinedStatistics(activities).equipment : [],
       mapStyle: selectedStyle.mapStyle, osm,
       showPauses: pauses?.checked ?? false,
@@ -1543,9 +1566,8 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
       if (!context || !overlayContext) throw new Error("canvas_failed");
       context.drawImage(image, 0, 0);
       overlayContext.clearRect(0, 0, previewOverlay.width, previewOverlay.height);
-      const hasElevation = activities.some((activity) => activity.data.elevation?.profile.length);
       const {margin, mapWidth, mapHeight} = posterMapLayout(
-        image.width, image.height, hasElevation, frameOptions.posterMargin,
+        image.width, image.height, frameOptions.posterMargin,
       );
       previewMapBounds = {left: margin, top: margin, width: mapWidth, height: mapHeight};
       mapPanTarget.style.left = `${margin / image.width * 100}%`;
@@ -1718,8 +1740,12 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
         routeDirectionOffset = rangeField(
           text.directionOffset, 0, 50, 5, 15, "px / 1000 px", inclusionFields,
         );
+        routeDirectionSide = select(text.directionSide, [
+          ["right", text.directionRight], ["left", text.directionLeft],
+        ], inclusionFields);
         const positionLabel = routeDirectionPosition.parentElement;
         const offsetLabel = routeDirectionOffset.parentElement;
+        const sideLabel = routeDirectionSide.parentElement;
         if (positionLabel instanceof HTMLLabelElement) {
           routeDirectionPositionField = positionLabel;
           routeDirectionPositionField.classList.add("poster-indented");
@@ -1730,12 +1756,20 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
           routeDirectionOffsetField.classList.add("poster-indented");
           routeDirectionOffsetField.hidden = true;
         }
+        if (sideLabel instanceof HTMLLabelElement) {
+          routeDirectionSideField = sideLabel;
+          routeDirectionSideField.classList.add("poster-indented");
+          routeDirectionSideField.hidden = true;
+        }
         routeDirection.addEventListener("change", () => {
           if (routeDirectionPositionField) {
             routeDirectionPositionField.hidden = !routeDirection?.checked;
           }
           if (routeDirectionOffsetField) {
             routeDirectionOffsetField.hidden = !routeDirection?.checked;
+          }
+          if (routeDirectionSideField) {
+            routeDirectionSideField.hidden = !routeDirection?.checked;
           }
         });
       }

@@ -21,6 +21,10 @@ Representative browser test sizes: 320x568, 390x844, 844x390, 768x1024, 1024x768
 - Date period, category, equipment, tag and rating filters remain accessible at all widths. On phones use a drawer/sheet or equivalent compact controls with apply/reset and visible active-filter summary. On wide screens prefer persistent filters when useful. Preserve selection across layout changes; clear private state on lock.
 - The map Date filter skips months with no dated activities matching the other activity filters. Split each editable endpoint into digit-only month and year fields alongside the slider.
 - Activity listing uses responsive cards/list or an appropriate table layout. No essential information or edit/export/delete actions disappear on mobile. Forms support touch, keyboard, mobile file picker, and desktop drag/drop as enhancement only. Show GPX per-file progress, errors and duplicate outcomes.
+- Keep activity-list selection, bulk actions, search and filters beneath the
+  sticky drawer heading when scrolling the list. Limit their height and allow
+  them to scroll independently when expanded or on short screens, leaving
+  space to reach the activity list.
 - At viewport widths of 1280 px and above, the activity workspace is at most half the viewport width and never wider than 1000 px.
 - Star rating supports touch, keyboard and screen-reader labels (1–5 and unrated). Notes, classifications and equipment editing must be comfortable on a phone. Modal dialogs manage focus, support cancel and prevent background interaction. Primary actions remain reachable above virtual keyboard/safe areas; avoid fixed elements that conceal inputs.
 - Use semantic elements, labeled controls, logical tab order, visible focus, sufficient contrast, and non-color status cues. Aim for WCAG 2.2 AA in applicable web UI criteria; verify rather than claim conformance. Support text enlargement and long localized labels; do not disable browser zoom. Provide textual activity/summary alternatives for map-only information.
