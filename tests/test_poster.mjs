@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  combinedStatistics, distanceBetween, fitRoute, formatPosterPeriod, lightenFrameColor,
+  combinedStatistics, distanceBetween, fitRoute, formatMapDuration, formatPosterPeriod, lightenFrameColor,
   orderAndCheckActivities,
   pauseStops, posterDimensions, routeDirectionArrows,
 } from "../custom_components/trackatlas/frontend/poster.js";
@@ -10,7 +10,7 @@ function activity(name, start, end, timestamp, speed = 10, seconds = 100, equipm
   return {
     id: name, name, date: null, equipment,
     data: {
-      start_us: timestamp, start, end, paths: [[start, end]], distance_m: 1000,
+      start_us: timestamp, start, end, paths: [[start, end]], distance_m: 1000, elapsed_us: 60000000,
       moving_average_kmh: speed, moving_time_s: seconds, top_speed_kmh: speed + 5, speed_legs: [],
       elevation: {gain_m: 50, loss_m: 0, distance_m: 1000, profile: []},
     },
@@ -41,7 +41,8 @@ test("combines averages by moving time and deduplicates equipment", () => {
   const first = activity("a", [0, 0], [0, 1], 1, 10, 100, ["Bike", "Bag"]);
   const second = activity("b", [0, 1], [0, 2], 2, 20, 300, ["Bike"]);
   assert.deepEqual(combinedStatistics([first, second]), {
-    distance_m: 2000, gain_m: 100, speed_kmh: 17.5, top_speed_kmh: 25, equipment: ["Bike", "Bag"],
+    distance_m: 2000, elapsed_us: 120000000, gain_m: 100,
+    speed_kmh: 17.5, top_speed_kmh: 25, equipment: ["Bike", "Bag"],
   });
   second.data.elevation = null;
   second.data.moving_average_kmh = null;
@@ -49,6 +50,19 @@ test("combines averages by moving time and deduplicates equipment", () => {
   assert.equal(combinedStatistics([first, second]).speed_kmh, null);
   second.data.top_speed_kmh = null;
   assert.equal(combinedStatistics([first, second]).top_speed_kmh, null);
+});
+
+test("sums elapsed durations, preserves unknowns, and formats complete minutes", () => {
+  const first = activity("a", [0, 0], [0, 1], 1);
+  const second = activity("b", [0, 1], [0, 2], 2);
+  first.data.elapsed_us = (21 * 60 + 45) * 60_000_000;
+  second.data.elapsed_us = (12 * 60 + 40) * 60_000_000 + 59_000_000;
+  const total = combinedStatistics([first, second]).elapsed_us;
+  assert.equal(formatMapDuration(total, "fi"), "1 pv 10 t 25 min");
+  assert.equal(formatMapDuration(0, "fi"), "0 min");
+  assert.equal(formatMapDuration(60 * 60_000_000, "fi"), "1 t");
+  second.data.elapsed_us = null;
+  assert.equal(combinedStatistics([first, second]).elapsed_us, null);
 });
 
 test("filters pause markers by the selected duration", () => {

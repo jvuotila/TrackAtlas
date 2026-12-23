@@ -26,6 +26,9 @@ Representative browser test sizes: 320x568, 390x844, 844x390, 768x1024, 1024x768
   them to scroll independently when expanded or on short screens, leaving
   space to reach the activity list.
 - At viewport widths of 1280 px and above, the activity workspace is at most half the viewport width and never wider than 1000 px.
+- When activity details are shown beside the list, retain the list's original
+  width so its selection toolbar does not reflow; use the remaining space for
+  details. Narrow workspaces show either the list or details at a time.
 - Star rating supports touch, keyboard and screen-reader labels (1–5 and unrated). Notes, classifications and equipment editing must be comfortable on a phone. Modal dialogs manage focus, support cancel and prevent background interaction. Primary actions remain reachable above virtual keyboard/safe areas; avoid fixed elements that conceal inputs.
 - Use semantic elements, labeled controls, logical tab order, visible focus, sufficient contrast, and non-color status cues. Aim for WCAG 2.2 AA in applicable web UI criteria; verify rather than claim conformance. Support text enlargement and long localized labels; do not disable browser zoom. Provide textual activity/summary alternatives for map-only information.
 - Support HA light/dark themes, English/Finnish and extensible localization; do not hardcode visible strings. Provide clear loading, empty, error, locked, success and offline states. Never cache private routes or metadata in persistent browser storage. Clear rendered data and transient frontend state on lock; do not show private map behind a lock dialog.

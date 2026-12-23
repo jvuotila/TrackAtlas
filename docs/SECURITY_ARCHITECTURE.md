@@ -31,6 +31,12 @@ Use authenticated HA transport; remote access requires a securely configured HA 
 - Select a reviewed password-based key derivation mechanism (or the chosen storage library's documented passphrase interface). Validate work factor, salt/randomness, encoding and compatibility using actual supported hardware. Persist non-secret parameters only as required. Do not pre-hash or combine mechanisms without a reviewed reason.
 - No persisted passphrase, raw key, decryptable key wrapper with a locally persisted unlocking secret, or automatic unlocking in alpha. Do not let HA config flow data, tracing, error reporting or ordinary config entry storage capture secrets. Do not put credentials in URLs or include them in logs.
 - Unlock only after authenticated owner authorization and successful cryptographic verification. Bound and throttle failed attempts without making recovery impossible or leaking sensitive details. An invalid password, missing dependency, corrupt file or unsupported version must not result in plaintext fallback or vault recreation.
+- Changing a passphrase requires an unlocked vault, the current passphrase and
+  confirmation of the new one. Serialize the SQLCipher rekey against vault
+  operations and verify a new independent connection before reporting success.
+  If rekey or verification fails, lock the vault and report an uncertain result;
+  never automatically retry. Existing backups remain encrypted with their
+  original passphrase. Take a closed-vault backup before changing it.
 - Default idle lock 15 minutes; allowed settings are 5, 15 or 30 minutes, 1 day, 1 week, 30 days, or no idle lock. Count deliberate owner interactions with private operations, not status polling or background refresh. Explicit lock and restart/unload locking remain mandatory regardless of idle setting.
 - Keep usable keys and decrypted data only as long as needed. Clear application references and close connections on lock; Python/JS cannot promise forensic memory erasure. No password reset, recovery key, auto-unlock or owner-transfer UI in alpha. Loss of the passphrase means the data cannot be recovered through TrackAtlas.
 

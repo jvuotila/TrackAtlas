@@ -171,6 +171,25 @@ class VaultView(HomeAssistantView):
                     await vault.async_lock(user_id, transport), transport
                 )
 
+            if action == "change_passphrase" and data.keys() == {
+                "action",
+                "current",
+                "new",
+                "confirm",
+            }:
+                current, new = data["current"], data["new"]
+                if not _valid_passphrase(current) or not _valid_passphrase(new):
+                    return _response({"error": "invalid_passphrase"}, 400)
+                if new != data["confirm"]:
+                    return _response({"error": "passphrase_mismatch"}, 400)
+                assert isinstance(current, str) and isinstance(new, str)
+                return self._status(
+                    await vault.async_change_passphrase(
+                        user_id, current, new, transport
+                    ),
+                    transport,
+                )
+
             if action == "set_idle" and data.keys() == {"action", "minutes"}:
                 minutes = data["minutes"]
                 if type(minutes) is int and minutes in IDLE_MINUTES:

@@ -28,6 +28,7 @@ STYLE_KEYS = frozenset(
         "dates",
         "equipment",
         "distance",
+        "duration",
         "elevationGain",
         "averageSpeed",
         "topSpeed",

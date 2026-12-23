@@ -192,6 +192,21 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
         raise
 
 
+def verify_vault_passphrase(directory: Path, owner: str, passphrase: str) -> None:
+    """Verify a passphrase without retaining another database connection."""
+    with closing(open_vault(directory, owner, passphrase)):
+        pass
+
+
+def change_vault_passphrase(
+    database: Connection, directory: Path, owner: str, passphrase: str
+) -> None:
+    """Re-encrypt the open vault and verify the new passphrase independently."""
+    # reset_key calls sqlite3_rekey directly rather than embedding secrets in SQL.
+    database.reset_key(passphrase)  # type: ignore[attr-defined]
+    verify_vault_passphrase(directory, owner, passphrase)
+
+
 STORAGE_ERRORS = (OSError, UnicodeError, sqlcipher.DatabaseError, VaultFormatError)
 
 

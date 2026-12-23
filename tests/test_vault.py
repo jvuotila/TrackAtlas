@@ -122,15 +122,15 @@ async def test_named_poster_styles_require_unlocked_owner_and_survive_reload(
     create = {
         "action": "save",
         "name": marker,
-        "settings": {"margin": 80},
+        "settings": {"margin": 80, "duration": True},
         "overwrite": False,
     }
     assert (await owner.post(styles_url, json=create)).status == 200
-    replacement = create | {"settings": {"margin": 120}}
+    replacement = create | {"settings": {"margin": 120, "duration": True}}
     assert (await owner.post(styles_url, json=replacement)).status == 409
     response = await owner.post(styles_url, json={"action": "list"})
     assert (await response.json())["result"] == [
-        {"name": marker, "settings": {"margin": 80}}
+        {"name": marker, "settings": {"margin": 80, "duration": True}}
     ]
     assert (
         await owner.post(styles_url, json=replacement | {"overwrite": True})
@@ -152,7 +152,7 @@ async def test_named_poster_styles_require_unlocked_owner_and_survive_reload(
     response = await owner.post(styles_url, json={"action": "list"})
     assert response.headers["Cache-Control"] == "no-store"
     assert (await response.json())["result"] == [
-        {"name": marker, "settings": {"margin": 120}}
+        {"name": marker, "settings": {"margin": 120, "duration": True}}
     ]
     assert (await owner.post(URL, json={"action": "lock"})).status == 200
     for artifact in vault_path.iterdir():
@@ -178,6 +178,206 @@ async def test_vault_accepts_eight_character_passphrase(entry, hass_client):
     assert (await initialize(owner, passphrase=minimum, confirm=minimum)).status == 200
     assert (await owner.post(URL, json=unlock_body(minimum))).status == 200
     await get_state(owner, "unlocked")
+
+
+async def test_change_passphrase_preserves_encrypted_data_and_old_backup(
+    hass,
+    entry,
+    hass_client,
+    hass_client_no_auth,
+    hass_admin_user,
+    vault_path,
+    caplog,
+    tmp_path,
+):
+    owner = await hass_client()
+    anonymous = await hass_client_no_auth()
+    new_passphrase = "synthetic new café passphrase ' value"
+    change = {
+        "action": "change_passphrase",
+        "current": PASSPHRASE,
+        "new": new_passphrase,
+        "confirm": new_passphrase,
+    }
+    assert (await anonymous.post(URL, json=change)).status == 401
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=change)).status == 409
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    styles_url = "/api/trackatlas/poster-styles"
+    style = {
+        "action": "save",
+        "name": MARKER,
+        "settings": {"duration": True},
+        "overwrite": False,
+    }
+    assert (await owner.post(styles_url, json=style)).status == 200
+    assert (await owner.post(URL, json={"action": "lock"})).status == 200
+    backup = tmp_path / "old-backup"
+    backup.mkdir()
+    for file in vault_path.iterdir():
+        if file.is_file():
+            (backup / file.name).write_bytes(file.read_bytes())
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    assert (await owner.post(URL, json=change | {"confirm": "different"})).status == 400
+    assert (
+        await owner.post(URL, json=change | {"new": "short", "confirm": "short"})
+    ).status == 400
+    assert (
+        await owner.post(URL, json=change | {"current": "wrong synthetic value"})
+    ).status == 403
+    assert (await owner.post(URL, json=change)).status == 429
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    assert (await owner.post(URL, json=change)).status == 200
+    await get_state(owner, "unlocked")
+    response = await owner.post(styles_url, json={"action": "list"})
+    assert (await response.json())["result"] == [
+        {"name": MARKER, "settings": {"duration": True}}
+    ]
+    assert (await owner.post(URL, json={"action": "lock"})).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 403
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert (await owner.post(URL, json=unlock_body(new_passphrase))).status == 200
+    response = await owner.post(styles_url, json={"action": "list"})
+    assert (await response.json())["result"][0]["name"] == MARKER
+    assert (await owner.post(URL, json={"action": "lock"})).status == 200
+    storage = import_module("custom_components.trackatlas.storage")
+    with closing(storage.open_vault(backup, hass_admin_user.id, PASSPHRASE)):
+        pass
+    for artifact in vault_path.iterdir():
+        assert MARKER.encode() not in artifact.read_bytes()
+        assert PASSPHRASE.encode() not in artifact.read_bytes()
+        assert new_passphrase.encode() not in artifact.read_bytes()
+    assert PASSPHRASE not in caplog.text and new_passphrase not in caplog.text
+    assert not entry.data and not entry.options
+
+
+async def test_failed_passphrase_change_locks_vault(entry, hass_client, monkeypatch):
+    vault_module = import_module("custom_components.trackatlas.vault")
+
+    def fail_change(*args):
+        raise sqlcipher.DatabaseError("synthetic failure")
+
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    monkeypatch.setattr(vault_module, "change_vault_passphrase", fail_change)
+    response = await owner.post(
+        URL,
+        json={
+            "action": "change_passphrase",
+            "current": PASSPHRASE,
+            "new": "synthetic new passphrase",
+            "confirm": "synthetic new passphrase",
+        },
+    )
+    assert response.status == 503
+    assert (await response.json())["error"] == "passphrase_change_uncertain"
+    await get_state(owner, "locked")
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+
+
+async def test_passphrase_change_can_succeed_before_verification_error(
+    entry, hass_client, monkeypatch
+):
+    vault_module = import_module("custom_components.trackatlas.vault")
+    original_change = vault_module.change_vault_passphrase
+
+    def fail_after_change(*args):
+        original_change(*args)
+        raise sqlcipher.DatabaseError("synthetic verification failure")
+
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    monkeypatch.setattr(vault_module, "change_vault_passphrase", fail_after_change)
+    new_passphrase = "synthetic replacement passphrase"
+    response = await owner.post(
+        URL,
+        json={
+            "action": "change_passphrase",
+            "current": PASSPHRASE,
+            "new": new_passphrase,
+            "confirm": new_passphrase,
+        },
+    )
+    assert response.status == 503
+    assert (await response.json())["error"] == "passphrase_change_uncertain"
+    await get_state(owner, "locked")
+    assert (await owner.post(URL, json=unlock_body(new_passphrase))).status == 200
+
+
+async def test_passphrase_change_respects_user_and_transport(
+    entry, hass_client, alternate_admin, connection_policy
+):
+    owner = await hass_client()
+    connection_policy("secure")
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    change = {
+        "action": "change_passphrase",
+        "current": PASSPHRASE,
+        "new": "synthetic replacement passphrase",
+        "confirm": "synthetic replacement passphrase",
+    }
+    assert (await alternate_admin.post(URL, json=change)).status == 409
+    connection_policy("other_http")
+    response = await owner.post(URL, json=change)
+    assert response.status == 400
+    assert (await response.json())["error"] == "secure_transport"
+    connection_policy("local_http")
+    assert (await owner.post(URL, json=change)).status == 400
+    connection_policy("secure")
+    assert (await owner.post(URL, json={"action": "lock"})).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+
+
+async def test_cancelled_passphrase_change_finishes_before_vault_is_closed(
+    hass, entry, hass_client, hass_admin_user, monkeypatch
+):
+    vault_module = import_module("custom_components.trackatlas.vault")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+    original_change = vault_module.change_vault_passphrase
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+
+    def paused_change(*args):
+        loop.call_soon_threadsafe(started.set)
+        if not release.wait(10):
+            raise TimeoutError("synthetic rekey did not resume")
+        original_change(*args)
+
+    monkeypatch.setattr(vault_module, "change_vault_passphrase", paused_change)
+    change = asyncio.create_task(
+        vault.async_change_passphrase(
+            hass_admin_user.id,
+            PASSPHRASE,
+            "synthetic replacement passphrase",
+            vault_module.Transport.SECURE,
+        )
+    )
+    try:
+        await asyncio.wait_for(started.wait(), 10)
+        change.cancel()
+        lock = asyncio.create_task(
+            vault.async_lock(hass_admin_user.id, vault_module.Transport.SECURE)
+        )
+        await asyncio.sleep(0)
+        assert not lock.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await change
+        await lock
+    finally:
+        release.set()
+    await get_state(owner, "locked")
+    assert (
+        await owner.post(URL, json=unlock_body("synthetic replacement passphrase"))
+    ).status == 200
 
 
 async def test_wrong_passphrase_throttles_and_never_replaces_vault(

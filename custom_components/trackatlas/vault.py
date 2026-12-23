@@ -58,6 +58,7 @@ from .storage import (
     ActivityMetadata,
     GPXFilePage,
     ImportResult,
+    change_vault_passphrase,
     create_vault,
     delete_activity,
     ensure_gpx_metrics,
@@ -68,6 +69,7 @@ from .storage import (
     read_original_gpx,
     read_owner,
     save_activity_metadata,
+    verify_vault_passphrase,
 )
 
 IDLE_MINUTES = (0, 5, 15, 30, 1440, 10080, 43200)
@@ -372,6 +374,51 @@ class Vault:
             await self._authorize(user_id)
             self._require_transport(transport)
             await self._close()
+            return self._status()
+
+    async def async_change_passphrase(
+        self, user_id: str, current: str, new: str, transport: Transport
+    ) -> VaultStatus:
+        """Verify the current passphrase and re-encrypt the owner's open vault."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None or self.owner is None:
+                raise VaultError("vault_locked", 409)
+            clock = asyncio.get_running_loop()
+            if clock.time() < self._retry_after:
+                raise VaultError("try_later", 429)
+            try:
+                await self.hass.async_add_executor_job(
+                    verify_vault_passphrase, self.directory, self.owner, current
+                )
+            except STORAGE_ERRORS:
+                self._retry_after = clock.time() + RETRY_SECONDS
+                raise VaultError("unlock_failed", 403) from None
+            await self._authorize(user_id)
+            operation = asyncio.ensure_future(
+                self.hass.async_add_executor_job(
+                    change_vault_passphrase,
+                    self._database,
+                    self.directory,
+                    self.owner,
+                    new,
+                )
+            )
+            try:
+                await asyncio.shield(operation)
+            except asyncio.CancelledError:
+                try:
+                    await asyncio.shield(operation)
+                finally:
+                    await self._close()
+                raise
+            except STORAGE_ERRORS:
+                await self._close()
+                raise VaultError("passphrase_change_uncertain", 503) from None
+            await self._authorize(user_id)
+            self._retry_after = 0
+            self._schedule_idle()
             return self._status()
 
     async def async_set_idle(

@@ -1,7 +1,7 @@
 import { routeColors, DEFAULT_ROUTE_COLOR, RED_ROUTE_COLOR, routeColor } from "./route-colors.js";
 import { ActivityMap, DEFAULT_HEATMAP_END, DEFAULT_HEATMAP_START, DEFAULT_HEATMAP_STYLE, heatmapPalette, supportsBasemap } from "./activity-map.js";
 import { SPEED_GRADIENT_BACKGROUND, speedRatioAtPosition } from "./speed-gradient.js";
-import { createPosterIcon, openPosterDialog } from "./poster.js";
+import { createPosterIcon, formatMapDuration, openPosterDialog } from "./poster.js";
 
 /** @typedef {{language: string, user?: {id: string}, config?: {latitude?: number, longitude?: number, location_name?: string}, fetchWithAuth(path: string, options?: RequestInit): Promise<Response>}} HomeAssistant */
 /** @typedef {"loading" | "uninitialized" | "locked" | "unlocked" | "unavailable"} State */
@@ -70,6 +70,10 @@ const uploadIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 </svg>`;
 const clockIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
   <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+</svg>`;
+const gearIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
+  <path d="m10 3-.8 2.4-2 .9-2.3-.9-1.6 2.8 1.7 1.9v2.3l-1.7 1.9 1.6 2.8 2.3-.8 2 .9.8 2.4h3.2l.8-2.4 2-.9 2.3.8 1.6-2.8-1.7-1.9v-2.3l1.7-1.9-1.6-2.8-2.3.9-2-.9L13.2 3z"
+    transform="translate(.4 .7)"/><circle cx="12" cy="12" r="3"/>
 </svg>`;
 const speedometerIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
   <path d="M4 19a9 9 0 1 1 16 0M12 14l4-4M7 14H6m6-6V7m5 7h1"/><circle cx="12" cy="15" r="1"/>
@@ -475,6 +479,15 @@ const messages = {
     unlock: "Unlock vault",
     lock: "Lock vault",
     idle: "Lock after inactivity",
+    generalSettings: "General settings",
+    changePassphrase: "Change vault passphrase",
+    currentPassphrase: "Current passphrase",
+    newPassphrase: "New passphrase",
+    confirmNewPassphrase: "Confirm new passphrase",
+    changePassphraseHelp: "Back up the locked vault before changing the passphrase. Existing backups still require their original passphrase.",
+    passphraseChanged: "Passphrase changed.",
+    passphrase_mismatch: "The new passphrases do not match.",
+    passphrase_change_uncertain: "The passphrase change could not be confirmed. Try unlocking with the new or previous passphrase; do not retry the change until you have verified access.",
     never: "Never lock on inactivity",
     idleHelp: "The vault still locks when you lock it manually or Home Assistant restarts.",
     five: "5 minutes",
@@ -806,6 +819,15 @@ const messages = {
     unlock: "Avaa holvin lukitus",
     lock: "Lukitse holvi",
     idle: "Lukitse käyttämättömänä",
+    generalSettings: "Yleisasetukset",
+    changePassphrase: "Vaihda holvin tunnuslause",
+    currentPassphrase: "Nykyinen tunnuslause",
+    newPassphrase: "Uusi tunnuslause",
+    confirmNewPassphrase: "Vahvista uusi tunnuslause",
+    changePassphraseHelp: "Ota lukitusta holvista varmuuskopio ennen vaihtoa. Aiemmat varmuuskopiot vaativat edelleen alkuperäisen tunnuslauseensa.",
+    passphraseChanged: "Tunnuslause vaihdettu.",
+    passphrase_mismatch: "Uudet tunnuslauseet eivät täsmää.",
+    passphrase_change_uncertain: "Tunnuslauseen vaihtoa ei voitu varmistaa. Kokeile uutta tai aiempaa tunnuslausetta, äläkä yritä vaihtoa uudelleen ennen kuin olet varmistanut pääsyn.",
     never: "Älä lukitse käyttämättömänä",
     idleHelp: "Holvi lukittuu edelleen, kun lukitset sen itse tai Home Assistant käynnistyy uudelleen.",
     five: "5 minuuttia",
@@ -850,21 +872,6 @@ function formatDistance(meters, language, maximumFractionDigits = 2) {
   return new Intl.NumberFormat(language, {
     style: "unit", unit: meters >= 1000 ? "kilometer" : "meter", maximumFractionDigits,
   }).format(meters >= 1000 ? meters / 1000 : meters);
-}
-
-/** @param {number} microseconds @param {string} language */
-function formatMapDuration(microseconds, language) {
-  const totalMinutes = Math.floor(microseconds / 60e6);
-  const days = Math.floor(totalMinutes / 1440);
-  const hours = Math.floor(totalMinutes / 60) % 24;
-  const minutes = totalMinutes % 60;
-  /** @param {number} value @param {string} unit */
-  const formatUnit = (value, unit) => new Intl.NumberFormat(language, {style: "unit", unit}).format(value);
-  return [
-    days ? formatUnit(days, "day") : "",
-    hours ? formatUnit(hours, "hour") : "",
-    minutes || !totalMinutes ? formatUnit(minutes, "minute") : "",
-  ].filter(Boolean).join(" ");
 }
 
 /** @param {number | null | undefined} speed @param {typeof messages.en} text @param {string} language */
@@ -1037,6 +1044,7 @@ class TrackAtlasPanel extends HTMLElement {
   #settingsHeading;
   #settingsForm;
   #settingsControls;
+  #changePassphraseForm;
   #importArea;
   #importHeading;
   #importControls;
@@ -1833,6 +1841,8 @@ class TrackAtlasPanel extends HTMLElement {
         .map-settings h3 { margin: 0 0 8px; font-size: .92rem; }
         .settings-policy:has(#transport:not([hidden])) { margin-block-start: 14px; }
         .settings-policy #transport { margin-block-end: 0; }
+        #change-passphrase-form { margin-block-start: 18px; }
+        #change-passphrase-form h3 { margin: 0; font-size: .92rem; }
         .map-quality-label { display: grid; gap: 4px; margin-top: 12px; }
         #map-quality-hint { color: var(--secondary-text-color, GrayText); }
         .heatmap-color-fields {
@@ -1857,7 +1867,8 @@ class TrackAtlasPanel extends HTMLElement {
 
         @container activity-workspace (min-width: 860px) {
           .activity-grid[data-detail] {
-            grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start;
+            grid-template-columns: calc(var(--activity-list-width) - 2 * var(--workspace-padding) - 2px) minmax(0, 1fr);
+            align-items: start;
           }
           .activity-grid[data-detail] .activity-index { display: block; }
         }
@@ -2207,10 +2218,7 @@ class TrackAtlasPanel extends HTMLElement {
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
               </button>
               <button type="button" data-map="manage" aria-controls="activity-drawer">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="m10 3-.8 2.4-2 .9-2.3-.9-1.6 2.8 1.7 1.9v2.3l-1.7 1.9 1.6 2.8 2.3-.8 2 .9.8 2.4h3.2l.8-2.4 2-.9 2.3.8 1.6-2.8-1.7-1.9v-2.3l1.7-1.9-1.6-2.8-2.3.9-2-.9L13.2 3z"
-                    transform="translate(.4 .7)"/><circle cx="12" cy="12" r="3"/>
-                </svg>
+                ${gearIcon}
               </button>
             </div>
             <div class="map-ribbons">
@@ -2432,12 +2440,16 @@ class TrackAtlasPanel extends HTMLElement {
           <section class="work-area settings-panel" aria-labelledby="settings-heading" hidden>
             <details class="settings-section" name="integration-settings" data-default-open open>
               <summary>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v2"/></svg>
-                <span data-settings-title="idle"></span>
+                ${gearIcon}
+                <span data-settings-title="generalSettings"></span>
               </summary>
               <div class="settings-content">
                 <form id="settings-form"><fieldset></fieldset></form>
                 <div class="settings-policy"></div>
+                <form id="change-passphrase-form" autocomplete="off">
+                  <fieldset></fieldset>
+                  <p role="status" hidden></p>
+                </form>
               </div>
             </details>
             <details class="settings-section" name="integration-settings">
@@ -2574,6 +2586,13 @@ class TrackAtlasPanel extends HTMLElement {
     this.#settingsHeading = /** @type {HTMLElement} */ (root.querySelector("#settings-heading"));
     this.#settingsForm = /** @type {HTMLFormElement} */ (root.querySelector("#settings-form"));
     this.#settingsControls = /** @type {HTMLFieldSetElement} */ (this.#settingsForm.querySelector("fieldset"));
+    this.#changePassphraseForm = /** @type {HTMLFormElement} */ (root.querySelector("#change-passphrase-form"));
+    this.#changePassphraseForm.closest("details")?.addEventListener("toggle", (event) => {
+      if (event.currentTarget instanceof HTMLDetailsElement && !event.currentTarget.open) {
+        this.#changePassphraseForm.reset();
+        /** @type {HTMLElement} */ (this.#changePassphraseForm.querySelector('[role="status"]')).hidden = true;
+      }
+    });
     this.#heatmapForm = /** @type {HTMLFormElement} */ (root.querySelector(".heatmap-settings"));
     this.#topSpeedLimitForm = /** @type {HTMLFormElement} */ (root.querySelector(".top-speed-limit-settings"));
     this.#framingSettings = /** @type {HTMLElement} */ (root.querySelector(".framing-settings"));
@@ -2825,7 +2844,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#deleteForm = /** @type {HTMLFormElement} */ (root.querySelector("#delete-editor"));
     this.#fileList = /** @type {HTMLUListElement} */ (root.querySelector(".activity-list"));
     this.#fileActionMessage = /** @type {HTMLParagraphElement} */ (root.querySelector(".file-action-message"));
-    for (const form of [this.#form, this.#settingsForm]) {
+    for (const form of [this.#form, this.#settingsForm, this.#changePassphraseForm]) {
       form.addEventListener("submit", (event) => {
         event.preventDefault();
         if (event.submitter instanceof HTMLButtonElement) {
@@ -2930,6 +2949,7 @@ class TrackAtlasPanel extends HTMLElement {
       }
       this.#controls.disabled = true;
       this.#settingsControls.disabled = true;
+      /** @type {HTMLFieldSetElement} */ (this.#changePassphraseForm.querySelector("fieldset")).disabled = true;
       this.#importControls.disabled = true;
       this.#lockButton.disabled = true;
       this.#policy.disabled = true;
@@ -2977,13 +2997,14 @@ class TrackAtlasPanel extends HTMLElement {
         if (result.state !== "uninitialized") this.#setupLocalHttp = false;
       } else {
         this.#error = result.error || "unavailable";
-        if (!body || ["vault_locked", "not_loaded", "forbidden", "vault_unavailable"].includes(this.#error)) {
-          this.#state = this.#error === "vault_locked" ? "locked" : "unavailable";
+        if (!body || ["vault_locked", "passphrase_change_uncertain", "not_loaded", "forbidden", "vault_unavailable"].includes(this.#error)) {
+          this.#state = ["vault_locked", "passphrase_change_uncertain"].includes(this.#error) ? "locked" : "unavailable";
         }
       }
     } catch {
       if (request !== this.#request) return;
       this.#state = "unavailable";
+      if (body?.action === "change_passphrase") this.#error = "passphrase_change_uncertain";
     } finally {
       if (request === this.#request) {
         this.#pending = false;
@@ -2993,6 +3014,14 @@ class TrackAtlasPanel extends HTMLElement {
           this.#transport !== previousTransport || this.#localHttpEnabled !== previousLocalHttp ||
           this.#osmAllowed !== previousOsm
         );
+        if (body?.action === "change_passphrase" && this.#state === "unlocked") {
+          const status = /** @type {HTMLElement} */ (this.#changePassphraseForm.querySelector('[role="status"]'));
+          const language = this.#hass?.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en";
+          const text = messages[language];
+          status.textContent = !this.#error ? text.passphraseChanged
+            : Object.hasOwn(text, this.#error) ? text[/** @type {keyof typeof text} */ (this.#error)] : text.unavailable;
+          status.hidden = false;
+        }
         if (restoreIdleFocus && this.#drawerSide && this.#area === "settings") {
           this.#settingsControls.querySelector("select")?.focus();
         }
@@ -3062,6 +3091,13 @@ class TrackAtlasPanel extends HTMLElement {
             ...(this.#setupLocalHttp && { allow_local_http: true }) }
         : { action, passphrase };
       void this.#load(data);
+    } else if (action === "change_passphrase") {
+      const current = String(form.get("current") ?? "");
+      const newPassphrase = String(form.get("new") ?? "");
+      const confirm = String(form.get("confirm") ?? "");
+      source.reset();
+      /** @type {HTMLElement} */ (source.querySelector('[role="status"]')).hidden = true;
+      void this.#load({action, current, new: newPassphrase, confirm});
     } else if (action === "revoke_osm") {
       void this.#load({ action: "set_osm_consent", allow_osm: false });
     } else if (action === "lock") {
@@ -5254,6 +5290,8 @@ class TrackAtlasPanel extends HTMLElement {
   #closeDrawer(restoreFocus) {
     if (!this.#drawerSide || this.#drawerClose.disabled) return false;
     this.#drawerSide = "";
+    this.#changePassphraseForm.reset();
+    /** @type {HTMLElement} */ (this.#changePassphraseForm.querySelector('[role="status"]')).hidden = true;
     this.#activitySelection.clear();
     this.#selectedActivityFiles.clear();
     this.#selectedId = undefined;
@@ -6571,6 +6609,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#form.lang = language;
     this.#controls.disabled = this.#pending;
     this.#settingsControls.disabled = this.#pending;
+    /** @type {HTMLFieldSetElement} */ (this.#changePassphraseForm.querySelector("fieldset")).disabled = this.#pending;
     this.#importControls.disabled = this.#pending;
     const picker = this.#importControls.querySelector('input[type="file"]');
     if (picker instanceof HTMLInputElement) picker.disabled = Boolean(this.#uploadAbort);
@@ -6579,6 +6618,9 @@ class TrackAtlasPanel extends HTMLElement {
     this.#policy.disabled = this.#pending;
     const showingSettings = unlocked && this.#drawerSide && this.#area === "settings";
     if (!unlocked) {
+      this.#changePassphraseForm.reset();
+      /** @type {HTMLFieldSetElement} */ (this.#changePassphraseForm.querySelector("fieldset")).replaceChildren();
+      /** @type {HTMLElement} */ (this.#changePassphraseForm.querySelector('[role="status"]')).hidden = true;
       for (const section of this.#settingsArea.querySelectorAll("details.settings-section")) {
         if (section instanceof HTMLDetailsElement) section.open = section.hasAttribute("data-default-open");
       }
@@ -6615,6 +6657,11 @@ class TrackAtlasPanel extends HTMLElement {
       return;
     }
     if (unlocked) {
+      if (this.#changePassphraseForm.lang !== language) {
+        this.#changePassphraseForm.reset();
+        /** @type {HTMLFieldSetElement} */ (this.#changePassphraseForm.querySelector("fieldset")).replaceChildren();
+        this.#changePassphraseForm.lang = language;
+      }
       this.#renderVaultSettings(text);
       if (showingSettings) {
         for (const heading of this.#settingsArea.querySelectorAll("[data-settings-title]")) {
@@ -6656,6 +6703,21 @@ class TrackAtlasPanel extends HTMLElement {
 
   /** @param {typeof messages.en} text */
   #renderVaultSettings(text) {
+    const passphraseFields = /** @type {HTMLFieldSetElement} */ (this.#changePassphraseForm.querySelector("fieldset"));
+    if (!passphraseFields.childElementCount) {
+      const title = document.createElement("h3");
+      title.textContent = text.changePassphrase;
+      const hint = document.createElement("small");
+      hint.textContent = text.changePassphraseHelp;
+      passphraseFields.append(
+        title,
+        this.#passphrase("current", text.currentPassphrase, false),
+        this.#passphrase("new", text.newPassphrase, true),
+        this.#passphrase("confirm", text.confirmNewPassphrase, true),
+        hint,
+        this.#button("change_passphrase", text.changePassphrase),
+      );
+    }
     const select = document.createElement("select");
     select.name = "idle";
     for (const [minutes, name] of [
