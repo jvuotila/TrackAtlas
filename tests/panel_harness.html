@@ -368,15 +368,22 @@
                 : params.has("posterBroken") && id === "other"
                   ? [[[1, 1], [1, 1.01]]]
                   : window.activityRoutes[id] ?? [[[0, 0.02], [0, 0.05]]];
-              resolve(Response.json({
+              const posterData = {
                 start_us: 1000000, start_date: "2024-01-02", end_date: "2024-01-02",
                 start: route[0][0], end: route[0].at(-1),
-                paths: route, distance_m: 3000, moving_average_kmh: 57.2,
+                paths: route, distance_m: 3000, moving_average_kmh: 57.2, top_speed_kmh: 100.1,
+                speed_legs: params.has("posterNoSpeed") ? [] : route.flatMap((path) =>
+                  path.slice(1).map((point, index) => [...path[index], ...point, 0.4, 20])),
                 moving_time_s: 200, elevation: {
                   gain_m: 120, loss_m: 80, distance_m: 3000,
                   profile: [[[0, 100], [1000, 300], [2000, 150], [3000, 250]]],
                 },
-              }));
+              };
+              if (params.has("posterSlow") && id === "other") {
+                window.releasePoster = () => resolve(Response.json(posterData));
+              } else {
+                resolve(Response.json(posterData));
+              }
               return;
             }
             if (speed) {
