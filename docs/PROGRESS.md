@@ -1,5 +1,18 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Strengthen unreliable GPX leg rendering
+
+- Replayed both supplied GPX recordings through the display-path screener.
+  The strengthened logic now removes isolated `>=10 km` long gaps and cuts
+  changing clusters of multi-kilometre, minute-scale legs. Consistently sparse
+  recordings remain continuous.
+- Bumped cached overview geometry to version 3 so existing live vaults rebuild
+  display-only route geometry instead of reusing old paths.
+- Added a synthetic multi-jump cluster regression. Focused route-gap, GPX
+  and speed-analysis suites passed 32 tests; Ruff and `git diff --check`
+  passed. The attached GPX replay showed 17 and 54 separate rendered paths
+  respectively with no changes to original bytes.
+
 ### Session — 2026-12-23 / GPX elevation gain, loss and profile
 
 - Added an on-demand elevation analyzer for sufficiently complete GPX
