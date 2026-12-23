@@ -2365,6 +2365,8 @@ async def test_poster_data_requires_unlocked_vault_and_matches_activity_metrics(
         )
     ).json()
     assert result["moving_average_kmh"] == detail["moving_average_kmh"]
+    assert result["top_speed_kmh"] == detail["top_speed_kmh"]
+    assert result["speed_legs"] == detail["speed_legs"]
     assert result["elevation"] == detail["elevation"]
     assert result["distance_m"] == pytest.approx(file["distance_m"])
     assert result["moving_time_s"] == 30
@@ -2372,6 +2374,33 @@ async def test_poster_data_requires_unlocked_vault_and_matches_activity_metrics(
     assert result["end"] == [0, 0.003]
     assert len(result["paths"]) == 1
     assert (await client.post(FILES_URL, json=request)).status == 404
+
+
+async def test_poster_gradient_does_not_restore_screened_display_gaps(
+    entry, hass_client
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    points = b"".join(
+        (
+            f"<trkpt lat='0' lon='{index * 0.1}'>"
+            f"<time>2020-01-01T00:0{index}:00Z</time></trkpt>"
+        ).encode()
+        for index in range(4)
+    )
+    assert (await upload(client, timed_gpx(points))).status == 201
+    (file,) = await saved_activities(client)
+    request = {"id": file["id"]}
+    poster = await (
+        await client.post(FILES_URL, json=request | {"poster": True})
+    ).json()
+    detail = await (
+        await client.post(FILES_URL, json=request | {"speed": True, "gradient": True})
+    ).json()
+    assert detail["speed_legs"]
+    assert poster["paths"] == []
+    assert poster["speed_legs"] == []
 
 
 async def test_map_rejects_focus_activity_filter_bypass(entry, hass_client):

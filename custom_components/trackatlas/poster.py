@@ -1,13 +1,14 @@
 """Prepare one activity's source-derived data for a printable poster."""
 
 from datetime import tzinfo
+from itertools import pairwise
 from sqlite3 import Connection
 from typing import TypedDict
 
 from .activity_metrics import calculate_metrics
 from .elevation import ElevationResult, calculate_elevation
 from .gpx import Point, parse_gpx, recorded_date
-from .speed_analysis import analyze_speed, reliable_display_paths
+from .speed_analysis import analyze_speed, reliable_display_paths, speed_gradient_legs
 from .storage import read_original_gpx
 
 
@@ -22,7 +23,9 @@ class PosterActivity(TypedDict):
     paths: list[list[tuple[float, float]]]
     distance_m: float | None
     moving_average_kmh: float | None
+    top_speed_kmh: float | None
     moving_time_s: float
+    speed_legs: list[tuple[float, float, float, float, float, float]]
     elevation: ElevationResult | None
 
 
@@ -40,6 +43,14 @@ def poster_activity(
         return None
     metrics = calculate_metrics(segments)
     speed = analyze_speed(segments)
+    paths = reliable_display_paths(segments)
+    display_edges = {
+        (first.latitude, first.longitude, second.latitude, second.longitude)
+        for path in paths
+        for first, second in pairwise(path)
+    }
+    gradient = speed_gradient_legs(segments, speed.moving_average_mps)
+    top_speed = speed.diagnostics["filtered_top_mps"]
     return {
         "start_us": metrics.recorded_start_us,
         "start_date": (
@@ -55,8 +66,7 @@ def poster_activity(
         "start": (points[0].latitude, points[0].longitude),
         "end": (points[-1].latitude, points[-1].longitude),
         "paths": [
-            [(point.latitude, point.longitude) for point in path]
-            for path in reliable_display_paths(segments)
+            [(point.latitude, point.longitude) for point in path] for path in paths
         ],
         "distance_m": metrics.distance_m,
         "moving_average_kmh": (
@@ -65,5 +75,7 @@ def poster_activity(
             else None
         ),
         "moving_time_s": speed.moving_time_s,
+        "top_speed_kmh": top_speed * 3.6 if top_speed is not None else None,
+        "speed_legs": [leg for leg in gradient if leg[:4] in display_edges],
         "elevation": calculate_elevation(segments),
     }

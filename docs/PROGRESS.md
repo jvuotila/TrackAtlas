@@ -1,5 +1,31 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Poster map styles and speed icons
+
+- Added seven light-to-dark map styles with local illustrative thumbnail
+  controls. Styles recolor the existing consented OSM tiles or the local blank
+  background; dark routes have a light outline and attribution remains legible.
+  Added separate switches for average- and top-speed icons.
+- Twelve poster browser tests and six JavaScript tests passed. Frontend
+  type/build checks, Ruff and `git diff --check` passed. No dependencies or
+  storage changes. Live OSM tiles, real devices and browser support beyond
+  the tested Chromium environment remain unverified.
+
+### Session — 2026-12-23 / Poster customization
+
+- Rearranged the responsive poster dialog around settings and a live preview.
+  Added validated HEX text/route colors, route width and a choice between
+  solid color and the existing speed gradient. Each activity uses its own
+  moving-average reference; rejected display edges stay absent and unknown
+  speed legs remain green. Partial selections cannot export while loading.
+- Added optional filtered top speed, using the maximum when all selected
+  activities have a known peak, and distinct average/top speedometer icons.
+  No new dependencies, persistent settings, or vault migrations.
+- Nine poster browser tests, two poster API tests and six JavaScript tests
+  passed. Frontend type/build checks, Ruff, mypy and `git diff --check` passed.
+  Live Home Assistant, real devices, live OSM tiles and performance with large
+  speed-colored selections remain unverified.
+
 ### Session — 2026-12-23 / Correct poster route framing
 
 - Fixed a floating-point rounding error in longitude wrapping that could move

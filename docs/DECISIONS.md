@@ -14,6 +14,13 @@ This log records decisions and evidence, not implementation progress. Read [SPEC
   Existing OSM consent controls tile requests and attribution. Without
   consent, use a local blank background. Export explicitly warns about private
   data. The selected long-side sizes are 1000, 2000 and 4000 pixels.
+- For a multi-activity speed-colored poster, use each activity's existing
+  moving-average reference and accepted speed legs, intersected with its
+  screened display geometry. Missing speed evidence is green. Top speed is
+  the maximum filtered activity peak only when every peak is known.
+- Map style thumbnails are illustrative and generated locally. Apply the same
+  color filters to the consented OSM tiles or local blank background; the
+  styles do not introduce new map providers or network requests.
 - Tests use synthetic data and mocked tiles. Actual HA deployment, live tile
   behavior and real-device rendering remain unverified.
 

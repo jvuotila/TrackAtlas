@@ -163,7 +163,7 @@ def unlock_and_open_activities(page):
     page.get_by_role("button", name="Activity list", exact=True).click()
 
 
-@pytest.mark.parametrize(("width", "size"), [(390, 1000), (1440, 4000)])
+@pytest.mark.parametrize(("width", "size"), [(320, 1000), (390, 1000), (1440, 4000)])
 def test_poster_preview_download_and_cleanup(chromium, width, size):
     from PIL import Image
 
@@ -178,7 +178,8 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
     expect(dialog).to_be_visible()
     expect(dialog).to_have_css("background-color", "rgb(255, 255, 255)")
     expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
-    dialog.get_by_label("Orientation").select_option("landscape")
+    assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
+    dialog.get_by_label("Landscape").check()
     dialog.get_by_label("Aspect ratio").select_option("2")
     dialog.get_by_label("Resolution").select_option(str(size))
     expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
@@ -188,6 +189,114 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
         assert image.size == (size, size // 2)
     dialog.get_by_role("button", name="Close", exact=True).click()
     expect(dialog).to_have_count(0)
+    assert not unexpected
+
+
+@pytest.mark.parametrize(
+    ("no_speed", "route_color"), [(False, (0, 0, 255)), (True, (27, 138, 42))]
+)
+def test_poster_customization_and_speed_gradient_export(
+    chromium, no_speed, route_color
+):
+    from PIL import Image
+
+    page = chromium.new_page(viewport={"width": 1200, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(
+        f"{ORIGIN}/?locked&bulk&posterRounding" + ("&posterNoSpeed" if no_speed else "")
+    )
+    page.get_by_label("Vault passphrase").fill("synthetic poster test")
+    unlock_and_open_activities(page)
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    download = dialog.get_by_role("button", name="Download PNG")
+    expect(download).to_be_enabled()
+    dialog.get_by_label("Font color").fill("invalid")
+    expect(download).to_be_disabled()
+    expect(dialog.get_by_role("status")).to_contain_text("#RRGGBB")
+    dialog.get_by_label("Font color").fill("#123456")
+    dialog.get_by_label("Route color").fill("#aa00aa")
+    dialog.get_by_label("Route line width (px / 1000 px)").fill("0")
+    expect(download).to_be_disabled()
+    expect(dialog.get_by_role("status")).to_contain_text("0.5 to 10")
+    dialog.get_by_label("Route line width (px / 1000 px)").fill("8")
+    expect(download).to_be_enabled()
+    preview = dialog.locator("canvas")
+    before_top_speed = preview.evaluate("canvas => canvas.toDataURL()")
+    dialog.get_by_label("Top speed", exact=True).check()
+    dialog.get_by_label("Resolution").select_option("1000")
+    expect(download).to_be_enabled()
+    assert preview.evaluate("canvas => canvas.toDataURL()") != before_top_speed
+    with page.expect_download() as downloaded:
+        download.click()
+    with Image.open(downloaded.value.path()) as image:
+        colors = image.convert("RGB").getcolors(image.width * image.height)
+    color_counts = {color: count for count, color in colors}
+    assert color_counts[(170, 0, 170)] > 100
+    assert color_counts[(18, 52, 86)] > 100
+
+    dialog.get_by_label("Route style").select_option("speed")
+    expect(dialog.get_by_label("Route color")).to_be_disabled()
+    expect(download).to_be_enabled()
+    with page.expect_download() as downloaded:
+        download.click()
+    with Image.open(downloaded.value.path()) as image:
+        colors = image.convert("RGB").getcolors(image.width * image.height)
+    assert dict((color, count) for count, color in colors)[route_color] > 100
+    assert not unexpected
+
+
+def test_poster_speed_icons_can_be_toggled_independently(chromium):
+    from PIL import Image, ImageChops
+
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&posterRounding")
+    page.get_by_label("Vault passphrase").fill("synthetic poster icon test")
+    unlock_and_open_activities(page)
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    download = dialog.get_by_role("button", name="Download PNG")
+    expect(download).to_be_enabled()
+    average_icon = dialog.get_by_role("switch", name="Average speed icon")
+    top_icon = dialog.get_by_role("switch", name="Top speed icon")
+    expect(average_icon).to_be_checked()
+    expect(top_icon).to_be_disabled()
+    dialog.get_by_label("Top speed", exact=True).check()
+    expect(top_icon).to_be_enabled()
+    expect(top_icon).to_be_checked()
+    dialog.get_by_label("Resolution").select_option("1000")
+    expect(download).to_be_enabled()
+    page.evaluate(
+        """() => {
+          window.posterSpeedText = [];
+          const original = CanvasRenderingContext2D.prototype.fillText;
+          CanvasRenderingContext2D.prototype.fillText = function(text, ...args) {
+            if (text.endsWith("km/h")) window.posterSpeedText.push(text);
+            return original.call(this, text, ...args);
+          };
+        }"""
+    )
+    images = []
+    for average, top in [(True, True), (False, True), (False, False), (True, False)]:
+        average_icon.set_checked(average)
+        top_icon.set_checked(top)
+        expect(download).to_be_enabled()
+        with page.expect_download() as downloaded:
+            download.click()
+        with Image.open(downloaded.value.path()) as image:
+            images.append(image.convert("RGB").copy())
+    assert all(
+        ImageChops.difference(first, second).getbbox()
+        for first, second in zip(images, images[1:], strict=False)
+    )
+    assert {"57.2 km/h", "100.1 km/h"} <= set(page.evaluate("window.posterSpeedText"))
+    dialog.get_by_label("Average speed", exact=True).uncheck()
+    expect(average_icon).to_be_disabled()
+    dialog.get_by_label("Average speed", exact=True).check()
+    expect(average_icon).to_be_checked()
     assert not unexpected
 
 
@@ -212,6 +321,29 @@ def test_poster_rejects_disconnected_routes_even_after_settings_change(chromium)
     assert not unexpected
 
 
+def test_poster_does_not_export_partial_selection_while_loading(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&posterBroken&posterSlow")
+    page.get_by_label("Vault passphrase").fill("synthetic poster test")
+    unlock_and_open_activities(page)
+    search = page.get_by_role("searchbox", name="Search activity names")
+    search.fill("previously")
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    search.fill("another")
+    page.get_by_role("checkbox", name="Select activity another-synthetic.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    page.wait_for_function("typeof window.releasePoster === 'function'")
+    dialog.get_by_label("Title").fill("Changed while loading")
+    page.wait_for_timeout(300)
+    expect(dialog.get_by_role("button", name="Download PNG")).to_be_disabled()
+    page.evaluate("window.releasePoster()")
+    expect(dialog.get_by_role("status")).to_contain_text("Activities do not connect")
+    expect(dialog.get_by_role("button", name="Download PNG")).to_be_disabled()
+    assert not unexpected
+
+
 def test_poster_export_frames_nearby_route_without_wrapping_the_world(chromium):
     from PIL import Image
 
@@ -223,7 +355,7 @@ def test_poster_export_frames_nearby_route_without_wrapping_the_world(chromium):
     page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
     page.get_by_role("button", name="Create poster").click()
     dialog = page.locator("dialog.poster-dialog")
-    dialog.get_by_label("Orientation").select_option("landscape")
+    dialog.get_by_label("Landscape").check()
     dialog.get_by_label("Aspect ratio").select_option("2")
     dialog.get_by_label("Resolution").select_option("1000")
     expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
@@ -258,8 +390,32 @@ def test_poster_uses_consented_tiles_and_clears_on_lock(chromium):
     page.get_by_role("button", name="Create poster").click()
     dialog = page.locator("dialog.poster-dialog")
     expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
-    dialog.get_by_label("Map style").select_option("gray")
+    preview = dialog.locator("canvas")
+    preview.evaluate(
+        """canvas => {
+          window.normalPoster = canvas.getContext("2d")
+            .getImageData(0, 0, canvas.width, canvas.height).data;
+        }"""
+    )
+    dialog.get_by_role("radio", name="Grayscale").check()
     expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
+    assert preview.evaluate(
+        """canvas => {
+          const gray = canvas.getContext("2d")
+            .getImageData(0, 0, canvas.width, canvas.height).data;
+          let recolored = 0;
+          for (let i = 0; i < gray.length; i += 4) {
+            const original = window.normalPoster;
+            if (original[i] > original[i + 1] + 50 &&
+                original[i] > original[i + 2] + 50 &&
+                Math.abs(gray[i] - gray[i + 1]) <= 1 &&
+                Math.abs(gray[i] - gray[i + 2]) <= 1) {
+              recolored++;
+            }
+          }
+          return recolored > 100;
+        }"""
+    )
     assert tile_requests
     assert any(
         int(urlsplit(request.url).path.split("/")[1]) >= 8
@@ -273,6 +429,82 @@ def test_poster_uses_consented_tiles_and_clears_on_lock(chromium):
           .querySelector('button[aria-label="Lock vault"]').click()"""
     )
     expect(dialog).to_have_count(0)
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1440])
+def test_poster_map_style_thumbnails_update_preview_and_export(chromium, width):
+    from PIL import Image
+
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&posterRounding")
+    page.get_by_label("Vault passphrase").fill("synthetic poster style test")
+    unlock_and_open_activities(page)
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    download = dialog.get_by_role("button", name="Download PNG")
+    expect(download).to_be_enabled()
+    group = dialog.get_by_role("group", name="Map style")
+    assert group.get_by_role("radio").count() == 7
+    assert group.locator("svg").count() == 7
+    assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
+    expect(dialog.get_by_text("Style thumbnails are illustrative.")).to_be_visible()
+    expect(dialog.get_by_text(re.compile("basemap is disabled"))).to_be_visible()
+    group.get_by_role("radio", name="Normal", exact=True).focus()
+    page.keyboard.press("ArrowRight")
+    expect(group.get_by_role("radio", name="Grayscale", exact=True)).to_be_checked()
+    dialog.get_by_label("Resolution").select_option("1000")
+    preview = dialog.locator("canvas")
+    colors = {}
+    for name in [
+        "Normal",
+        "Grayscale",
+        "Parchment",
+        "Sand",
+        "Ocean",
+        "Forest",
+        "Midnight",
+    ]:
+        group.get_by_role("radio", name=name, exact=True).check()
+        expect(download).to_be_enabled()
+        colors[name] = preview.evaluate(
+            """canvas => Array.from(canvas.getContext("2d").getImageData(
+                Math.round(canvas.width * 0.1), Math.round(canvas.height * 0.1), 1, 1
+            ).data).slice(0, 3)"""
+        )
+    assert len({tuple(color) for color in colors.values()}) == 7
+    assert sum(colors["Midnight"]) < sum(colors["Normal"]) / 2
+    with page.expect_download() as downloaded:
+        download.click()
+    with Image.open(downloaded.value.path()) as image:
+        pixel = image.convert("RGB").getpixel(
+            (round(image.width * 0.1), round(image.height * 0.1))
+        )
+    assert all(abs(a - b) <= 2 for a, b in zip(pixel, colors["Midnight"], strict=True))
+    if width == 1440:
+        dialog.get_by_label("Route color").fill("#000000")
+        dialog.get_by_label("Route line width (px / 1000 px)").fill("8")
+        expect(download).to_be_enabled()
+        with page.expect_download() as downloaded:
+            download.click()
+        with Image.open(downloaded.value.path()) as image:
+            margin = round(image.width * 0.045)
+            map_area = image.convert("RGB").crop(
+                (
+                    margin,
+                    margin,
+                    image.width - margin,
+                    margin + round(image.height * 0.76),
+                )
+            )
+            counts = {
+                color: count
+                for count, color in map_area.getcolors(map_area.width * map_area.height)
+            }
+        assert counts[(0, 0, 0)] > 100
+        assert sum(count for color, count in counts.items() if min(color) > 170) > 20
     assert not unexpected
 
 

@@ -9,7 +9,7 @@ function activity(name, start, end, timestamp, speed = 10, seconds = 100, equipm
     id: name, name, date: null, equipment,
     data: {
       start_us: timestamp, start, end, paths: [[start, end]], distance_m: 1000,
-      moving_average_kmh: speed, moving_time_s: seconds,
+      moving_average_kmh: speed, moving_time_s: seconds, top_speed_kmh: speed + 5, speed_legs: [],
       elevation: {gain_m: 50, loss_m: 0, distance_m: 1000, profile: []},
     },
   };
@@ -39,12 +39,14 @@ test("combines averages by moving time and deduplicates equipment", () => {
   const first = activity("a", [0, 0], [0, 1], 1, 10, 100, ["Bike", "Bag"]);
   const second = activity("b", [0, 1], [0, 2], 2, 20, 300, ["Bike"]);
   assert.deepEqual(combinedStatistics([first, second]), {
-    distance_m: 2000, gain_m: 100, speed_kmh: 17.5, equipment: ["Bike", "Bag"],
+    distance_m: 2000, gain_m: 100, speed_kmh: 17.5, top_speed_kmh: 25, equipment: ["Bike", "Bag"],
   });
   second.data.elevation = null;
   second.data.moving_average_kmh = null;
   assert.equal(combinedStatistics([first, second]).gain_m, null);
   assert.equal(combinedStatistics([first, second]).speed_kmh, null);
+  second.data.top_speed_kmh = null;
+  assert.equal(combinedStatistics([first, second]).top_speed_kmh, null);
 });
 
 test("formats Finnish dates across months and years", () => {
