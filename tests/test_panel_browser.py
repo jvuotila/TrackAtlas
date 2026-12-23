@@ -1202,12 +1202,14 @@ def test_poster_uses_consented_tiles_and_clears_on_lock(chromium):
     bottom_face = highlights[1]["points"]
     inner_left, inner_top = bottom_face[3][0], right_face[3][1]
     inner_right, inner_bottom = right_face[2]
+    # Canvas transforms can round fractional positions differently across platforms.
+    padding = 4 - 0.01
     for label in (horizontal_attribution, attribution):
         xs, ys = zip(*label["corners"], strict=True)
-        assert min(xs) >= inner_left + 4
-        assert max(xs) <= inner_right - 4
-        assert min(ys) >= inner_top + 4
-        assert max(ys) <= inner_bottom - 4
+        assert min(xs) >= inner_left + padding
+        assert max(xs) <= inner_right - padding
+        assert min(ys) >= inner_top + padding
+        assert max(ys) <= inner_bottom - padding
 
     frame_switch = dialog.get_by_role("switch", name="Add frame")
     frame_switch.uncheck()
@@ -1218,10 +1220,10 @@ def test_poster_uses_consented_tiles_and_clears_on_lock(chromium):
     )
     frame_inset = unframed["canvasWidth"] * 0.05
     xs, ys = zip(*unframed["corners"], strict=True)
-    assert min(xs) >= inner_left - frame_inset + 4
-    assert max(xs) <= inner_right + frame_inset - 4
-    assert min(ys) >= inner_top - frame_inset + 4
-    assert max(ys) <= inner_bottom + frame_inset - 4
+    assert min(xs) >= inner_left - frame_inset + padding
+    assert max(xs) <= inner_right + frame_inset - padding
+    assert min(ys) >= inner_top - frame_inset + padding
+    assert max(ys) <= inner_bottom + frame_inset - padding
     frame_switch.check()
     expect(dialog.get_by_role("button", name="Create poster")).to_be_enabled()
     with page.expect_download() as downloaded:
