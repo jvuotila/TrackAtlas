@@ -30,6 +30,7 @@ jobs:
       - run: uv run --locked ruff format --check .
       - run: uv run --locked mypy
       - run: npm run check
+      - run: npm test
       - run: npm run build
       - run: uv run --locked playwright install --with-deps chromium
       - run: uv run --locked pytest --cov=custom_components.trackatlas --cov-branch --cov-report=term-missing

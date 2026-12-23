@@ -2,6 +2,21 @@
 
 This log records decisions and evidence, not implementation progress. Read [SPECIFICATION.md](SPECIFICATION.md), [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Product requirements below summarize the agreed direction; technical proposals are not approved or verified merely by appearing here.
 
+### Printable route posters — 2026-12-23
+
+- Use checkbox-selected activities and validate adjacent original endpoints
+  against a 500 m WGS84 distance. Chronologically order activities when every
+  recorded start is available; otherwise preserve selection order.
+- Generate the preview and PNG in browser memory. Derive geometry and metrics
+  through the authenticated vault without persisting poster data or modifying
+  source files. Weight existing moving averages by their cleaned moving times.
+- Frame only the route, not countries; no country boundary data is bundled.
+  Existing OSM consent controls tile requests and attribution. Without
+  consent, use a local blank background. Export explicitly warns about private
+  data. The selected long-side sizes are 1000, 2000 and 4000 pixels.
+- Tests use synthetic data and mocked tiles. Actual HA deployment, live tile
+  behavior and real-device rendering remain unverified.
+
 ## Baseline requirements
 
 | ID | Decision / requirement | Rationale |
@@ -1031,3 +1046,16 @@ Superseded for account eligibility and vault selection by ADR-017.
 - Tests use synthetic points for flat, monotonic, noisy, incomplete and
   multi-segment tracks, plus migration and both detail views. Home Assistant
   deployment and real-device rendering still require separate verification.
+
+### ADR-044 — Link elevation samples to the active map
+
+- Status: Accepted for the elevation profile interaction.
+- Cache the source latitude and longitude alongside each existing sampled
+  profile point, preserving profile paths and their existing value pairs.
+  Bump the elevation algorithm version to rebuild older encrypted cache entries.
+  No timestamps or new persistent storage are needed.
+- Desktop pointer and keyboard interaction select the nearest sample within a
+  profile path. Hide the marker in gaps and on close, selection change or lock.
+  Do not interpolate across gaps or change the displayed route. The marker
+  uses original GPX positions and may differ from a road-matched map line.
+  The map interaction is not supported on mobile.

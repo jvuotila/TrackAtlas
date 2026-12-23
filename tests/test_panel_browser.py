@@ -111,6 +111,7 @@ def serve_panel(page, tile_requests=None):
         files = {
             "/": HARNESS,
             "/panel.js": PANEL,
+            "/poster.js": PANEL.with_name("poster.js"),
             "/speed-gradient.js": SPEED_GRADIENT,
             "/activity-map.js": PANEL.with_name("activity-map.js"),
             "/route-colors.js": PANEL.with_name("route-colors.js"),
@@ -121,7 +122,10 @@ def serve_panel(page, tile_requests=None):
             route.fulfill(path=files[url.path])
         elif tile_requests is not None and url.netloc == "tile.openstreetmap.org":
             tile_requests.append(route.request)
-            route.fulfill(path=files["/trackatlas-icon.png"])
+            route.fulfill(
+                path=files["/trackatlas-icon.png"],
+                headers={"Access-Control-Allow-Origin": "*"},
+            )
         else:
             unexpected.append(route.request.url)
             route.abort()
@@ -157,6 +161,80 @@ def open_settings_section(page, title):
 def unlock_and_open_activities(page):
     page.get_by_role("button", name="Unlock vault").click()
     page.get_by_role("button", name="Activity list", exact=True).click()
+
+
+@pytest.mark.parametrize(("width", "size"), [(390, 1000), (1440, 4000)])
+def test_poster_preview_download_and_cleanup(chromium, width, size):
+    from PIL import Image
+
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk")
+    page.get_by_label("Vault passphrase").fill("synthetic poster test")
+    unlock_and_open_activities(page)
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    expect(dialog).to_be_visible()
+    expect(dialog).to_have_css("background-color", "rgb(255, 255, 255)")
+    expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
+    dialog.get_by_label("Orientation").select_option("landscape")
+    dialog.get_by_label("Aspect ratio").select_option("2")
+    dialog.get_by_label("Resolution").select_option(str(size))
+    expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
+    with page.expect_download() as downloaded:
+        dialog.get_by_role("button", name="Download PNG").click()
+    with Image.open(downloaded.value.path()) as image:
+        assert image.size == (size, size // 2)
+    dialog.get_by_role("button", name="Close", exact=True).click()
+    expect(dialog).to_have_count(0)
+    assert not unexpected
+
+
+def test_poster_rejects_disconnected_routes_even_after_settings_change(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&posterBroken")
+    page.get_by_label("Vault passphrase").fill("synthetic poster test")
+    unlock_and_open_activities(page)
+    search = page.get_by_role("searchbox", name="Search activity names")
+    search.fill("previously")
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    search.fill("another")
+    page.get_by_role("checkbox", name="Select activity another-synthetic.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    expect(dialog.get_by_role("status")).to_contain_text("Activities do not connect")
+    expect(dialog.get_by_role("button", name="Download PNG")).to_be_disabled()
+    dialog.get_by_label("Title").fill("Changed")
+    page.wait_for_timeout(250)
+    expect(dialog.get_by_role("button", name="Download PNG")).to_be_disabled()
+    assert not unexpected
+
+
+def test_poster_uses_consented_tiles_and_clears_on_lock(chromium):
+    page = chromium.new_page()
+    tile_requests = []
+    unexpected = serve_panel(page, tile_requests)
+    page.goto(f"{ORIGIN}/?locked&bulk&osmAllowed")
+    page.get_by_label("Vault passphrase").fill("synthetic poster test")
+    unlock_and_open_activities(page)
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
+    dialog.get_by_label("Map style").select_option("gray")
+    expect(dialog.get_by_role("button", name="Download PNG")).to_be_enabled()
+    assert tile_requests
+    with page.expect_download() as downloaded:
+        dialog.get_by_role("button", name="Download PNG").click()
+    assert downloaded.value.suggested_filename == "trackatlas-poster.png"
+    page.evaluate(
+        """() => document.querySelector("trackatlas-panel").shadowRoot
+          .querySelector('button[aria-label="Lock vault"]').click()"""
+    )
+    expect(dialog).to_have_count(0)
+    assert not unexpected
 
 
 @pytest.mark.parametrize("width", [390, 1440])
@@ -1722,6 +1800,65 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     assert not unexpected
 
 
+@pytest.mark.parametrize("osm", [False, True])
+def test_elevation_profile_tracks_original_samples_and_hides_at_gaps(chromium, osm):
+    page = chromium.new_page(viewport={"width": 1200, "height": 800})
+    tile_requests = []
+    unexpected = serve_panel(page, tile_requests)
+    page.goto(
+        f"{ORIGIN}/?locked&bulk&elevation&elevationGap" + ("&osmAllowed" if osm else "")
+    )
+    page.get_by_label("Vault passphrase").fill("synthetic profile test")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    open_activity(page, "previously-imported.gpx")
+    detail = page.locator(".activity-detail")
+    profile = detail.locator(".elevation-profile svg")
+    expect(profile).to_be_visible()
+    expect(profile.locator("circle")).to_have_count(0)
+    areas = profile.locator(".elevation-area")
+    expect(areas).to_have_count(2)
+    for area in areas.all():
+        commands = area.get_attribute("d")
+        assert re.match(r"^M[\d.]+ 178 L[\d.]+ [\d.]+ L", commands)
+        assert re.search(r"L[\d.]+ 178 Z$", commands)
+
+    marker = page.locator(".map-profile-marker")
+    tooltip = detail.locator(".elevation-tooltip")
+    profile.dispatch_event("pointermove", {"clientX": 200, "pointerType": "touch"})
+    expect(marker).to_be_hidden()
+
+    def move_to_fraction(fraction):
+        bounds = profile.bounding_box()
+        assert bounds is not None
+        x = bounds["x"] + bounds["width"] * (54 + 574 * fraction) / 640
+        profile.dispatch_event("pointermove", {"clientX": x, "pointerType": "mouse"})
+
+    move_to_fraction(0.2)
+    expect(marker).to_be_visible()
+    expect(tooltip).to_contain_text("Distance:")
+    first = marker.evaluate("marker => [marker.offsetLeft, marker.offsetTop]")
+    move_to_fraction(0.5)
+    expect(marker).to_be_hidden()
+    expect(tooltip).to_be_hidden()
+    move_to_fraction(0.8)
+    expect(marker).to_be_visible()
+    second = marker.evaluate("marker => [marker.offsetLeft, marker.offsetTop]")
+    assert first != second
+    profile.dispatch_event("pointerleave", {"pointerType": "mouse"})
+    expect(marker).to_be_hidden()
+
+    profile.focus()
+    expect(marker).to_be_visible()
+    profile.press("End")
+    expect(profile).to_have_attribute("aria-valuenow", "3000")
+    expect(tooltip).to_contain_text("3 km")
+    page.get_by_role("button", name="Lock vault").evaluate("button => button.click()")
+    expect(marker).to_be_hidden()
+    assert bool(tile_requests) == osm
+    assert not unexpected
+
+
 def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     page = chromium.new_page(viewport={"width": 800, "height": 800})
     unexpected = serve_panel(page)
@@ -1755,6 +1892,8 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     expect(popup.locator('[data-elevation-metric="up"] dd')).to_have_text("1,121 m")
     expect(popup.locator('[data-elevation-metric="down"] dd')).to_have_text("1,124 m")
     expect(popup.locator(".elevation-profile svg")).to_be_visible()
+    popup.locator(".elevation-profile svg").focus()
+    expect(page.locator(".map-profile-marker")).to_be_visible()
     expect(popup.get_by_text("168 km/h")).to_have_count(0)
     expect(reveal.locator("img")).to_have_attribute(
         "src", re.compile(r"/ajolasipossu.svg$")
@@ -1781,6 +1920,7 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     expect(popup.get_by_text("168 km/h", exact=True)).to_have_count(0)
     expect(tile.locator("dt")).to_be_hidden()
     popup.get_by_role("button", name="Close activity details").click()
+    expect(page.locator(".map-profile-marker")).to_be_hidden()
 
     page.get_by_role("button", name="Activity list", exact=True).click()
     map_requests = page.evaluate("window.mapRequests")

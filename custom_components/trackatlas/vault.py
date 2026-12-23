@@ -42,6 +42,7 @@ from .classifications import (
     save_classification,
 )
 from .gpx import GPXError, GPXLimitError
+from .poster import PosterActivity, poster_activity
 from .road_matching import (
     ROAD_MATCH_PORT,
     ROAD_PROFILES,
@@ -780,6 +781,28 @@ class Vault:
                 raise VaultError("file_not_found", 404)
             self._schedule_idle()
             return speeds
+
+    async def async_poster_activity(
+        self, user_id: str, transport: Transport, activity_id: str
+    ) -> PosterActivity:
+        """Read source-derived poster data while the owner's vault is unlocked."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            zone = await dt_util.async_get_time_zone(self.hass.config.time_zone) or UTC
+            try:
+                result = await self.hass.async_add_executor_job(
+                    poster_activity, self._database, activity_id, zone
+                )
+            except (*STORAGE_ERRORS, GPXError):
+                raise VaultError("metrics_failed", 503) from None
+            await self._authorize(user_id)
+            if result is None:
+                raise VaultError("file_not_found", 404)
+            self._schedule_idle()
+            return result
 
     async def async_activity_metadata(
         self,

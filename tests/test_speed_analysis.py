@@ -130,12 +130,23 @@ def test_stationary_and_missing_gpx_have_distinct_unknown_results(analysis):
     stopped = analysis.analyze_speed([route(analysis, [0.0] * 4)])
     assert stopped.diagnostics["filtered_top_mps"] == 0
     assert stopped.moving_average_mps is None
+    assert stopped.moving_time_s == 0
     untimed = analysis.analyze_speed(
         [[replace(point, recorded_at_us=None) for point in route(analysis, [15.0])]]
     )
     assert untimed.diagnostics["raw_max_mps"] is None
     assert untimed.diagnostics["p99_mps"] is None
     assert untimed.diagnostics["segment_count"] == 0
+
+
+def test_moving_time_excludes_stationary_and_invalid_intervals(analysis):
+    moving = route(analysis, [2.0] * 8 + [0.0] * 4, interval=2)
+    untimed = [
+        replace(point, recorded_at_us=None) for point in route(analysis, [4.0] * 4)
+    ]
+    result = analysis.analyze_speed([moving, untimed])
+    assert result.moving_average_mps == pytest.approx(2.0)
+    assert result.moving_time_s == pytest.approx(16.0)
 
 
 def test_speed_gradient_uses_the_moving_average_and_omits_invalid_legs(analysis):

@@ -356,23 +356,47 @@
               resolve(Response.json({result: "deleted"}));
             }
           } else if (options.method === "POST") {
-            const {id, speed, gradient} = JSON.parse(options.body);
+            const {id, speed, gradient, poster} = JSON.parse(options.body);
             const file = files.find((candidate) => candidate.id === id);
             if (!file) {
               resolve(Response.json({error: "file_not_found"}, {status: 404}));
               return;
             }
+            if (poster) {
+              const route = params.has("posterBroken") && id === "other"
+                ? [[[1, 1], [1, 1.01]]]
+                : window.activityRoutes[id] ?? [[[0, 0.02], [0, 0.05]]];
+              resolve(Response.json({
+                start_us: 1000000, start_date: "2024-01-02", end_date: "2024-01-02",
+                start: route[0][0], end: route[0].at(-1),
+                paths: route, distance_m: 3000, moving_average_kmh: 57.2,
+                moving_time_s: 200, elevation: {
+                  gain_m: 120, loss_m: 80, distance_m: 3000,
+                  profile: [[[0, 100], [1000, 300], [2000, 150], [3000, 250]]],
+                },
+              }));
+              return;
+            }
             if (speed) {
+              const route = window.activityRoutes[id] ?? [[[0, 0.02], [0, 0.05]]];
+              const start = route[0][0];
+              const end = route[0].at(-1);
+              const coordinates = [0, 1, 2, 3].map((index) => [
+                start[0] + (end[0] - start[0]) * index / 3,
+                start[1] + (end[1] - start[1]) * index / 3,
+              ]);
+              const profile = [[0, 100], [1000, 300], [2000, 150], [3000, 250]];
               const elevation = params.has("elevation") && gradient ? {
                 elevation: {
                   gain_m: 1121.4,
                   loss_m: 1124.2,
                   distance_m: 3000,
-                  profile: [[[0, 100], [1000, 300], [2000, 150], [3000, 250]]],
+                  profile: params.has("elevationGap") ? [profile.slice(0, 2), profile.slice(2)] : [profile],
+                  coordinates: params.has("elevationGap")
+                    ? [coordinates.slice(0, 2), coordinates.slice(2)] : [coordinates],
                 },
               } : {};
               if (params.has("highSpeed")) {
-                const route = window.activityRoutes[id] ?? [[[0, 0.02], [0, 0.05]]];
                 resolve(Response.json({
                   moving_average_kmh: 135.4,
                   top_speed_kmh: 168,
@@ -385,7 +409,6 @@
                 }));
                 return;
               }
-              const route = window.activityRoutes[id] ?? [[[0, 0.02], [0, 0.05]]];
               resolve(Response.json({
                 moving_average_kmh: 57.2,
                 top_speed_kmh: 100.1,

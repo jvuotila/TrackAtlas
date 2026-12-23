@@ -9,7 +9,7 @@ from homeassistant.util.location import vincenty
 
 from .gpx import Point
 
-ELEVATION_ALGORITHM_VERSION = 1
+ELEVATION_ALGORITHM_VERSION = 2
 
 _MIN_COVERAGE = 0.8
 _MIN_ELEVATION_POINTS = 3
@@ -30,6 +30,7 @@ class ElevationResult(TypedDict):
     loss_m: float
     distance_m: float | None
     profile: list[ElevationProfilePath]
+    coordinates: list[list[tuple[float, float]]]
 
 
 def _valid_elevation(value: float | None) -> float | None:
@@ -113,9 +114,9 @@ def calculate_elevation(
     distance_m = 0.0
     distance_known = True
     point_order = 0
-    profile_runs: list[list[tuple[float, int, float]]] = []
+    profile_runs: list[list[tuple[float, int, float, float, float]]] = []
     for segment in source_segments:
-        run: list[tuple[float, int, float]] = []
+        run: list[tuple[float, int, float, float, float]] = []
         previous: Point | None = None
         for point in segment:
             if previous is not None and distance_known:
@@ -134,7 +135,15 @@ def calculate_elevation(
                     profile_runs.append(run)
                 run = []
             else:
-                run.append((distance_m, point_order, elevation))
+                run.append(
+                    (
+                        distance_m,
+                        point_order,
+                        elevation,
+                        point.latitude,
+                        point.longitude,
+                    )
+                )
             point_order += 1
             previous = point
         if len(run) > 1:
@@ -148,7 +157,7 @@ def calculate_elevation(
         return None
 
     gain_m = loss_m = 0.0
-    smoothed_runs: list[list[tuple[float, float]]] = []
+    smoothed_runs: list[list[tuple[float, float, float, float]]] = []
     for run in profile_runs:
         elevations = _smooth_elevations([point[2] for point in run])
         run_gain, run_loss = _elevation_totals(elevations)
@@ -156,22 +165,27 @@ def calculate_elevation(
         loss_m += run_loss
         smoothed_runs.append(
             [
-                (distance if distance_known else float(order), elevation)
-                for (distance, order, _), elevation in zip(run, elevations, strict=True)
+                (distance if distance_known else float(order), elevation, lat, lon)
+                for (distance, order, _, lat, lon), elevation in zip(
+                    run, elevations, strict=True
+                )
             ]
         )
 
     stride = max(1, ceil(usable_points / _MAX_PROFILE_POINTS))
     profile: list[ElevationProfilePath] = []
+    coordinates: list[list[tuple[float, float]]] = []
     for smoothed_run in smoothed_runs:
         sampled = smoothed_run[::stride]
         if sampled[-1] != smoothed_run[-1]:
             sampled.append(smoothed_run[-1])
-        profile.append(sampled)
+        profile.append([(position, height) for position, height, _, _ in sampled])
+        coordinates.append([(lat, lon) for _, _, lat, lon in sampled])
 
     return {
         "gain_m": gain_m,
         "loss_m": loss_m,
         "distance_m": distance_m if distance_known else None,
         "profile": profile,
+        "coordinates": coordinates,
     }
