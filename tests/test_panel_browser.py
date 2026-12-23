@@ -298,8 +298,13 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
     date_range = dialog.get_by_role("switch", name="Dates")
     expect(date_range).to_be_checked()
     for name in (
-        "Equipment", "Distance", "Elevation gain", "Average speed",
-        "Top speed", "Driving direction", "Add icons",
+        "Equipment",
+        "Distance",
+        "Elevation gain",
+        "Average speed",
+        "Top speed",
+        "Driving direction",
+        "Add icons",
     ):
         expect(dialog.get_by_role("switch", name=name, exact=True)).not_to_be_checked()
     expect(dialog.get_by_role("switch", name="Add icons")).to_be_disabled()
@@ -583,9 +588,12 @@ def test_poster_numeric_icons_share_one_switch(chromium):
         """input => input.parentElement ===
           input.closest('.poster-inclusions').lastElementChild"""
     )
-    assert icon_switch.evaluate(
-        "input => getComputedStyle(input.parentElement).paddingLeft"
-    ) == "0px"
+    assert (
+        icon_switch.evaluate(
+            "input => getComputedStyle(input.parentElement).paddingLeft"
+        )
+        == "0px"
+    )
     dialog.get_by_label("Resolution").select_option("1000")
     expect(download).to_be_enabled()
     page.evaluate(
@@ -1396,9 +1404,10 @@ def test_poster_pause_switch_filters_stops_by_configured_duration(chromium):
     arrow_side = dialog.get_by_label("Arrow side")
     duration = dialog.get_by_label("Pause duration (hours)")
     expect(pauses).to_be_visible()
-    assert pauses.evaluate(
-        "input => input.parentElement.previousElementSibling.tagName"
-    ) == "HR"
+    assert (
+        pauses.evaluate("input => input.parentElement.previousElementSibling.tagName")
+        == "HR"
+    )
     expect(pauses).not_to_be_checked()
     expect(direction).not_to_be_checked()
     expect(duration).to_be_hidden()
@@ -1654,9 +1663,17 @@ def test_poster_arrow_and_frame_lock_labels_in_finnish(chromium):
           .map(element => element.tagName === 'HR' ? 'erotin'
             : element.querySelector('span').textContent)"""
     ) == [
-        "Päivämäärät", "Varusteet", "erotin", "Matka", "Nousumetrit",
-        "Keskituntinopeus", "Huippunopeus", "Ajosuunta", "erotin",
-        "Lisää tauot", "Lisää ikonit",
+        "Päivämäärät",
+        "Varusteet",
+        "erotin",
+        "Matka",
+        "Nousumetrit",
+        "Keskituntinopeus",
+        "Huippunopeus",
+        "Ajosuunta",
+        "erotin",
+        "Lisää tauot",
+        "Lisää ikonit",
     ]
     expect(dialog.get_by_role("switch", name="Päivämäärät")).to_be_checked()
     expect(dialog.get_by_role("switch", name="Lisää ikonit")).to_be_disabled()
