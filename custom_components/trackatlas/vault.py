@@ -43,6 +43,7 @@ from .classifications import (
 )
 from .gpx import GPXError, GPXLimitError
 from .poster import PosterActivity, poster_activity
+from .poster_styles import delete_style, list_styles, save_style
 from .road_matching import (
     ROAD_MATCH_PORT,
     ROAD_PROFILES,
@@ -801,6 +802,49 @@ class Vault:
             await self._authorize(user_id)
             if result is None:
                 raise VaultError("file_not_found", 404)
+            self._schedule_idle()
+            return result
+
+    async def async_poster_styles(
+        self,
+        user_id: str,
+        transport: Transport,
+        action: str,
+        name: str = "",
+        settings: dict[str, object] | None = None,
+        overwrite: bool = False,
+    ) -> object:
+        """Read or update named styles under the owner's vault lock."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            try:
+                result: object
+                if action == "list":
+                    result = await self.hass.async_add_executor_job(
+                        list_styles, self._database
+                    )
+                elif action == "save" and settings is not None:
+                    result = await self.hass.async_add_executor_job(
+                        save_style, self._database, name, settings, overwrite
+                    )
+                    if result == "exists":
+                        raise VaultError("style_exists", 409)
+                    if result == "limit":
+                        raise VaultError("style_limit", 409)
+                elif action == "delete":
+                    result = await self.hass.async_add_executor_job(
+                        delete_style, self._database, name
+                    )
+                    if not result:
+                        raise VaultError("style_not_found", 404)
+                else:
+                    raise VaultError("invalid_request", 400)
+            except STORAGE_ERRORS:
+                raise VaultError("style_failed", 503) from None
+            await self._authorize(user_id)
             self._schedule_idle()
             return result
 

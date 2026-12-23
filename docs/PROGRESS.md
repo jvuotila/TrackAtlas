@@ -1,5 +1,21 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Named poster styles
+
+- Save up to 100 named styles in the owner's encrypted vault using the
+  existing import/export settings. The editor starts with defaults and offers
+  selection, saving under a new name, confirmed replacement and confirmed
+  deletion. Style names are limited to 80 characters.
+- Schema 8 adds the style table through a transaction. Tests cover a v7
+  upgrade and failed-migration rollback, locked access, owner isolation,
+  persistence, replacement and deletion, and absence of a synthetic name
+  in the closed encrypted vault.
+- The full pytest run passed 311 cases; subsequent focused browser tests
+  covered the final style controls at phone, landscape, tablet and desktop
+  sizes, Finnish text and style-loading failure. Ruff, mypy, frontend type,
+  syntax and JavaScript checks passed. Live Home Assistant and real-device
+  behavior remain unverified.
+
 ### Session — 2026-12-23 / Import and export poster styles
 
 - Added local, versioned JSON style import and export with per-setting

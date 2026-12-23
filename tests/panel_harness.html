@@ -67,6 +67,7 @@
     window.lastListActivityIds = [];
     window.activityRoutes = {};
     const importedSources = new Map();
+    const savedPosterStyles = new Map();
     if (params.has("delayFiles") || params.has("legacyMetrics") || params.has("metadata") || params.has("bulk")) {
       importedSources.set("seeded", {
         id: "seeded", filename: "previously-imported.gpx", metrics_ready: false, revision: 1,
@@ -187,6 +188,29 @@
         ? {latitude: 12.345678, longitude: -45.678912, location_name: "Synthetic home"}
         : {latitude: 0, longitude: 0, location_name: "Synthetic home"},
       fetchWithAuth: (path, options) => new Promise((resolve) => {
+        if (path === "/api/trackatlas/poster-styles") {
+          if (state !== "unlocked") {
+            resolve(Response.json({error: "vault_locked"}, {status: 409}));
+            return;
+          }
+          if (params.has("styleFailed")) {
+            resolve(Response.json({error: "style_failed"}, {status: 503}));
+            return;
+          }
+          const {action, name, settings, overwrite} = JSON.parse(options.body);
+          if (action === "list") {
+            resolve(Response.json({result: Array.from(savedPosterStyles, ([name, settings]) => ({name, settings}))}));
+          } else if (action === "save" && savedPosterStyles.has(name) && !overwrite) {
+            resolve(Response.json({error: "style_exists"}, {status: 409}));
+          } else if (action === "save") {
+            savedPosterStyles.set(name, structuredClone(settings));
+            resolve(Response.json({result: "saved"}));
+          } else if (action === "delete") {
+            savedPosterStyles.delete(name);
+            resolve(Response.json({result: true}));
+          }
+          return;
+        }
         if (path === "/api/trackatlas/activity-list" || path === "/api/trackatlas/activity-map") {
           if (state !== "unlocked") {
             resolve(Response.json({error: "vault_locked"}, {status: 409}));

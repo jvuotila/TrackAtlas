@@ -28,6 +28,7 @@ from .classifications import (
     category_icon,
 )
 from .gpx import MAX_GPX_BYTES
+from .poster_styles import MAX_NAME_LENGTH, valid_settings
 from .road_matching import ROAD_PROFILES
 from .storage import MAX_SOURCE_ROWID, ActivityMetadata, ImportResult
 from .vault import (
@@ -530,6 +531,75 @@ def _parse_activity_links(
             return None
         links[kind.value] = ids
     return links
+
+
+class PosterStylesView(HomeAssistantView):
+    """Manage named styles in the authenticated owner's encrypted vault."""
+
+    url = "/api/trackatlas/poster-styles"
+    name = "api:trackatlas:poster-styles"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:
+        data = await _read_json(request, 8192)
+        if data is None:
+            return _response({"error": "invalid_request"}, 400)
+        action = data.get("action")
+        name = data.get("name", "")
+        settings = data.get("settings")
+        overwrite = data.get("overwrite", False)
+        if (
+            not isinstance(action, str)
+            or not isinstance(name, str)
+            or not isinstance(overwrite, bool)
+        ):
+            return _response({"error": "invalid_request"}, 400)
+        if action == "list":
+            valid = data.keys() == {"action"}
+        else:
+            valid = (
+                name == name.strip()
+                and 0 < len(name) <= MAX_NAME_LENGTH
+                and "\x00" not in name
+                and (
+                    (action == "delete" and data.keys() == {"action", "name"})
+                    or (
+                        action == "save"
+                        and data.keys() == {"action", "name", "settings", "overwrite"}
+                        and valid_settings(settings)
+                    )
+                )
+            )
+        if not valid:
+            return _response({"error": "invalid_request"}, 400)
+        if settings is not None and not isinstance(settings, dict):
+            return _response({"error": "invalid_request"}, 400)
+        task = request.app[KEY_HASS].async_create_task(
+            self._apply(request, action, name, settings, overwrite)
+        )
+        return await asyncio.shield(task)
+
+    async def _apply(
+        self,
+        request: web.Request,
+        action: str,
+        name: str,
+        settings: dict[str, object] | None,
+        overwrite: bool,
+    ) -> web.Response:
+        try:
+            vault = await _vault(request)
+            result = await vault.async_poster_styles(
+                request[KEY_HASS_USER].id,
+                _classify_transport(request),
+                action,
+                name,
+                settings,
+                overwrite,
+            )
+            return _response({"result": result})
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
 
 
 class ActivityMetadataView(HomeAssistantView):

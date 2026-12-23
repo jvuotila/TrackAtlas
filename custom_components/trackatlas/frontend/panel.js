@@ -5827,6 +5827,20 @@ class TrackAtlasPanel extends HTMLElement {
         }
         if (!response.ok) throw new Error("poster_failed");
         return result;
+      }, async (data, signal) => {
+        const response = await hass.fetchWithAuth("/api/trackatlas/poster-styles", {
+          method: "POST", cache: "no-store", signal,
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify(data),
+        });
+        const result = await response.json();
+        if ([401, 403].includes(response.status) || result?.error === "vault_locked") {
+          this.#resetSession();
+          void this.#load();
+          throw new Error("vault_locked");
+        }
+        if (!response.ok) throw new Error(result?.error || "style_failed");
+        return result.result;
       }, hass.language, this.#osmAllowed, controller.signal, () => {
         if (this.#posterAbort === controller) this.#posterAbort = undefined;
         this.#render(false);
