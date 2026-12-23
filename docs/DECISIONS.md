@@ -24,8 +24,9 @@ This log records decisions and evidence, not implementation progress. Read [SPEC
 - Standard OSM raster tiles bake place labels into the map image. Keep the
   consented OSM layer intact and do not offer a map-details switch that removes
   the whole basemap. Do not add a separate label-free provider without informed
-  consent. Overnight pins use the last timestamped sample per Home Assistant local date, excluding the final date;
-  the switch is offered only for routes spanning at least two dates.
+  consent. Overnight pins mark the last sample before a gap of at least six
+  hours, including gaps between selected activities; calendar-day changes alone
+  do not create markers, and the final endpoint is omitted.
 - Default poster route width is 3.0 pixels per 1000 output pixels.
 - Tests use synthetic data and mocked tiles. Actual HA deployment, live tile
   behavior and real-device rendering remain unverified.
@@ -1072,3 +1073,30 @@ Superseded for account eligibility and vault selection by ADR-017.
   Do not interpolate across gaps or change the displayed route. The marker
   uses original GPX positions and may differ from a road-matched map line.
   The map interaction is not supported on mobile.
+
+### ADR-045 — Shade poster frame edges
+
+- Status: Accepted for poster rendering.
+- Keep the frame in the exported raster image and use a separate preview
+  overlay at `z-index: 1000 !important` so it remains above the map layer.
+- When enabled, blend the right and lower frame edges 10% toward white.
+  Preserve the selected base color on the top and left edges, and draw map
+  attribution above the frame to keep it readable.
+
+### ADR-046 — Configure poster pauses and route direction
+
+- Status: Accepted for poster rendering.
+- Return GPX timestamp gaps of at least 15 minutes with their duration and
+  pre-pause position. The poster's quarter-hour duration control filters these
+  candidates consistently for individual tracks and selected activity gaps.
+- Place route-direction arrows one third into each drawable route section.
+  Split at pause boundaries only when pause markers are active, and derive
+  their angle from the rendered route geometry.
+
+### ADR-047 — Filter existing poster map tiles for styles
+
+- Status: Accepted for poster rendering.
+- Use local CSS canvas filters on the already-authorized OSM tiles; do not
+  add a tile provider or send route geometry to another service.
+- Offer City Atlas, Graphite, Soft Pastel, Parchment, Ocean and Midnight.
+  Raster labels remain part of the tiles and cannot be removed by these filters.

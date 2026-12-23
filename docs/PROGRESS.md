@@ -1,5 +1,52 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Poster settings layout and default title
+
+- Split poster settings and “Include on poster” switches into adjacent columns
+  on wide screens, stacking them on narrow screens. The title now defaults to
+  the first selected activity's name, including multi-activity posters.
+- All 16 poster browser tests passed, including desktop/mobile layout and
+  multi-selection title coverage. Frontend type/build checks, Ruff, formatting
+  and `git diff --check` passed. No dependencies or storage changes; Home
+  Assistant and real-device rendering remain unverified.
+
+### Session — 2026-12-23 / Add poster map styles based on references
+
+- Renamed the standard and grayscale choices to City Atlas and Graphite,
+  increased Graphite contrast, and added a Soft Pastel filter. The styles
+  operate locally on the existing consented OSM tiles; labels remain baked
+  into those raster tiles. No new provider or dependency.
+- All 16 poster browser tests and the focused style/customization tests passed.
+  Frontend type/build checks, Ruff and `git diff --check` passed. Home
+  Assistant and real-device rendering remain unverified.
+
+### Session — 2026-12-23 / Poster frame, pauses and route direction
+
+- Added an optional frame shadow that lightens the right and bottom edges
+  toward white by 10%. The preview frame uses an overlay above the poster map;
+  the exported image keeps the frame and attribution in the same rendering
+  order. Renamed overnight markers to pauses and added a nested duration input
+  in quarter-hour increments, defaulting to six hours. The backend returns
+  timestamp-gap candidates so both activity-internal and between-activity
+  pauses use the configured threshold. Added optional route-direction arrows,
+  positioned one third along each section and repeated after selected pauses.
+- All 16 poster browser tests, three poster API tests and nine JavaScript
+  tests passed. Frontend type/build checks, Ruff, formatting and
+  `git diff --check` passed. No dependencies or persistent storage changes;
+  Home Assistant and real-device rendering remain unverified.
+
+### Session — 2026-12-23 / Refine poster frame and overnight stops
+
+- Hide frame color and width controls unless the frame switch is active; raised
+  the frame-width maximum to 50. Changed overnight markers to use the font
+  color and placed them at the last point before a six-hour timestamp gap,
+  including gaps between selected activities. Calendar changes alone no longer
+  create markers.
+- Poster browser tests (16), poster API tests (3), and JavaScript tests (7)
+  passed. Frontend type/build checks, Ruff, formatting and `git diff --check`
+  passed. No dependencies or storage changes; Home Assistant and real-device
+  rendering remain unverified.
+
 ### Session — 2026-12-23 / Poster styling controls
 
 - Linked poster route color to font color by default, with a central lock
