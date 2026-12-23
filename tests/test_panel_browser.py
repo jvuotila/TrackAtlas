@@ -3306,7 +3306,7 @@ def test_activity_controls_remain_available_when_list_is_scrolled(
     controls = drawer.locator(".activity-list-controls")
     page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
     expect(controls.get_by_role("button", name="Create poster")).to_be_visible()
-    drawer.evaluate("element => { element.scrollTop = 800; }")
+    drawer.locator(".activity-row").nth(20).scroll_into_view_if_needed()
     assert drawer.evaluate("element => element.scrollTop") > 0
     header = drawer.locator(".drawer-header").bounding_box()
     sticky = controls.bounding_box()
