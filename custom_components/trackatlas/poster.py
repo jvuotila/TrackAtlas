@@ -26,6 +26,7 @@ class PosterActivity(TypedDict):
     top_speed_kmh: float | None
     moving_time_s: float
     speed_legs: list[tuple[float, float, float, float, float, float]]
+    daily_endpoints: list[tuple[str, int, float, float]]
     elevation: ElevationResult | None
 
 
@@ -51,6 +52,14 @@ def poster_activity(
     }
     gradient = speed_gradient_legs(segments, speed.moving_average_mps)
     top_speed = speed.diagnostics["filtered_top_mps"]
+    daily_endpoints: dict[str, tuple[int, Point]] = {}
+    for point in points:
+        if point.recorded_at_us is None:
+            continue
+        date = recorded_date(point.recorded_at_us, zone)
+        previous = daily_endpoints.get(date)
+        if previous is None or point.recorded_at_us >= previous[0]:
+            daily_endpoints[date] = (point.recorded_at_us, point)
     return {
         "start_us": metrics.recorded_start_us,
         "start_date": (
@@ -77,5 +86,9 @@ def poster_activity(
         "moving_time_s": speed.moving_time_s,
         "top_speed_kmh": top_speed * 3.6 if top_speed is not None else None,
         "speed_legs": [leg for leg in gradient if leg[:4] in display_edges],
+        "daily_endpoints": [
+            (date, instant, point.latitude, point.longitude)
+            for date, (instant, point) in sorted(daily_endpoints.items())
+        ],
         "elevation": calculate_elevation(segments),
     }

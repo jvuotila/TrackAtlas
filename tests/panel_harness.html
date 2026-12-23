@@ -383,9 +383,15 @@
                   ? [[[1, 1], [1, 1.01]]]
                   : window.activityRoutes[id] ?? [[[0, 0.02], [0, 0.05]]];
               const posterData = {
-                start_us: 1000000, start_date: "2024-01-02", end_date: "2024-01-02",
+                start_us: 1000000, start_date: "2024-01-01",
+                end_date: params.has("posterMultiDay") ? "2024-01-03" : "2024-01-02",
                 start: route[0][0], end: route[0].at(-1),
                 paths: route, distance_m: 3000, moving_average_kmh: 57.2, top_speed_kmh: 100.1,
+                daily_endpoints: params.has("posterMultiDay") ? [
+                  ["2024-01-01", 1000000, route[0][0][0], route[0][0][1]],
+                  ["2024-01-02", 2000000, route[0][0][0], route[0][0][1] + 0.01],
+                  ["2024-01-03", 3000000, route[0].at(-1)[0], route[0].at(-1)[1]],
+                ] : [],
                 speed_legs: params.has("posterNoSpeed") ? [] : route.flatMap((path) =>
                   path.slice(1).map((point, index) => [...path[index], ...point, 0.4, 20])),
                 moving_time_s: 200, elevation: {
