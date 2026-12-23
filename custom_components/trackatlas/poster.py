@@ -61,8 +61,13 @@ def poster_activity(
         if point.recorded_at_us is None:
             previous_timed_point = None
             continue
-        if previous_timed_point is not None:
-            pause_us = point.recorded_at_us - previous_timed_point.recorded_at_us
+        previous_recorded_at_us = (
+            previous_timed_point.recorded_at_us
+            if previous_timed_point is not None
+            else None
+        )
+        if previous_timed_point is not None and previous_recorded_at_us is not None:
+            pause_us = point.recorded_at_us - previous_recorded_at_us
             if pause_us <= 0:
                 previous_timed_point = None
                 continue

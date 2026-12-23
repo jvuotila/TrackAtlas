@@ -1,5 +1,10 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Guard optional pause timestamps
+
+- Added an explicit guard for the previous GPX point's optional timestamp.
+  The full mypy check and all 74 GPX import tests pass.
+
 ### Session — 2026-12-23 / Poster settings layout and default title
 
 - Split poster settings and “Include on poster” switches into adjacent columns
