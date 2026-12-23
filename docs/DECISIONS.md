@@ -21,10 +21,10 @@ This log records decisions and evidence, not implementation progress. Read [SPEC
 - Map style thumbnails are illustrative and generated locally. Apply the same
   color filters to the consented OSM tiles or local blank background; the
   styles do not introduce new map providers or network requests.
-- Standard OSM raster tiles bake place labels into the map image. The poster's
-  optional map-details switch therefore omits the tiles entirely rather than
-  trying to erase labels or use another provider. Overnight pins use the last
-  timestamped sample per Home Assistant local date, excluding the final date;
+- Standard OSM raster tiles bake place labels into the map image. Keep the
+  consented OSM layer intact and do not offer a map-details switch that removes
+  the whole basemap. Do not add a separate label-free provider without informed
+  consent. Overnight pins use the last timestamped sample per Home Assistant local date, excluding the final date;
   the switch is offered only for routes spanning at least two dates.
 - Default poster route width is 3.0 pixels per 1000 output pixels.
 - Tests use synthetic data and mocked tiles. Actual HA deployment, live tile
