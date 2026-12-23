@@ -1,5 +1,29 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Make poster route arrows adjustable
+
+- Kept the route-direction switch below Equipment for a single activity;
+  for multiple activities, placed it after the pause controls. Added a 5–95%
+  position slider (default 33%) that applies within each activity or
+  pause-delimited section.
+- All 16 poster browser tests and nine poster JavaScript tests passed.
+  Frontend checks/build, Ruff and `git diff --check` passed.
+
+### Session — 2026-12-23 / Refine poster arrows and frame
+
+- Limited direction arrows to one per activity or pause-delimited section,
+  regardless of how many source path fragments it contains. Kept OSM
+  attribution inside the map area and mitered the frame's shaded corners
+  with 45-degree joins.
+- Poster browser tests (including the seven-style count and frame overlay),
+  nine poster JavaScript tests, frontend type/build checks, Ruff and
+  `git diff --check` passed.
+
+### Session — 2026-12-23 / Keep distinct poster map styles
+
+- Restored the original Normal and Grayscale options alongside City Atlas and
+  Graphite; removed the redundant Soft Pastel choice, leaving seven styles.
+
 ### Session — 2026-12-23 / Guard optional pause timestamps
 
 - Added an explicit guard for the previous GPX point's optional timestamp.

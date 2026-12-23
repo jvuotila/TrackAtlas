@@ -1,12 +1,13 @@
 import {SPEED_GRADIENT_GREEN, speedGradientColor} from "./speed-gradient.js";
 
 const POSTER_MAP_STYLES = [
-  {id: "normal", en: "City Atlas", fi: "Kaupunkiatlas", filter: "none", dark: false},
-  {id: "gray", en: "Graphite", fi: "Grafiitti", filter: "grayscale(1) contrast(1.2) brightness(1.03)", dark: false},
-  {id: "pastel", en: "Soft Pastel", fi: "Pehmeä pastelli", filter: "saturate(0.72) brightness(1.06) contrast(0.96)", dark: false},
+  {id: "normal", en: "Normal", fi: "Normaali", filter: "none", dark: false},
+  {id: "gray", en: "Grayscale", fi: "Harmaasävy", filter: "grayscale(1)", dark: false},
   {id: "parchment", en: "Parchment", fi: "Pergamentti", filter: "grayscale(1) sepia(0.65) saturate(0.7)", dark: false},
   {id: "ocean", en: "Ocean", fi: "Meri", filter: "grayscale(1) sepia(0.6) saturate(1.3) hue-rotate(155deg)", dark: false},
   {id: "midnight", en: "Midnight", fi: "Yö", filter: "grayscale(1) invert(1) sepia(0.5) saturate(1.5) hue-rotate(155deg) brightness(0.7)", dark: true},
+  {id: "city-atlas", en: "City Atlas", fi: "Kaupunkiatlas", filter: "saturate(0.9) contrast(1.08)", dark: false},
+  {id: "graphite", en: "Graphite", fi: "Grafiitti", filter: "grayscale(1) contrast(1.2) brightness(1.03)", dark: false},
 ];
 
 /** @typedef {[number, number]} Coordinate */
@@ -131,50 +132,113 @@ export function pauseStops(activities, minimumHours = 6) {
 }
 
 /**
- * Place a direction arrow one third along each visible route section.
+ * @typedef {{pathIndex: number, pointIndex: number}} RoutePosition
+ */
+
+/**
+ * @param {Coordinate[][]} paths @param {Coordinate} coordinate
+ * @param {RoutePosition} start
+ * @returns {RoutePosition | null}
+ */
+function findRoutePosition(paths, coordinate, start) {
+  for (let pathIndex = start.pathIndex; pathIndex < paths.length; pathIndex++) {
+    const path = paths[pathIndex];
+    const firstPoint = pathIndex === start.pathIndex ? start.pointIndex : 0;
+    for (let pointIndex = firstPoint; pointIndex < path.length; pointIndex++) {
+      if (path[pointIndex][0] === coordinate[0] && path[pointIndex][1] === coordinate[1]) {
+        return {pathIndex, pointIndex};
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Slice a route section without connecting separate source paths.
+ * @param {Coordinate[][]} paths @param {RoutePosition} start @param {RoutePosition} end
+ * @returns {Coordinate[][]}
+ */
+function routePathsBetween(paths, start, end) {
+  /** @type {Coordinate[][]} */
+  const section = [];
+  for (let pathIndex = start.pathIndex; pathIndex <= end.pathIndex; pathIndex++) {
+    const path = paths[pathIndex];
+    const firstPoint = pathIndex === start.pathIndex ? start.pointIndex : 0;
+    const lastPoint = pathIndex === end.pathIndex ? end.pointIndex : path.length - 1;
+    if (lastPoint - firstPoint < 1) continue;
+    section.push(path.slice(firstPoint, lastPoint + 1));
+  }
+  return section;
+}
+
+/**
+ * Place one direction arrow at a relative position along a section, ignoring gaps.
+ * @param {Coordinate[][]} paths @param {number} position
+ * @returns {{first: Coordinate, second: Coordinate, progress: number} | null}
+ */
+function arrowAtPosition(paths, position) {
+  const legs = [];
+  let totalLength = 0;
+  for (const path of paths) {
+    for (let index = 1; index < path.length; index++) {
+      const length = distanceBetween(path[index - 1], path[index]);
+      if (length <= 0) continue;
+      legs.push({first: path[index - 1], second: path[index], length});
+      totalLength += length;
+    }
+  }
+  if (totalLength === 0) return null;
+
+  const target = totalLength * position;
+  let distance = 0;
+  for (const leg of legs) {
+    if (distance + leg.length >= target) {
+      return {
+        first: leg.first,
+        second: leg.second,
+        progress: (target - distance) / leg.length,
+      };
+    }
+    distance += leg.length;
+  }
+  return null;
+}
+
+/**
+ * Place one arrow per activity or pause-delimited section, not per source path.
  * @param {PosterActivity[]} activities @param {number} minimumHours
- * @param {boolean} splitAtPauses
+ * @param {boolean} splitAtPauses @param {number} position
  * @returns {{first: Coordinate, second: Coordinate, progress: number}[]}
  */
-export function routeDirectionArrows(activities, minimumHours, splitAtPauses) {
+export function routeDirectionArrows(activities, minimumHours, splitAtPauses, position = 1 / 3) {
   const arrows = [];
   const minimumPause = minimumHours * 60 * 60 * 1_000_000;
   for (const activity of activities) {
+    const paths = activity.data.paths;
     const pauses = splitAtPauses
       ? (activity.data.pause_candidates ?? []).filter(([pauseUs]) => pauseUs >= minimumPause)
       : [];
-    for (const path of activity.data.paths) {
-      const boundaries = new Set([0, path.length]);
-      for (const [, beforeLat, beforeLon, afterLat, afterLon] of pauses) {
-        const before = path.findIndex(([latitude, longitude]) =>
-          latitude === beforeLat && longitude === beforeLon);
-        const after = path.findIndex(([latitude, longitude]) =>
-          latitude === afterLat && longitude === afterLon);
-        if (before >= 0) boundaries.add(before + 1);
-        if (after >= 0) boundaries.add(after);
-      }
-      const orderedBoundaries = [...boundaries].sort((first, second) => first - second);
-      for (let index = 1; index < orderedBoundaries.length; index++) {
-        const section = path.slice(orderedBoundaries[index - 1], orderedBoundaries[index]);
-        if (section.length < 2) continue;
-        const legLengths = section.slice(1).map((point, legIndex) =>
-          distanceBetween(section[legIndex], point));
-        const target = legLengths.reduce((sum, length) => sum + length, 0) / 3;
-        let distance = 0;
-        for (let legIndex = 0; legIndex < legLengths.length; legIndex++) {
-          const length = legLengths[legIndex];
-          if (length > 0 && distance + length >= target) {
-            arrows.push({
-              first: section[legIndex],
-              second: section[legIndex + 1],
-              progress: (target - distance) / length,
-            });
-            break;
-          }
-          distance += length;
-        }
-      }
+    let start = {pathIndex: 0, pointIndex: 0};
+    for (const [, beforeLat, beforeLon, afterLat, afterLon] of pauses) {
+      const before = findRoutePosition(paths, [beforeLat, beforeLon], start);
+      if (!before) continue;
+      const after = findRoutePosition(paths, [afterLat, afterLon], {
+        pathIndex: before.pathIndex,
+        pointIndex: before.pointIndex + 1,
+      });
+      if (!after) continue;
+      const arrow = arrowAtPosition(routePathsBetween(paths, start, before), position);
+      if (arrow) arrows.push(arrow);
+      start = after;
     }
+    const lastPathIndex = paths.length - 1;
+    if (lastPathIndex < start.pathIndex) continue;
+    const finalSection = routePathsBetween(paths, start, {
+      pathIndex: lastPathIndex,
+      pointIndex: paths[lastPathIndex].length - 1,
+    });
+    const finalArrow = arrowAtPosition(finalSection, position);
+    if (finalArrow) arrows.push(finalArrow);
   }
   return arrows;
 }
@@ -253,7 +317,7 @@ export function formatPosterPeriod(dates, language) {
  * showPauses: boolean, showAttribution?: boolean,
  * fontColor: string, routeColor: string, routeWidth: number, routeStyle: string,
  * showFrame: boolean, frameColor: string, frameWidth: number, frameShadow: boolean,
- * minimumPauseHours: number, routeDirection: boolean,
+ * minimumPauseHours: number, routeDirection: boolean, routeDirectionPosition: number,
  * width: number, height: number, language: string}} PosterOptions */
 
 /** @param {string} color */
@@ -272,44 +336,61 @@ export function lightenFrameColor(color) {
  */
 function drawMapFrame(context, options, margin, mapWidth, mapHeight, outputWidth) {
   const frameWidth = outputWidth * options.frameWidth / 1000;
-  const left = margin + frameWidth / 2;
-  const top = margin + frameWidth / 2;
-  const right = left + mapWidth - frameWidth;
-  const bottom = top + mapHeight - frameWidth;
+  const outerRight = margin + mapWidth;
+  const outerBottom = margin + mapHeight;
+  const innerLeft = margin + frameWidth;
+  const innerTop = margin + frameWidth;
+  const innerRight = outerRight - frameWidth;
+  const innerBottom = outerBottom - frameWidth;
 
   context.save();
   context.strokeStyle = options.frameColor;
   context.lineWidth = frameWidth;
   context.lineJoin = "miter";
-  context.strokeRect(left, top, mapWidth - frameWidth, mapHeight - frameWidth);
+  context.strokeRect(
+    margin + frameWidth / 2, margin + frameWidth / 2,
+    mapWidth - frameWidth, mapHeight - frameWidth,
+  );
   if (options.frameShadow) {
+    context.fillStyle = lightenFrameColor(options.frameColor);
     context.beginPath();
-    context.moveTo(right, top);
-    context.lineTo(right, bottom);
-    context.moveTo(left, bottom);
-    context.lineTo(right, bottom);
-    context.strokeStyle = lightenFrameColor(options.frameColor);
-    context.stroke();
+    context.moveTo(outerRight, margin);
+    context.lineTo(outerRight, outerBottom);
+    context.lineTo(innerRight, innerBottom);
+    context.lineTo(innerRight, innerTop);
+    context.closePath();
+    context.fill();
+
+    context.beginPath();
+    context.moveTo(margin, outerBottom);
+    context.lineTo(outerRight, outerBottom);
+    context.lineTo(innerRight, innerBottom);
+    context.lineTo(innerLeft, innerBottom);
+    context.closePath();
+    context.fill();
   }
   context.restore();
 }
 
 /**
- * Draw map attribution after the frame so it stays legible at the lower edge.
+ * Keep map attribution inside the map area and clear of the frame.
  * @param {CanvasRenderingContext2D} context @param {PosterOptions} options
  * @param {number} margin @param {number} mapWidth @param {number} mapHeight
  * @param {number} outputWidth
  */
 function drawMapAttribution(context, options, margin, mapWidth, mapHeight, outputWidth) {
   if (!options.osm || options.showAttribution === false) return;
+  const frameInset = options.showFrame ? outputWidth * options.frameWidth / 1000 : 0;
   context.font = `${Math.max(9, outputWidth * 0.009)}px sans-serif`;
   context.fillStyle = "#fff";
   context.strokeStyle = "#000";
   context.lineWidth = Math.max(2, outputWidth * 0.0015);
   context.lineJoin = "round";
   context.textAlign = "right";
-  context.strokeText("© OpenStreetMap contributors", margin + mapWidth - 4, margin + mapHeight - 4);
-  context.fillText("© OpenStreetMap contributors", margin + mapWidth - 4, margin + mapHeight - 4);
+  context.strokeText("© OpenStreetMap contributors",
+    margin + mapWidth - frameInset - 4, margin + mapHeight - frameInset - 4);
+  context.fillText("© OpenStreetMap contributors",
+    margin + mapWidth - frameInset - 4, margin + mapHeight - frameInset - 4);
 }
 
 /** @param {string} url @param {AbortSignal} signal */
@@ -498,6 +579,7 @@ export async function drawPoster(activities, options, signal) {
     const arrowSize = Math.max(12, width * 0.015);
     for (const arrow of routeDirectionArrows(
       activities, options.minimumPauseHours, options.showPauses,
+      options.routeDirectionPosition,
     )) {
       const first = mercator(arrow.first);
       const second = mercator(arrow.second);
@@ -534,8 +616,8 @@ export async function drawPoster(activities, options, signal) {
       context.restore();
     }
   }
-  if (options.showFrame) drawMapFrame(context, options, margin, mapWidth, mapHeight, width);
   drawMapAttribution(context, options, margin, mapWidth, mapHeight, width);
+  if (options.showFrame) drawMapFrame(context, options, margin, mapWidth, mapHeight, width);
   context.restore();
 
   const profileTop = margin + mapHeight + height * 0.025;
@@ -663,7 +745,7 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     routeWidth: "Reittiviivan leveys", routeStyle: "Reitin tyyli",
     addFrame: "Lisää kehys", frameColor: "Kehyksen väri", frameWidth: "Kehyksen leveys",
     frameShadow: "Varjo",
-    direction: "Kiertosuunta",
+    direction: "Kiertosuunta", directionPosition: "Nuolen sijainti (%)",
     pauses: "Lisää tauot", pauseDuration: "Tauon pituus (h)",
     solid: "Yksivärinen", gradient: "Nopeuden mukaan", format: "Julisteen asetukset",
     include: "Näytä julisteessa", preview: "Julisteen esikatselu",
@@ -688,7 +770,7 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     routeWidth: "Route line width", routeStyle: "Route style",
     addFrame: "Add frame", frameColor: "Frame color", frameWidth: "Frame width",
     frameShadow: "Shadow",
-    direction: "Route direction",
+    direction: "Route direction", directionPosition: "Arrow position (%)",
     pauses: "Add pauses", pauseDuration: "Pause duration (hours)",
     solid: "Solid color", gradient: "Speed gradient", format: "Poster format",
     include: "Include on poster", preview: "Poster preview",
@@ -766,6 +848,8 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     .poster-dialog .poster-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .poster-dialog .poster-row[hidden], .poster-dialog .poster-indented[hidden] { display: none; }
     .poster-dialog .poster-indented { margin-inline-start: 16px; }
+    .poster-dialog input[type=range] { width: 100%; min-height: 32px;
+      accent-color: var(--primary-color, #087832); }
     .poster-dialog .poster-color-row {
       grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); align-items: end; gap: 8px; }
     .poster-dialog .poster-color-lock {
@@ -1128,7 +1212,12 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   topSpeedIcon.parentElement?.classList.add("poster-icon-switch");
   topSpeedIcon.disabled = true;
   const gear = check(text.gear, false, inclusionFields);
-  const routeDirection = check(text.direction, false, inclusionFields);
+  /** @type {HTMLInputElement | null} */
+  let routeDirection = null;
+  /** @type {HTMLInputElement | null} */
+  let routeDirectionPosition = null;
+  /** @type {HTMLLabelElement | null} */
+  let routeDirectionPositionField = null;
   /** @type {HTMLInputElement | null} */
   let pauses = null;
   /** @type {HTMLInputElement | null} */
@@ -1186,7 +1275,8 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
       routeWidth: Number(routeWidth.value), routeStyle: routeStyle.value,
       showFrame: addFrame.checked, frameColor: frameColor.value,
       frameWidth: Number(frameWidth.value), frameShadow: frameShadow.checked,
-      routeDirection: routeDirection.checked,
+      routeDirection: routeDirection?.checked ?? false,
+      routeDirectionPosition: Number(routeDirectionPosition?.value ?? "33") / 100,
       equipment: gear.checked ? combinedStatistics(activities).equipment : [],
       mapStyle: selectedStyle.mapStyle, osm,
       showPauses: pauses?.checked ?? false,
@@ -1244,15 +1334,15 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
       const margin = image.width * 0.045;
       const mapWidth = image.width - 2 * margin;
       const mapHeight = image.height * (hasElevation ? 0.76 : 0.82);
+      drawMapAttribution(
+        overlayContext, {...frameOptions, showFrame: hasFrame, showAttribution: true},
+        margin, mapWidth, mapHeight, image.width,
+      );
       if (hasFrame) {
         drawMapFrame(
           overlayContext, frameOptions, margin, mapWidth, mapHeight, image.width,
         );
       }
-      drawMapAttribution(
-        overlayContext, {...frameOptions, showAttribution: true},
-        margin, mapWidth, mapHeight, image.width,
-      );
       image.width = image.height = 0;
       status.textContent = "";
       download.disabled = false;
@@ -1323,6 +1413,10 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
         return;
       }
       activities = result.ordered;
+      const multipleActivities = activities.length > 1;
+      if (!multipleActivities) {
+        routeDirection = check(text.direction, false, inclusionFields);
+      }
       if (pauseStops(activities, 0.25).length) {
         pauses = check(text.pauses, false, inclusionFields);
         pauseDuration = document.createElement("input");
@@ -1339,6 +1433,37 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
         }
         pauses.addEventListener("change", () => {
           if (pauseDurationField) pauseDurationField.hidden = !pauses?.checked;
+        });
+      }
+      if (multipleActivities) {
+        routeDirection = check(text.direction, false, inclusionFields);
+        routeDirection.parentElement?.classList.add("poster-indented");
+      }
+      if (routeDirection) {
+        routeDirectionPosition = document.createElement("input");
+        routeDirectionPosition.type = "range";
+        routeDirectionPosition.min = "5";
+        routeDirectionPosition.max = "95";
+        routeDirectionPosition.step = "1";
+        routeDirectionPosition.value = "33";
+        field(text.directionPosition, routeDirectionPosition, inclusionFields);
+        const positionLabel = inclusionFields.lastElementChild;
+        if (positionLabel instanceof HTMLLabelElement) {
+          routeDirectionPositionField = positionLabel;
+          routeDirectionPositionField.classList.add("poster-indented");
+          routeDirectionPositionField.hidden = true;
+          const output = document.createElement("output");
+          output.setAttribute("aria-hidden", "true");
+          output.textContent = `${routeDirectionPosition.value}%`;
+          routeDirectionPositionField.append(output);
+          routeDirectionPosition.addEventListener("input", () => {
+            output.textContent = `${routeDirectionPosition?.value}%`;
+          });
+        }
+        routeDirection.addEventListener("change", () => {
+          if (routeDirectionPositionField) {
+            routeDirectionPositionField.hidden = !routeDirection?.checked;
+          }
         });
       }
       ready = true;

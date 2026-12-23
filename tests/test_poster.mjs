@@ -74,7 +74,7 @@ test("filters pause markers by the selected duration", () => {
   assert.deepEqual(pauseStops([first], 0.25), [[0, 0.004], [0, 0.006]]);
 });
 
-test("places route arrows at one third of each pause-delimited section", () => {
+test("places one arrow per activity or pause-delimited section, not per source path", () => {
   const first = activity("first", [0, 0], [0, 0.01], 1);
   first.data.paths = [[
     [0, 0], [0, 0.002], [0, 0.004], [0, 0.006], [0, 0.008], [0, 0.01],
@@ -85,13 +85,37 @@ test("places route arrows at one third of each pause-delimited section", () => {
   ];
 
   const routeArrows = routeDirectionArrows([first], 6, false);
+  const repositionedArrow = routeDirectionArrows([first], 6, false, 0.5)[0];
   const pauseArrows = routeDirectionArrows([first], 6, true);
   assert.equal(routeArrows.length, 1);
+  assert.deepEqual(repositionedArrow.first, [0, 0.004]);
+  assert.ok(Math.abs(repositionedArrow.progress - 0.5) < 0.01);
   assert.equal(pauseArrows.length, 3);
   assert.deepEqual(pauseArrows.map((arrow) => arrow.first), [
     [0, 0], [0, 0.004], [0, 0.008],
   ]);
   assert.ok(pauseArrows.every((arrow) => arrow.progress >= 0 && arrow.progress <= 1));
+
+  const fragmented = activity("fragmented", [0, 0], [0, 0.01], 1);
+  fragmented.data.paths = [
+    [[0, 0], [0, 0.002]],
+    [[0, 0.003], [0, 0.005]],
+    [[0, 0.006], [0, 0.01]],
+  ];
+  fragmented.data.pause_candidates = [
+    [6 * 60 * 60 * 1_000_000, 0, 0.002, 0, 0.003],
+    [9 * 60 * 60 * 1_000_000, 0, 0.005, 0, 0.006],
+  ];
+  assert.equal(routeDirectionArrows([fragmented], 6, false).length, 1);
+  assert.deepEqual(
+    routeDirectionArrows([fragmented], 6, true).map((arrow) => arrow.first),
+    [[0, 0], [0, 0.003], [0, 0.006]],
+  );
+  assert.equal(routeDirectionArrows([
+    activity("track one", [0, 0], [0, 0.01], 1),
+    activity("track two", [0, 0.01], [0, 0.02], 2),
+    activity("track three", [0, 0.02], [0, 0.03], 3),
+  ], 6, false).length, 3);
 });
 
 test("formats Finnish dates across months and years", () => {
