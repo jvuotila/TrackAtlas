@@ -191,9 +191,12 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
     expect(poster_button).to_be_enabled()
     assert poster_button.locator("svg[aria-hidden='true']").count() == 1
     assert dialog.locator(".poster-footer-close").count() == 0
-    assert dialog.locator(".poster-settings > h3").evaluate(
-        "heading => getComputedStyle(heading).marginBottom"
-    ) == "8px"
+    assert (
+        dialog.locator(".poster-settings > h3").evaluate(
+            "heading => getComputedStyle(heading).marginBottom"
+        )
+        == "8px"
+    )
     header_close = dialog.locator(".poster-header-close")
     expect(header_close).to_have_attribute("aria-label", "Close")
     assert header_close.bounding_box()["x"] > dialog.locator("h2").bounding_box()["x"]
@@ -328,9 +331,12 @@ def test_poster_customization_and_speed_gradient_export(
     expect(color_lock).to_have_attribute("aria-pressed", "true")
     expect(route_color_input).to_be_disabled()
     expect(route_color_input).to_have_css("cursor", "not-allowed")
-    assert route_color_input.evaluate(
-        "input => getComputedStyle(input.parentElement).opacity"
-    ) == "1"
+    assert (
+        route_color_input.evaluate(
+            "input => getComputedStyle(input.parentElement).opacity"
+        )
+        == "1"
+    )
     assert dialog.locator(".poster-color-control").count() == 3
     font_color.evaluate(
         """input => {
@@ -780,11 +786,16 @@ def test_poster_uses_consented_tiles_and_clears_on_lock(chromium):
     before_pan = preview.evaluate("canvas => canvas.toDataURL()")
     pan_bounds = pan_target.bounding_box()
     assert pan_bounds
-    page.mouse.move(pan_bounds["x"] + pan_bounds["width"] / 2,
-                    pan_bounds["y"] + pan_bounds["height"] / 2)
+    page.mouse.move(
+        pan_bounds["x"] + pan_bounds["width"] / 2,
+        pan_bounds["y"] + pan_bounds["height"] / 2,
+    )
     page.mouse.down()
-    page.mouse.move(pan_bounds["x"] + pan_bounds["width"] / 2 + 40,
-                    pan_bounds["y"] + pan_bounds["height"] / 2 + 20, steps=4)
+    page.mouse.move(
+        pan_bounds["x"] + pan_bounds["width"] / 2 + 40,
+        pan_bounds["y"] + pan_bounds["height"] / 2 + 20,
+        steps=4,
+    )
     page.mouse.up()
     expect(dialog.get_by_role("button", name="Create poster")).to_be_enabled()
     assert preview.evaluate("canvas => canvas.toDataURL()") != before_pan
@@ -1041,7 +1052,12 @@ def test_poster_map_style_thumbnails_update_preview_and_export(chromium, width):
           input.parentElement.lastElementChild.textContent.trim())"""
     )
     assert style_names == [
-        "Normal", "Parchment", "Ocean", "Graphite", "Grayscale", "Midnight",
+        "Normal",
+        "Parchment",
+        "Ocean",
+        "Graphite",
+        "Grayscale",
+        "Midnight",
     ]
     assert (
         group.locator(".poster-map-styles").evaluate(
