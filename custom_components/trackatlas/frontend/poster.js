@@ -203,8 +203,9 @@ export function formatPosterPeriod(dates, language) {
 /** @typedef {{title: string, period: boolean, distance: boolean, gain: boolean,
  * speed: boolean, topSpeed: boolean, speedIcon: boolean, topSpeedIcon: boolean,
  * equipment: string[], mapStyle: {filter: string, dark: boolean}, osm: boolean,
- * removeMapData: boolean, showOvernights: boolean,
+ * showOvernights: boolean,
  * fontColor: string, routeColor: string, routeWidth: number, routeStyle: string,
+ * showFrame: boolean, frameColor: string, frameWidth: number,
  * width: number, height: number, language: string}} PosterOptions */
 
 /** @param {string} url @param {AbortSignal} signal */
@@ -263,7 +264,7 @@ export async function drawPoster(activities, options, signal) {
   context.beginPath();
   context.rect(margin, margin, mapWidth, mapHeight);
   context.clip();
-  if (options.osm && !options.removeMapData) {
+  if (options.osm) {
     let zoom = Math.max(0, Math.min(19, Math.floor(Math.log2(scale / 256))));
     /** @type {{x: number, y: number, count: number}[]} */
     let tiles = [];
@@ -389,7 +390,21 @@ export async function drawPoster(activities, options, signal) {
     }
     context.restore();
   }
-  if (options.osm && !options.removeMapData) {
+  if (options.showFrame) {
+    const frameWidth = width * options.frameWidth / 1000;
+    context.save();
+    context.strokeStyle = options.frameColor;
+    context.lineWidth = frameWidth;
+    context.lineJoin = "miter";
+    context.strokeRect(
+      margin + frameWidth / 2,
+      margin + frameWidth / 2,
+      mapWidth - frameWidth,
+      mapHeight - frameWidth,
+    );
+    context.restore();
+  }
+  if (options.osm) {
     context.font = `${Math.max(9, width * 0.009)}px sans-serif`;
     context.fillStyle = "#fff";
     context.strokeStyle = "#000";
@@ -518,12 +533,14 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   const text = fi ? {
     title: "Luo juliste", name: "Otsikko", style: "Karttatyyli",
     portrait: "Pysty", landscape: "Vaaka", orientation: "Orientaatio",
-    ratio: "Kuvasuhde", resolution: "Resoluutio", date: "Ajanjakso", distance: "Matka",
+    ratio: "Kuvasuhde", resolution: "Resoluutio", date: "Päivämäärät", distance: "Matka",
     gain: "Nousumetrit", speed: "Keskituntinopeus", gear: "Varusteet", close: "Sulje",
+    unlockColors: "Avaa värien lukitus", lockColors: "Lukitse värit",
     speedIcon: "Keskinopeuden ikoni", topSpeedIcon: "Huippunopeuden ikoni",
     topSpeed: "Huippunopeus", fontColor: "Fontin väri", routeColor: "Reitin väri",
-    routeWidth: "Reitin viivan paksuus (px / 1000 px)", routeStyle: "Reitin tyyli",
-    removeMapData: "Poista karttatiedot", overnight: "Lisää yöpymiset",
+    routeWidth: "Reittiviivan leveys", routeStyle: "Reitin tyyli",
+    addFrame: "Lisää kehys", frameColor: "Kehyksen väri", frameWidth: "Kehyksen leveys",
+    overnight: "Lisää yöpymiset",
     solid: "Yksivärinen", gradient: "Nopeuden mukaan", format: "Julisteen asetukset",
     include: "Näytä julisteessa", preview: "Julisteen esikatselu",
     invalidWidth: "Anna viivan paksuudeksi 0,5–10 pikseliä puolen pikselin välein.",
@@ -534,16 +551,17 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     mismatch: "Reitit eivät yhdisty", gap: "Etäisyys", unknown: "Tuntematon virhe",
     notice: "Ladattava kuva sisältää yksityisiä reittitietoja.",
     noMap: "Karttapohja ei ole käytössä; kartalla näkyvät vain reitti ja tausta.",
-    mapDataRemoved: "Karttatiedot poistettu; kartalla näkyvät vain reitti ja tausta.",
   } : {
     title: "Create poster", name: "Title", style: "Map style",
     portrait: "Portrait", landscape: "Landscape", orientation: "Orientation",
-    ratio: "Aspect ratio", resolution: "Resolution", date: "Date range", distance: "Distance",
+    ratio: "Aspect ratio", resolution: "Resolution", date: "Dates", distance: "Distance",
     gain: "Elevation gain", speed: "Average speed", gear: "Equipment", close: "Close",
+    unlockColors: "Unlock colors", lockColors: "Lock colors",
     speedIcon: "Average speed icon", topSpeedIcon: "Top speed icon",
     topSpeed: "Top speed", fontColor: "Font color", routeColor: "Route color",
-    routeWidth: "Route line width (px / 1000 px)", routeStyle: "Route style",
-    removeMapData: "Remove map details", overnight: "Add overnight stops",
+    routeWidth: "Route line width", routeStyle: "Route style",
+    addFrame: "Add frame", frameColor: "Frame color", frameWidth: "Frame width",
+    overnight: "Add overnight stops",
     solid: "Solid color", gradient: "Speed gradient", format: "Poster format",
     include: "Include on poster", preview: "Poster preview",
     invalidWidth: "Enter a line width from 0.5 to 10 pixels in half-pixel steps.",
@@ -554,24 +572,38 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     mismatch: "Activities do not connect", gap: "Distance", unknown: "Unknown error",
     notice: "The downloaded image contains private route information.",
     noMap: "The basemap is disabled; only the route and background are shown.",
-    mapDataRemoved: "Map details are removed; only the route and background are shown.",
   };
   const dialog = document.createElement("dialog");
   dialog.className = "poster-dialog";
   dialog.innerHTML = `<style>
-    .poster-dialog { width: min(96vw, 1100px); max-width: none; max-height: 94dvh;
+    .poster-dialog { width: min(98vw, 1440px); max-width: none; max-height: 94dvh;
       padding: 0; box-sizing: border-box;
       border: 0; border-radius: 12px; overflow: auto; color: var(--primary-text-color, #222);
       background: var(--card-background-color, #fff); box-shadow: 0 12px 40px rgb(0 0 0 / 35%); }
     .poster-dialog::backdrop { background: rgb(0 0 0 / 65%); }
-    .poster-dialog h2 { margin: 0; padding: 20px 24px; border-bottom: 1px solid var(--divider-color, #ddd); }
+    .poster-dialog .poster-header { display: flex; align-items: center; gap: 12px;
+      padding: 12px 16px 12px 24px; border-bottom: 1px solid var(--divider-color, #ddd); }
+    .poster-dialog .poster-header h2 { flex: 1; min-width: 0; margin: 0; padding: 0; }
+    .poster-dialog .poster-header-close {
+      display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0;
+      border-color: transparent; border-radius: 9px; background: transparent;
+      color: var(--secondary-text-color, GrayText); font-size: 28px; line-height: 1; }
+    @media (hover: hover) {
+      .poster-dialog .poster-header-close:enabled:hover {
+        background: var(--secondary-background-color, #f1f3f2);
+        color: var(--primary-text-color, CanvasText); }
+    }
+    .poster-dialog .poster-header-close:enabled:active {
+      background: var(--secondary-background-color, #f1f3f2);
+      color: var(--primary-text-color, CanvasText); }
+    .poster-dialog .poster-header-close:focus-visible {
+      outline: 2px solid var(--primary-color, #087832); outline-offset: 2px; }
     .poster-dialog h3 { font-size: 1em; margin: 12px 0 4px; }
-    .poster-dialog .poster-layout { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); }
+    .poster-dialog .poster-layout { display: grid; grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); }
     .poster-dialog .poster-fields { display: grid; gap: 12px; align-content: start; padding: 20px 24px;
       border-right: 1px solid var(--divider-color, #ddd); }
     .poster-dialog .poster-preview { padding: 20px 24px; background: var(--secondary-background-color, #f1f3f2);
       min-width: 0; text-align: center; }
-    .poster-dialog .poster-preview h3 { text-align: left; margin: 0 0 18px; }
     .poster-dialog label { display: grid; gap: 4px; }
     .poster-dialog label.check { display: flex; flex-direction: row; justify-content: flex-start;
       align-items: center; min-height: 44px; gap: 12px; cursor: pointer; }
@@ -597,12 +629,26 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     .poster-dialog button { min-height: 44px; padding: 8px 16px; }
     .poster-dialog fieldset { border: 0; padding: 0; margin: 0; }
     .poster-dialog .poster-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .poster-dialog .poster-map-styles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
+    .poster-dialog .poster-color-row {
+      grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1fr); align-items: end; gap: 8px; }
+    .poster-dialog .poster-color-lock {
+      display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+      border: 1px solid var(--divider-color, #aaa); border-radius: 8px;
+      background: var(--card-background-color, #fff); color: var(--secondary-text-color, #555);
+      cursor: pointer; }
+    .poster-dialog .poster-color-lock svg { width: 22px; height: 22px; }
+    .poster-dialog .poster-color-lock:focus-visible {
+      outline: 2px solid var(--primary-color, #087832); outline-offset: 2px; }
+    .poster-dialog .poster-color-lock:hover {
+      background: var(--secondary-background-color, #f1f3f2);
+      color: var(--primary-text-color, #222); }
+    .poster-dialog .poster-color-control.is-disabled { opacity: .55; }
+    .poster-dialog .poster-map-styles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
     .poster-dialog .poster-map-styles label { display: grid; justify-items: center; align-content: start; gap: 4px;
       position: relative; text-align: center; font-size: .75em; overflow-wrap: anywhere; cursor: pointer; }
     .poster-dialog .poster-map-styles input { position: absolute; inset: 0; width: 100%; height: 100%;
       margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
-    .poster-dialog .poster-map-swatch { display: block; width: min(100%, 56px); aspect-ratio: 1;
+    .poster-dialog .poster-map-swatch { display: block; width: min(100%, 72px); aspect-ratio: 1;
       box-sizing: border-box; border: 2px solid var(--divider-color, #ccc); border-radius: 50%; overflow: hidden; }
     .poster-dialog .poster-map-swatch svg { display: block; width: 100%; height: 100%; }
     .poster-dialog .poster-map-styles input:checked + .poster-map-swatch {
@@ -641,7 +687,8 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
       border-color: var(--primary-color, #087832); background: var(--primary-color, #087832);
       color: var(--text-primary-color, #fff); }
     .poster-dialog .poster-orientation input:focus-visible + span { outline: 2px solid var(--primary-color, #087832); outline-offset: 2px; }
-    .poster-dialog canvas { width: min(100%, 480px); height: auto; box-shadow: 0 2px 12px rgb(0 0 0 / 20%); }
+    .poster-dialog canvas { width: min(100%, 960px); max-height: 70dvh; height: auto;
+      object-fit: contain; box-shadow: 0 2px 12px rgb(0 0 0 / 20%); }
     .poster-dialog .poster-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px;
       padding: 16px 24px; border-top: 1px solid var(--divider-color, #ddd); }
     .poster-dialog .poster-notice, .poster-dialog [role=status] { font-size: .85em; }
@@ -654,9 +701,18 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   </style>`;
   const heading = document.createElement("h2");
   heading.id = "poster-heading";
+  heading.tabIndex = -1;
   heading.textContent = text.title;
   dialog.setAttribute("aria-labelledby", heading.id);
-  dialog.append(heading);
+  const header = document.createElement("header");
+  header.className = "poster-header";
+  const headerClose = document.createElement("button");
+  headerClose.type = "button";
+  headerClose.className = "poster-header-close";
+  headerClose.setAttribute("aria-label", text.close);
+  headerClose.textContent = "×";
+  header.append(heading, headerClose);
+  dialog.append(header);
   const layout = document.createElement("div");
   layout.className = "poster-layout";
   const fields = document.createElement("div");
@@ -665,9 +721,7 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   preview.setAttribute("aria-label", text.preview);
   const previewArea = document.createElement("div");
   previewArea.className = "poster-preview";
-  const previewHeading = document.createElement("h3");
-  previewHeading.textContent = text.preview;
-  previewArea.append(previewHeading, preview);
+  previewArea.append(preview);
   layout.append(fields, previewArea);
   dialog.append(layout);
   const notice = document.createElement("p");
@@ -686,6 +740,7 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   download.disabled = true;
   const close = document.createElement("button");
   close.type = "button";
+  close.className = "poster-footer-close";
   close.textContent = text.close;
   actions.append(close, download);
   dialog.append(actions);
@@ -806,10 +861,10 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   ], dimensions);
   resolution.value = "2000";
   const colors = document.createElement("div");
-  colors.className = "poster-row";
+  colors.className = "poster-row poster-color-row";
   fields.append(colors);
   /** @param {string} name */
-  const colorPicker = (name) => {
+  const colorPicker = (name, target = colors) => {
     const control = document.createElement("span");
     control.className = "poster-color-control";
     const input = document.createElement("input");
@@ -831,12 +886,50 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     input.addEventListener("input", updateSwatch);
     updateSwatch();
     control.append(input, value);
-    field(name, control, colors);
+    field(name, control, target);
     return input;
   };
   const fontColor = colorPicker(text.fontColor);
   const routeColor = colorPicker(text.routeColor);
+  const colorLock = document.createElement("button");
+  colorLock.type = "button";
+  colorLock.className = "poster-color-lock";
+  colorLock.setAttribute("aria-pressed", "true");
+  colorLock.setAttribute("aria-label", text.unlockColors);
+  const routeColorLabel = routeColor.closest("label");
+  if (routeColorLabel) colors.insertBefore(colorLock, routeColorLabel);
   const routeStyle = select(text.routeStyle, [["solid", text.solid], ["speed", text.gradient]]);
+  let colorsLocked = true;
+  const updateColorLock = () => {
+    const label = colorsLocked ? text.unlockColors : text.lockColors;
+    colorLock.setAttribute("aria-label", label);
+    colorLock.setAttribute("title", label);
+    colorLock.setAttribute("aria-pressed", String(colorsLocked));
+    colorLock.innerHTML = colorsLocked
+      ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="4" y="10" width="16" height="11" rx="2"/>
+          <path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>`
+      : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="4" y="10" width="16" height="11" rx="2"/>
+          <path d="M8 10V7a4 4 0 0 1 7.8-1"/></svg>`;
+    routeColor.disabled = colorsLocked || routeStyle.value === "speed";
+    routeColor.parentElement?.classList.toggle("is-disabled", routeColor.disabled);
+  };
+  const syncRouteColor = () => {
+    routeColor.value = fontColor.value;
+    routeColor.dispatchEvent(new Event("input", {bubbles: true}));
+  };
+  fontColor.addEventListener("input", () => {
+    if (colorsLocked) syncRouteColor();
+  });
+  colorLock.addEventListener("click", () => {
+    colorsLocked = !colorsLocked;
+    if (colorsLocked) syncRouteColor();
+    else updateColorLock();
+  });
+  updateColorLock();
   const routeWidth = document.createElement("input");
   routeWidth.type = "number";
   routeWidth.min = "0.5";
@@ -844,8 +937,26 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   routeWidth.step = "0.5";
   routeWidth.value = "3.0";
   field(text.routeWidth, routeWidth);
+  const addFrame = check(text.addFrame, false, fields);
+  const frameSettings = document.createElement("div");
+  frameSettings.className = "poster-row";
+  fields.append(frameSettings);
+  const frameColor = colorPicker(text.frameColor, frameSettings);
+  const frameWidth = document.createElement("input");
+  frameWidth.type = "number";
+  frameWidth.min = "0.5";
+  frameWidth.max = "10";
+  frameWidth.step = "0.5";
+  frameWidth.value = "3.0";
+  field(text.frameWidth, frameWidth, frameSettings);
+  const updateFrameControls = () => {
+    frameColor.disabled = !addFrame.checked;
+    frameWidth.disabled = !addFrame.checked;
+    frameColor.parentElement?.classList.toggle("is-disabled", frameColor.disabled);
+  };
+  addFrame.addEventListener("change", updateFrameControls);
+  updateFrameControls();
   section(text.include);
-  const removeMapData = osm ? check(text.removeMapData, false, fields) : null;
   const period = check(text.date, true, fields);
   const distance = check(text.distance, true, fields);
   const gain = check(text.gain, true, fields);
@@ -861,7 +972,8 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   let overnight = null;
   root.append(dialog);
   dialog.showModal();
-  close.focus();
+  heading.focus({preventScroll: true});
+  dialog.scrollTop = 0;
 
   const controller = new AbortController();
   let drawController = new AbortController();
@@ -887,6 +999,7 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   };
   dialog.addEventListener("close", cleanup, {once: true});
   close.addEventListener("click", cancel);
+  headerClose.addEventListener("click", cancel);
   sessionSignal.addEventListener("abort", cancel, {once: true});
   if (sessionSignal.aborted) {
     cancel();
@@ -905,8 +1018,10 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
       speedIcon: speedIcon.checked, topSpeedIcon: topSpeedIcon.checked,
       fontColor: fontColor.value, routeColor: routeColor.value,
       routeWidth: Number(routeWidth.value), routeStyle: routeStyle.value,
+      showFrame: addFrame.checked, frameColor: frameColor.value,
+      frameWidth: Number(frameWidth.value),
       equipment: gear.checked ? combinedStatistics(activities).equipment : [],
-      mapStyle: selectedStyle.mapStyle, osm, removeMapData: removeMapData?.checked ?? false,
+      mapStyle: selectedStyle.mapStyle, osm,
       showOvernights: overnight?.checked ?? false, width, height, language,
     };
   };
@@ -918,7 +1033,8 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   };
   const updatePreview = async () => {
     if (!ready || controller.signal.aborted) return;
-    if (!routeWidth.validity.valid || !routeWidth.value) {
+    if (!routeWidth.validity.valid || !routeWidth.value ||
+        (addFrame.checked && (!frameWidth.validity.valid || !frameWidth.value))) {
       status.textContent = text.invalidWidth;
       download.disabled = true;
       return;
@@ -945,13 +1061,9 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   };
   fields.addEventListener("input", () => {
     if (exporting) return;
-    routeColor.disabled = routeStyle.value === "speed";
+    updateColorLock();
     speedIcon.disabled = !speed.checked;
     topSpeedIcon.disabled = !topSpeed.checked;
-    if (removeMapData) {
-      notice.textContent = removeMapData.checked
-        ? `${text.notice} ${text.mapDataRemoved}` : text.notice;
-    }
     window.clearTimeout(timer);
     drawController.abort();
     drawVersion++;

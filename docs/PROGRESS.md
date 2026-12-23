@@ -1,5 +1,23 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Poster styling controls
+
+- Linked poster route color to font color by default, with a central lock
+  control for switching to independent colors. Re-locking synchronizes the
+  route color; speed-gradient mode continues to disable that color picker.
+  Added an optional solid-color map frame with independently adjustable width
+  and color. Shortened the route-width label and enlarged map-style choices in
+  a three-column grid.
+- All 16 poster browser tests and seven JavaScript tests passed. Frontend
+  type/build checks, Ruff and `git diff --check` passed. No dependencies or
+  storage changes. Home Assistant and real-device rendering remain unverified.
+
+### Session — 2026-12-23 / Keep poster basemap intact
+
+- Removed the map-details switch because it hid all map tiles rather than
+  selectively removing place labels. The consented OSM basemap and attribution
+  remain intact; no new tile provider is used.
+
 ### Session — 2026-12-23 / 8k poster export
 
 - Added 8k (8000 px long side) to poster resolution choices and dimension
@@ -7,9 +25,8 @@
 
 ### Session — 2026-12-23 / Poster map and overnight options
 
-- Added a map-details switch that omits consented OSM raster tiles and their
-  attribution, leaving the route on the selected local background. Added an
-  overnight-stop switch only when timestamps cover multiple local dates;
+- Added a map-details switch (later removed because it hid all map tiles).
+  Added an overnight-stop switch only when timestamps cover multiple local dates;
   markers use each date's last timestamped sample and omit the final date.
   Raised the default route width to 3.0.
 - Added API, browser and JavaScript regression tests. Targeted poster tests
