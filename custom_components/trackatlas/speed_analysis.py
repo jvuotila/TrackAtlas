@@ -54,6 +54,7 @@ class SpeedDiagnostics(TypedDict):
 class SpeedAnalysis(NamedTuple):
     moving_average_mps: float | None
     diagnostics: SpeedDiagnostics
+    moving_time_s: float
 
 
 class _Leg(NamedTuple):
@@ -540,4 +541,5 @@ def analyze_speed(
             "segment_count": len(accepted),
             "multi_regime": multi_regime,
         },
+        moving_time,
     )

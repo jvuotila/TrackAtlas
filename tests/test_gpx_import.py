@@ -2325,6 +2325,53 @@ async def test_activity_detail_returns_smoothed_elevation_profile(entry, hass_cl
     assert elevation["distance_m"] > 0
     assert len(elevation["profile"]) == 1
     assert [point[1] for point in elevation["profile"][0]] == [100, 104, 108, 112]
+    assert elevation["coordinates"] == [[[0, index * 0.001] for index in range(4)]]
+
+
+async def test_poster_data_requires_unlocked_vault_and_matches_activity_metrics(
+    entry, hass_client, hass_client_no_auth, hass_read_only_access_token
+):
+    client = await hass_client()
+    await initialize(client)
+    request = {"id": "0" * 32, "poster": True}
+    assert (await client.post(FILES_URL, json=request)).status == 409
+    await unlock(client)
+    recorded_points = b"".join(
+        (
+            f"<trkpt lat='0' lon='{index * 0.001}'>"
+            f"<ele>{100 + index * 4}</ele>"
+            f"<time>2020-01-01T00:00:{index * 10:02d}Z</time></trkpt>"
+        ).encode()
+        for index in range(4)
+    )
+    assert (await upload(client, timed_gpx(recorded_points))).status == 201
+    (file,) = await saved_activities(client)
+    anonymous = await hass_client_no_auth()
+    assert (
+        await anonymous.post(FILES_URL, json=request | {"id": file["id"]})
+    ).status == 401
+    other = await hass_client(hass_read_only_access_token)
+    await initialize(other)
+    await unlock(other)
+    assert (
+        await other.post(FILES_URL, json=request | {"id": file["id"]})
+    ).status == 404
+    poster = await client.post(FILES_URL, json=request | {"id": file["id"]})
+    assert poster.status == 200 and poster.headers["Cache-Control"] == "no-store"
+    result = await poster.json()
+    detail = await (
+        await client.post(
+            FILES_URL, json={"id": file["id"], "speed": True, "gradient": True}
+        )
+    ).json()
+    assert result["moving_average_kmh"] == detail["moving_average_kmh"]
+    assert result["elevation"] == detail["elevation"]
+    assert result["distance_m"] == pytest.approx(file["distance_m"])
+    assert result["moving_time_s"] == 30
+    assert result["start"] == [0, 0]
+    assert result["end"] == [0, 0.003]
+    assert len(result["paths"]) == 1
+    assert (await client.post(FILES_URL, json=request)).status == 404
 
 
 async def test_map_rejects_focus_activity_filter_bypass(entry, hass_client):

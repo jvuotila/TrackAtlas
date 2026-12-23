@@ -1243,6 +1243,11 @@ class GPXFilesView(HomeAssistantView):
         data = await _read_json(request, 128)
         if data is None or (activity_id := _activity_id(data.get("id"))) is None:
             return _response({"error": "invalid_request"}, 400)
+        if data.keys() == {"id", "poster"} and data["poster"] is True:
+            task = request.app[KEY_HASS].async_create_task(
+                self._poster(request, activity_id)
+            )
+            return await asyncio.shield(task)
         include_gradient = (
             data.keys() == {"id", "speed", "gradient"}
             and data["speed"] is True
@@ -1257,6 +1262,19 @@ class GPXFilesView(HomeAssistantView):
             self._calculate_metrics(request, activity_id, speed_only, include_gradient)
         )
         return await asyncio.shield(task)
+
+    async def _poster(self, request: web.Request, activity_id: str) -> web.Response:
+        try:
+            vault = await _vault(request)
+            return _response(
+                await vault.async_poster_activity(
+                    request[KEY_HASS_USER].id,
+                    _classify_transport(request),
+                    activity_id,
+                )
+            )
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
 
     async def delete(self, request: web.Request) -> web.Response:
         """Require confirmation and the revision reviewed by the owner."""

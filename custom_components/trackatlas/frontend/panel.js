@@ -1,6 +1,7 @@
 import { routeColors, DEFAULT_ROUTE_COLOR, RED_ROUTE_COLOR, routeColor } from "./route-colors.js";
 import { ActivityMap, DEFAULT_HEATMAP_END, DEFAULT_HEATMAP_START, DEFAULT_HEATMAP_STYLE, heatmapPalette, supportsBasemap } from "./activity-map.js";
 import { SPEED_GRADIENT_BACKGROUND, speedRatioAtPosition } from "./speed-gradient.js";
+import { openPosterDialog } from "./poster.js";
 
 /** @typedef {{language: string, user?: {id: string}, config?: {latitude?: number, longitude?: number, location_name?: string}, fetchWithAuth(path: string, options?: RequestInit): Promise<Response>}} HomeAssistant */
 /** @typedef {"loading" | "uninitialized" | "locked" | "unlocked" | "unavailable"} State */
@@ -85,7 +86,7 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 /** @typedef {[number, number]} ElevationProfilePoint */
 /** @typedef {ElevationProfilePoint[]} ElevationProfilePath */
 /** @typedef {{gain_m: number, loss_m: number, distance_m: number | null,
- * profile: ElevationProfilePath[]}} ElevationResult */
+ * profile: ElevationProfilePath[], coordinates?: [number, number][][]}} ElevationResult */
 /** @typedef {{moving_average_kmh: number | null, top_speed_kmh: number | null,
  * speed_legs?: SpeedGradientLeg[], elevation?: ElevationResult | null}} ActivitySpeeds */
 /** @typedef {"routes" | "heatmap"} MapMode */
@@ -124,9 +125,18 @@ function isElevationResult(value) {
   if (!Number.isFinite(result.gain_m) || !Number.isFinite(result.loss_m)
     || (result.distance_m !== null && !Number.isFinite(result.distance_m))
     || !Array.isArray(result.profile) || result.profile.length === 0) return false;
-  return result.profile.every((path) => Array.isArray(path) && path.length >= 2
+  const profile = result.profile;
+  const validProfile = profile.every((path) => Array.isArray(path) && path.length >= 2
     && path.every((point) => Array.isArray(point) && point.length === 2
       && point.every((coordinate) => typeof coordinate === "number" && Number.isFinite(coordinate))));
+  if (!validProfile) return false;
+  if (result.coordinates === undefined) return true;
+  return Array.isArray(result.coordinates) && result.coordinates.length === profile.length
+    && result.coordinates.every((path, index) => Array.isArray(path)
+      && path.length === profile[index].length
+      && path.every((point) => Array.isArray(point) && point.length === 2
+        && typeof point[0] === "number" && Number.isFinite(point[0]) && Math.abs(point[0]) <= 90
+        && typeof point[1] === "number" && Number.isFinite(point[1]) && Math.abs(point[1]) <= 180));
 }
 
 const classificationKinds = /** @type {const} */ (["category", "equipment", "tag"]);
@@ -264,6 +274,7 @@ const messages = {
     selectAllActivities: "Select all activities",
     selectAllSearchResults: "Select all search results",
     bulkActionLimit: "Bulk actions support up to {count} activities at a time. Deselect some activities to continue.",
+    createPoster: "Create poster",
     selectActivity: "Select activity",
     allTime: "All time",
     undated: "Undated",
@@ -592,6 +603,7 @@ const messages = {
     selectAllActivities: "Valitse kaikki aktiviteetit",
     selectAllSearchResults: "Valitse kaikki hakutulokset",
     bulkActionLimit: "Joukkomuutokset voi tehdä enintään {count} aktiviteetille kerrallaan. Jatka poistamalla osa valinnoista.",
+    createPoster: "Luo juliste",
     selectActivity: "Valitse aktiviteetti",
     allTime: "Kaikki ajat",
     undated: "Päiväämätön",
@@ -1035,6 +1047,8 @@ class TrackAtlasPanel extends HTMLElement {
   #mapTrackFacts;
   /** @type {{id: string, controller: AbortController, revealed: boolean, values?: ActivitySpeeds} | undefined} */
   #detailSpeeds;
+  /** @type {HTMLElement | undefined} */
+  #elevationHoverFigure;
   #mapTrackClose;
   #detailContent;
   #detailClose;
@@ -1075,6 +1089,9 @@ class TrackAtlasPanel extends HTMLElement {
   #bulkToolbar;
   #bulkActionLimit;
   #bulkButton;
+  #posterButton;
+  /** @type {AbortController | undefined} */
+  #posterAbort;
   #bulkDeleteButton;
   #bulkDeleteCount;
   #bulkForm;
@@ -1245,6 +1262,12 @@ class TrackAtlasPanel extends HTMLElement {
         .map-surface canvas { position: relative; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
         .map-surface canvas.route-hover { cursor: pointer; }
         .map-surface canvas:active { cursor: grabbing; }
+        .map-profile-marker {
+          position: absolute; z-index: 1; width: 18px; height: 18px;
+          box-sizing: border-box; border: 3px solid white; border-radius: 50%;
+          background: #167c35; box-shadow: 0 0 0 2px #172127, 0 2px 6px #0008;
+          transform: translate(-50%, -50%); pointer-events: none;
+        }
         .map-toolbar {
           position: absolute; inset: 12px 12px auto; z-index: 2;
           display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
@@ -2084,11 +2107,17 @@ class TrackAtlasPanel extends HTMLElement {
         .speed-gradient-labels span:first-child { text-align: start; }
         .speed-gradient-labels span:nth-child(2) { position: absolute; left: 37.5%; transform: translateX(-50%); }
         .speed-gradient-labels span:last-child { text-align: end; }
-        .elevation-profile { grid-column: 1 / -1; min-width: 0; margin: 0; }
+        .elevation-profile { position: relative; grid-column: 1 / -1; min-width: 0; margin: 0; }
         .elevation-profile figcaption {
           margin-block-end: 6px; color: var(--secondary-text-color, CanvasText); font-size: .82rem;
         }
         .elevation-profile svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+        .elevation-profile svg:focus-visible { outline: 2px solid var(--primary-color, Highlight); outline-offset: 3px; }
+        .elevation-tooltip {
+          position: absolute; inset-block-start: 0; inset-inline-end: 0; z-index: 1;
+          padding: 3px 7px; border-radius: 6px; background: var(--primary-text-color, CanvasText);
+          color: var(--primary-background-color, Canvas); font-size: .75rem; pointer-events: none;
+        }
         .elevation-grid { stroke: var(--divider-color, #cdd1d6); stroke-dasharray: 3 4; }
         .elevation-axis-label {
           fill: var(--secondary-text-color, CanvasText); font-size: 11px;
@@ -2096,7 +2125,6 @@ class TrackAtlasPanel extends HTMLElement {
         }
         .elevation-area { fill: rgb(27 138 42 / 12%); }
         .elevation-line { fill: none; stroke: #1b8a2a; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.5; }
-        .elevation-sample { fill: #1b8a2a; stroke: var(--card-background-color, Canvas); stroke-width: 1.5; }
         .detail-metrics [data-speed="top"] { min-block-size: 1lh; }
         .detail-metrics > .top-speed-interactive { position: relative; }
         .detail-metrics > .top-speed-concealed { background: transparent; }
@@ -2152,6 +2180,7 @@ class TrackAtlasPanel extends HTMLElement {
         <section class="map-surface" hidden>
           <div class="map-tiles" aria-hidden="true"></div>
           <canvas aria-hidden="true"></canvas>
+          <div class="map-profile-marker" aria-hidden="true" hidden></div>
           <div class="map-toolbar">
             <div class="map-shortcuts">
               <button type="button" data-map="import" aria-controls="activity-drawer">
@@ -2300,6 +2329,7 @@ class TrackAtlasPanel extends HTMLElement {
             <div class="activity-index">
               <div class="work-card">
                 <div class="list-toolbar" hidden>
+                  <button type="button" class="poster-button"></button>
                   <button type="button" class="bulk-classifications"></button>
                   <button type="button" class="bulk-delete-button">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V3h8v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
@@ -2629,6 +2659,8 @@ class TrackAtlasPanel extends HTMLElement {
     });
     this.#filesMessage = /** @type {HTMLParagraphElement} */ (root.querySelector(".files-message"));
     this.#bulkButton = /** @type {HTMLButtonElement} */ (root.querySelector(".bulk-classifications"));
+    this.#posterButton = /** @type {HTMLButtonElement} */ (root.querySelector(".poster-button"));
+    this.#posterButton.addEventListener("click", () => void this.#openPoster());
     this.#bulkForm = /** @type {HTMLFormElement} */ (root.querySelector("#bulk-editor"));
     this.#bulkButton.addEventListener("click", () => void this.#bulkEdit());
     this.#activityFilterAccordion = /** @type {HTMLDetailsElement} */ (root.querySelector("#activity-filters"));
@@ -2696,7 +2728,7 @@ class TrackAtlasPanel extends HTMLElement {
           this.#renderMapLocation(center, "");
           this.#queueMapDetail();
         }
-      });
+      }, /** @type {HTMLElement} */ (root.querySelector(".map-profile-marker")));
     this.#workspace.addEventListener("transitionend", (event) => {
       if (event.target !== this.#workspace || event.propertyName !== "width" ||
           !this.#selectedId || this.#drawerSide !== "right" || this.#area !== "activities") return;
@@ -3097,8 +3129,12 @@ class TrackAtlasPanel extends HTMLElement {
       || (this.#transport === "local_http" && (this.#localHttpEnabled || this.#setupLocalHttp));
   }
 
-  /** @param {boolean} keepFiltersOpen */
-  #clearFiles(keepFiltersOpen = false) {
+  /** @param {boolean} keepFiltersOpen @param {boolean} keepPoster */
+  #clearFiles(keepFiltersOpen = false, keepPoster = false) {
+    if (!keepPoster) {
+      this.#posterAbort?.abort();
+      this.#posterAbort = undefined;
+    }
     if (!keepFiltersOpen) this.#closeActivityFilters();
     window.clearTimeout(this.#filterSearchTimer);
     this.#filterSearchTimer = 0;
@@ -3982,7 +4018,7 @@ class TrackAtlasPanel extends HTMLElement {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" || !this.#transportPermitted()) return;
     const selectedActivities = preserveSelection ? [...this.#selectedActivityFiles] : [];
-    this.#clearFiles(true);
+    this.#clearFiles(true, true);
     for (const [id, file] of selectedActivities) {
       this.#activitySelection.add(id);
       this.#selectedActivityFiles.set(id, file);
@@ -5265,7 +5301,11 @@ class TrackAtlasPanel extends HTMLElement {
     );
     // Viewport responses can arrive while a reveal is turning on the same activity.
     if (!selected || this.#detailSpeeds?.id !== selected.id ||
-        !this.#mapTrackFacts.querySelector("[data-top-speed-flipping]")) {
+        (!this.#mapTrackFacts.querySelector("[data-top-speed-flipping]") &&
+         !this.#hasActiveElevationProfile(this.#mapTrackFacts, language))) {
+      if (this.#elevationHoverFigure && this.#mapTrackFacts.contains(this.#elevationHoverFigure)) {
+        this.#clearElevationHover();
+      }
       this.#mapTrackFacts.replaceChildren(
         ...(selected ? this.#activityFacts(selected, text, language, false) : []),
       );
@@ -5474,6 +5514,8 @@ class TrackAtlasPanel extends HTMLElement {
       ? text.bulkActionLimit.replace("{count}", MAX_BULK_ACTIVITIES.toLocaleString(language)) : "";
     this.#bulkButton.textContent = `${text.bulkEdit} (${selectedCount})`;
     this.#bulkButton.disabled = activityOperation || exceedsBulkLimit;
+    this.#posterButton.textContent = text.createPoster;
+    this.#posterButton.disabled = activityOperation || exceedsBulkLimit || Boolean(this.#posterAbort);
     this.#activitySearch.hidden = !this.#files.length && !this.#activitySearch.value;
     this.#activitySearch.disabled = activityOperation;
     if (this.#searchRefreshDeferred && !this.#activitySearch.disabled && !this.#filesAbort) {
@@ -5712,6 +5754,49 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
+  async #openPoster() {
+    const hass = this.#hass;
+    const root = this.shadowRoot;
+    if (!hass || !root || this.#posterAbort || !this.#activitySelection.size ||
+        this.#activitySelection.size > MAX_BULK_ACTIVITIES) return;
+    const selected = [...this.#selectedActivityFiles.values()].map((file) => ({
+      id: file.id,
+      name: file.name || file.filename,
+      date: file.effective_date ?? file.gpx_date ?? null,
+      equipment: file.labels?.equipment ?? [],
+    }));
+    const controller = new AbortController();
+    this.#posterAbort = controller;
+    this.#posterButton.disabled = true;
+    try {
+      const classifications = await this.#loadClassificationItems(hass, controller.signal);
+      if (controller.signal.aborted) return;
+      const equipment = classifications.filter((item) => item.kind === "equipment").map((item) => item.name);
+      openPosterDialog(root, selected, equipment, async (id, signal) => {
+        const response = await hass.fetchWithAuth("/api/trackatlas/files", {
+          method: "POST", cache: "no-store", signal,
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({id, poster: true}),
+        });
+        const result = await response.json();
+        if ([401, 403].includes(response.status) || result?.error === "vault_locked") {
+          this.#resetSession();
+          void this.#load();
+          throw new Error("vault_locked");
+        }
+        if (!response.ok) throw new Error("poster_failed");
+        return result;
+      }, hass.language, this.#osmAllowed, controller.signal, () => {
+        if (this.#posterAbort === controller) this.#posterAbort = undefined;
+        this.#render(false);
+      });
+    } catch (error) {
+      if (!controller.signal.aborted) this.#showClassificationError(error, controller.signal);
+      if (this.#posterAbort === controller) this.#posterAbort = undefined;
+      this.#render(false);
+    }
+  }
+
   /** @param {string | undefined} id @param {typeof messages.en} text @param {string} language */
   async #loadActivitySpeeds(id, text, language) {
     if (this.#detailSpeeds?.id === id) return;
@@ -5759,7 +5844,7 @@ class TrackAtlasPanel extends HTMLElement {
       const top = host.querySelector("[data-speed=top]");
       if (average) average.textContent = formatActivitySpeed(speeds.moving_average_kmh, text, language);
       if (top instanceof HTMLElement) this.#renderTopSpeed(top, speeds.top_speed_kmh, text, language);
-      this.#updateActivityElevation(host, speeds.elevation ?? null, text, language);
+      this.#updateActivityElevation(host, id, speeds.elevation ?? null, text, language);
     }
   }
 
@@ -5930,24 +6015,45 @@ class TrackAtlasPanel extends HTMLElement {
     });
   }
 
-  /** @param {HTMLElement} host @param {ElevationResult | null} elevation
+  /** @param {HTMLElement} host @param {string} id @param {ElevationResult | null} elevation
    * @param {typeof messages.en} text @param {string} language */
-  #updateActivityElevation(host, elevation, text, language) {
+  #updateActivityElevation(host, id, elevation, text, language) {
     const metrics = host.querySelector(".detail-metrics");
     if (!(metrics instanceof HTMLElement)) return;
     metrics.querySelectorAll("[data-elevation-metric]").forEach((tile) => tile.remove());
     if (elevation) metrics.append(...this.#elevationMetricTiles(elevation, text, language));
     const profile = host.querySelector("[data-elevation-profile]");
     if (profile instanceof HTMLElement) {
-      profile.replaceWith(this.#elevationProfile(elevation, text, language));
+      if (profile === this.#elevationHoverFigure) this.#clearElevationHover();
+      profile.replaceWith(this.#elevationProfile(id, elevation, text, language));
     }
   }
 
-  /** @param {ElevationResult | null | undefined} elevation
+  /** @param {HTMLElement} [figure] */
+  #clearElevationHover(figure) {
+    if (figure && figure !== this.#elevationHoverFigure) return;
+    const tooltip = this.#elevationHoverFigure?.querySelector(".elevation-tooltip");
+    if (tooltip instanceof HTMLElement) tooltip.hidden = true;
+    this.#elevationHoverFigure = undefined;
+    this.#map.setProfileMarker(undefined);
+  }
+
+  /** @param {HTMLElement} host @param {string} language */
+  #hasActiveElevationProfile(host, language) {
+    const figure = host.querySelector(".elevation-profile");
+    if (!(figure instanceof HTMLElement) || figure.lang !== language) return false;
+    const focused = this.shadowRoot?.activeElement;
+    return Boolean(
+      figure === this.#elevationHoverFigure || (focused && figure.contains(focused))
+    );
+  }
+
+  /** @param {string} id @param {ElevationResult | null | undefined} elevation
    * @param {typeof messages.en} text @param {string} language */
-  #elevationProfile(elevation, text, language) {
+  #elevationProfile(id, elevation, text, language) {
     const figure = document.createElement("figure");
     figure.className = "elevation-profile";
+    figure.lang = language;
     figure.dataset.elevationProfile = "";
     figure.hidden = !elevation;
     if (!elevation) return figure;
@@ -5956,8 +6062,9 @@ class TrackAtlasPanel extends HTMLElement {
     caption.textContent = text.elevationProfile;
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("viewBox", "0 0 640 220");
-    svg.setAttribute("role", "img");
+    svg.setAttribute("role", "slider");
     svg.setAttribute("aria-label", text.elevationProfile);
+    svg.setAttribute("tabindex", "0");
     const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
     title.textContent = text.elevationProfile;
     svg.append(title);
@@ -6008,8 +6115,9 @@ class TrackAtlasPanel extends HTMLElement {
     }
     for (const path of elevation.profile) {
       const linePath = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      const lineCommands = path.map(([position, height], index) =>
-        `${index === 0 ? "M" : "L"}${x(position)} ${y(height)}`).join(" ");
+      const linePoints = path.map(([position, height]) => `${x(position)} ${y(height)}`);
+      const lineCommands = linePoints.map((point, index) =>
+        `${index === 0 ? "M" : "L"}${point}`).join(" ");
       linePath.setAttribute("d", lineCommands);
       linePath.setAttribute("class", "elevation-line");
       lines.append(linePath);
@@ -6020,32 +6128,9 @@ class TrackAtlasPanel extends HTMLElement {
       const area = document.createElementNS("http://www.w3.org/2000/svg", "path");
       const firstX = x(firstPoint[0]);
       const lastX = x(lastPoint[0]);
-      area.setAttribute(
-        "d",
-        `M${firstX} ${bottom} ${lineCommands} L${lastX} ${bottom} Z`,
-      );
+      area.setAttribute("d", `M${firstX} ${bottom} L${linePoints.join(" L")} L${lastX} ${bottom} Z`);
       area.setAttribute("class", "elevation-area");
       fills.append(area);
-
-      for (const [position, height] of path) {
-        const sample = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-        sample.setAttribute("cx", String(x(position)));
-        sample.setAttribute("cy", String(y(height)));
-        sample.setAttribute("r", "3");
-        sample.setAttribute("class", "elevation-sample");
-        const pointTitle = document.createElementNS("http://www.w3.org/2000/svg", "title");
-        const distanceText = elevation.distance_m === null
-          ? `${text.elevationPoint} ${Math.round(position) + 1}`
-          : `${text.elevationDistance}: ${new Intl.NumberFormat(language, {
-            maximumFractionDigits: 2,
-          }).format(position / 1000)} km`;
-        const heightText = new Intl.NumberFormat(language, {
-          style: "unit", unit: "meter", maximumFractionDigits: 1,
-        }).format(height);
-        pointTitle.textContent = `${distanceText} · ${text.elevationHeight}: ${heightText}`;
-        sample.append(pointTitle);
-        lines.append(sample);
-      }
     }
     svg.append(fills, grid, lines);
 
@@ -6064,7 +6149,82 @@ class TrackAtlasPanel extends HTMLElement {
       : `${new Intl.NumberFormat(language, {maximumFractionDigits: 1})
         .format(elevation.distance_m / 1000)} km`;
     svg.append(startLabel, endLabel);
-    figure.append(caption, svg);
+    const tooltip = document.createElement("span");
+    tooltip.className = "elevation-tooltip";
+    tooltip.hidden = true;
+    tooltip.setAttribute("aria-hidden", "true");
+    const samples = elevation.profile.flatMap((path, pathIndex) =>
+      path.map(([position, height], index) => ({
+        position, height, coordinate: elevation.coordinates?.[pathIndex]?.[index],
+      })));
+    let activeIndex = 0;
+    svg.setAttribute("aria-valuemin", String(samples[0].position));
+    svg.setAttribute("aria-valuemax", String(samples[samples.length - 1].position));
+    /** @param {number} index */
+    const showSample = (index) => {
+      if (this.#elevationHoverFigure === figure && activeIndex === index) return;
+      if (this.#elevationHoverFigure && this.#elevationHoverFigure !== figure) {
+        this.#clearElevationHover();
+      }
+      activeIndex = index;
+      const sample = samples[index];
+      const distanceText = elevation.distance_m === null
+        ? `${text.elevationPoint} ${Math.round(sample.position) + 1}`
+        : `${text.elevationDistance}: ${new Intl.NumberFormat(language, {
+          maximumFractionDigits: 2,
+        }).format(sample.position / 1000)} km`;
+      const heightText = new Intl.NumberFormat(language, {
+        style: "unit", unit: "meter", maximumFractionDigits: 1,
+      }).format(sample.height);
+      const description = `${distanceText} · ${text.elevationHeight}: ${heightText}`;
+      svg.setAttribute("aria-valuenow", String(sample.position));
+      svg.setAttribute("aria-valuetext", description);
+      tooltip.textContent = description;
+      tooltip.hidden = false;
+      this.#elevationHoverFigure = figure;
+      this.#map.setProfileMarker(id, sample.coordinate);
+    };
+    /** @param {number} clientX */
+    const showPosition = (clientX) => {
+      const bounds = svg.getBoundingClientRect();
+      if (!bounds.width) return;
+      const position = ((clientX - bounds.left) * 640 / bounds.width - left) / plotWidth * positionRange;
+      const pathIndex = elevation.profile.findIndex((path) =>
+        position >= path[0][0] && position <= path[path.length - 1][0]);
+      if (pathIndex < 0) {
+        this.#clearElevationHover(figure);
+        return;
+      }
+      const path = elevation.profile[pathIndex];
+      let nearest = 0;
+      for (let index = 1; index < path.length; index += 1) {
+        if (Math.abs(path[index][0] - position) < Math.abs(path[nearest][0] - position)) nearest = index;
+      }
+      const offset = elevation.profile.slice(0, pathIndex).reduce((sum, item) => sum + item.length, 0);
+      showSample(offset + nearest);
+    };
+    svg.addEventListener("pointermove", (event) => {
+      if (event.pointerType === "mouse" || event.pointerType === "pen") {
+        showPosition(event.clientX);
+      }
+    });
+    svg.addEventListener("pointerleave", () => this.#clearElevationHover(figure));
+    svg.addEventListener("focus", () => showSample(activeIndex));
+    svg.addEventListener("blur", () => this.#clearElevationHover(figure));
+    svg.addEventListener("keydown", (event) => {
+      let nextIndex = activeIndex;
+      if (event.key === "ArrowRight" || event.key === "ArrowUp") {
+        nextIndex = Math.min(samples.length - 1, activeIndex + 1);
+      } else if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
+        nextIndex = Math.max(0, activeIndex - 1);
+      } else if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = samples.length - 1;
+      else return;
+      event.preventDefault();
+      showSample(nextIndex);
+    });
+    svg.setAttribute("aria-valuenow", String(samples[0].position));
+    figure.append(caption, svg, tooltip);
     return figure;
   }
 
@@ -6072,7 +6232,11 @@ class TrackAtlasPanel extends HTMLElement {
    * @param {string} language @param {boolean} disabled */
   #renderDetail(file, text, language, disabled) {
     if (file && this.#detailSpeeds?.id === file.id && this.#metadataForm.hidden && this.#deleteForm.hidden &&
-        this.#detailContent.querySelector("[data-top-speed-flipping]")) return;
+        (this.#detailContent.querySelector("[data-top-speed-flipping]") ||
+         this.#hasActiveElevationProfile(this.#detailContent, language))) return;
+    if (this.#elevationHoverFigure && this.#detailContent.contains(this.#elevationHoverFigure)) {
+      this.#clearElevationHover();
+    }
     this.#detailContent.replaceChildren();
     this.#renderActivityHeading(file, this.#detailHeading, this.#detailCategory, this.#detailDate, text);
     this.#detailClose.setAttribute("aria-label", text.closeTrackDetails);
@@ -6220,7 +6384,7 @@ class TrackAtlasPanel extends HTMLElement {
     }
     return [
       metrics,
-      this.#elevationProfile(speeds?.elevation, text, language),
+      this.#elevationProfile(file.id, speeds?.elevation, text, language),
       this.#speedGradientLegend(text, language),
       details,
     ];

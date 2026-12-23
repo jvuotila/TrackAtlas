@@ -107,6 +107,10 @@ export class ActivityMap {
   #selection;
   /** @type {{id: string, legs: SpeedGradientLegs} | undefined} */
   #speedGradient;
+  /** @type {{id: string, coordinate: Coordinate} | undefined} */
+  #profileMarker;
+  /** @type {HTMLElement | undefined} */
+  #profileMarkerElement;
   /** @type {Array<[number, number, number, number, number]>} */
   #projectedSpeedLegs = [];
   #tiles;
@@ -150,8 +154,9 @@ export class ActivityMap {
    * @param {HTMLElement} attribution
    * @param {(id?: string) => void} select
    * @param {() => void} viewChanged
+   * @param {HTMLElement} [profileMarker]
    */
-  constructor(canvas, tiles, attribution, select, viewChanged) {
+  constructor(canvas, tiles, attribution, select, viewChanged, profileMarker) {
     this.#backgroundCanvas.width = this.#backgroundCanvas.height = 1;
     this.#tiles = tiles;
     this.#attribution = attribution;
@@ -159,6 +164,7 @@ export class ActivityMap {
     this.#context = canvas.getContext("2d");
     this.#select = select;
     this.#viewChanged = viewChanged;
+    this.#profileMarkerElement = profileMarker;
     this.#observer = new ResizeObserver(() => this.draw());
     this.#palette = getComputedStyle(canvas);
     canvas.addEventListener("pointerdown", (event) => {
@@ -373,6 +379,7 @@ export class ActivityMap {
   }
 
   clear(resetBasemap = false) {
+    this.setProfileMarker(undefined);
     if (resetBasemap) {
       this.#osmEnabled = false;
       this.#selection = undefined;
@@ -410,8 +417,42 @@ export class ActivityMap {
   selectRoute(id) {
     if (id === this.#selection) return;
     this.#selection = id;
+    this.setProfileMarker(undefined);
     if (this.#speedGradient?.id !== id) this.#setSpeedGradient(undefined, []);
     this.draw();
+  }
+
+  /** @param {string | undefined} id @param {Coordinate} [coordinate] */
+  setProfileMarker(id, coordinate) {
+    this.#profileMarker = id && coordinate && id === this.#selection
+      ? {id, coordinate} : undefined;
+    this.#positionProfileMarker();
+  }
+
+  #positionProfileMarker() {
+    const marker = this.#profileMarkerElement;
+    const profile = this.#profileMarker;
+    const origin = this.#origin;
+    if (!marker) return;
+    if (!profile || profile.id !== this.#selection || !origin) {
+      marker.hidden = true;
+      return;
+    }
+    let point = projectFromHome(profile.coordinate, origin);
+    if (this.#mercator) {
+      point = projectForTiles(point, this.#home ?? origin,
+        this.#mercator.center, this.#mercator.worldSize);
+    }
+    const width = this.#canvas.clientWidth;
+    const height = this.#canvas.clientHeight;
+    const scale = this.#scale();
+    const x = width / 2 + (point[0] - this.#east) * scale;
+    const y = height / 2 - (point[1] - this.#north) * scale;
+    marker.hidden = !width || !height || x < 0 || y < 0 || x > width || y > height;
+    if (!marker.hidden) {
+      marker.style.left = `${x}px`;
+      marker.style.top = `${y}px`;
+    }
   }
 
   /** @param {string | undefined} id @param {SpeedGradientLegs} legs */
@@ -834,6 +875,7 @@ export class ActivityMap {
       ctx.stroke(path);
     }
     ctx.restore();
+    this.#positionProfileMarker();
     if (this.#home) {
       ctx.beginPath();
       ctx.arc(centerX, centerY, 6, 0, Math.PI * 2);

@@ -1,5 +1,42 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Elevation profile map marker
+
+- Removed visible profile sample circles and corrected each filled area's
+  baseline. The profile now uses its existing sampled GPX points to move a
+  marker on the selected map route, with desktop pointer and keyboard support.
+  Profile gaps have no marker; the marker clears on close, selection and lock.
+- Added sample coordinates to the encrypted, versioned elevation cache without
+  changing GPX originals or the existing profile pairs. Old cache entries
+  rebuild on demand. No new dependencies or database schema changes.
+- All 271 Python/browser tests and five JavaScript tests passed. Ruff, mypy,
+  frontend type/syntax checks and `git diff --check` passed.
+- The marker shows original GPX positions and can differ from a road-matched
+  or screened map line. The map interaction is not supported on mobile.
+  Live Home Assistant and real devices remain unverified.
+
+### Session — 2026-12-23 / Printable route posters
+
+- Added a checkbox-selection poster dialog with preview, configurable text,
+  statistics, equipment, orientation, aspect ratio, map style and PNG export.
+  Consecutive original endpoints must be within 500 m; timed activities are
+  sorted chronologically, while undated selections retain selection order.
+- The route is fitted with 10% padding along the limiting map dimension.
+  Country-based framing and Natural Earth data were explicitly dropped.
+  Without OSM consent the export uses a local blank background. With consent,
+  it loads visible OSM tiles and includes attribution. Output sizes use a
+  1000, 2000 or 4000 pixel long side. At most 1000 activities and one million
+  displayed points may be prepared.
+- Speed analysis exposes its existing cleaned moving time for weighting
+  activity averages. Distance, elevation and speed use the existing source
+  algorithms; incomplete totals are unknown. No vault schema or dependency
+  changes; generated images are explicit browser downloads.
+- Full local suite passed 265 tests; five poster JavaScript tests, Ruff,
+  mypy, frontend type/build and diff checks passed. Browser checks cover
+  mobile and desktop, 1k and 4k output, disconnected routes, OSM tile export
+  and lock cleanup. Actual Home Assistant, real devices and live OSM export
+  remain unverified.
+
 ### Session — 2026-12-23 / Strengthen unreliable GPX leg rendering
 
 - Replayed both supplied GPX recordings through the display-path screener.
