@@ -1,5 +1,6 @@
 """Browser checks for the packaged panel in a controlled HA host."""
 
+import json
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -270,13 +271,31 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
           return visible.map(label => {
             const input = label.querySelector("input").getBoundingClientRect();
             const text = label.querySelector("span").getBoundingClientRect();
-            return {input: input.left, text: text.left, height: label.offsetHeight};
+            return {
+              input: input.left, text: text.left, height: label.offsetHeight,
+              inclusion: Boolean(label.closest(".poster-inclusions")),
+            };
           });
         }"""
     )
     assert all(
-        item["input"] < item["text"] and item["height"] >= 44 for item in positions
+        item["input"] < item["text"]
+        and item["height"] >= (36 if item["inclusion"] else 44)
+        for item in positions
     )
+    statistics = [
+        dialog.get_by_role("switch", name=name, exact=True).locator("..").bounding_box()
+        for name in ("Distance", "Elevation gain", "Average speed", "Top speed")
+    ]
+    assert all(box["height"] == 36 for box in statistics)
+    assert all(
+        second["y"] == pytest.approx(first["y"] + first["height"])
+        for first, second in zip(statistics, statistics[1:], strict=False)
+    )
+    icons_box = (
+        dialog.get_by_role("switch", name="Add icons").locator("..").bounding_box()
+    )
+    assert icons_box["y"] - (statistics[-1]["y"] + statistics[-1]["height"]) >= 12
     inclusion_order = dialog.locator(".poster-inclusions").evaluate(
         """container => Array.from(container.children)
           .filter(element => element.matches('label.check, hr'))
@@ -291,8 +310,8 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
         "Elevation gain",
         "Average speed",
         "Top speed",
-        "Driving direction",
         "Add icons",
+        "Driving direction",
     ]
     expect(dialog.locator(".poster-inclusions hr")).to_have_count(1)
     date_range = dialog.get_by_role("switch", name="Dates")
@@ -584,9 +603,12 @@ def test_poster_numeric_icons_share_one_switch(chromium):
         dialog.get_by_label(name, exact=True).check()
     icon_switch.check()
     expect(icon_switch).to_have_css("background-color", "rgb(27, 138, 42)")
-    assert icon_switch.evaluate(
-        """input => input.parentElement ===
-          input.closest('.poster-inclusions').lastElementChild"""
+    assert (
+        icon_switch.evaluate(
+            """input => input.parentElement.previousElementSibling
+          .querySelector('span').textContent"""
+        )
+        == "Top speed"
     )
     assert (
         icon_switch.evaluate(
@@ -622,6 +644,239 @@ def test_poster_numeric_icons_share_one_switch(chromium):
     dialog.get_by_label("Average speed", exact=True).check()
     expect(icon_switch).to_be_enabled()
     expect(icon_switch).not_to_be_checked()
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 390, 1440])
+def test_poster_styles_round_trip_without_activity_specific_state(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page, tile_requests=[])
+    page.goto(f"{ORIGIN}/?locked&bulk&posterMultiDay&osmAllowed")
+    page.get_by_label("Vault passphrase").fill("synthetic poster style test")
+    unlock_and_open_activities(page)
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    create = dialog.get_by_role("button", name="Create poster")
+    style_import = dialog.get_by_role("button", name="Import styles")
+    style_export = dialog.get_by_role("button", name="Export styles")
+    expect(create).to_be_enabled()
+    expect(style_import).to_be_enabled()
+    expect(style_export).to_be_enabled()
+    assert style_import.locator("svg[aria-hidden='true']").count() == 1
+    assert style_export.locator("svg[aria-hidden='true']").count() == 1
+    assert dialog.locator(".poster-actions").evaluate(
+        "element => element.scrollWidth <= element.clientWidth"
+    )
+    if width == 1440:
+        assert style_import.bounding_box()["x"] < style_export.bounding_box()["x"]
+        assert style_export.bounding_box()["y"] == create.bounding_box()["y"]
+
+    dialog.get_by_label("Title").fill("Private synthetic title")
+    dialog.get_by_label("Midnight", exact=True).check()
+    dialog.get_by_label("OSM attribution orientation").select_option("horizontal")
+    dialog.get_by_label("Landscape").check()
+    dialog.get_by_label("Aspect ratio").select_option("2")
+    dialog.get_by_label("Resolution").select_option("1000")
+    dialog.get_by_label("Poster margin").fill("80")
+    dialog.get_by_role("button", name="Unlock colors").click()
+    dialog.get_by_role("switch", name="Add frame").check()
+    dialog.get_by_role("button", name="Unlock frame color").click()
+    for label, color in (
+        ("Font color", "#123456"),
+        ("Route color", "#abcdef"),
+        ("Frame color", "#654321"),
+    ):
+        dialog.get_by_label(label, exact=True).evaluate(
+            """(input, value) => {
+              input.value = value;
+              input.dispatchEvent(new Event('input', {bubbles: true}));
+            }""",
+            color,
+        )
+    dialog.get_by_label("Route line width").fill("7")
+    dialog.get_by_label("Frame width").fill("50")
+    dialog.get_by_role("switch", name="Shadow").check()
+    for label in (
+        "Equipment",
+        "Distance",
+        "Elevation gain",
+        "Average speed",
+        "Top speed",
+        "Add icons",
+        "Driving direction",
+        "Add pauses",
+    ):
+        dialog.get_by_role("switch", name=label, exact=True).check()
+    dialog.get_by_label("Pause duration (hours)").fill("0.25")
+    dialog.get_by_label("Arrow 1 position (%)").fill("61")
+    dialog.get_by_label("Arrow distance from route").fill("30")
+    dialog.get_by_label("Arrow side").select_option("left")
+    expect(create).to_be_enabled()
+    pan = dialog.get_by_role("group", name="Move map")
+    pan.focus()
+    page.keyboard.press("ArrowRight")
+    expect(create).to_be_enabled()
+    preview = dialog.get_by_label("Poster preview")
+    before = preview.evaluate("canvas => canvas.toDataURL()")
+
+    with page.expect_download() as downloaded:
+        style_export.click()
+    assert downloaded.value.suggested_filename == "trackatlas-poster-style.json"
+    style = json.loads(downloaded.value.path().read_text())
+    assert style["format"] == "trackatlas-poster-style"
+    assert style["version"] == 1
+    assert style["settings"] == {
+        "mapStyle": "midnight",
+        "orientation": "landscape",
+        "colorsLocked": False,
+        "frameColorLocked": False,
+        "attributionOrientation": "horizontal",
+        "aspectRatio": "2",
+        "resolution": "1000",
+        "margin": 80,
+        "fontColor": "#123456",
+        "routeColor": "#abcdef",
+        "routeStyle": "solid",
+        "routeWidth": 7,
+        "showFrame": True,
+        "frameColor": "#654321",
+        "frameWidth": 50,
+        "frameShadow": True,
+        "dates": True,
+        "equipment": True,
+        "distance": True,
+        "elevationGain": True,
+        "averageSpeed": True,
+        "topSpeed": True,
+        "showIcons": True,
+        "direction": True,
+        "directionOffset": 30,
+        "directionSide": "left",
+        "showPauses": True,
+        "pauseDuration": 0.25,
+    }
+    assert "Private synthetic title" not in json.dumps(style)
+    assert "position" not in json.dumps(style).lower()
+    assert "pan" not in json.dumps(style).lower()
+
+    dialog.get_by_label("Normal", exact=True).check()
+    dialog.get_by_label("Portrait").check()
+    dialog.get_by_role("switch", name="Distance", exact=True).uncheck()
+    dialog.get_by_role("switch", name="Add pauses").uncheck()
+    imported = {
+        **style,
+        "settings": {
+            **style["settings"],
+            "title": "Ignored title",
+            "mapPan": {"x": 0, "y": 0},
+            "routeDirectionPositions": [0.1],
+        },
+    }
+    with page.expect_file_chooser() as chooser:
+        style_import.click()
+    chooser.value.set_files(
+        {
+            "name": "style.json",
+            "mimeType": "application/json",
+            "buffer": json.dumps(imported).encode(),
+        }
+    )
+    expect(dialog.locator(".poster-style-status")).to_contain_text("Styles imported")
+    expect(create).to_be_enabled()
+    expect(dialog.get_by_label("Title")).to_have_value("Private synthetic title")
+    expect(dialog.get_by_label("Arrow 1 position (%)")).to_have_value("61")
+    assert preview.evaluate("canvas => canvas.toDataURL()") == before
+    with page.expect_download() as downloaded:
+        style_export.click()
+    assert json.loads(downloaded.value.path().read_text()) == style
+    assert not unexpected
+
+
+def test_poster_style_import_defaults_and_rejects_invalid_files(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&posterRounding")
+    page.get_by_label("Vault passphrase").fill("synthetic style import test")
+    unlock_and_open_activities(page)
+    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    page.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    expect(dialog.get_by_role("button", name="Import styles")).to_be_enabled()
+    dialog.get_by_label("Midnight", exact=True).check()
+    dialog.get_by_role("switch", name="Dates").uncheck()
+    dialog.get_by_label("Route line width").fill("9")
+    picker = dialog.locator("input[type=file]")
+    style = {
+        "format": "trackatlas-poster-style",
+        "version": 1,
+        "settings": {
+            "mapStyle": "removed-style",
+            "routeWidth": 99,
+            "distance": True,
+            "showPauses": True,
+            "pauseDuration": 2.5,
+            "attributionOrientation": "horizontal",
+        },
+    }
+    picker.set_input_files(
+        {
+            "name": "style.json",
+            "mimeType": "application/json",
+            "buffer": json.dumps(style).encode(),
+        }
+    )
+    expect(dialog.locator(".poster-style-status")).to_contain_text("Styles imported")
+    expect(dialog.get_by_label("Normal", exact=True)).to_be_checked()
+    expect(dialog.get_by_role("switch", name="Dates")).to_be_checked()
+    expect(dialog.get_by_role("switch", name="Distance")).to_be_checked()
+    expect(dialog.get_by_label("Route line width")).to_have_value("3")
+    with page.expect_download() as downloaded:
+        dialog.get_by_role("button", name="Export styles").click()
+    exported_style = downloaded.value.path().read_bytes()
+    settings = json.loads(exported_style)["settings"]
+    assert settings["showPauses"] is True
+    assert settings["pauseDuration"] == 2.5
+    assert settings["attributionOrientation"] == "horizontal"
+
+    other_page = chromium.new_page()
+    other_unexpected = serve_panel(other_page, tile_requests=[])
+    other_page.goto(f"{ORIGIN}/?locked&bulk&posterMultiDay&osmAllowed")
+    other_page.get_by_label("Vault passphrase").fill("synthetic style import test")
+    unlock_and_open_activities(other_page)
+    other_page.get_by_role(
+        "checkbox", name="Select activity previously-imported.gpx"
+    ).check()
+    other_page.get_by_role("button", name="Create poster").click()
+    other_dialog = other_page.locator("dialog.poster-dialog")
+    expect(other_dialog.get_by_role("button", name="Import styles")).to_be_enabled()
+    other_dialog.locator("input[type=file]").set_input_files(
+        {
+            "name": "style.json",
+            "mimeType": "application/json",
+            "buffer": exported_style,
+        }
+    )
+    expect(other_dialog.get_by_role("switch", name="Add pauses")).to_be_checked()
+    expect(other_dialog.get_by_label("Pause duration (hours)")).to_have_value("2.5")
+    expect(other_dialog.get_by_label("OSM attribution orientation")).to_have_value(
+        "horizontal"
+    )
+    assert not other_unexpected
+
+    invalid_files = (
+        b"{",
+        b'{"format":"trackatlas-poster-style","version":2}',
+        b"x" * 65537,
+    )
+    for content in invalid_files:
+        picker.set_input_files(
+            {"name": "bad.json", "mimeType": "application/json", "buffer": content}
+        )
+        expect(dialog.locator(".poster-style-status")).to_contain_text(
+            "Could not read the style file"
+        )
+        expect(dialog.get_by_role("switch", name="Distance")).to_be_checked()
     assert not unexpected
 
 
@@ -1645,7 +1900,7 @@ def test_poster_arrow_positions_are_independent_across_pause_changes_and_export(
 
 
 def test_poster_arrow_and_frame_lock_labels_in_finnish(chromium):
-    page = chromium.new_page(viewport={"width": 390, "height": 844})
+    page = chromium.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&bulk&posterMultiDay&language=fi-FI")
     page.get_by_label("Holvin tunnuslause").fill("synthetic poster controls")
@@ -1657,6 +1912,8 @@ def test_poster_arrow_and_frame_lock_labels_in_finnish(chromium):
     page.get_by_role("button", name="Luo juliste").click()
     dialog = page.locator("dialog.poster-dialog")
     expect(dialog.get_by_role("button", name="Luo juliste")).to_be_enabled()
+    expect(dialog.get_by_role("button", name="Tuo tyylit")).to_be_enabled()
+    expect(dialog.get_by_role("button", name="Vie tyylit")).to_be_enabled()
     assert dialog.locator(".poster-inclusions").evaluate(
         """container => Array.from(container.children)
           .filter(element => element.matches('label.check, hr'))
@@ -1670,13 +1927,20 @@ def test_poster_arrow_and_frame_lock_labels_in_finnish(chromium):
         "Nousumetrit",
         "Keskituntinopeus",
         "Huippunopeus",
+        "Lisää ikonit",
         "Ajosuunta",
         "erotin",
         "Lisää tauot",
-        "Lisää ikonit",
     ]
     expect(dialog.get_by_role("switch", name="Päivämäärät")).to_be_checked()
     expect(dialog.get_by_role("switch", name="Lisää ikonit")).to_be_disabled()
+    top_speed = dialog.get_by_role("switch", name="Huippunopeus")
+    assert top_speed.locator("..").bounding_box()["height"] >= 44
+    top_speed.locator("..").tap()
+    expect(top_speed).to_be_checked()
+    icons = dialog.get_by_role("switch", name="Lisää ikonit")
+    icons.locator("..").tap()
+    expect(icons).to_be_checked()
     dialog.get_by_role("switch", name="Lisää tauot").check()
     dialog.get_by_role("switch", name="Ajosuunta").check()
     for index in range(1, 4):
@@ -3040,8 +3304,16 @@ def test_activity_controls_remain_available_when_list_is_scrolled(
     unlock_and_open_activities(page)
     drawer = page.locator("#activity-drawer")
     controls = drawer.locator(".activity-list-controls")
+    expect(page.locator(".map-summary dl dd").first).to_have_text("68")
     page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
     expect(controls.get_by_role("button", name="Create poster")).to_be_visible()
+    page.wait_for_function(
+        """() => {
+          const drawer = document.querySelector("trackatlas-panel").shadowRoot
+            .querySelector("#activity-drawer");
+          return drawer.scrollHeight > drawer.clientHeight;
+        }"""
+    )
     drawer.evaluate("element => { element.scrollTop = 800; }")
     assert drawer.evaluate("element => element.scrollTop") > 0
     header = drawer.locator(".drawer-header").bounding_box()

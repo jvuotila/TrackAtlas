@@ -1,5 +1,26 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Import and export poster styles
+
+- Added local, versioned JSON style import and export with per-setting
+  defaults for missing or unsupported values. Invalid or oversized files
+  are rejected without changing the editor. Activity titles, individual
+  arrow positions and map pan offsets are excluded.
+- All 27 poster browser cases passed, including round trips at 320, 390 and
+  1440 pixels. Frontend type/syntax checks, ten JavaScript tests and Ruff
+  passed.
+- No dependencies or persistent application storage added. Live Home
+  Assistant and real-device behavior remain unverified.
+
+### Session — 2026-12-23 / Compact poster inclusion controls
+
+- Moved the shared icon switch directly below Top speed, with extra space
+  above it, and tightened inclusion rows. Coarse-pointer devices retain
+  44-pixel-high switch targets.
+- Seven focused Chromium cases passed, including a touch-emulated Finnish
+  viewport. Frontend type/syntax checks, ten JavaScript tests and Ruff passed.
+- Live Home Assistant and real-device appearance remain unverified.
+
 ### Session — 2026-12-23 / Rearrange poster footer
 
 - Aligned equipment with the title, using the same font size while preserving

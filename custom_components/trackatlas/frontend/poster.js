@@ -898,6 +898,10 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     directionOffset: "Nuolen etäisyys reitistä", directionSide: "Nuolen puoli",
     directionRight: "Oikealla ajosuuntaan nähden", directionLeft: "Vasemmalla ajosuuntaan nähden",
     pauses: "Lisää tauot", pauseDuration: "Tauon pituus (h)",
+    importStyle: "Tuo tyylit", exportStyle: "Vie tyylit",
+    styleImported: "Tyylit tuotu. Puuttuvat tai tuntemattomat asetukset käyttävät oletuksia.",
+    styleImportFailed: "Tyylitiedostoa ei voitu lukea. Tarkista tiedoston muoto ja koko.",
+    styleExportFailed: "Tyylejä ei voitu viedä. Tarkista asetusten arvot.",
     solid: "Yksivärinen", gradient: "Nopeuden mukaan", format: "Julisteen asetukset",
     include: "Näytä julisteessa", preview: "Julisteen esikatselu",
     invalidFrameWidth: "Valitse kehyksen leveydeksi 10–80 pikseliä kymmenen pikselin välein.",
@@ -930,6 +934,10 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     directionOffset: "Arrow distance from route", directionSide: "Arrow side",
     directionRight: "Right of travel direction", directionLeft: "Left of travel direction",
     pauses: "Add pauses", pauseDuration: "Pause duration (hours)",
+    importStyle: "Import styles", exportStyle: "Export styles",
+    styleImported: "Styles imported. Missing or unknown settings use their defaults.",
+    styleImportFailed: "Could not read the style file. Check its format and size.",
+    styleExportFailed: "Could not export styles. Check the setting values.",
     solid: "Solid color", gradient: "Speed gradient", format: "Poster format",
     include: "Include on poster", preview: "Poster preview",
     invalidFrameWidth: "Choose a frame width from 10 to 80 pixels in 10-pixel steps.",
@@ -977,12 +985,14 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     .poster-dialog .poster-settings, .poster-dialog .poster-inclusions {
       display: grid; gap: 12px; align-content: start; min-width: 0; }
     .poster-dialog .poster-inclusions { border-left: 1px solid var(--divider-color, #ddd);
-      padding-left: 16px; }
+      padding-left: 16px; gap: 0; }
     .poster-dialog .poster-preview { padding: 20px 24px; background: var(--secondary-background-color, #f1f3f2);
       min-width: 0; text-align: center; }
     .poster-dialog label { display: grid; gap: 4px; }
     .poster-dialog label.check { display: flex; flex-direction: row; justify-content: flex-start;
       align-items: center; min-height: 44px; gap: 12px; cursor: pointer; }
+    .poster-dialog .poster-inclusions > label.check { min-height: 36px; }
+    .poster-dialog .poster-inclusions > label.poster-icons-switch { margin-top: 12px; }
     .poster-dialog input, .poster-dialog select, .poster-dialog button { font: inherit; }
     .poster-dialog input[type=text], .poster-dialog input[type=number], .poster-dialog select {
       min-height: 44px; box-sizing: border-box; width: 100%; padding: 8px; border-radius: 8px;
@@ -1061,7 +1071,7 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
       outline: 3px solid var(--primary-color, #087832); outline-offset: 4px; }
     .poster-dialog .poster-style-note { font-size: .75em; margin: 8px 0 0; color: var(--secondary-text-color, #555); }
     .poster-dialog .poster-separator {
-      width: 100%; margin: 0; border: 0; border-top: 1px solid var(--divider-color, #ddd); }
+      width: 100%; margin: 8px 0; border: 0; border-top: 1px solid var(--divider-color, #ddd); }
     .poster-dialog .check input {
       appearance: none; flex: 0 0 42px; width: 42px; height: 24px; margin: 0;
       border: 1px solid var(--divider-color, #777); border-radius: 12px;
@@ -1107,19 +1117,25 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     .poster-dialog .poster-map-pan-target.is-dragging { cursor: grabbing; }
     .poster-dialog .poster-map-pan-target:focus-visible {
       outline: 2px solid var(--primary-color, #087832); outline-offset: -3px; }
-    .poster-dialog .poster-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px;
+    .poster-dialog .poster-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
       padding: 16px 24px; border-top: 1px solid var(--divider-color, #ddd); }
+    .poster-dialog .poster-style-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .poster-dialog .poster-actions > .poster-create { margin-left: auto; }
+    .poster-dialog .poster-style-status { flex-basis: 100%; margin: 0; }
     .poster-dialog .poster-notice, .poster-dialog [role=status] { font-size: .85em; }
     @media (max-width: 1100px) {
       .poster-dialog .poster-layout { grid-template-columns: 1fr; }
       .poster-dialog .poster-fields { border-right: 0; }
-      .poster-dialog .poster-actions { justify-content: stretch; }
-      .poster-dialog .poster-actions button { flex: 1; }
+      .poster-dialog .poster-style-actions { flex: 1; }
+      .poster-dialog .poster-style-actions button { flex: 1; }
     }
     @media (max-width: 600px) {
       .poster-dialog .poster-fields { grid-template-columns: 1fr; }
       .poster-dialog .poster-inclusions { border-left: 0; border-top: 1px solid var(--divider-color, #ddd);
         padding: 16px 0 0; }
+    }
+    @media (pointer: coarse) {
+      .poster-dialog .poster-inclusions > label.check { min-height: 44px; }
     }
   </style>`;
   const heading = document.createElement("h2");
@@ -1176,12 +1192,49 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
   previewArea.append(status);
   const actions = document.createElement("div");
   actions.className = "poster-actions";
+  const styleActions = document.createElement("div");
+  styleActions.className = "poster-style-actions";
+  const styleFile = document.createElement("input");
+  styleFile.type = "file";
+  styleFile.accept = ".json,application/json";
+  styleFile.hidden = true;
+  const styleImport = document.createElement("button");
+  styleImport.type = "button";
+  styleImport.className = "poster-create";
+  styleImport.disabled = true;
+  const styleExport = document.createElement("button");
+  styleExport.type = "button";
+  styleExport.className = "poster-create";
+  styleExport.disabled = true;
+  /** @param {"import" | "export"} direction */
+  const styleIcon = (direction) => {
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("fill", "none");
+    icon.setAttribute("stroke", "currentColor");
+    icon.setAttribute("stroke-width", "2");
+    icon.setAttribute("stroke-linecap", "round");
+    icon.setAttribute("stroke-linejoin", "round");
+    icon.setAttribute("aria-hidden", "true");
+    icon.innerHTML = direction === "import"
+      ? '<path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3"/>'
+      : '<path d="M12 15V3m-4 4 4-4 4 4M4 17v3h16v-3"/>';
+    return icon;
+  };
+  styleImport.append(styleIcon("import"), document.createTextNode(text.importStyle));
+  styleExport.append(styleIcon("export"), document.createTextNode(text.exportStyle));
+  styleActions.append(styleImport, styleExport, styleFile);
   const download = document.createElement("button");
   download.type = "button";
   download.className = "poster-create";
   download.append(createPosterIcon(), document.createTextNode(text.download));
   download.disabled = true;
-  actions.append(download);
+  const styleStatus = document.createElement("p");
+  styleStatus.className = "poster-style-status";
+  styleStatus.setAttribute("role", "status");
+  styleStatus.setAttribute("aria-live", "polite");
+  styleStatus.hidden = true;
+  actions.append(styleActions, download, styleStatus);
   dialog.append(actions);
 
   /** @param {string} name @param {HTMLElement} input @param {HTMLElement} [target] */
@@ -1629,6 +1682,164 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     download.disabled = true;
     timer = window.setTimeout(() => void updatePreview(), 150);
   };
+  /** @type {Map<string, string | number | boolean>} */
+  const unavailableStyleValues = new Map();
+  /**
+   * @typedef {{key: string, input: HTMLInputElement | HTMLSelectElement | null,
+   * fallback: string | number | boolean, choices?: string[], color?: boolean,
+   * min?: number, max?: number, step?: number}} PosterStyleField
+   */
+  /** @returns {PosterStyleField[]} */
+  const styleFields = () => [
+    {key: "attributionOrientation", input: attributionOrientation, fallback: "vertical",
+      choices: ["vertical", "horizontal"]},
+    {key: "aspectRatio", input: ratio, fallback: "1.5",
+      choices: Array.from(ratio.options, (option) => option.value)},
+    {key: "resolution", input: resolution, fallback: "2000",
+      choices: Array.from(resolution.options, (option) => option.value)},
+    {key: "margin", input: posterMargin, fallback: 50, min: 10, max: 200, step: 10},
+    {key: "fontColor", input: fontColor, fallback: "#314c56", color: true},
+    {key: "routeColor", input: routeColor, fallback: "#314c56", color: true},
+    {key: "routeStyle", input: routeStyle, fallback: "solid", choices: ["solid", "speed"]},
+    {key: "routeWidth", input: routeWidth, fallback: 3, min: 1, max: 10, step: 1},
+    {key: "showFrame", input: addFrame, fallback: false},
+    {key: "frameColor", input: frameColor, fallback: "#314c56", color: true},
+    {key: "frameWidth", input: frameWidth, fallback: 30, min: 10, max: 80, step: 10},
+    {key: "frameShadow", input: frameShadow, fallback: false},
+    {key: "dates", input: period, fallback: true},
+    {key: "equipment", input: gear, fallback: false},
+    {key: "distance", input: distance, fallback: false},
+    {key: "elevationGain", input: gain, fallback: false},
+    {key: "averageSpeed", input: speed, fallback: false},
+    {key: "topSpeed", input: topSpeed, fallback: false},
+    {key: "showIcons", input: showIcons, fallback: false},
+    {key: "direction", input: routeDirection, fallback: false},
+    {key: "directionOffset", input: routeDirectionOffset, fallback: 15, min: 0, max: 50, step: 5},
+    {key: "directionSide", input: routeDirectionSide, fallback: "right", choices: ["right", "left"]},
+    {key: "showPauses", input: pauses, fallback: false},
+    {key: "pauseDuration", input: pauseDuration, fallback: 6, min: 0.25, step: 0.25},
+  ];
+  /** @param {PosterStyleField} field @param {unknown} value */
+  const validStyleValue = (field, value) => {
+    if (typeof field.fallback === "boolean") return typeof value === "boolean";
+    if (typeof field.fallback === "number") {
+      if (typeof value !== "number" || !Number.isFinite(value) ||
+          value < (field.min ?? -Infinity) || value > (field.max ?? Infinity)) return false;
+      const steps = (value - (field.min ?? 0)) / (field.step ?? 1);
+      return Math.abs(steps - Math.round(steps)) < 1e-8;
+    }
+    if (typeof value !== "string") return false;
+    if (field.color) return /^#[0-9a-f]{6}$/i.test(value);
+    return field.choices?.includes(value) ?? false;
+  };
+  const readStyle = () => {
+    /** @type {Record<string, string | number | boolean>} */
+    const values = {
+      mapStyle: mapStyleInputs.find(({input}) => input.checked)?.mapStyle.id ?? "normal",
+      orientation: /** @type {HTMLInputElement} */ (orientation.querySelector("input:checked")).value,
+      colorsLocked,
+      frameColorLocked,
+    };
+    for (const field of styleFields()) {
+      let value = unavailableStyleValues.get(field.key) ?? field.fallback;
+      if (field.input instanceof HTMLInputElement && field.input.type === "checkbox") {
+        value = field.input.checked;
+      } else if (field.input) {
+        value = typeof field.fallback === "number"
+          ? Number(field.input.value) : field.input.value;
+        if (typeof field.fallback === "number" && !field.input.value) {
+          throw new Error("invalid_style_value");
+        }
+      }
+      if (!validStyleValue(field, value)) throw new Error("invalid_style_value");
+      values[field.key] = value;
+    }
+    return values;
+  };
+  /** @param {Record<string, unknown>} values */
+  const applyStyle = (values) => {
+    const styleId = typeof values.mapStyle === "string" &&
+      mapStyleInputs.some(({mapStyle}) => mapStyle.id === values.mapStyle)
+      ? values.mapStyle : "normal";
+    for (const {mapStyle, input} of mapStyleInputs) input.checked = mapStyle.id === styleId;
+    const orientationValue = values.orientation === "landscape" ? "landscape" : "portrait";
+    const orientationInput = orientationChoices.querySelector(`input[value="${orientationValue}"]`);
+    if (orientationInput instanceof HTMLInputElement) orientationInput.checked = true;
+    colorsLocked = typeof values.colorsLocked === "boolean" ? values.colorsLocked : true;
+    frameColorLocked = typeof values.frameColorLocked === "boolean" ? values.frameColorLocked : true;
+    for (const field of styleFields()) {
+      const candidate = values[field.key];
+      const value = validStyleValue(field, candidate)
+        ? /** @type {string | number | boolean} */ (candidate) : field.fallback;
+      if (!field.input) {
+        unavailableStyleValues.set(field.key, value);
+      } else if (field.input instanceof HTMLInputElement && field.input.type === "checkbox") {
+        field.input.checked = /** @type {boolean} */ (value);
+      } else {
+        field.input.value = String(value);
+      }
+    }
+    for (const field of styleFields()) {
+      field.input?.dispatchEvent(new Event("input"));
+    }
+    addFrame.dispatchEvent(new Event("change"));
+    pauses?.dispatchEvent(new Event("change"));
+    routeDirection?.dispatchEvent(new Event("change"));
+    updateColorLock();
+    showIcons.disabled = !distance.checked && !gain.checked && !speed.checked && !topSpeed.checked;
+  };
+  styleImport.addEventListener("click", () => styleFile.click());
+  styleFile.addEventListener("change", async () => {
+    const file = styleFile.files?.[0];
+    if (!file) return;
+    styleImport.disabled = true;
+    styleExport.disabled = true;
+    fieldsLayout.inert = true;
+    download.disabled = true;
+    window.clearTimeout(timer);
+    drawController.abort();
+    drawVersion++;
+    styleStatus.hidden = true;
+    try {
+      if (file.size > 64 * 1024) throw new Error("style_too_large");
+      const data = JSON.parse(await file.text());
+      if (controller.signal.aborted) return;
+      if (!data || typeof data !== "object" || Array.isArray(data) ||
+          data.format !== "trackatlas-poster-style" || data.version !== 1 ||
+          !data.settings || typeof data.settings !== "object" || Array.isArray(data.settings)) {
+        throw new Error("invalid_style_file");
+      }
+      applyStyle(data.settings);
+      styleStatus.textContent = text.styleImported;
+    } catch {
+      if (!controller.signal.aborted) styleStatus.textContent = text.styleImportFailed;
+    } finally {
+      styleFile.value = "";
+      if (!controller.signal.aborted) {
+        styleStatus.hidden = false;
+        fieldsLayout.inert = false;
+        styleImport.disabled = false;
+        styleExport.disabled = false;
+        schedulePreviewUpdate();
+      }
+    }
+  });
+  styleExport.addEventListener("click", () => {
+    try {
+      const data = {format: "trackatlas-poster-style", version: 1, settings: readStyle()};
+      const blob = new Blob([JSON.stringify(data, null, 2)], {type: "application/json"});
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "trackatlas-poster-style.json";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      styleStatus.hidden = true;
+    } catch {
+      styleStatus.textContent = text.styleExportFailed;
+      styleStatus.hidden = false;
+    }
+  });
   mapPanTarget.addEventListener("pointerdown", (event) => {
     if (!previewMapBounds || exporting) return;
     activePan = {
@@ -1686,6 +1897,8 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     window.clearTimeout(timer);
     exporting = true;
     fieldsLayout.inert = true;
+    styleImport.disabled = true;
+    styleExport.disabled = true;
     download.disabled = true;
     status.textContent = text.drawing;
     drawController.abort();
@@ -1713,6 +1926,10 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
     } finally {
       exporting = false;
       fieldsLayout.inert = false;
+      if (!controller.signal.aborted) {
+        styleImport.disabled = false;
+        styleExport.disabled = false;
+      }
     }
   });
   void (async () => {
@@ -1823,8 +2040,9 @@ export function openPosterDialog(root, selected, load, language, osm, sessionSig
           }
         });
       }
-      if (showIcons.parentElement) inclusionFields.append(showIcons.parentElement);
       ready = true;
+      styleImport.disabled = false;
+      styleExport.disabled = false;
       await updatePreview();
     } catch (error) {
       if (!controller.signal.aborted) {
