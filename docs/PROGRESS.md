@@ -1,5 +1,50 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-24 / Layout layer and layout guide (branch `lovable/layout-refactor`)
+
+- Added `docs/LAYOUT_PATTERNS.md` with the approved window patterns, design
+  tokens, action roles and the decisions that must not be reversed. Linked it
+  from `AGENTS.md` and `UI_GUIDELINES.md`; recorded ADR-049.
+- Added `frontend/panel-layout.js` with the tokens and window layout, served
+  as a static asset and appended after the base panel styles.
+- Import GPX: stage headings, generic translated prefix placeholder, sticky
+  footer with the ready-file count and the existing import button, and a
+  `data-import-state` on each file row. Map filters: category, equipment and
+  tag choices are badges without checkmarks. Classification listings: edit
+  and delete tooltips repeat their accessible names.
+- Ran in a sandbox without Home Assistant, so only these ran: frontend type
+  check (no errors in repository files), `npm test` (11 passed),
+  `npm run build`, Ruff check and format, and the Chromium panel tests with
+  `--noconftest`: 120 of 147 passed.
+- Fixed two regressions the tests found: the prefix help bubble covered its
+  own button once the options heading was added (it now hangs below its
+  row), and rows scrolled into view landed under the sticky list controls
+  (the list now reserves their height).
+- The owner approved updating the 24 earlier-layout cases. Their expectations
+  now cover compact 48px poster orientation choices, the wider preview and
+  two-column options, the 16px window radius, sticky import footer, no width
+  transition, stable activity-index width, independent list/details scrolling,
+  compact two-column clickable filters and the 1040px desktop detail workspace.
+- The prefix help bubble no longer intercepts pointer events over the input;
+  the help button retains its keyboard and click behavior. Selection tests
+  explicitly scroll the checkbox into view and use normal, unforced clicks.
+- Updated `UI_GUIDELINES.md` to describe the approved independent activity
+  scrolling and wider details column rather than the previous comparable widths.
+- The focused regression checks passed (29 cases, followed by all seven
+  navigation/header/sticky-control cases). The full 147-case run passed.
+  Ruff check/format, frontend type checking with isolated sandbox type roots,
+  all 11 poster tests and frontend syntax checks passed. The standard type-check
+  command imports unrelated `/tmp/node_modules` packages in this sandbox; its
+  unchanged CI invocation passed on the parent branch commit.
+- GitHub passed lint, mypy, frontend checks and hassfest, but found one
+  short-screen assertion comparing the sticky footer with off-screen list
+  content. Updated it to compare with the visible scroller, and to verify
+  the footer does not move while expanded previews scroll at 720px and 1800px.
+  Both added viewport cases pass locally; the suite now has 148 cases.
+- Not run locally: pytest with Home Assistant (including the new static-asset
+  assertion in `test_integration.py`), mypy, and live Home Assistant or
+  real-device checks. The dark theme has not been reviewed by the owner.
+
 ### Session — 2026-12-23 / Configure poster frame shading
 
 - Added a 10–50% frame-lightening slider in 5-point steps, defaulting to 10%.
