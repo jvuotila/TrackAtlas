@@ -80,6 +80,10 @@ export const PANEL_LAYOUT_STYLES = `
   min-height: 0; overflow-y: auto; overscroll-behavior: contain;
   scrollbar-gutter: stable; scroll-padding-block: 12px;
 }
+/* Rows scrolled into view must clear the sticky list controls. */
+.workspace[data-area="activities"] .activity-index {
+  scroll-padding-block-start: calc(var(--activity-controls-height, 0px) + 12px);
+}
 .workspace[data-area="activities"] .activity-list-controls { inset-block-start: 0; }
 .workspace > .drawer-header,
 .workspace .activity-list-controls { border-block-end-color: var(--ta-divider); }
@@ -232,6 +236,9 @@ export const PANEL_LAYOUT_STYLES = `
 .workspace #gpx-help { display: block; margin-block: 12px 4px; line-height: 1.6; font-size: 11px; }
 .workspace .import-options:not([hidden]) { display: grid; gap: 10px; padding: 16px; margin-block: 20px; border: 1px solid var(--ta-border); border-radius: 12px; background: var(--ta-page); }
 .workspace .import-options .import-section-heading { margin: 0 0 2px; }
+/* The help bubble hangs below its own row, so content above the row cannot shift it over the button. */
+.workspace .import-options .gpx-prefix-heading { position: relative; }
+.workspace .import-options #gpx-prefix-help { inset: calc(100% + 4px) 0 auto; font-weight: 400; }
 .workspace .import-options .import-actions { border: 0; margin: 0; padding: 6px 0 0; }
 .workspace .import-options .gpx-year-option { font-size: 12px; line-height: 1.5; }
 .workspace .import-options #gpx-prefix { width: 100%; min-width: 0; background: var(--ta-surface); }

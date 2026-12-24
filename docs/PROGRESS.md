@@ -16,12 +16,21 @@
   check (no errors in repository files), `npm test` (11 passed),
   `npm run build`, Ruff check and format, and the Chromium panel tests with
   `--noconftest`: 120 of 147 passed.
-- **Open:** 27 Chromium cases in 12 test functions differ. Some assert the
-  earlier layout (for example square poster orientation buttons, an 18px
-  window radius, single-row filter choices) and need new expected values;
-  others may be regressions (the prefix help tooltip intercepting a hover,
-  the sticky list controls covering a row after scrolling, route fitting at
-  2560px). Each must be triaged before this branch is merged.
+- Fixed two regressions the tests found: the prefix help bubble covered its
+  own button once the options heading was added (it now hangs below its
+  row), and rows scrolled into view landed under the sticky list controls
+  (the list now reserves their height).
+- **Open:** 24 Chromium cases in 10 test functions still differ, all in
+  tests that assert the earlier layout: square poster orientation buttons,
+  the 18px window radius, the import button above the previews, the 0.32s
+  drawer width transition, list and details widths, drawer-level scrolling,
+  single-row filter choices and the 1316px details width at 2560px. Each
+  needs the owner's confirmation and a new expected value before merging;
+  two of them also contradict wording in `UI_GUIDELINES.md` (details width
+  "comparable" to the list).
+- `test_import_prefix_live_preview_supports_both_date_formats` also fails on
+  unchanged `main` in this sandbox (the help bubble covers the prefix field
+  while the pointer is on the help button), so it is not caused by this work.
 - Not run: pytest with Home Assistant (including the new static-asset
   assertion in `test_integration.py`), mypy, and live Home Assistant or
   real-device checks. The dark theme has not been reviewed by the owner.

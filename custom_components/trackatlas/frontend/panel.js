@@ -2472,8 +2472,8 @@ class TrackAtlasPanel extends HTMLElement {
                       <circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>
                     </svg>
                   </button>
+                  <p id="gpx-prefix-help" role="tooltip" hidden></p>
                 </div>
-                <p id="gpx-prefix-help" role="tooltip" hidden></p>
                 <input id="gpx-prefix" type="text" maxlength="255" autocomplete="off">
                 <div class="detail-actions import-actions">
                   <label class="gpx-year-option"><input type="checkbox"><span></span></label>
