@@ -1,5 +1,6 @@
 """Calendar windows and shared activity selection for the encrypted vault."""
 
+from copy import deepcopy
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from hashlib import sha256
 from itertools import groupby, pairwise
@@ -953,6 +954,80 @@ def _map_speed_bounds(
     }
 
 
+type MapCacheKey = tuple[
+    ActivityFilters,
+    tzinfo,
+    date,
+    bool,
+    MapDetail | None,
+    bool,
+    str,
+    int,
+    int,
+    int,
+    int,
+    tuple[float, int],
+]
+
+
+class MapResultCache:
+    """Keep the two most recent map results only while their vault is unlocked."""
+
+    def __init__(self) -> None:
+        self._connection: Connection | None = None
+        self._revision: tuple[int, int] | None = None
+        self._entries: list[tuple[MapCacheKey, dict[str, object]]] = []
+
+    def clear(self) -> None:
+        """Discard private cached results and their connection."""
+        self._connection = None
+        self._revision = None
+        self._entries.clear()
+
+    @staticmethod
+    def _database_revision(connection: Connection) -> tuple[int, int]:
+        (data_version,) = connection.execute("PRAGMA data_version").fetchone()
+        return connection.total_changes, data_version
+
+    def get(self, connection: Connection, key: MapCacheKey) -> dict[str, object] | None:
+        """Return a detached result only when no database changes occurred."""
+        if connection.in_transaction:
+            self.clear()
+            return None
+        revision = self._database_revision(connection)
+        if self._connection is not connection or self._revision != revision:
+            self.clear()
+            self._connection = connection
+            self._revision = revision
+        for index, (saved_key, result) in enumerate(self._entries):
+            if saved_key == key:
+                self._entries.append(self._entries.pop(index))
+                return deepcopy(result)
+        return None
+
+    def put(
+        self, connection: Connection, key: MapCacheKey, result: dict[str, object]
+    ) -> None:
+        """Keep bounded results, unless another connection changed the vault."""
+        if connection.in_transaction:
+            self.clear()
+            return
+        revision = self._database_revision(connection)
+        if (
+            self._connection is not connection
+            or self._revision is None
+            or self._revision[1] != revision[1]
+        ):
+            self.clear()
+            return
+        if self._revision != revision:
+            self._entries.clear()
+        self._revision = revision
+        self._entries.append((deepcopy(key), deepcopy(result)))
+        if len(self._entries) > 2:
+            self._entries.pop(0)
+
+
 def library_map(
     connection: Connection,
     filters: ActivityFilters,
@@ -965,10 +1040,29 @@ def library_map(
     speed_bounds: bool = False,
     date_months: bool = False,
     focus_activity_id: str | None = None,
+    cache: MapResultCache | None = None,
 ) -> dict[str, object]:
     """Start at the newest filtered activity, independently of list pagination."""
     if date_months:
         return {"date_months": _map_date_months(connection, filters, zone)}
+    cache_key: MapCacheKey | None = None
+    if cache is not None and not speed_bounds and focus_activity_id is None:
+        cache_key = (
+            filters,
+            zone,
+            today,
+            heatmap,
+            detail,
+            use_road_matches,
+            quality,
+            MAP_ACTIVITY_LIMIT,
+            MAP_INPUT_LIMIT,
+            DETAIL_POINTS_PER_ACTIVITY,
+            OVERVIEW_POINTS_PER_ACTIVITY,
+            MAP_QUALITY_LEVELS[quality],
+        )
+        if (cached := cache.get(connection, cache_key)) is not None:
+            return cached
     matching, _ = _select_activities(
         connection, filters, None, zone, today, MAP_ACTIVITY_LIMIT
     )
@@ -1041,6 +1135,8 @@ def library_map(
             if moving_paths:
                 heat.append(moving_paths)
         result["heat"] = heat
+        if cache is not None and cache_key is not None:
+            cache.put(connection, cache_key, result)
         return result
 
     result["routes"] = geometry["routes"]
@@ -1064,6 +1160,8 @@ def library_map(
         candidates.close()
     if colors:
         result["route_colors"] = colors
+    if cache is not None and cache_key is not None:
+        cache.put(connection, cache_key, result)
     return result
 
 

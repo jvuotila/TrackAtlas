@@ -1,5 +1,30 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-25 / Reuse repeated map results
+
+- Keep at most two recently used complete map responses in the unlocked vault's
+  memory. The key includes filters, date, time zone, mode, viewport, quality,
+  road-match choice and relevant limits. Changes on either database connection
+  invalidate results; active transactions are not cached. Results are copied
+  before reuse, and locking or unloading clears the cache. Cancellation waits
+  for the map operation to finish before closing the vault. Confirmed deletions
+  immediately discard cached results (ADR-051).
+- On macOS ARM64, Python 3.14.2 and SQLCipher 4.20, a synthetic high-quality
+  map with 170 winding tracks of 4,000 points each measured matching-on overview
+  at 3.081 s cold / 0.005 s cached and detail at 2.847 s cold / 0.029 s cached.
+  These are backend timings; only identical repeated requests benefit, and
+  memory use and actual Home Assistant performance remain unverified.
+- In a separate synthetic CPU-only test with 32 tracks of 3,500 points each,
+  serial screening and simplification took 0.697 s; four threads took 0.692 s
+  including startup. Four processes took 0.638 s including startup and 0.178 s
+  with an already running pool. Results were equal. This excludes database
+  queries, shared input-budget allocation and deployment overhead; it is not
+  evidence of an end-to-end speedup on the Home Assistant host. No process pool
+  was added.
+- Map, road-matching, import, vault and schema suites passed 151 tests. Ruff,
+  formatting, mypy and `git diff --check` passed. No dependency or migration
+  was added. The first map request and the live bottleneck remain unresolved.
+
 ### Session — 2026-12-25 / Map cache investigation
 
 - Two comparable live HARs with high map quality showed the matching-on

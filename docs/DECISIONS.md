@@ -1184,3 +1184,23 @@ Superseded for account eligibility and vault selection by ADR-017.
 - The map summary remains bounded and reports when its activity limit is
   reached. This decision does not establish that other documented statistics
   requirements, including the last effective equipment date, are implemented.
+
+### ADR-051 — Reuse complete map responses within an unlocked vault
+
+- Status: Accepted for repeated map requests; first-load performance is not
+  addressed by this decision.
+- Keep at most two least-recently-used bounded map results in memory per open
+  vault. Include request parameters and relevant geometry limits in the key;
+  bypass this cache for focused, speed-bound and date-month queries. Copy
+  results to isolate mutations and discard entries on database changes or
+  vault lock and unload. Do not retain results computed in a transaction.
+- The cache does not persist private data or change authorization. Database
+  revision checks cover writes through the vault connection and committed
+  writes by other connections. Confirmed deletions discard cached results before
+  writing. Map cancellation waits for the executor before closing and clearing
+  the vault.
+- Synthetic CPU-only measurements suggest a reused process pool can accelerate
+  geometry, while threads did not. No pool is included: real pipeline budgets
+  depend on prior tracks, and process lifetime, private-data handling, memory,
+  cancellation and end-to-end performance on the Home Assistant host have not
+  been verified.
