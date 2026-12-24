@@ -13,6 +13,9 @@ from .heatmap import leg_m
 
 SPEED_ALGORITHM_VERSION = 3
 
+# Bump when display-gap screening or its thresholds change.
+DISPLAY_PATH_ALGORITHM_VERSION = 1
+
 # Above terrestrial travel, including commercial aircraft and orbital ground tracks.
 _EXTREME_SPEED_MPS = 12_000.0
 _MOVING_SPEED_MPS = 1 / 3.6

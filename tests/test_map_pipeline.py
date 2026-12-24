@@ -136,6 +136,97 @@ def test_road_match_fallback_does_not_restore_an_unreliable_gap(pipeline, tmp_pa
         assert storage.read_original_gpx(db, activity_id) == content
 
 
+def test_road_screen_cache_reuses_only_complete_immutable_source_segments(
+    pipeline, tmp_path, monkeypatch
+):
+    storage, query, _ = pipeline
+    road_matching = import_module("custom_components.trackatlas.road_matching")
+    path = tmp_path / "vault"
+    storage.create_vault(path, OWNER, PASSPHRASE)
+    normal = gpx_segments([(0, 0), (0, 0.0002), (0, 0.0004)])
+    gap = gpx_with_isolated_long_gap()
+    with closing(storage.open_vault(path, OWNER, PASSPHRASE)) as db:
+        for name, content in (("normal", normal), ("gap", gap)):
+            assert storage.import_gpx(db, name + ".gpx", content) == "imported"
+        ids = dict(db.execute("SELECT filename, activity_id FROM activity_source"))
+        for activity_id in ids.values():
+            points = [
+                (latitude, longitude)
+                for latitude, longitude in db.execute(
+                    """
+                    SELECT latitude, longitude FROM activity_point
+                    WHERE activity_id = ? ORDER BY point_index
+                    """,
+                    (activity_id,),
+                )
+            ]
+            assert road_matching.save_road_matches(
+                db, activity_id, "auto", {(0, 0): [points]}
+            )
+        cold = map_result(query, db, use_road_matches=True)
+        assert len(cold["routes"][ids["gap.gpx"]]) == 2
+        assert sorted(
+            db.execute("SELECT has_gaps FROM activity_road_screen_cache").fetchall()
+        ) == [(0,), (1,)]
+
+    original = query._reliable_map_paths
+    screened = []
+
+    def count_screened(rows):
+        if rows:
+            screened.append(len(rows))
+        return original(rows)
+
+    monkeypatch.setattr(query, "_reliable_map_paths", count_screened)
+    with closing(storage.open_vault(path, OWNER, PASSPHRASE)) as db:
+        assert map_result(query, db, use_road_matches=True) == cold
+        assert screened == [18]
+        screened.clear()
+
+        # A different matched shape still uses the immutable source's gap check.
+        replacement = [(0.001, 0), (0.001, 0.0004)]
+        assert road_matching.save_road_matches(
+            db, ids["normal.gpx"], "auto", {(0, 0): [replacement]}
+        )
+        changed = map_result(query, db, use_road_matches=True)
+        assert changed["routes"][ids["normal.gpx"]] == [
+            [list(point) for point in replacement]
+        ]
+        assert screened == [18]
+        screened.clear()
+
+        monkeypatch.setattr(
+            query,
+            "DISPLAY_PATH_ALGORITHM_VERSION",
+            query.DISPLAY_PATH_ALGORITHM_VERSION + 1,
+        )
+        assert map_result(query, db, use_road_matches=True) == changed
+        assert sorted(screened) == [3, 18]
+        screened.clear()
+
+        detail = (0, 0, 50, 5)
+        cached_detail = map_result(query, db, use_road_matches=True, detail=detail)
+        with db:
+            db.execute("DELETE FROM activity_road_screen_cache")
+        uncached_detail = map_result(query, db, use_road_matches=True, detail=detail)
+        assert cached_detail == uncached_detail
+
+        with db:
+            db.execute("DELETE FROM activity_road_screen_cache")
+        with monkeypatch.context() as patch:
+            patch.setattr(query, "MAP_INPUT_LIMIT", 4)
+            assert map_result(query, db, use_road_matches=True)["truncated"]
+        assert db.execute(
+            "SELECT count(*) FROM activity_road_screen_cache"
+        ).fetchone() == (0,)
+        map_result(query, db, use_road_matches=True)
+        assert storage.delete_activity(db, ids["normal.gpx"], 1) == "deleted"
+        assert db.execute(
+            "SELECT count(*) FROM activity_road_screen_cache WHERE activity_id = ?",
+            (ids["normal.gpx"],),
+        ).fetchone() == (0,)
+
+
 def test_source_and_algorithm_version_control_encrypted_cache_reuse(
     pipeline, tmp_path, monkeypatch
 ):

@@ -2,7 +2,7 @@
 
 from sqlite3 import Connection
 
-ACTIVITY_SCHEMA_VERSION = 8
+ACTIVITY_SCHEMA_VERSION = 9
 
 _STATEMENTS = (
     """
@@ -303,6 +303,26 @@ def create_poster_style_schema(connection: Connection) -> None:
         CREATE TABLE poster_style (
             name TEXT PRIMARY KEY NOT NULL,
             settings TEXT NOT NULL
+        ) STRICT
+        """
+    )
+    connection.execute("PRAGMA user_version = 8")
+
+
+def create_road_screen_cache_schema(connection: Connection) -> None:
+    """Cache source-segment gap screening inside the encrypted vault."""
+    connection.execute(
+        """
+        CREATE TABLE activity_road_screen_cache (
+            activity_id TEXT NOT NULL,
+            track_index INTEGER NOT NULL,
+            segment_index INTEGER NOT NULL,
+            version INTEGER NOT NULL CHECK (version > 0),
+            has_gaps INTEGER NOT NULL CHECK (has_gaps IN (0, 1)),
+            PRIMARY KEY (activity_id, track_index, segment_index),
+            FOREIGN KEY (activity_id, track_index, segment_index)
+                REFERENCES activity_segment(activity_id, track_index, segment_index)
+                ON DELETE CASCADE
         ) STRICT
         """
     )

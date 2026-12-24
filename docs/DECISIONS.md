@@ -983,6 +983,12 @@ Superseded for account eligibility and vault selection by ADR-017.
   overview only under the same limiting budget. Charge the same source-point
   count and preserve the truncation flag on hits. Detail rendering continues to
   clip original or road-matched geometry before simplifying.
+- Vault schema v9 caches whether a complete, immutable source segment contains
+  display gaps. Matched overview and detail requests can skip repeated screening
+  for gap-free segments; segments with gaps are still screened to reconstruct
+  their safe fallback paths. The encrypted cache is versioned with the display
+  screening algorithm, populated only for complete segments, and deleted with
+  the source segment. Replacing road matches does not change the source result.
 - The speed card cache keys on the adaptive algorithm version, time-gap cutoff
   and rolling window. It reads original GPX on a miss to preserve quality
   fields. Slider maxima use the same validated peak calculation on normalized
