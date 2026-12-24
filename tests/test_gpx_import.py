@@ -5,6 +5,7 @@ from contextlib import closing
 from hashlib import sha256
 from importlib import import_module
 from pathlib import Path
+from threading import Event
 from urllib.parse import quote
 
 import pytest
@@ -2003,6 +2004,114 @@ async def test_map_view_survives_reload_until_the_vault_locks(
     await unlock(client)
     current = await (await client.post(url, json=restore)).json()
     assert current["view"] == defaults and "routes" in current
+
+
+async def test_cached_map_results_are_cleared_on_lock(
+    hass, entry, hass_client, hass_admin_user, monkeypatch
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    assert (await upload(client, FIXTURE.read_bytes())).status == 201
+    query = import_module("custom_components.trackatlas.activity_query")
+    original = query.activity_map
+    calls = []
+
+    def count_geometry(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(query, "activity_map", count_geometry)
+    request = {"filters": activity_filters(), "mode": "routes"}
+    url = "/api/trackatlas/activity-map"
+    first = await (await client.post(url, json=request)).json()
+    assert await (await client.post(url, json=request)).json() == first
+    assert len(calls) == 1
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+    assert vault._map_cache._entries
+
+    assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
+    assert not vault._map_cache._entries
+    assert vault._map_cache._connection is None
+    assert (await client.post(url, json=request)).status == 409
+    await unlock(client)
+    assert await (await client.post(url, json=request)).json() == first
+    assert len(calls) == 2
+
+
+async def test_cancelled_map_finishes_before_lock_clears_its_cache(
+    hass, entry, hass_client, hass_admin_user, monkeypatch
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    assert (await upload(client, FIXTURE.read_bytes())).status == 201
+    vault_module = import_module("custom_components.trackatlas.vault")
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+    original = vault_module.library_map
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+
+    def paused_map(*args):
+        loop.call_soon_threadsafe(started.set)
+        if not release.wait(10):
+            raise TimeoutError("synthetic map did not resume")
+        return original(*args)
+
+    monkeypatch.setattr(vault_module, "library_map", paused_map)
+    attempt = asyncio.create_task(
+        vault.async_library_map(
+            hass_admin_user.id,
+            vault_module.Transport.SECURE,
+            activity_filters(missing=set()),
+            False,
+        )
+    )
+    try:
+        await asyncio.wait_for(started.wait(), 10)
+        attempt.cancel()
+        lock = asyncio.create_task(
+            vault.async_lock(hass_admin_user.id, vault_module.Transport.SECURE)
+        )
+        await asyncio.sleep(0)
+        assert not lock.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await attempt
+        await lock
+    finally:
+        release.set()
+    assert not vault._map_cache._entries
+    assert vault._database is None
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+async def test_deletion_immediately_discards_cached_map_data(
+    hass, entry, hass_client, hass_admin_user, bulk
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    assert (await upload(client, FIXTURE.read_bytes())).status == 201
+    (activity,) = (await query_activities(client))["files"]
+    response = await client.post(
+        "/api/trackatlas/activity-map",
+        json={"filters": activity_filters(), "mode": "routes"},
+    )
+    assert response.status == 200
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+    assert vault._map_cache._entries
+    target = {"id": activity["id"], "revision": activity["revision"]}
+    if bulk:
+        response = await client.post(
+            "/api/trackatlas/bulk-delete",
+            json={"activities": [target], "confirm": True},
+        )
+    else:
+        response = await client.delete(FILES_URL, json=target | {"confirm": True})
+    assert response.status == 200
+    assert not vault._map_cache._entries
 
 
 async def test_library_route_and_heatmap_selection_is_not_paginated(

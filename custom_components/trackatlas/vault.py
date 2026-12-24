@@ -24,6 +24,7 @@ from .activity_query import (
     BulkDeleteError,
     BulkDeleteRequest,
     MapDetail,
+    MapResultCache,
     activity_speeds,
     bulk_delete_activities,
     library_map,
@@ -166,6 +167,7 @@ class Vault:
         self._retry_after = 0.0
         self._upload_pending = False
         self._map_view: tuple[ActivityFilters, bool] | None = None
+        self._map_cache = MapResultCache()
         self._road_task: asyncio.Task[Any] | None = None
 
     async def async_load(self) -> None:
@@ -742,21 +744,32 @@ class Vault:
                 quality = options.get("map_quality")
                 if not isinstance(quality, str) or quality not in MAP_QUALITY_LEVELS:
                     quality = "balanced"
-                result = await self.hass.async_add_executor_job(
-                    library_map,
-                    self._database,
-                    filters,
-                    zone,
-                    dt_util.now(zone).date(),
-                    heatmap,
-                    detail,
-                    ROAD_MATCH_PORT in self.hass.data
-                    and options.get("use_road_matches") is True,
-                    quality,
-                    speed_bounds,
-                    date_months,
-                    focus_activity_id,
+                operation = asyncio.ensure_future(
+                    self.hass.async_add_executor_job(
+                        library_map,
+                        self._database,
+                        filters,
+                        zone,
+                        dt_util.now(zone).date(),
+                        heatmap,
+                        detail,
+                        ROAD_MATCH_PORT in self.hass.data
+                        and options.get("use_road_matches") is True,
+                        quality,
+                        speed_bounds,
+                        date_months,
+                        focus_activity_id,
+                        self._map_cache,
+                    )
                 )
+                try:
+                    result = await asyncio.shield(operation)
+                except asyncio.CancelledError:
+                    try:
+                        await asyncio.shield(operation)
+                    finally:
+                        await self._close()
+                    raise
             except STORAGE_ERRORS:
                 raise VaultError("list_failed", 503) from None
             await self._authorize(user_id)
@@ -1042,6 +1055,7 @@ class Vault:
             self._require_transport(transport)
             if self._database is None:
                 raise VaultError("vault_locked", 409)
+            self._map_cache.clear()
             try:
                 outcome = await self.hass.async_add_executor_job(
                     delete_activity, self._database, activity_id, revision
@@ -1064,6 +1078,8 @@ class Vault:
             self._require_transport(transport)
             if self._database is None:
                 raise VaultError("vault_locked", 409)
+            if request["activities"] is not None or request["token"] is not None:
+                self._map_cache.clear()
             zone = await dt_util.async_get_time_zone(self.hass.config.time_zone) or UTC
             try:
                 result = await self.hass.async_add_executor_job(
@@ -1125,6 +1141,7 @@ class Vault:
 
     async def _close(self) -> None:
         self._map_view = None
+        self._map_cache.clear()
         if self._road_task and self._road_task is not asyncio.current_task():
             self._road_task.cancel()
         self._generation += 1

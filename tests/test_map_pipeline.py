@@ -68,7 +68,7 @@ def gpx_with_isolated_long_gap():
     ).encode()
 
 
-def map_result(query, db, **options):
+def map_result(query, db, *, heatmap=False, **options):
     filters = {
         "search": "",
         "groups": {"category": [], "equipment": [], "tag": []},
@@ -82,7 +82,7 @@ def map_result(query, db, **options):
     }
     if "speed_range" in options:
         filters["speed_range"] = options.pop("speed_range")
-    return query.library_map(db, filters, UTC, date(2026, 1, 1), False, **options)
+    return query.library_map(db, filters, UTC, date(2026, 1, 1), heatmap, **options)
 
 
 def test_map_geometry_cuts_an_unreliable_gap_without_changing_original_gpx(
@@ -483,6 +483,123 @@ def test_cached_overviews_charge_points_discarded_by_gap_screening(
 
         monkeypatch.setattr(query, "_overview_points", unexpected)
         assert map_result(query, db, quality="high") == cold
+
+
+def test_map_result_cache_reuses_both_views_and_invalidates_on_road_match_change(
+    pipeline, tmp_path, monkeypatch
+):
+    storage, query, _ = pipeline
+    road_matching = import_module("custom_components.trackatlas.road_matching")
+    path = tmp_path / "vault"
+    storage.create_vault(path, OWNER, PASSPHRASE)
+    with closing(storage.open_vault(path, OWNER, PASSPHRASE)) as db:
+        content = gpx_segments([(0, 0), (0, 0.001), (0, 0.002)])
+        assert storage.import_gpx(db, "synthetic.gpx", content) == "imported"
+        activity_id = db.execute("SELECT id FROM activity").fetchone()[0]
+        first_path = [(0.0, 0.0), (0.003, 0.001), (0.0, 0.002)]
+        assert road_matching.save_road_matches(
+            db, activity_id, "auto", {(0, 0): [first_path]}
+        )
+        cache = query.MapResultCache()
+        calls = []
+        original = query.activity_map
+
+        def count_geometry(*args, **kwargs):
+            calls.append(1)
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(query, "activity_map", count_geometry)
+        options = {"cache": cache, "use_road_matches": True}
+        detail = (0, 0, 5, 1)
+        overview = map_result(query, db, **options)
+        detailed = map_result(query, db, detail=detail, **options)
+        assert map_result(query, db, **options) == overview
+        assert map_result(query, db, detail=detail, **options) == detailed
+        assert len(calls) == 2
+
+        overview["files"][0]["name"] = "modified locally"
+        assert (
+            map_result(query, db, **options)["files"][0]["name"] != "modified locally"
+        )
+        second_path = [(0.0, 0.0), (-0.003, 0.001), (0.0, 0.002)]
+        assert road_matching.save_road_matches(
+            db, activity_id, "auto", {(0, 0): [second_path]}
+        )
+        changed = map_result(query, db, **options)
+        assert changed["routes"] != overview["routes"]
+        assert len(calls) == 3
+
+
+def test_map_result_cache_detects_another_connection_writing(pipeline, tmp_path):
+    storage, query, _ = pipeline
+    path = tmp_path / "vault"
+    storage.create_vault(path, OWNER, PASSPHRASE)
+    with closing(storage.open_vault(path, OWNER, PASSPHRASE)) as db:
+        assert (
+            storage.import_gpx(db, "synthetic.gpx", gpx_segments([(0, 0), (0, 0.001)]))
+            == "imported"
+        )
+        activity_id = db.execute("SELECT id FROM activity").fetchone()[0]
+        cache = query.MapResultCache()
+        first = map_result(query, db, cache=cache)
+        assert map_result(query, db, cache=cache) == first
+        with closing(storage.open_vault(path, OWNER, PASSPHRASE)) as writer:
+            with writer:
+                writer.execute(
+                    "UPDATE activity SET name = ? WHERE id = ?",
+                    ("synthetic renamed", activity_id),
+                )
+        updated = map_result(query, db, cache=cache)
+        assert updated["files"][0]["name"] == "synthetic renamed"
+
+
+def test_map_result_cache_separates_modes_and_quality_and_evicts_oldest(
+    pipeline, tmp_path, monkeypatch
+):
+    storage, query, _ = pipeline
+    path = tmp_path / "vault"
+    storage.create_vault(path, OWNER, PASSPHRASE)
+    with closing(storage.open_vault(path, OWNER, PASSPHRASE)) as db:
+        assert (
+            storage.import_gpx(db, "synthetic.gpx", gpx_segments([(0, 0), (0, 0.001)]))
+            == "imported"
+        )
+        cache = query.MapResultCache()
+        original = query.activity_map
+        calls = []
+
+        def count_geometry(*args, **kwargs):
+            calls.append(1)
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(query, "activity_map", count_geometry)
+        options = {"cache": cache, "detail": (0, 0, 5, 1)}
+        default = map_result(query, db, **options)
+        map_result(query, db, quality="high", **options)
+        assert map_result(query, db, **options) == default
+        assert "heat" in map_result(query, db, heatmap=True, **options)
+        assert map_result(query, db, **options) == default
+        assert len(calls) == 3
+        map_result(query, db, quality="high", **options)
+        assert len(calls) == 4
+
+
+def test_map_result_cache_does_not_keep_rolled_back_changes(pipeline, tmp_path):
+    storage, query, _ = pipeline
+    path = tmp_path / "vault"
+    storage.create_vault(path, OWNER, PASSPHRASE)
+    with closing(storage.open_vault(path, OWNER, PASSPHRASE)) as db:
+        assert (
+            storage.import_gpx(db, "synthetic.gpx", gpx_segments([(0, 0), (0, 0.001)]))
+            == "imported"
+        )
+        cache = query.MapResultCache()
+        options = {"cache": cache, "detail": (0, 0, 5, 1)}
+        first = map_result(query, db, **options)
+        db.execute("UPDATE activity SET name = ?", ("uncommitted",))
+        assert map_result(query, db, **options)["files"][0]["name"] == "uncommitted"
+        db.rollback()
+        assert map_result(query, db, **options) == first
 
 
 def test_slider_replaces_stale_raw_max_with_filtered_speed(pipeline, tmp_path):
