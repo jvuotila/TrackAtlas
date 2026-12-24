@@ -85,7 +85,7 @@ Product identity: TrackAtlas; domain `trackatlas`; target `0.1.0-alpha.1`. Engli
 - Privacy mode: render tracks on a neutral local blank map by default, including useful scale/coordinates where feasible. Option to enable a verified basemap source (local URL preferred; explicit external provider opt-in and attribution). Keep filters and route payloads internal; never append route coordinates to external URLs. No dependency on native HA Map internals.
 
 ### F06 — Statistics
-- Filtered activity count, total distance, sum of known elapsed durations (show coverage), average distance and monthly distance breakdown. Equipment/category views show the same metrics for their matched activities; cross-category totals may overlap. All aggregations count each activity once globally even if multiple tags/equipment/categories match.
+- Filtered activity count, total distance, sum of known elapsed durations (show coverage), and monthly distance breakdown. Use the existing equipment/category filters for their matched activity totals; cross-category totals may overlap. All aggregations count each activity once globally even if multiple tags/equipment/categories match. Average distance is not required.
 - Edits/deletes update map, list and stats consistently, without restart. No sensitive HA entity states or events in alpha. An optional non-sensitive lock state entity may be considered only after privacy review; no activity statistics or history through HA entities in alpha. Further summary entities later, opt-in and privacy-reviewed.
 
 ### F07 — Settings, backup and security

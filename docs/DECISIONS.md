@@ -1166,3 +1166,13 @@ Superseded for account eligibility and vault selection by ADR-017.
 - Base rules that the layer overrides are folded into it window by window,
   each step with the browser tests updated. Until then the layer maps five
   Home Assistant variable names to its tokens inside the panel only.
+
+### ADR-050 — Use existing filters for classification totals
+
+- Status: Accepted (2026-12-24), following maintainer feedback.
+- Use the existing category and equipment filters to inspect matched activity
+  totals rather than adding dedicated statistics views. Average distance is
+  not required.
+- The map summary remains bounded and reports when its activity limit is
+  reached. This decision does not establish that other documented statistics
+  requirements, including the last effective equipment date, are implemented.
