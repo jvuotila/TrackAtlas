@@ -122,15 +122,20 @@ async def test_named_poster_styles_require_unlocked_owner_and_survive_reload(
     create = {
         "action": "save",
         "name": marker,
-        "settings": {"margin": 80, "duration": True},
+        "settings": {"margin": 80, "duration": True, "frameLighten": 35},
         "overwrite": False,
     }
     assert (await owner.post(styles_url, json=create)).status == 200
-    replacement = create | {"settings": {"margin": 120, "duration": True}}
+    replacement = create | {
+        "settings": {"margin": 120, "duration": True, "frameLighten": 35}
+    }
     assert (await owner.post(styles_url, json=replacement)).status == 409
     response = await owner.post(styles_url, json={"action": "list"})
     assert (await response.json())["result"] == [
-        {"name": marker, "settings": {"margin": 80, "duration": True}}
+        {
+            "name": marker,
+            "settings": {"margin": 80, "duration": True, "frameLighten": 35},
+        }
     ]
     assert (
         await owner.post(styles_url, json=replacement | {"overwrite": True})
@@ -152,7 +157,10 @@ async def test_named_poster_styles_require_unlocked_owner_and_survive_reload(
     response = await owner.post(styles_url, json={"action": "list"})
     assert response.headers["Cache-Control"] == "no-store"
     assert (await response.json())["result"] == [
-        {"name": marker, "settings": {"margin": 120, "duration": True}}
+        {
+            "name": marker,
+            "settings": {"margin": 120, "duration": True, "frameLighten": 35},
+        }
     ]
     assert (await owner.post(URL, json={"action": "lock"})).status == 200
     for artifact in vault_path.iterdir():

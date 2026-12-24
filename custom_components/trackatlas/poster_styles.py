@@ -25,6 +25,7 @@ STYLE_KEYS = frozenset(
         "frameColor",
         "frameWidth",
         "frameShadow",
+        "frameLighten",
         "dates",
         "equipment",
         "distance",

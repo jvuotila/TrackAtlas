@@ -440,18 +440,28 @@ def test_poster_customization_and_speed_gradient_export(
     frame_color = dialog.get_by_label("Frame color", exact=True)
     frame_lock = dialog.get_by_role("button", name="Unlock frame color")
     frame_width = dialog.get_by_label("Frame width")
+    frame_lighten = dialog.get_by_label("Frame lightening")
     expect(frame_toggle).not_to_be_checked()
     expect(frame_shadow_label).to_be_hidden()
     expect(frame_color).to_be_hidden()
     expect(frame_width).to_be_hidden()
+    expect(frame_lighten).to_be_hidden()
     expect(frame_shadow).to_be_disabled()
     expect(frame_color).to_be_disabled()
     expect(frame_width).to_be_disabled()
+    expect(frame_lighten).to_be_disabled()
     frame_toggle.check()
     expect(frame_shadow_label).to_be_visible()
     expect(frame_shadow).to_be_enabled()
     expect(frame_color).to_be_visible()
     expect(frame_width).to_be_visible()
+    expect(frame_lighten).to_be_visible()
+    expect(frame_lighten).to_have_attribute("min", "10")
+    expect(frame_lighten).to_have_attribute("max", "50")
+    expect(frame_lighten).to_have_attribute("step", "5")
+    expect(frame_lighten).to_have_value("10")
+    expect(frame_lighten).to_be_disabled()
+    assert frame_lighten.bounding_box()["y"] > frame_color.bounding_box()["y"]
     expect(frame_color).to_be_disabled()
     expect(frame_color).to_have_value("#123456")
     expect(frame_color).to_have_css("cursor", "not-allowed")
@@ -517,6 +527,7 @@ def test_poster_customization_and_speed_gradient_export(
         }"""
     )
     frame_shadow.check()
+    expect(frame_lighten).to_be_enabled()
     frame_width.evaluate(
         """input => {
           input.value = "50";
@@ -560,6 +571,18 @@ def test_poster_customization_and_speed_gradient_export(
           return base && lit;
         }"""
     )
+    frame_lighten.fill("50")
+    expect(download).to_be_enabled()
+    assert frame_overlay.evaluate(
+        """canvas => {
+          const pixels = canvas.getContext("2d").getImageData(
+            0, 0, canvas.width, canvas.height
+          ).data;
+          return pixels.some((value, index) => index % 4 === 0 &&
+            value === 137 && pixels[index + 1] === 213 &&
+            pixels[index + 2] === 154 && pixels[index + 3] > 0);
+        }"""
+    )
     preview = dialog.get_by_label("Poster preview")
     before_top_speed = preview.evaluate("canvas => canvas.toDataURL()")
     dialog.get_by_label("Top speed", exact=True).check()
@@ -574,6 +597,10 @@ def test_poster_customization_and_speed_gradient_export(
     assert color_counts[(170, 0, 170)] > 100
     assert color_counts[(52, 86, 120)] > 100
     assert color_counts[(18, 171, 52)] > 100
+    assert color_counts[(137, 213, 154)] > 100
+    frame_shadow.uncheck()
+    expect(frame_lighten).to_be_disabled()
+    expect(frame_lighten).to_have_value("50")
 
     color_lock.click()
     expect(color_lock).to_have_attribute("aria-pressed", "true")
@@ -694,6 +721,9 @@ def test_saved_poster_styles_can_be_reused_overwritten_and_deleted(
     dialog.get_by_label("Title").fill("Private title")
     dialog.get_by_label("Poster margin").fill("80")
     dialog.get_by_role("switch", name="Total duration").check()
+    dialog.get_by_role("switch", name="Add frame").check()
+    dialog.get_by_role("switch", name="Shadow").check()
+    dialog.get_by_label("Frame lightening").fill("35")
     save.click()
     modal = dialog.locator(".poster-style-modal")
     modal.get_by_label("Style name").fill("Synthetic style")
@@ -711,6 +741,7 @@ def test_saved_poster_styles_can_be_reused_overwritten_and_deleted(
     expect(dialog.get_by_role("switch", name="Total duration")).not_to_be_checked()
     selector.select_option("Synthetic style")
     assert dialog.get_by_label("Poster margin").input_value() == "120"
+    expect(dialog.get_by_label("Frame lightening")).to_have_value("35")
     expect(dialog.get_by_role("switch", name="Total duration")).to_be_checked()
     assert dialog.get_by_label("Title").input_value() == "Private title"
     save.click()
@@ -736,6 +767,7 @@ def test_saved_poster_styles_can_be_reused_overwritten_and_deleted(
     assert selector.input_value() == ""
     selector.select_option("Synthetic style")
     assert dialog.get_by_label("Poster margin").input_value() == "120"
+    expect(dialog.get_by_label("Frame lightening")).to_have_value("35")
     assert not unexpected
 
 
@@ -806,6 +838,7 @@ def test_poster_styles_round_trip_without_activity_specific_state(chromium, widt
     dialog.get_by_label("Route line width").fill("7")
     dialog.get_by_label("Frame width").fill("50")
     dialog.get_by_role("switch", name="Shadow").check()
+    dialog.get_by_label("Frame lightening").fill("40")
     for label in (
         "Equipment",
         "Distance",
@@ -853,6 +886,7 @@ def test_poster_styles_round_trip_without_activity_specific_state(chromium, widt
         "frameColor": "#654321",
         "frameWidth": 50,
         "frameShadow": True,
+        "frameLighten": 40,
         "dates": True,
         "equipment": True,
         "distance": True,
@@ -927,6 +961,7 @@ def test_poster_style_import_defaults_and_rejects_invalid_files(chromium):
         "settings": {
             "mapStyle": "removed-style",
             "routeWidth": 99,
+            "frameLighten": 55,
             "distance": True,
             "showPauses": True,
             "pauseDuration": 2.5,
@@ -946,6 +981,7 @@ def test_poster_style_import_defaults_and_rejects_invalid_files(chromium):
     expect(dialog.get_by_role("switch", name="Distance")).to_be_checked()
     expect(dialog.get_by_role("switch", name="Total duration")).not_to_be_checked()
     expect(dialog.get_by_label("Route line width")).to_have_value("3")
+    expect(dialog.get_by_label("Frame lightening")).to_have_value("10")
     with page.expect_download() as downloaded:
         dialog.get_by_role("button", name="Export styles").click()
     exported_style = downloaded.value.path().read_bytes()
@@ -953,6 +989,19 @@ def test_poster_style_import_defaults_and_rejects_invalid_files(chromium):
     assert settings["showPauses"] is True
     assert settings["pauseDuration"] == 2.5
     assert settings["attributionOrientation"] == "horizontal"
+
+    dialog.get_by_role("switch", name="Add frame").check()
+    dialog.get_by_role("switch", name="Shadow").check()
+    dialog.get_by_label("Frame lightening").fill("45")
+    del style["settings"]["frameLighten"]
+    picker.set_input_files(
+        {
+            "name": "old-style.json",
+            "mimeType": "application/json",
+            "buffer": json.dumps(style).encode(),
+        }
+    )
+    expect(dialog.get_by_label("Frame lightening")).to_have_value("10")
 
     other_page = chromium.new_page()
     other_unexpected = serve_panel(other_page, tile_requests=[])
@@ -1305,20 +1354,26 @@ def test_poster_date_is_not_scaled_with_long_numeric_statistics(chromium):
       const text = {};
       CanvasRenderingContext2D.prototype.fillText = function(value, ...args) {
         const key = value.includes('2026') ? 'date'
-          : value.endsWith('km/h') ? 'speed' : null;
-        if (key) text[key] = {font: this.font, scaleX: this.getTransform().a};
+          : value.endsWith('km/h') ? 'speed'
+          : value.endsWith(' km') ? 'distance' : null;
+        if (key) text[key] = {
+          font: this.font, scaleX: this.getTransform().a, scaleY: this.getTransform().d,
+          left: this.getTransform().e + this.getTransform().a * args[0],
+          right: this.getTransform().e + this.getTransform().a *
+            (args[0] + this.measureText(value).width),
+        };
         return originalFillText.call(this, value, ...args);
       };
       try {
         const data = {
           paths: [[[0, 0], [0, 0.1]]],
-          distance_m: 1e16, moving_average_kmh: 123456789, moving_time_s: 60,
-          top_speed_kmh: 123456789, elevation: null, speed_legs: [],
+          distance_m: 1e50, moving_average_kmh: 1e30, moving_time_s: 60,
+          top_speed_kmh: 1e30, elevation: null, speed_legs: [],
           start_date: '2026-01-02', end_date: '2026-01-02',
         };
         const options = {
           title: 'Poster', period: true, distance: true, gain: true,
-          speed: true, topSpeed: true, showIcons: false, equipment: [],
+          speed: true, topSpeed: true, showIcons: false, equipment: ['Bike'],
           mapStyle: {filter: 'none', dark: false}, osm: false,
           posterMargin: 50, mapPan: {x: 0, y: 0}, showPauses: false,
           fontColor: '#000000', routeColor: '#000000', routeWidth: 3,
@@ -1337,6 +1392,80 @@ def test_poster_date_is_not_scaled_with_long_numeric_statistics(chromium):
     assert result["date"]["font"] == result["speed"]["font"]
     assert result["date"]["scaleX"] == 1
     assert result["speed"]["scaleX"] < 1
+    assert result["speed"]["scaleX"] == result["speed"]["scaleY"]
+    assert result["date"]["right"] < result["distance"]["left"]
+    assert not unexpected
+
+
+@pytest.mark.parametrize("with_equipment", [False, True])
+@pytest.mark.parametrize("with_date", [False, True])
+def test_poster_statistics_use_available_space_without_distortion(
+    chromium, with_equipment, with_date
+):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(ORIGIN)
+    result = page.evaluate(
+        """async ({withEquipment, withDate}) => {
+          const {drawPoster} = await import('/poster.js');
+          const originalFillText = CanvasRenderingContext2D.prototype.fillText;
+          const drawn = [];
+          CanvasRenderingContext2D.prototype.fillText = function(
+            value, x, y, maxWidth
+          ) {
+            const transform = this.getTransform();
+            const width = Math.min(this.measureText(value).width, maxWidth ?? Infinity);
+            drawn.push({
+              value, left: transform.e + transform.a * x,
+              right: transform.e + transform.a * (x + width),
+              scaleX: transform.a, scaleY: transform.d,
+            });
+            return originalFillText.call(this, value, x, y, maxWidth);
+          };
+          try {
+            const data = {
+              paths: [[[0, 0], [0, 0.1]]],
+              distance_m: 1234567890, elapsed_us: 123000000000,
+              moving_average_kmh: 1234.5, moving_time_s: 60,
+              top_speed_kmh: 2345.6, elevation: {gain_m: 123456, profile: []},
+              speed_legs: [], start_date: '2026-01-02', end_date: '2026-02-25',
+            };
+            const options = {
+              title: 'Poster', period: withDate, distance: true, duration: true,
+              gain: true, speed: true, topSpeed: true, showIcons: true,
+              equipment: withEquipment ? ['Bike'] : [],
+              mapStyle: {filter: 'none', dark: false}, osm: false,
+              posterMargin: 50, mapPan: {x: 0, y: 0}, showPauses: false,
+              fontColor: '#000000', routeColor: '#000000', routeWidth: 3,
+              routeStyle: 'plain', showFrame: false, routeDirection: false,
+              width: 1000, height: 1000, language: 'en',
+            };
+            await drawPoster(
+              [{
+                id: 'synthetic', name: 'Poster', date: '2026-01-02',
+                equipment: [], data,
+              }],
+              options, new AbortController().signal,
+            );
+            return drawn;
+          } finally {
+            CanvasRenderingContext2D.prototype.fillText = originalFillText;
+          }
+        }""",
+        {"withEquipment": with_equipment, "withDate": with_date},
+    )
+    statistics = [item for item in result if item["value"].endswith("km/h")]
+    assert len(statistics) == 2
+    assert statistics[0]["scaleX"] == pytest.approx(1)
+    assert statistics[0]["scaleY"] == pytest.approx(1)
+    distance = next(item for item in result if item["value"].endswith(" km"))
+    assert statistics[-1]["right"] - distance["left"] > 0.48 * 900
+    if with_equipment and with_date:
+        date = next(item for item in result if "2026" in item["value"])
+        assert date["right"] < distance["left"] - 28 * 0.6 * 1.3
+    elif not with_equipment:
+        title = next(item for item in result if item["value"] == "POSTER")
+        assert title["right"] < distance["left"] - 28 * 0.6 * 1.3
     assert not unexpected
 
 
@@ -2385,13 +2514,19 @@ def test_owner_can_create_unlock_and_lock_in_ui(chromium):
     assert not unexpected
 
 
-@pytest.mark.parametrize(("width", "language"), [(390, "fi"), (1440, "en")])
+@pytest.mark.parametrize(
+    ("width", "language", "dark"),
+    [(390, "fi", False), (1440, "en", False), (390, "fi", True)],
+)
 def test_change_passphrase_settings_clear_secrets_and_show_result(
-    chromium, width, language
+    chromium, width, language, dark
 ):
     page = chromium.new_page(viewport={"width": width, "height": 844})
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&language={language}")
+    page.goto(
+        f"{ORIGIN}/?locked&waitPassphraseChange&language={language}"
+        + ("&dark" if dark else "")
+    )
     finnish = language == "fi"
     page.get_by_label("Holvin tunnuslause" if finnish else "Vault passphrase").fill(
         "synthetic current"
@@ -2408,6 +2543,17 @@ def test_change_passphrase_settings_clear_secrets_and_show_result(
         "Yleisasetukset" if finnish else "General settings"
     )
     form = page.locator("#change-passphrase-form")
+    policy = page.locator(".settings-policy")
+    expect(policy).to_have_css("border-bottom-style", "solid")
+    expect(form).to_have_css("border-top-style", "solid")
+    http_control = page.get_by_role(
+        "switch",
+        name="Salli paikallinen HTTP-yhteys" if finnish else "Allow local HTTP access",
+    )
+    idle_control = page.get_by_label(
+        "Lukitse käyttämättömänä" if finnish else "Lock after inactivity"
+    )
+    assert http_control.bounding_box()["y"] < idle_control.bounding_box()["y"]
     current = form.get_by_label(
         "Nykyinen tunnuslause" if finnish else "Current passphrase"
     )
@@ -2421,32 +2567,59 @@ def test_change_passphrase_settings_clear_secrets_and_show_result(
         "button",
         name="Vaihda holvin tunnuslause" if finnish else "Change vault passphrase",
     )
+    status = form.locator('[role="status"]')
     current.fill("synthetic current")
     new.fill("synthetic new passphrase")
     confirm.fill("synthetic mismatch")
     submit.click()
-    expect(form.get_by_role("status")).to_have_text(
+    expect(status).to_be_visible()
+    expect(status).to_be_in_viewport()
+    expect(status).to_have_attribute("data-result", "pending")
+    expect(status).to_have_text(
+        "Tunnuslausetta vaihdetaan. Odota hetki."
+        if finnish
+        else "Changing the passphrase. Please wait."
+    )
+    expect(submit).to_be_disabled()
+    page.evaluate("window.finishStatus()")
+    expect(status).to_have_text(
         "Uudet tunnuslauseet eivät täsmää."
         if finnish
         else "The new passphrases do not match."
     )
+    expect(status).to_be_visible()
+    expect(status).to_have_attribute("data-result", "error")
+    assert status.evaluate("element => getComputedStyle(element).color") == (
+        "rgb(139, 23, 17)"
+    )
     for field in (current, new, confirm):
         expect(field).to_have_value("")
     current.fill("synthetic wrong")
+    expect(status).to_be_hidden()
     new.fill("synthetic new passphrase")
     confirm.fill("synthetic new passphrase")
     submit.click()
-    expect(form.get_by_role("status")).to_contain_text(
+    page.evaluate("window.finishStatus()")
+    expect(status).to_contain_text(
         "Tarkista tunnuslause" if finnish else "Check the passphrase"
     )
+    expect(status).to_be_visible()
+    expect(status).to_have_attribute("data-result", "error")
     for field in (current, new, confirm):
         expect(field).to_have_value("")
     current.fill("synthetic current")
     new.fill("synthetic new passphrase")
     confirm.fill("synthetic new passphrase")
     submit.click()
-    expect(form.get_by_role("status")).to_have_text(
+    page.evaluate("window.finishStatus()")
+    expect(status).to_have_text(
         "Tunnuslause vaihdettu." if finnish else "Passphrase changed."
+    )
+    expect(status).to_be_visible()
+    expect(status).to_be_in_viewport()
+    expect(status).to_have_attribute("data-result", "success")
+    assert status.evaluate("element => getComputedStyle(element).color") == (
+        "rgb(20, 92, 41)"
     )
     for field in (current, new, confirm):
         expect(field).to_have_value("")
@@ -2462,6 +2635,33 @@ def test_change_passphrase_settings_clear_secrets_and_show_result(
     ).click()
     expect(current).to_have_value("")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
+
+@pytest.mark.parametrize("failure", ["uncertainPassphrase", "lostPassphraseResponse"])
+def test_uncertain_passphrase_change_warns_on_locked_screen(chromium, failure):
+    page = chromium.new_page(viewport={"width": 390, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&{failure}&language=fi")
+    page.get_by_label("Holvin tunnuslause").fill("synthetic current")
+    page.get_by_role("button", name="Avaa holvin lukitus").click()
+    page.get_by_role("button", name="Integraation asetukset", exact=True).click()
+    form = page.locator("#change-passphrase-form")
+    form.get_by_label("Nykyinen tunnuslause").fill("synthetic current")
+    form.get_by_label("Uusi tunnuslause", exact=True).fill("synthetic new passphrase")
+    form.get_by_label("Vahvista uusi tunnuslause").fill("synthetic new passphrase")
+    form.get_by_role("button", name="Vaihda holvin tunnuslause").click()
+    warning = page.get_by_role("alert")
+    expect(warning).to_be_visible()
+    expect(warning).to_contain_text("Tunnuslauseen vaihtoa ei voitu varmistaa.")
+    expect(warning).to_contain_text("äläkä yritä vaihtoa uudelleen")
+    assert warning.evaluate("element => getComputedStyle(element).color") == (
+        "rgb(139, 23, 17)"
+    )
+    if failure == "uncertainPassphrase":
+        expect(page.get_by_label("Holvin tunnuslause")).to_be_visible()
+    else:
+        expect(page.get_by_label("Holvin tunnuslause")).to_have_count(0)
     assert not unexpected
 
 
@@ -3389,7 +3589,7 @@ def test_add_category_repeats_creation_and_search_keeps_assignments(chromium):
     ("width", "split", "reduced_motion"),
     [
         (320, False, "no-preference"),
-        (1440, False, "no-preference"),
+        (1440, True, "no-preference"),
         (2160, True, "reduce"),
     ],
 )
@@ -3430,7 +3630,7 @@ def test_activity_workspace_navigation_and_detail_layout(
     open_activity(page, "another-synthetic.gpx")
     expect(drawer).to_have_css(
         "width",
-        f"{int(min(1000, width / 2, width - 24))}px"
+        f"{int(min(2 * min(658, width / 2), width - 24))}px"
         if width >= 1280
         else f"{min(1316, width - 24)}px",
     )
@@ -3500,7 +3700,7 @@ def test_activity_workspace_navigation_and_detail_layout(
     assert not unexpected
 
 
-@pytest.mark.parametrize("width", [940, 1034, 1920, 2560])
+@pytest.mark.parametrize("width", [940, 1034, 1280, 1440, 1920, 2560])
 def test_activity_list_and_toolbar_keep_width_with_details_open(chromium, width):
     page = chromium.new_page(
         viewport={"width": width, "height": 900}, reduced_motion="reduce"
@@ -3536,12 +3736,18 @@ def test_activity_list_and_toolbar_keep_width_with_details_open(chromium, width)
     assert page.locator(".activity-detail").evaluate(
         "element => element.scrollWidth <= element.clientWidth"
     )
+    if width >= 1920:
+        old_drawer_width = min(1000, width / 2)
+        old_detail_width = (old_drawer_width - 44 - 2 - 16) * 2 / 3
+        assert page.locator(".activity-detail").bounding_box()["width"] >= (
+            old_detail_width - 1
+        )
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert not unexpected
 
 
 @pytest.mark.parametrize("width", [1280, 1440, 1920, 2560])
-def test_activity_drawer_stays_within_half_desktop_map(chromium, width):
+def test_activity_drawer_expands_for_details_within_viewport(chromium, width):
     page = chromium.new_page(
         viewport={"width": width, "height": 844}, reduced_motion="reduce"
     )
@@ -3556,7 +3762,8 @@ def test_activity_drawer_stays_within_half_desktop_map(chromium, width):
     assert drawer_box and drawer_box["width"] <= width_limit
     open_activity(page, "another-synthetic.gpx")
     detail_box = drawer.bounding_box()
-    assert detail_box and detail_box["width"] <= width_limit
+    assert detail_box and detail_box["width"] > drawer_box["width"]
+    assert detail_box["width"] <= width - 24
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert not unexpected
 
@@ -3581,7 +3788,7 @@ def test_activity_drawer_keeps_header_padding_when_opened_from_scrolled_results(
         initial_top, abs=1
     )
     row.click()
-    expect(drawer).to_have_css("width", "720px")
+    expect(drawer).to_have_css("width", "1316px")
     expect(header).to_have_css("padding-top", "16px")
     assert title.bounding_box()["y"] - drawer.bounding_box()["y"] == pytest.approx(
         initial_top, abs=1
@@ -4751,7 +4958,7 @@ def test_opening_activity_centers_and_fits_its_route(chromium, width):
         page.wait_for_function(
             "width => Math.abs(document.querySelector('trackatlas-panel').shadowRoot"
             ".querySelector('#activity-drawer').getBoundingClientRect().width"
-            " - Math.min(1000, width / 2, width - 24)) < 1",
+            " - Math.min(2 * Math.min(658, width / 2), width - 24)) < 1",
             arg=width,
         )
         page.wait_for_function(

@@ -187,7 +187,7 @@
       config: params.has("coordinates")
         ? {latitude: 12.345678, longitude: -45.678912, location_name: "Synthetic home"}
         : {latitude: 0, longitude: 0, location_name: "Synthetic home"},
-      fetchWithAuth: (path, options) => new Promise((resolve) => {
+      fetchWithAuth: (path, options) => new Promise((resolve, reject) => {
         if (path === "/api/trackatlas/poster-styles") {
           if (state !== "unlocked") {
             resolve(Response.json({error: "vault_locked"}, {status: 409}));
@@ -721,6 +721,15 @@
             resolve(Response.json({error: "unlock_failed"}, {status: 403}));
             return;
           }
+          if (body.action === "change_passphrase" && params.has("uncertainPassphrase")) {
+            state = "locked";
+            resolve(Response.json({error: "passphrase_change_uncertain"}, {status: 503}));
+            return;
+          }
+          if (body.action === "change_passphrase" && params.has("lostPassphraseResponse")) {
+            reject(new Error("synthetic connection failure"));
+            return;
+          }
           actions[body.action]?.();
           resolve(Response.json({
             state, idle_minutes: idleMinutes, transport, local_http_enabled: localHttpEnabled,
@@ -734,7 +743,10 @@
             }),
           }));
         };
-        if (!params.has("wait")) window.finishStatus();
+        if (!params.has("wait") &&
+            !(params.has("waitPassphraseChange") && body.action === "change_passphrase")) {
+          window.finishStatus();
+        }
       }),
     };
   </script>

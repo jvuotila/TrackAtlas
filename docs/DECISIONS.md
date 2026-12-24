@@ -1118,9 +1118,11 @@ Superseded for account eligibility and vault selection by ADR-017.
 - Status: Accepted for poster rendering.
 - Keep the frame in the exported raster image and use a separate preview
   overlay at `z-index: 1000 !important` so it remains above the map layer.
-- When enabled, blend the right and lower frame edges 10% toward white.
-  Preserve the selected base color on the top and left edges, and draw map
-  attribution above the frame to keep it readable.
+- Originally, the shadow blended the right and lower frame edges 10% toward
+  white. This is now configurable from 10% to 50% in 5-point steps, retaining
+  10% as the default for existing styles. Preserve the selected base color on
+  the top and left edges, and draw map attribution above the frame to keep it
+  readable.
 
 ### ADR-046 — Configure poster pauses and route direction
 
