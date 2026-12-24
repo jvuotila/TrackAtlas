@@ -3,6 +3,7 @@
 from contextlib import closing
 from datetime import UTC, date, datetime, timedelta
 from importlib import import_module
+from math import sin
 
 import pytest
 
@@ -430,6 +431,58 @@ def test_cached_overviews_and_speed_bounds_preserve_input_budget(
         assert db.execute(
             "SELECT scan_budget FROM activity_map_speed_bound"
         ).fetchone() == (4,)
+
+
+def test_cached_overviews_charge_points_discarded_by_gap_screening(
+    pipeline, tmp_path, monkeypatch
+):
+    storage, query, _ = pipeline
+    path = tmp_path / "vault"
+    storage.create_vault(path, OWNER, PASSPHRASE)
+
+    def track(number, point_count, duplicate_times=False):
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        points = []
+        for index in range(point_count):
+            timestamp = start + timedelta(seconds=0 if duplicate_times else index * 5)
+            latitude = 61 + 0.002 * sin(index / 3)
+            longitude = 24 + number * 0.1 + index * 0.0001
+            points.append(
+                f'<trkpt lat="{latitude:.7f}" lon="{longitude:.7f}">'
+                f"<time>{timestamp.isoformat()}</time></trkpt>"
+            )
+        return (
+            '<gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">'
+            "<trk><trkseg>" + "".join(points) + "</trkseg></trk></gpx>"
+        ).encode()
+
+    with closing(storage.open_vault(path, OWNER, PASSPHRASE)) as db:
+        for number in range(3):
+            content = track(number, 20 if number == 2 else 100, number == 2)
+            assert storage.import_gpx(db, f"synthetic-{number}.gpx", content) == (
+                "imported"
+            )
+        monkeypatch.setattr(query, "MAP_INPUT_LIMIT", 100)
+        cold = map_result(query, db, quality="high")
+        with db:
+            db.execute(
+                "UPDATE activity_overview SET source_point_count = 0, version = ? "
+                "WHERE tolerance_m = 50",
+                (query.OVERVIEW_VERSION - 1,),
+            )
+        rebuilt = map_result(query, db, quality="high")
+        warm = map_result(query, db, quality="high")
+
+        assert cold["truncated"]
+        assert len(cold["routes"]) == 2
+        assert rebuilt == cold
+        assert warm == cold
+
+        def unexpected(*args):
+            pytest.fail("Identical map budgets should reuse cached overviews")
+
+        monkeypatch.setattr(query, "_overview_points", unexpected)
+        assert map_result(query, db, quality="high") == cold
 
 
 def test_slider_replaces_stale_raw_max_with_filtered_speed(pipeline, tmp_path):

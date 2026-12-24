@@ -1,5 +1,33 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-25 / Map cache investigation
+
+- Two comparable live HARs with high map quality showed the matching-on
+  overview/detail taking 13.36/13.73 s and matching-off 12.26/12.55 s.
+  Each returned 170 routes; matching alone does not explain the delay.
+  Both vault-status requests were fast. These captures do not identify
+  backend cache hits or CPU time. The owner reported restarting HA Core
+  after updating, and hashes of the deployed query, geometry, vault and speed
+  files matched the merged backend revision.
+- A local synthetic profile with 170 winding single-segment tracks of 4,000
+  points each and high quality retained approximately 48,000 detail vertices.
+  On macOS ARM64, Python 3.14.2 and SQLCipher 4.20, a repeated matching-off
+  detail request took 4.31 s unprofiled. With profiler overhead it took 9.95 s,
+  including 4.87 s in gap screening and 4.57 s in simplification. These are
+  inclusive profiler timings and are not measurements of the HA host.
+  The repeated matching-off overview took 0.009 s locally, so the synthetic
+  result does not explain the live overview delay. The one-off profile script
+  is in the session workspace at `files/profile_synthetic_map.py`; it used
+  `PYTHONPATH=. .venv/bin/python -u <script> 4000 rough`.
+- Fixed a separate overview-cache accounting defect: points discarded by gap
+  screening must still count against the input budget. Previously a cache hit
+  could change later routes' budgets, geometry and cache reuse. Overview
+  cache version 4 rebuilds old derived entries on demand; no vault schema
+  migration or dependency was added. The first overview after updating can
+  therefore be slower. This fix has not been shown to resolve the live delay.
+- Map, road-matching and schema tests passed 30 cases; vault and GPX-import
+  tests passed 113. Ruff, formatting, mypy and `git diff --check` passed.
+
 ### Session — 2026-12-25 / Matched-map performance
 
 - A live browser capture showed map requests taking roughly 14–15 seconds,
