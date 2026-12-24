@@ -391,15 +391,16 @@ export function formatPosterPeriod(dates, language) {
  * showPauses: boolean, showAttribution?: boolean,
  * fontColor: string, routeColor: string, routeWidth: number, routeStyle: string,
  * showFrame: boolean, frameColor: string, frameWidth: number, frameShadow: boolean,
+ * frameLighten?: number,
  * minimumPauseHours: number, routeDirection: boolean, routeDirectionPositions: Map<string, number>,
  * routeDirectionOffset: number, routeDirectionSide: "left" | "right",
  * width: number, height: number, language: string}} PosterOptions */
 
-/** @param {string} color */
-export function lightenFrameColor(color) {
+/** @param {string} color @param {number} percentage */
+export function lightenFrameColor(color, percentage = 10) {
   const channels = [1, 3, 5].map((offset) => Number.parseInt(color.slice(offset, offset + 2), 16));
   return `#${channels.map((channel) =>
-    Math.round(channel + (255 - channel) * 0.1).toString(16).padStart(2, "0")
+    Math.round(channel + (255 - channel) * percentage / 100).toString(16).padStart(2, "0")
   ).join("")}`;
 }
 
@@ -427,7 +428,7 @@ function drawMapFrame(context, options, margin, mapWidth, mapHeight, outputWidth
     mapWidth - frameWidth, mapHeight - frameWidth,
   );
   if (options.frameShadow) {
-    context.fillStyle = lightenFrameColor(options.frameColor);
+    context.fillStyle = lightenFrameColor(options.frameColor, options.frameLighten ?? 10);
     context.beginPath();
     context.moveTo(outerRight, margin);
     context.lineTo(outerRight, outerBottom);
@@ -783,13 +784,16 @@ export async function drawPoster(activities, options, signal) {
   context.fillStyle = options.fontColor;
   context.textAlign = "left";
   context.font = `500 ${fontSize}px sans-serif`;
-  context.fillText(options.title.toLocaleUpperCase(options.language), margin, footerY, mapWidth * 0.5);
+  const title = options.title.toLocaleUpperCase(options.language);
+  const titleWidth = Math.min(context.measureText(title).width, mapWidth * 0.5);
+  context.fillText(title, margin, footerY, mapWidth * 0.5);
   if (options.equipment.length) {
     context.textAlign = "right";
     context.fillText(options.equipment.join("  |  "), margin + mapWidth, footerY, mapWidth * 0.48);
   }
   context.textAlign = "left";
   context.font = `${fontSize * 0.57}px sans-serif`;
+  let dateWidth = 0;
   if (options.period) {
     const date = activities.every((activity) => activity.date)
       ? formatPosterPeriod(activities.flatMap((activity) => [
@@ -797,6 +801,7 @@ export async function drawPoster(activities, options, signal) {
         ...(activity.data.end_date && activity.date === activity.data.start_date ? [activity.data.end_date] : []),
       ]), options.language)
       : unknown;
+    dateWidth = Math.min(context.measureText(date).width, mapWidth * 0.48);
     context.fillText(date, margin, footerY + fontSize * 0.7, mapWidth * 0.48);
   }
   const iconSize = fontSize * 0.6;
@@ -805,9 +810,12 @@ export async function drawPoster(activities, options, signal) {
     (item.icon === null && item.needle === null ? 0 : iconSize * 1.3));
   const totalStatsWidth = widths.reduce((sum, item) => sum + item, 0) +
     Math.max(0, values.length - 1) * context.measureText(separator).width;
+  const leftWidth = options.equipment.length ? dateWidth : titleWidth;
+  const availableStatsWidth = Math.max(0, mapWidth - leftWidth - (leftWidth ? fontSize * 0.5 : 0));
+  const statsScale = totalStatsWidth ? Math.min(1, availableStatsWidth / totalStatsWidth) : 1;
   context.save();
   context.translate(margin + mapWidth, footerY + (options.equipment.length ? fontSize * 0.85 : 0));
-  context.scale(totalStatsWidth ? Math.min(1, mapWidth * 0.48 / totalStatsWidth) : 1, 1);
+  context.scale(statsScale, statsScale);
   context.textAlign = "left";
   let statX = -totalStatsWidth;
   values.forEach((item, index) => {
@@ -923,7 +931,7 @@ export function openPosterDialog(root, selected, load, styleRequest, language, o
     verticalAttribution: "Oikeassa reunassa pystysuunnassa",
     panMap: "Siirrä karttaa",
     panMapInstructions: "Vedä karttaa tai liikuta nuolinäppäimillä. Esc palauttaa keskelle.",
-    frameShadow: "Varjo",
+    frameShadow: "Varjo", frameLighten: "Kehyksen vaalennus",
     direction: "Ajosuunta",
     directionPosition: (/** @type {number} */ number) => `${number}. nuolen sijainti (%)`,
     directionOffset: "Nuolen etäisyys reitistä", directionSide: "Nuolen puoli",
@@ -967,7 +975,7 @@ export function openPosterDialog(root, selected, load, styleRequest, language, o
     horizontalAttribution: "Bottom, horizontal", verticalAttribution: "Right edge, vertical",
     panMap: "Move map",
     panMapInstructions: "Drag the map or move it with the arrow keys. Escape resets the position.",
-    frameShadow: "Shadow",
+    frameShadow: "Shadow", frameLighten: "Frame lightening",
     direction: "Driving direction",
     directionPosition: (/** @type {number} */ number) => `Arrow ${number} position (%)`,
     directionOffset: "Arrow distance from route", directionSide: "Arrow side",
@@ -1583,6 +1591,9 @@ export function openPosterDialog(root, selected, load, styleRequest, language, o
   const frameWidth = rangeField(
     text.frameWidth, 10, 80, 10, 30, "px / 1000 px", frameSettings,
   );
+  const frameLighten = rangeField(
+    text.frameLighten, 10, 50, 5, 10, "%", frameSettings,
+  );
   const frameShadow = check(text.frameShadow, false, frameSettings);
   let frameColorLocked = true;
   const updateFrameControls = () => {
@@ -1593,6 +1604,7 @@ export function openPosterDialog(root, selected, load, styleRequest, language, o
     frameColor.disabled = !addFrame.checked || frameColorLocked;
     frameWidth.disabled = !addFrame.checked;
     frameShadow.disabled = !addFrame.checked;
+    frameLighten.disabled = !addFrame.checked || !frameShadow.checked;
     frameColor.parentElement?.classList.toggle("is-disabled", frameColor.disabled && !frameColorLocked);
     frameColor.parentElement?.classList.toggle("is-locked", frameColorLocked);
   };
@@ -1609,6 +1621,7 @@ export function openPosterDialog(root, selected, load, styleRequest, language, o
     updateFrameControls();
   });
   addFrame.addEventListener("change", updateFrameControls);
+  frameShadow.addEventListener("change", updateFrameControls);
   updateFrameControls();
   section(text.include, inclusionFields);
   const period = check(text.date, true, inclusionFields);
@@ -1698,6 +1711,7 @@ export function openPosterDialog(root, selected, load, styleRequest, language, o
       routeWidth: Number(routeWidth.value), routeStyle: routeStyle.value,
       showFrame: addFrame.checked, frameColor: frameColor.value,
       frameWidth: Number(frameWidth.value), frameShadow: frameShadow.checked,
+      frameLighten: Number(frameLighten.value),
       posterMargin: Number(posterMargin.value),
       attributionOrientation: attributionOrientation?.value === "horizontal" ? "horizontal" : "vertical",
       mapPan: {...mapPan},
@@ -1810,6 +1824,7 @@ export function openPosterDialog(root, selected, load, styleRequest, language, o
     {key: "frameColor", input: frameColor, fallback: "#314c56", color: true},
     {key: "frameWidth", input: frameWidth, fallback: 30, min: 10, max: 80, step: 10},
     {key: "frameShadow", input: frameShadow, fallback: false},
+    {key: "frameLighten", input: frameLighten, fallback: 10, min: 10, max: 50, step: 5},
     {key: "dates", input: period, fallback: true},
     {key: "equipment", input: gear, fallback: false},
     {key: "distance", input: distance, fallback: false},

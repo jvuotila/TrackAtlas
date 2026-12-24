@@ -485,6 +485,7 @@ const messages = {
     newPassphrase: "New passphrase",
     confirmNewPassphrase: "Confirm new passphrase",
     changePassphraseHelp: "Back up the locked vault before changing the passphrase. Existing backups still require their original passphrase.",
+    passphraseChanging: "Changing the passphrase. Please wait.",
     passphraseChanged: "Passphrase changed.",
     passphrase_mismatch: "The new passphrases do not match.",
     passphrase_change_uncertain: "The passphrase change could not be confirmed. Try unlocking with the new or previous passphrase; do not retry the change until you have verified access.",
@@ -825,6 +826,7 @@ const messages = {
     newPassphrase: "Uusi tunnuslause",
     confirmNewPassphrase: "Vahvista uusi tunnuslause",
     changePassphraseHelp: "Ota lukitusta holvista varmuuskopio ennen vaihtoa. Aiemmat varmuuskopiot vaativat edelleen alkuperäisen tunnuslauseensa.",
+    passphraseChanging: "Tunnuslausetta vaihdetaan. Odota hetki.",
     passphraseChanged: "Tunnuslause vaihdettu.",
     passphrase_mismatch: "Uudet tunnuslauseet eivät täsmää.",
     passphrase_change_uncertain: "Tunnuslauseen vaihtoa ei voitu varmistaa. Kokeile uutta tai aiempaa tunnuslausetta, äläkä yritä vaihtoa uudelleen ennen kuin olet varmistanut pääsyn.",
@@ -1839,10 +1841,39 @@ class TrackAtlasPanel extends HTMLElement {
           margin-block-start: 14px; padding-block-start: 14px; border-block-start: 1px solid var(--workspace-border);
         }
         .map-settings h3 { margin: 0 0 8px; font-size: .92rem; }
-        .settings-policy:has(#transport:not([hidden])) { margin-block-start: 14px; }
+        .settings-policy:has(#transport:not([hidden])) {
+          margin-block-end: 14px; padding-block-end: 14px;
+          border-block-end: 1px solid var(--workspace-border);
+        }
         .settings-policy #transport { margin-block-end: 0; }
-        #change-passphrase-form { margin-block-start: 18px; }
+        #change-passphrase-form {
+          margin-block-start: 18px; padding-block-start: 14px;
+          border-block-start: 1px solid var(--workspace-border);
+        }
         #change-passphrase-form h3 { margin: 0; font-size: .92rem; }
+        #change-passphrase-form [role="status"][hidden] + button { margin-block-start: 12px; }
+        #change-passphrase-form [role="status"]:not([hidden]) {
+          display: flex; align-items: flex-start; gap: 10px; margin: 12px 0;
+          padding: 12px; border: 1px solid var(--divider-color, ButtonBorder);
+          border-radius: 10px; background: var(--secondary-background-color, Canvas);
+          color: var(--primary-text-color, CanvasText); font-weight: 600;
+        }
+        #change-passphrase-form [role="status"]::before {
+          flex: none; font-size: 1.15em; line-height: 1.3;
+        }
+        #change-passphrase-form [data-result="pending"]::before { content: "…"; }
+        #change-passphrase-form [role="status"][data-result="success"] {
+          border-color: #2e7d32; background: #e8f5e9; color: #145c29;
+        }
+        #change-passphrase-form [data-result="success"]::before { content: "✓"; }
+        #change-passphrase-form [role="status"][data-result="error"] {
+          border-color: #b3261e; background: #fce8e7; color: #8b1711;
+        }
+        #change-passphrase-form [data-result="error"]::before { content: "!"; }
+        .vault-card [role="alert"][data-passphrase-uncertain]:not([hidden]) {
+          padding: 12px; border: 1px solid #b3261e; border-radius: 10px;
+          background: #fce8e7; color: #8b1711; font-weight: 600;
+        }
         .map-quality-label { display: grid; gap: 4px; margin-top: 12px; }
         #map-quality-hint { color: var(--secondary-text-color, GrayText); }
         .heatmap-color-fields {
@@ -1989,7 +2020,7 @@ class TrackAtlasPanel extends HTMLElement {
             max-width: 1000px;
           }
           .workspace[data-area="activities"]:has(.activity-grid[data-detail]) {
-            width: min(1000px, 50vw, calc(100% - 24px));
+            max-width: none;
           }
         }
         @media (prefers-reduced-motion: no-preference) {
@@ -2444,11 +2475,12 @@ class TrackAtlasPanel extends HTMLElement {
                 <span data-settings-title="generalSettings"></span>
               </summary>
               <div class="settings-content">
-                <form id="settings-form"><fieldset></fieldset></form>
                 <div class="settings-policy"></div>
+                <form id="settings-form"><fieldset></fieldset></form>
                 <form id="change-passphrase-form" autocomplete="off">
                   <fieldset></fieldset>
-                  <p role="status" hidden></p>
+                  <p role="status" aria-atomic="true" hidden></p>
+                  <button type="submit" value="change_passphrase"></button>
                 </form>
               </div>
             </details>
@@ -2587,6 +2619,9 @@ class TrackAtlasPanel extends HTMLElement {
     this.#settingsForm = /** @type {HTMLFormElement} */ (root.querySelector("#settings-form"));
     this.#settingsControls = /** @type {HTMLFieldSetElement} */ (this.#settingsForm.querySelector("fieldset"));
     this.#changePassphraseForm = /** @type {HTMLFormElement} */ (root.querySelector("#change-passphrase-form"));
+    this.#changePassphraseForm.addEventListener("input", () => {
+      /** @type {HTMLElement} */ (this.#changePassphraseForm.querySelector('[role="status"]')).hidden = true;
+    });
     this.#changePassphraseForm.closest("details")?.addEventListener("toggle", (event) => {
       if (event.currentTarget instanceof HTMLDetailsElement && !event.currentTarget.open) {
         this.#changePassphraseForm.reset();
@@ -2950,6 +2985,7 @@ class TrackAtlasPanel extends HTMLElement {
       this.#controls.disabled = true;
       this.#settingsControls.disabled = true;
       /** @type {HTMLFieldSetElement} */ (this.#changePassphraseForm.querySelector("fieldset")).disabled = true;
+      /** @type {HTMLButtonElement} */ (this.#changePassphraseForm.querySelector('button[type="submit"]')).disabled = true;
       this.#importControls.disabled = true;
       this.#lockButton.disabled = true;
       this.#policy.disabled = true;
@@ -3020,6 +3056,7 @@ class TrackAtlasPanel extends HTMLElement {
           const text = messages[language];
           status.textContent = !this.#error ? text.passphraseChanged
             : Object.hasOwn(text, this.#error) ? text[/** @type {keyof typeof text} */ (this.#error)] : text.unavailable;
+          status.dataset.result = this.#error ? "error" : "success";
           status.hidden = false;
         }
         if (restoreIdleFocus && this.#drawerSide && this.#area === "settings") {
@@ -3096,7 +3133,11 @@ class TrackAtlasPanel extends HTMLElement {
       const newPassphrase = String(form.get("new") ?? "");
       const confirm = String(form.get("confirm") ?? "");
       source.reset();
-      /** @type {HTMLElement} */ (source.querySelector('[role="status"]')).hidden = true;
+      const status = /** @type {HTMLElement} */ (source.querySelector('[role="status"]'));
+      const language = this.#hass?.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en";
+      status.textContent = messages[language].passphraseChanging;
+      status.dataset.result = "pending";
+      status.hidden = false;
       void this.#load({action, current, new: newPassphrase, confirm});
     } else if (action === "revoke_osm") {
       void this.#load({ action: "set_osm_consent", allow_osm: false });
@@ -6603,6 +6644,7 @@ class TrackAtlasPanel extends HTMLElement {
     const error = this.#error;
     this.#errorMessage.lang = language;
     this.#errorMessage.hidden = !error;
+    this.#errorMessage.toggleAttribute("data-passphrase-uncertain", error === "passphrase_change_uncertain");
     this.#errorMessage.textContent = Object.hasOwn(text, error)
       ? text[/** @type {keyof typeof text} */ (error)]
       : text.unavailable;
@@ -6610,6 +6652,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#controls.disabled = this.#pending;
     this.#settingsControls.disabled = this.#pending;
     /** @type {HTMLFieldSetElement} */ (this.#changePassphraseForm.querySelector("fieldset")).disabled = this.#pending;
+    /** @type {HTMLButtonElement} */ (this.#changePassphraseForm.querySelector('button[type="submit"]')).disabled = this.#pending;
     this.#importControls.disabled = this.#pending;
     const picker = this.#importControls.querySelector('input[type="file"]');
     if (picker instanceof HTMLInputElement) picker.disabled = Boolean(this.#uploadAbort);
@@ -6715,9 +6758,9 @@ class TrackAtlasPanel extends HTMLElement {
         this.#passphrase("new", text.newPassphrase, true),
         this.#passphrase("confirm", text.confirmNewPassphrase, true),
         hint,
-        this.#button("change_passphrase", text.changePassphrase),
       );
     }
+    /** @type {HTMLButtonElement} */ (this.#changePassphraseForm.querySelector('button[type="submit"]')).textContent = text.changePassphrase;
     const select = document.createElement("select");
     select.name = "idle";
     for (const [minutes, name] of [

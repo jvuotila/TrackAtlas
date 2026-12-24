@@ -1,5 +1,44 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-23 / Configure poster frame shading
+
+- Added a 10–50% frame-lightening slider in 5-point steps, defaulting to 10%.
+  Preview and PNG use the same setting; named and portable styles retain it,
+  while older styles default to 10%. The slider is disabled without a shadow.
+- All 38 poster Chromium cases, the named-style vault test and 11 JavaScript
+  tests passed. Frontend type and syntax checks passed. Live Home Assistant
+  and real-device rendering remain unverified; no dependencies or migrations
+  were added.
+
+### Session — 2026-12-23 / Preserve poster statistics proportions
+
+- Allow footer statistics to use the space remaining beside the date or title,
+  rather than limiting them to 48% of the poster. Scale both dimensions only
+  when the complete row still cannot fit.
+- All 38 poster Chromium cases and 11 JavaScript tests passed. Frontend type,
+  syntax, Ruff and formatting checks passed. Live Home Assistant and real-device
+  rendering remain unverified; no dependencies or migrations were added.
+
+### Session — 2026-12-23 / Restore activity detail width
+
+- Let the activity workspace expand beyond its desktop list-only width when
+  details are open, keeping the list width while restoring room for details.
+  The workspace remains bounded by the available panel width.
+- Seventeen focused Chromium cases passed, covering narrow and wide layouts,
+  list width, detail width and route framing. Frontend type and syntax checks
+  and Ruff passed. Live Home Assistant and real-device layouts remain unverified.
+
+### Session — 2026-12-23 / Make passphrase-change feedback visible
+
+- Display progress above the submit button, followed by a prominent green
+  success or red error message. Editing the form clears the old result.
+  An uncertain change remains a red warning on the lock or unavailable screen.
+- Placed the HTTP connection control first in General settings and added
+  separators between it, the remaining general settings and passphrase form.
+- Browser tests cover Finnish and English, mobile and desktop, light and dark
+  themes, deferred responses and uncertain results. Live Home Assistant and
+  real-device appearance remain unverified. No dependencies or migrations added.
+
 ### Session — 2026-12-23 / Portable backup and restore
 
 - The maintainer approved cross-installation restore to the authenticated

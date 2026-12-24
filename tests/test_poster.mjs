@@ -169,9 +169,11 @@ test("formats Finnish dates across months and years", () => {
   assert.equal(formatPosterPeriod(["2026-12-29", "2027-01-02"], "fi"), "29.12.2026–2.1.2027");
 });
 
-test("lightens frame edges by ten percent toward white", () => {
+test("lightens frame edges toward white by the selected percentage", () => {
   assert.equal(lightenFrameColor("#0000ff"), "#1a1aff");
   assert.equal(lightenFrameColor("#12ab34"), "#2ab348");
+  assert.equal(lightenFrameColor("#12ab34", 25), "#4dc067");
+  assert.equal(lightenFrameColor("#12ab34", 50), "#89d59a");
   assert.equal(lightenFrameColor("#ffffff"), "#ffffff");
 });
 
