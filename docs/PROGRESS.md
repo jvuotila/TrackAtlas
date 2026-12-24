@@ -31,12 +31,17 @@
 - Updated `UI_GUIDELINES.md` to describe the approved independent activity
   scrolling and wider details column rather than the previous comparable widths.
 - The focused regression checks passed (29 cases, followed by all seven
-  navigation/header/sticky-control cases). The full 147-case run is in progress.
+  navigation/header/sticky-control cases). The full 147-case run passed.
   Ruff check/format, frontend type checking with isolated sandbox type roots,
   all 11 poster tests and frontend syntax checks passed. The standard type-check
   command imports unrelated `/tmp/node_modules` packages in this sandbox; its
   unchanged CI invocation passed on the parent branch commit.
-- Not run: pytest with Home Assistant (including the new static-asset
+- GitHub passed lint, mypy, frontend checks and hassfest, but found one
+  short-screen assertion comparing the sticky footer with off-screen list
+  content. Updated it to compare with the visible scroller, and to verify
+  the footer does not move while expanded previews scroll at 720px and 1800px.
+  Both added viewport cases pass locally; the suite now has 148 cases.
+- Not run locally: pytest with Home Assistant (including the new static-asset
   assertion in `test_integration.py`), mypy, and live Home Assistant or
   real-device checks. The dark theme has not been reviewed by the owner.
 

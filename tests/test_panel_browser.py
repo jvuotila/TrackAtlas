@@ -2880,10 +2880,12 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
     assert not unexpected
 
 
+@pytest.mark.parametrize("height", [720, 1800])
 def test_import_picker_automatically_previews_valid_selection_after_oversized_batch(
     chromium,
+    height,
 ):
-    page = chromium.new_page()
+    page = chromium.new_page(viewport={"width": 1280, "height": height})
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked")
     page.get_by_label("Vault passphrase").fill("synthetic GPX batch limit test")
@@ -2918,18 +2920,33 @@ def test_import_picker_automatically_previews_valid_selection_after_oversized_ba
     expect(results.get_by_text("synthetic-99.gpx", exact=True)).to_have_count(0)
     import_button = page.get_by_role("button", name="Import files")
     expect(import_button).to_be_visible()
-    action_box = import_button.bounding_box()
-    list_box = results.bounding_box()
+    scroll = page.locator(".import-scroll")
+    footer = page.locator(".import-footer")
+    drawer = page.locator("#activity-drawer")
     expect(page.locator(".import-ready-count")).to_have_text(
         "100 files ready to import"
     )
-    assert action_box and list_box
-    assert action_box["y"] >= list_box["y"] + list_box["height"]
+    scroll_box = scroll.bounding_box()
+    footer_box = footer.bounding_box()
+    drawer_box = drawer.bounding_box()
+    assert scroll_box and footer_box and drawer_box
+    # Content may extend below the visible scroller; the action must not.
+    assert footer_box["y"] >= scroll_box["y"] + scroll_box["height"]
+    assert (
+        footer_box["y"] + footer_box["height"] <= drawer_box["y"] + drawer_box["height"]
+    )
+    assert footer.locator("#confirm-import").count() == 1
 
     page.get_by_role("button", name="Show 97 more files").click()
     expect(results.get_by_role("listitem")).to_have_count(100)
+    expanded_footer_y = footer.bounding_box()["y"]
     last = results.get_by_role("listitem").filter(has_text="synthetic-99.gpx")
+    last.scroll_into_view_if_needed()
     expect(last.get_by_text("Ready to import")).to_be_visible()
+    assert scroll.evaluate("element => element.scrollTop") > 0
+    assert drawer.evaluate("element => element.scrollTop") == 0
+    assert footer.bounding_box()["y"] == pytest.approx(expanded_footer_y, abs=1)
+    expect(import_button).to_be_visible()
     page.get_by_role("button", name="Show first 3 files").click()
     expect(results.get_by_role("listitem")).to_have_count(3)
     assert not unexpected
