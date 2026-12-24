@@ -20,17 +20,22 @@
   own button once the options heading was added (it now hangs below its
   row), and rows scrolled into view landed under the sticky list controls
   (the list now reserves their height).
-- **Open:** 24 Chromium cases in 10 test functions still differ, all in
-  tests that assert the earlier layout: square poster orientation buttons,
-  the 18px window radius, the import button above the previews, the 0.32s
-  drawer width transition, list and details widths, drawer-level scrolling,
-  single-row filter choices and the 1316px details width at 2560px. Each
-  needs the owner's confirmation and a new expected value before merging;
-  two of them also contradict wording in `UI_GUIDELINES.md` (details width
-  "comparable" to the list).
-- `test_import_prefix_live_preview_supports_both_date_formats` also fails on
-  unchanged `main` in this sandbox (the help bubble covers the prefix field
-  while the pointer is on the help button), so it is not caused by this work.
+- The owner approved updating the 24 earlier-layout cases. Their expectations
+  now cover compact 48px poster orientation choices, the wider preview and
+  two-column options, the 16px window radius, sticky import footer, no width
+  transition, stable activity-index width, independent list/details scrolling,
+  compact two-column clickable filters and the 1040px desktop detail workspace.
+- The prefix help bubble no longer intercepts pointer events over the input;
+  the help button retains its keyboard and click behavior. Selection tests
+  explicitly scroll the checkbox into view and use normal, unforced clicks.
+- Updated `UI_GUIDELINES.md` to describe the approved independent activity
+  scrolling and wider details column rather than the previous comparable widths.
+- The focused regression checks passed (29 cases, followed by all seven
+  navigation/header/sticky-control cases). The full 147-case run is in progress.
+  Ruff check/format, frontend type checking with isolated sandbox type roots,
+  all 11 poster tests and frontend syntax checks passed. The standard type-check
+  command imports unrelated `/tmp/node_modules` packages in this sandbox; its
+  unchanged CI invocation passed on the parent branch commit.
 - Not run: pytest with Home Assistant (including the new static-asset
   assertion in `test_integration.py`), mypy, and live Home Assistant or
   real-device checks. The dark theme has not been reviewed by the owner.

@@ -24,14 +24,17 @@ The approved window layout, its design tokens and the decisions that must not be
 - The map Date filter skips months with no dated activities matching the other activity filters. Split each editable endpoint into digit-only month and year fields alongside the slider.
 - Activity listing uses responsive cards/list or an appropriate table layout. No essential information or edit/export/delete actions disappear on mobile. Forms support touch, keyboard, mobile file picker, and desktop drag/drop as enhancement only. Show GPX per-file progress, errors and duplicate outcomes.
 - Keep activity-list selection, bulk actions, search and filters beneath the
-  sticky drawer heading when scrolling the list. Limit their height and allow
+  fixed drawer heading, pinned to the top of the independently scrolling
+  activity index. Limit their height and allow
   them to scroll independently when expanded or on short screens, leaving
   space to reach the activity list.
 - At viewport widths of 1280 px and above, the activity workspace without an
   open detail is at most half the viewport width and never wider than 1000 px.
 - When activity details are shown beside the list, retain the list's original
   width so its selection toolbar does not reflow and expand the workspace to
-  give the details a comparable width, limited by the available panel width.
+  give the details a usable wider column, limited by the available panel width.
+  The approved desktop index is 420 px and the combined workspace is at most
+  1040 px; reserve scrollbar space within each column, not by shrinking the index.
   Narrow workspaces show either the list or details at a time.
 - Star rating supports touch, keyboard and screen-reader labels (1–5 and unrated). Notes, classifications and equipment editing must be comfortable on a phone. Modal dialogs manage focus, support cancel and prevent background interaction. Primary actions remain reachable above virtual keyboard/safe areas; avoid fixed elements that conceal inputs.
 - Use semantic elements, labeled controls, logical tab order, visible focus, sufficient contrast, and non-color status cues. Aim for WCAG 2.2 AA in applicable web UI criteria; verify rather than claim conformance. Support text enlargement and long localized labels; do not disable browser zoom. Provide textual activity/summary alternatives for map-only information.

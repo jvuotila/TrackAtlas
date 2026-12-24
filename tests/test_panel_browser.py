@@ -198,7 +198,7 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
         assert inclusions_box["y"] > settings_box["y"]
     if width == 1440:
         fields_width = dialog.locator(".poster-fields").bounding_box()["width"]
-        assert fields_width == pytest.approx(672, abs=1)
+        assert fields_width == pytest.approx(620, abs=1)
     fields_box = dialog.locator(".poster-fields").bounding_box()
     preview_box = dialog.locator(".poster-preview").bounding_box()
     if width > 1100:
@@ -251,13 +251,13 @@ def test_poster_preview_download_and_cleanup(chromium, width, size):
           const shape = getComputedStyle(label.querySelector("span"), "::before");
           const select = label.closest(".poster-dialog").querySelector("select");
           return {
-            square: Math.abs(box.width - box.height) < 1,
+            compact: Math.abs(box.height - 48) < 1 && box.width > box.height,
             ratio: shape.aspectRatio,
             arrow: getComputedStyle(select),
           };
         })"""
     )
-    assert all(item["square"] for item in orientation_shapes)
+    assert all(item["compact"] for item in orientation_shapes)
     assert [item["ratio"] for item in orientation_shapes] == ["3 / 4", "4 / 3"]
     select_style = orientation_shapes[0]["arrow"]
     assert select_style["appearance"] == "none"
@@ -709,7 +709,11 @@ def test_saved_poster_styles_can_be_reused_overwritten_and_deleted(
     page.goto(f"{ORIGIN}/?locked&bulk")
     page.get_by_label("Vault passphrase").fill("synthetic poster style test")
     unlock_and_open_activities(page)
-    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    selection = page.get_by_role(
+        "checkbox", name="Select activity previously-imported.gpx"
+    )
+    selection.scroll_into_view_if_needed()
+    selection.check()
     page.get_by_role("button", name="Create poster").click()
     dialog = page.locator("dialog.poster-dialog")
     save = dialog.get_by_role("button", name="Save style", exact=True).first
@@ -2404,7 +2408,7 @@ def test_window_close_controls_have_visible_feedback(chromium, width, dark):
     for action in ("import", "activities", "manage", "settings"):
         opener = page.locator(f'button[data-map="{action}"]')
         opener.click()
-        expect(drawer).to_have_css("border-radius", "18px")
+        expect(drawer).to_have_css("border-radius", "16px")
         expect(drawer.locator(".drawer-header")).to_have_css(
             "border-bottom-width", "1px"
         )
@@ -2916,7 +2920,11 @@ def test_import_picker_automatically_previews_valid_selection_after_oversized_ba
     expect(import_button).to_be_visible()
     action_box = import_button.bounding_box()
     list_box = results.bounding_box()
-    assert action_box and list_box and action_box["y"] < list_box["y"]
+    expect(page.locator(".import-ready-count")).to_have_text(
+        "100 files ready to import"
+    )
+    assert action_box and list_box
+    assert action_box["y"] >= list_box["y"] + list_box["height"]
 
     page.get_by_role("button", name="Show 97 more files").click()
     expect(results.get_by_role("listitem")).to_have_count(100)
@@ -3609,15 +3617,16 @@ def test_activity_workspace_navigation_and_detail_layout(
     activity_list = page.get_by_role("list", name="Imported GPX files")
     activities = page.get_by_role("button", name="Activity list", exact=True)
     drawer = page.locator("#activity-drawer")
-    expect(drawer).to_have_css("width", f"{min(658, width - 24)}px")
-    expect(drawer).to_have_css(
-        "transition-duration", "0s" if reduced_motion == "reduce" else "0.32s"
-    )
+    list_drawer_width = min(470, width - 24)
+    detail_drawer_width = min(1040, width - (24 if width <= 600 else 40))
+    expect(drawer).to_have_css("width", f"{list_drawer_width}px")
+    expect(drawer).to_have_css("transition-duration", "0s")
     expect(activities).to_have_attribute("aria-expanded", "true")
     expect(activity_list).to_be_visible()
     detail_card = page.locator(".activity-detail")
     expect(detail_card).to_be_hidden()
     full_list = activity_list.bounding_box()
+    full_index = page.locator(".activity-index").bounding_box()
     grid_box = page.locator(".activity-grid").bounding_box()
     assert full_list and grid_box and full_list["width"] > grid_box["width"] * 0.8
     expect(page.get_by_label("Synthetic GPX files")).not_to_be_visible()
@@ -3629,12 +3638,7 @@ def test_activity_workspace_navigation_and_detail_layout(
         "button", name="View activity another-synthetic.gpx", exact=True
     )
     open_activity(page, "another-synthetic.gpx")
-    expect(drawer).to_have_css(
-        "width",
-        f"{int(min(2 * min(658, width / 2), width - 24))}px"
-        if width >= 1280
-        else f"{min(1316, width - 24)}px",
-    )
+    expect(drawer).to_have_css("width", f"{detail_drawer_width}px")
     heading = page.get_by_role("heading", name="another-synthetic.gpx", exact=True)
     expect(heading).to_be_focused()
     detail = page.get_by_role("region", name="another-synthetic.gpx")
@@ -3652,12 +3656,12 @@ def test_activity_workspace_navigation_and_detail_layout(
         expect(activity_list).to_be_visible()
         assert activity_list.bounding_box()["x"] < detail.bounding_box()["x"]
         index_box = page.locator(".activity-index").bounding_box()
-        assert index_box["width"] == pytest.approx(full_list["width"], abs=1)
+        assert index_box["width"] == pytest.approx(full_index["width"], abs=1)
         row.click()
         expect(detail_card).to_be_hidden()
         expect(row).to_be_focused()
         expect(row).to_have_attribute("aria-expanded", "false")
-        expect(drawer).to_have_css("width", f"{min(658, width - 24)}px")
+        expect(drawer).to_have_css("width", f"{list_drawer_width}px")
         row.click()
         expect(detail).to_be_visible()
     else:
@@ -3671,7 +3675,7 @@ def test_activity_workspace_navigation_and_detail_layout(
     expect(editor_name).to_have_count(0)
     expect(row).to_be_focused()
     expect(detail_card).to_be_hidden()
-    expect(drawer).to_have_css("width", f"{min(658, width - 24)}px")
+    expect(drawer).to_have_css("width", f"{list_drawer_width}px")
     restored_list = activity_list.bounding_box()
     assert restored_list and restored_list["width"] == full_list["width"]
 
@@ -3719,9 +3723,9 @@ def test_activity_list_and_toolbar_keep_width_with_details_open(chromium, width)
     toolbar = page.locator(".list-toolbar")
     buttons = toolbar.locator("button")
     before = buttons.evaluate_all(
-        "buttons => buttons.map(button => button.getBoundingClientRect().top)"
+        "buttons => buttons.map(button => button.getBoundingClientRect().width)"
     )
-    assert max(before) == pytest.approx(min(before), abs=1)
+    assert toolbar.evaluate("element => element.scrollWidth <= element.clientWidth")
 
     page.get_by_role(
         "button", name="Näytä aktiviteetti previously-imported.gpx", exact=True
@@ -3730,19 +3734,16 @@ def test_activity_list_and_toolbar_keep_width_with_details_open(chromium, width)
     expect(index).to_be_visible()
     assert index.bounding_box()["width"] == pytest.approx(before_width, abs=1)
     after = buttons.evaluate_all(
-        "buttons => buttons.map(button => button.getBoundingClientRect().top)"
+        "buttons => buttons.map(button => button.getBoundingClientRect().width)"
     )
-    assert max(after) == pytest.approx(min(after), abs=1)
+    assert after == pytest.approx(before, abs=1)
+    assert toolbar.evaluate("element => element.scrollWidth <= element.clientWidth")
     assert index.evaluate("element => element.scrollWidth <= element.clientWidth")
     assert page.locator(".activity-detail").evaluate(
         "element => element.scrollWidth <= element.clientWidth"
     )
-    if width >= 1920:
-        old_drawer_width = min(1000, width / 2)
-        old_detail_width = (old_drawer_width - 44 - 2 - 16) * 2 / 3
-        assert page.locator(".activity-detail").bounding_box()["width"] >= (
-            old_detail_width - 1
-        )
+    if width >= 1034:
+        assert page.locator(".activity-detail").bounding_box()["width"] >= 500
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert not unexpected
 
@@ -3782,14 +3783,16 @@ def test_activity_drawer_keeps_header_padding_when_opened_from_scrolled_results(
     title = header.get_by_role("heading", name="Imported GPX files")
     initial_top = title.bounding_box()["y"] - drawer.bounding_box()["y"]
     drawer.get_by_role("searchbox", name="Search activity names").fill("synthetic-map-")
+    index = drawer.locator(".activity-index")
     row = drawer.locator(".activity-row").nth(20)
     row.scroll_into_view_if_needed()
-    assert drawer.evaluate("drawer => drawer.scrollTop") > 0
+    assert index.evaluate("index => index.scrollTop") > 0
+    assert drawer.evaluate("drawer => drawer.scrollTop") == 0
     assert title.bounding_box()["y"] - drawer.bounding_box()["y"] == pytest.approx(
         initial_top, abs=1
     )
     row.click()
-    expect(drawer).to_have_css("width", "1316px")
+    expect(drawer).to_have_css("width", "1040px")
     expect(header).to_have_css("padding-top", "16px")
     assert title.bounding_box()["y"] - drawer.bounding_box()["y"] == pytest.approx(
         initial_top, abs=1
@@ -3809,35 +3812,41 @@ def test_activity_controls_remain_available_when_list_is_scrolled(
     drawer = page.locator("#activity-drawer")
     controls = drawer.locator(".activity-list-controls")
     expect(page.locator(".map-summary dl dd").first).to_have_text("68")
-    page.get_by_role("checkbox", name="Select activity previously-imported.gpx").check()
+    selection = page.get_by_role(
+        "checkbox", name="Select activity previously-imported.gpx"
+    )
+    selection.scroll_into_view_if_needed()
+    selection.check()
     expect(controls.get_by_role("button", name="Create poster")).to_be_visible()
     page.wait_for_function(
         """() => {
-          const drawer = document.querySelector("trackatlas-panel").shadowRoot
-            .querySelector("#activity-drawer");
-          return drawer.scrollHeight > drawer.clientHeight;
+          const index = document.querySelector("trackatlas-panel").shadowRoot
+            .querySelector(".activity-index");
+          return index.scrollHeight > index.clientHeight;
         }"""
     )
-    drawer.evaluate("element => { element.scrollTop = 800; }")
+    index = drawer.locator(".activity-index")
+    index.evaluate("element => { element.scrollTop = 800; }")
     geometry = page.wait_for_function(
         """() => {
           const drawer = document.querySelector("trackatlas-panel").shadowRoot
             .querySelector("#activity-drawer");
-          const header = drawer.querySelector(".drawer-header").getBoundingClientRect();
+          const index = drawer.querySelector(".activity-index");
+          const indexBox = index.getBoundingClientRect();
           const controls = drawer.querySelector(".activity-list-controls")
             .getBoundingClientRect();
-          if (drawer.scrollTop <= 0 || Math.abs(controls.top - header.bottom) > 2) {
+          if (index.scrollTop <= 0 || Math.abs(controls.top - indexBox.top) > 2) {
             return false;
           }
           return {
-            scrollTop: drawer.scrollTop, headerBottom: header.bottom,
+            scrollTop: index.scrollTop, indexTop: indexBox.top,
             controlsTop: controls.top, controlsBottom: controls.bottom,
             drawerBottom: drawer.getBoundingClientRect().bottom
           };
         }"""
     ).json_value()
     assert geometry["scrollTop"] > 0
-    assert geometry["controlsTop"] == pytest.approx(geometry["headerBottom"], abs=2)
+    assert geometry["controlsTop"] == pytest.approx(geometry["indexTop"], abs=2)
     assert geometry["controlsBottom"] < geometry["drawerBottom"]
     search = controls.get_by_role("searchbox", name="Search activity names")
     search.fill("synthetic-map-")
@@ -4628,10 +4637,14 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
         ),
         abs=1,
     )
+    expect(popover.get_by_role("checkbox")).to_have_count(0)
     if width == 1440:
-        assert 420 <= popup_box["width"] <= 920
-    assert first_box["y"] + first_box["height"] <= second_box["y"]
-    assert abs(first_box["x"] - second_box["x"]) <= 1
+        assert 420 <= popup_box["width"] <= 520
+        assert first_box["y"] == pytest.approx(second_box["y"], abs=1)
+        assert first_box["x"] + first_box["width"] <= second_box["x"]
+    else:
+        assert first_box["y"] + first_box["height"] <= second_box["y"]
+        assert abs(first_box["x"] - second_box["x"]) <= 1
     assert abs(first_box["width"] - second_box["width"]) <= 1
 
     first.click()
@@ -4959,7 +4972,7 @@ def test_opening_activity_centers_and_fits_its_route(chromium, width):
         page.wait_for_function(
             "width => Math.abs(document.querySelector('trackatlas-panel').shadowRoot"
             ".querySelector('#activity-drawer').getBoundingClientRect().width"
-            " - Math.min(2 * Math.min(658, width / 2), width - 24)) < 1",
+            " - Math.min(1040, width - 40)) < 1",
             arg=width,
         )
         page.wait_for_function(

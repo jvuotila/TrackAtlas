@@ -238,7 +238,7 @@ export const PANEL_LAYOUT_STYLES = `
 .workspace .import-options .import-section-heading { margin: 0 0 2px; }
 /* The help bubble hangs below its own row, so content above the row cannot shift it over the button. */
 .workspace .import-options .gpx-prefix-heading { position: relative; }
-.workspace .import-options #gpx-prefix-help { inset: calc(100% + 4px) 0 auto; font-weight: 400; }
+.workspace .import-options #gpx-prefix-help { inset: calc(100% + 4px) 0 auto; font-weight: 400; pointer-events: none; }
 .workspace .import-options .import-actions { border: 0; margin: 0; padding: 6px 0 0; }
 .workspace .import-options .gpx-year-option { font-size: 12px; line-height: 1.5; }
 .workspace .import-options #gpx-prefix { width: 100%; min-width: 0; background: var(--ta-surface); }
