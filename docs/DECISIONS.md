@@ -981,8 +981,10 @@ Superseded for account eligibility and vault selection by ADR-017.
 - Overview caches use the existing bounded Douglas–Peucker implementation.
   Cache identity includes tolerance and algorithm version. Reuse an incomplete
   overview only under the same limiting budget. Charge the same source-point
-  count and preserve the truncation flag on hits. Detail rendering continues to
-  clip original or road-matched geometry before simplifying.
+  count, including points dropped during display-gap screening, and preserve
+  the truncation flag on hits. Version 4 invalidates previously cached
+  overviews that might have stored the screened count instead. Detail rendering
+  continues to clip original or road-matched geometry before simplifying.
 - Vault schema v9 caches whether a complete, immutable source segment contains
   display gaps. Matched overview and detail requests can skip repeated screening
   for gap-free segments; segments with gaps are still screened to reconstruct

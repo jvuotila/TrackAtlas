@@ -1224,7 +1224,7 @@ def activity_map(
                 overview_row(
                     activity_id,
                     tolerance,
-                    sum(map(len, paths)),
+                    len(rows),
                     simplified,
                     input_budget=input_budget if input_limited else 0,
                     output_budget=point_limit if limited else 0,
