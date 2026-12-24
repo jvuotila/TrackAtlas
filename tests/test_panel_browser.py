@@ -116,6 +116,7 @@ def serve_panel(page, tile_requests=None):
             "/speed-gradient.js": SPEED_GRADIENT,
             "/activity-map.js": PANEL.with_name("activity-map.js"),
             "/route-colors.js": PANEL.with_name("route-colors.js"),
+            "/panel-layout.js": PANEL.with_name("panel-layout.js"),
             "/ajolasipossu.svg": PANEL.with_name("ajolasipossu.svg"),
             "/trackatlas-icon.png": PANEL.parents[1] / "brand" / "icon.png",
         }

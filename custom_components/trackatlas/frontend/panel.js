@@ -2,12 +2,17 @@ import { routeColors, DEFAULT_ROUTE_COLOR, RED_ROUTE_COLOR, routeColor } from ".
 import { ActivityMap, DEFAULT_HEATMAP_END, DEFAULT_HEATMAP_START, DEFAULT_HEATMAP_STYLE, heatmapPalette, supportsBasemap } from "./activity-map.js";
 import { SPEED_GRADIENT_BACKGROUND, speedRatioAtPosition } from "./speed-gradient.js";
 import { createPosterIcon, formatMapDuration, openPosterDialog } from "./poster.js";
+import { PANEL_LAYOUT_STYLES } from "./panel-layout.js";
 
 /** @typedef {{language: string, user?: {id: string}, config?: {latitude?: number, longitude?: number, location_name?: string}, fetchWithAuth(path: string, options?: RequestInit): Promise<Response>}} HomeAssistant */
 /** @typedef {"loading" | "uninitialized" | "locked" | "unlocked" | "unavailable"} State */
 const MAX_GPX_BYTES = 16 * 1024 * 1024;
 const MAX_BATCH_FILES = 100;
 const VISIBLE_IMPORT_FILES = 3;
+const NEUTRAL_IMPORT_OUTCOMES = new Set([
+  "importWaiting", "importSkipped", "imported", "duplicate", "normalized_duplicate",
+  "duplicate_check_pending",
+]);
 const SPEED_FILTER_STEP_KMH = 5;
 const DEFAULT_TOP_SPEED_DISPLAY_LIMIT = 120;
 const topSpeedRevealImage = new URL("./ajolasipossu.svg", import.meta.url).href;
@@ -258,6 +263,12 @@ const messages = {
     showFewerImportFiles: "Show first {count} files",
     tagByYear: "Tag tracks by GPX year",
     importPrefix: "Remove filename prefix",
+    importPrefixPlaceholder: "Prefix to remove (optional)",
+    importChooseFiles: "Choose files",
+    importOptionsHeading: "Import options",
+    importReviewHeading: "Review files",
+    importReadyOne: "{count} file ready to import",
+    importReadyMany: "{count} files ready to import",
     importPrefixHelpLabel: "How filename prefixes work",
     importPrefixHelp: "Enter the text to remove from the start of each filename. Use YYYY-MM-DD or DD.MM.YYYY for a date that changes. For example, DD.MM.YYYY Beeline turns 14.02.2025 Beeline Hills.gpx into Hills. Only the activity name changes.",
     previewingGPX: "Checking GPX files…",
@@ -599,6 +610,12 @@ const messages = {
     showFewerImportFiles: "Näytä {count} ensimmäistä tiedostoa",
     tagByYear: "Lisää tunniste GPX-tiedoston vuoden mukaan",
     importPrefix: "Poista tiedostonimen alkuosa",
+    importPrefixPlaceholder: "Poistettava alkuosa (valinnainen)",
+    importChooseFiles: "Valitse tiedostot",
+    importOptionsHeading: "Tuontiasetukset",
+    importReviewHeading: "Tarkista tiedostot",
+    importReadyOne: "{count} tiedosto valmiina tuontiin",
+    importReadyMany: "{count} tiedostoa valmiina tuontiin",
     importPrefixHelpLabel: "Tiedostonimen alkuosan poistaminen",
     importPrefixHelp: "Kirjoita tiedostonimen alusta poistettava teksti. Käytä vaihtuvan päivämäärän kohdalla muotoa YYYY-MM-DD tai DD.MM.YYYY. Esimerkiksi DD.MM.YYYY Beeline muuttaa nimen 14.02.2025 Beeline Mäet.gpx muotoon Mäet. Vain aktiviteetin nimi muuttuu.",
     previewingGPX: "Tarkistetaan GPX-tiedostoja…",
@@ -964,6 +981,10 @@ class TrackAtlasPanel extends HTMLElement {
   #previewFiles = [];
   #importList;
   #importOptions;
+  /** @type {HTMLElement} */
+  #importFooter;
+  /** @type {HTMLElement} */
+  #importReadyCount;
   #importMore;
   #prefixHelp;
   #confirmImport;
@@ -2214,6 +2235,7 @@ class TrackAtlasPanel extends HTMLElement {
         }
         [hidden] { display: none; }
       </style>
+      <style>${PANEL_LAYOUT_STYLES}</style>
       <main>
         <header class="map-brand">
           <ha-menu-button></ha-menu-button>
@@ -2438,27 +2460,34 @@ class TrackAtlasPanel extends HTMLElement {
             </section>
           </section>
           <section class="work-area work-card import-panel" aria-labelledby="import-heading" hidden>
-            <fieldset id="import-controls"></fieldset>
-            <div class="import-options" hidden>
-              <div class="gpx-prefix-heading">
-                <label for="gpx-prefix"></label>
-                <button type="button" class="gpx-prefix-help" aria-describedby="gpx-prefix-help">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>
-                  </svg>
-                </button>
+            <div class="import-scroll">
+              <h3 class="import-section-heading" id="import-selection-heading"></h3>
+              <fieldset id="import-controls" aria-labelledby="import-selection-heading"></fieldset>
+              <div class="import-options" hidden>
+                <h3 class="import-section-heading" id="import-options-heading"></h3>
+                <div class="gpx-prefix-heading">
+                  <label for="gpx-prefix"></label>
+                  <button type="button" class="gpx-prefix-help" aria-describedby="gpx-prefix-help">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>
+                    </svg>
+                  </button>
+                </div>
+                <p id="gpx-prefix-help" role="tooltip" hidden></p>
+                <input id="gpx-prefix" type="text" maxlength="255" autocomplete="off">
+                <div class="detail-actions import-actions">
+                  <label class="gpx-year-option"><input type="checkbox"><span></span></label>
+                </div>
               </div>
-              <p id="gpx-prefix-help" role="tooltip" hidden></p>
-              <input id="gpx-prefix" type="text" maxlength="255"
-                placeholder="YYYY-MM-DD Beeline" autocomplete="off">
-              <div class="detail-actions import-actions">
-                <label class="gpx-year-option"><input type="checkbox"><span></span></label>
-                <button id="confirm-import" class="activity-primary" type="button"></button>
-              </div>
+              <h3 class="import-section-heading" id="import-review-heading" hidden></h3>
+              <p class="import-message" aria-live="polite" hidden></p>
+              <ul id="import-results" role="list" hidden></ul>
+              <button type="button" class="import-more" aria-controls="import-results" aria-expanded="false" hidden></button>
             </div>
-            <p class="import-message" aria-live="polite" hidden></p>
-            <ul id="import-results" role="list" hidden></ul>
-            <button type="button" class="import-more" aria-controls="import-results" aria-expanded="false" hidden></button>
+            <div class="import-footer" hidden>
+              <span class="import-ready-count" role="status"></span>
+              <button id="confirm-import" class="activity-primary" type="button"></button>
+            </div>
           </section>
           <section class="work-area work-card classifications-panel" aria-labelledby="classification-heading" hidden>
             <div class="activity-toolbar">
@@ -2576,6 +2605,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#importYearTag.addEventListener("change", () => this.#render(false));
     this.#importPrefix = /** @type {HTMLInputElement} */ (root.querySelector("#gpx-prefix"));
     this.#importOptions = /** @type {HTMLElement} */ (root.querySelector(".import-options"));
+    this.#importFooter = /** @type {HTMLElement} */ (root.querySelector(".import-footer"));
+    this.#importReadyCount = /** @type {HTMLElement} */ (root.querySelector(".import-ready-count"));
     this.#importMore = /** @type {HTMLButtonElement} */ (root.querySelector(".import-more"));
     this.#prefixHelp = /** @type {HTMLElement} */ (root.querySelector("#gpx-prefix-help"));
     const helpButton = /** @type {HTMLButtonElement} */ (root.querySelector(".gpx-prefix-help"));
@@ -3401,19 +3432,19 @@ class TrackAtlasPanel extends HTMLElement {
       body.dataset.filter = kind;
       for (const item of items) {
         if (item.kind !== kind) continue;
-        const badge = this.#button(item.id, item.name);
+        // Selection shows as a tinted badge, without a checkmark. The label
+        // has its own element so long names wrap inside an aligned column.
+        const badge = this.#button(item.id, "");
         badge.type = "button";
         badge.className = "map-filter-choice";
+        const label = document.createElement("span");
+        label.className = "filter-choice-label";
+        label.textContent = item.name;
+        badge.append(label);
         if (kind === "category") prependCategoryIcon(badge, item.icon);
         if (kind === "tag") {
           const icon = this.#filterAnchor?.querySelector("svg")?.cloneNode(true);
           if (icon) badge.prepend(icon);
-        } else {
-          const mark = document.createElement("span");
-          mark.className = "map-filter-choice-mark";
-          mark.setAttribute("aria-hidden", "true");
-          mark.innerHTML = '<svg viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>';
-          badge.append(mark);
         }
         badge.setAttribute("aria-pressed", String(this.#mapFilters.groups[kind].includes(item.id)));
         badge.addEventListener("click", () => {
@@ -5010,11 +5041,14 @@ class TrackAtlasPanel extends HTMLElement {
       const edit = this.#button("edit", text.editLabel);
       edit.type = "button";
       edit.setAttribute("aria-label", text.editClassification + " " + item.name);
+      // Listing actions show as icons, so the tooltip repeats the accessible name.
+      edit.title = text.editClassification + " " + item.name;
       edit.addEventListener("click", () => openEditor(edit, item));
       const remove = this.#button("delete", text.deleteLabel);
       remove.type = "button";
       remove.className = "danger";
       remove.setAttribute("aria-label", text.deleteClassification + " " + item.name);
+      remove.title = text.deleteClassification + " " + item.name;
       remove.addEventListener("click", () => {
         const message = text.confirmClassificationDelete.replace("{name}", () => item.name);
         const warning = item.usage_count ? "\n\n" + text.classificationDeleteLinks
@@ -6538,6 +6572,9 @@ class TrackAtlasPanel extends HTMLElement {
     this.#importList.replaceChildren(...visible.map(({name, outcome, preview}) => {
       const row = document.createElement("li");
       row.className = "import-file";
+      // Styling hook: previews are ready, neutral outcomes are results, the rest are errors.
+      row.dataset.importState = preview ? "ready"
+        : NEUTRAL_IMPORT_OUTCOMES.has(outcome) ? "result" : "error";
       const header = document.createElement("header");
       const title = document.createElement("div");
       const activityName = preview ? importDisplayName(name, this.#importPrefix.value) || preview.name : null;
@@ -6622,6 +6659,16 @@ class TrackAtlasPanel extends HTMLElement {
     this.#message.textContent = (this.#drawerSide && this.#area === "import" && importStatus) || text[this.#state];
     this.#importMessage.textContent = importStatus;
     this.#importMessage.hidden = !importStatus;
+    const importHeadings = [
+      ["#import-selection-heading", text.importChooseFiles],
+      ["#import-options-heading", text.importOptionsHeading],
+      ["#import-review-heading", text.importReviewHeading],
+    ];
+    for (const [selector, label] of importHeadings) {
+      const heading = this.shadowRoot?.querySelector(selector);
+      if (heading) heading.textContent = label;
+    }
+    this.shadowRoot?.querySelector("#import-review-heading")?.toggleAttribute("hidden", !importStatus);
     this.#importList.lang = language;
     this.#importList.hidden = this.#importResults.length === 0;
     this.#importList.setAttribute("aria-label", previewing ? text.previewResults : text.importResults);
@@ -6629,6 +6676,14 @@ class TrackAtlasPanel extends HTMLElement {
     this.#confirmImport.textContent = text.confirmImport;
     this.#importOptions.hidden = !previewing || this.#previewFiles.length === 0 ||
       Boolean(this.#uploadAbort) || !this.#transportPermitted();
+    // The sticky footer holds the import action, so it follows the options' visibility.
+    this.#importFooter.hidden = this.#importOptions.hidden;
+    const readyCount = this.#previewFiles.length;
+    const readyText = (readyCount === 1 ? text.importReadyOne : text.importReadyMany)
+      .replace("{count}", new Intl.NumberFormat(language).format(readyCount));
+    // Writing unchanged text would make screen readers repeat the status.
+    if (this.#importReadyCount.textContent !== readyText) this.#importReadyCount.textContent = readyText;
+    this.#importPrefix.placeholder = text.importPrefixPlaceholder;
     if (this.#importOptions.hidden || this.#area !== "import" || !this.#drawerSide) {
       this.#prefixHelp.hidden = true;
     }

@@ -1152,3 +1152,17 @@ Superseded for account eligibility and vault selection by ADR-017.
 - Include effective sort keys in calendar-ordered list pages so search results
   retain the server's effective-date order without another request. Keys and
   loaded activities are transient and cleared when the vault locks.
+
+### ADR-049 — Keep the approved layout in one documented layer
+
+- Status: Accepted (2026-12-24) on the `lovable/layout-refactor` branch.
+- Keep design tokens and window layout in `frontend/panel-layout.js`, loaded
+  as a second style element after the base rules in `panel.js`. Describe the
+  patterns and the rejected alternatives in `docs/LAYOUT_PATTERNS.md`, so
+  later changes follow one source instead of overriding rules ad hoc.
+- Surfaces and text follow the Home Assistant theme; greens, tints and
+  borders are derived from them. The panel keeps the Home Assistant font;
+  the owner declined bundling a separate typeface.
+- Base rules that the layer overrides are folded into it window by window,
+  each step with the browser tests updated. Until then the layer maps five
+  Home Assistant variable names to its tokens inside the panel only.

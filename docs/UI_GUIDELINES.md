@@ -14,6 +14,8 @@ Mobile use is a first-class requirement from the first implementation. Every MVP
 
 Representative browser test sizes: 320x568, 390x844, 844x390, 768x1024, 1024x768, 1440x900, 1920x1080 and 2560x1440. Test actual HA panel available width (including host navigation) and standalone test harness where applicable. Adapt to viewport changes, sidebar opening/closing and orientation changes without losing filters or unsaved edits.
 
+The approved window layout, its design tokens and the decisions that must not be reversed are described in `LAYOUT_PATTERNS.md`.
+
 ## Interaction requirements
 
 - No page-level horizontal overflow at supported widths; intentional map panning and explicitly labeled scrollable data regions are exceptions. No hidden primary actions or desktop-only hover menus. Touch targets should be at least 44x44 CSS pixels where practical; maintain adequate spacing and clear focus indicators.

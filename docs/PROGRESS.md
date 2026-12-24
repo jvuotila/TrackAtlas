@@ -1,5 +1,31 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-24 / Layout layer and layout guide (branch `lovable/layout-refactor`)
+
+- Added `docs/LAYOUT_PATTERNS.md` with the approved window patterns, design
+  tokens, action roles and the decisions that must not be reversed. Linked it
+  from `AGENTS.md` and `UI_GUIDELINES.md`; recorded ADR-049.
+- Added `frontend/panel-layout.js` with the tokens and window layout, served
+  as a static asset and appended after the base panel styles.
+- Import GPX: stage headings, generic translated prefix placeholder, sticky
+  footer with the ready-file count and the existing import button, and a
+  `data-import-state` on each file row. Map filters: category, equipment and
+  tag choices are badges without checkmarks. Classification listings: edit
+  and delete tooltips repeat their accessible names.
+- Ran in a sandbox without Home Assistant, so only these ran: frontend type
+  check (no errors in repository files), `npm test` (11 passed),
+  `npm run build`, Ruff check and format, and the Chromium panel tests with
+  `--noconftest`: 120 of 147 passed.
+- **Open:** 27 Chromium cases in 12 test functions differ. Some assert the
+  earlier layout (for example square poster orientation buttons, an 18px
+  window radius, single-row filter choices) and need new expected values;
+  others may be regressions (the prefix help tooltip intercepting a hover,
+  the sticky list controls covering a row after scrolling, route fitting at
+  2560px). Each must be triaged before this branch is merged.
+- Not run: pytest with Home Assistant (including the new static-asset
+  assertion in `test_integration.py`), mypy, and live Home Assistant or
+  real-device checks. The dark theme has not been reviewed by the owner.
+
 ### Session — 2026-12-23 / Configure poster frame shading
 
 - Added a 10–50% frame-lightening slider in 5-point steps, defaulting to 10%.
