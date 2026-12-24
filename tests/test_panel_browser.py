@@ -3878,6 +3878,40 @@ def test_activity_controls_remain_available_when_list_is_scrolled(
     assert not unexpected
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+def test_map_summary_reports_missing_measurement_coverage(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 900})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk")
+    page.get_by_label("Vault passphrase").fill("synthetic summary coverage")
+    page.get_by_role("button", name="Unlock vault", exact=True).click()
+    summary = page.locator(".map-summary")
+    expect(summary.locator("dd")).to_have_text(["2", "1 km (1/2)", "1 min (1/2)"])
+
+    page.get_by_role("button", name="Filter by rating").click()
+    page.get_by_role("slider", name="Lowest rating").press("End")
+    expect(summary.locator("dd")).to_have_text(["1", "1 km", "1 min"])
+    assert not unexpected
+
+
+@pytest.mark.parametrize("language", ["en", "fi-FI"])
+def test_map_summary_reports_when_all_measurements_are_missing(chromium, language):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&delayFiles&language={language}")
+    page.locator('input[type="password"]').fill("synthetic missing summary")
+    page.get_by_role(
+        "button",
+        name="Avaa holvin lukitus" if language == "fi-FI" else "Unlock vault",
+        exact=True,
+    ).click()
+    unknown = "Tuntematon" if language == "fi-FI" else "Unknown"
+    expect(page.locator(".map-summary dd")).to_have_text(
+        ["1", f"{unknown} (0/1)", f"{unknown} (0/1)"]
+    )
+    assert not unexpected
+
+
 def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     page = chromium.new_page(viewport={"width": 1440, "height": 900})
     unexpected = serve_panel(page)
@@ -3891,7 +3925,7 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     expect(summary.get_by_text("Location", exact=True)).to_be_visible()
     expect(summary.get_by_text("0 · 0", exact=True)).to_be_visible()
     expect(summary.locator("dt")).to_have_text(["Activities", "Distance", "Elapsed"])
-    expect(summary.locator("dd")).to_have_text(["51", "16 km", "1 min"])
+    expect(summary.locator("dd")).to_have_text(["51", "16 km (50/51)", "1 min (1/51)"])
     brand_card = track_map.locator(".brand-card")
     expect(brand_card.get_by_role("heading", name="TrackAtlas")).to_be_visible()
     expect(brand_card).to_have_text("TrackAtlas")
@@ -3933,7 +3967,7 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     assert lock_box["x"] > launcher_box["x"]
     assert abs(lock_box["y"] - launcher_box["y"]) < 2
     expect(activities).to_have_count(0)
-    expect(summary.locator("dd")).to_have_text(["51", "16 km", "1 min"])
+    expect(summary.locator("dd")).to_have_text(["51", "16 km (50/51)", "1 min (1/51)"])
     launcher.click()
     expect(activities.locator(".activity-row")).to_have_count(51)
     expect(page.get_by_role("button", name="Next page")).to_have_count(0)
@@ -3941,7 +3975,7 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     expect(
         activities.get_by_role("button", name="View activity another-synthetic.gpx")
     ).to_be_visible()
-    expect(summary.locator("dd")).to_have_text(["51", "16 km", "1 min"])
+    expect(summary.locator("dd")).to_have_text(["51", "16 km (50/51)", "1 min (1/51)"])
     page.wait_for_function("window.mapDetails.at(-1)?.length === 4")
     map_requests = page.evaluate("window.mapRequests")
     page.get_by_role("button", name="Close panel").click()
@@ -3986,7 +4020,7 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     expect(routes).to_have_attribute("aria-pressed", "true")
     expect(track_map.get_by_text("Overlapping tracks", exact=False)).not_to_be_visible()
     broom.click()
-    expect(summary.locator("dd")).to_have_text(["51", "16 km", "1 min"])
+    expect(summary.locator("dd")).to_have_text(["51", "16 km (50/51)", "1 min (1/51)"])
     expect(broom).to_have_count(0)
 
     page.set_viewport_size({"width": 320, "height": 568})
@@ -4044,7 +4078,10 @@ def test_basemap_requests_tiles_only_after_explicit_consent(chromium):
     track_map = page.get_by_role("region", name="Activity map")
     summary = track_map.locator(".map-summary")
     expect(summary.locator("dd")).to_have_text(
-        ["2", "16,809 km", "12 days 16 hr 16 min"]
+        ["2", "16,809 km (1/2)", "12 days 16 hr 16 min (1/2)"]
+    )
+    assert summary.locator("dd").evaluate_all(
+        "values => values.every(value => value.scrollWidth <= value.clientWidth)"
     )
 
     center_pixel = """() => {
