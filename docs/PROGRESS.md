@@ -27,6 +27,8 @@
 - Seventeen focused Chromium cases passed, covering narrow and wide layouts,
   list width, detail width and route framing. Frontend type and syntax checks
   and Ruff passed. Live Home Assistant and real-device layouts remain unverified.
+- Updated the scrolled-results header regression test to wait for the wider
+  detail workspace rather than the old list-only width.
 
 ### Session — 2026-12-23 / Make passphrase-change feedback visible
 

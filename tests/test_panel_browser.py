@@ -3788,7 +3788,7 @@ def test_activity_drawer_keeps_header_padding_when_opened_from_scrolled_results(
         initial_top, abs=1
     )
     row.click()
-    expect(drawer).to_have_css("width", "720px")
+    expect(drawer).to_have_css("width", "1316px")
     expect(header).to_have_css("padding-top", "16px")
     assert title.bounding_box()["y"] - drawer.bounding_box()["y"] == pytest.approx(
         initial_top, abs=1
