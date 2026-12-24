@@ -25,6 +25,7 @@ from .activity_schema import (
     create_poster_style_schema,
     create_road_attempt_schema,
     create_road_matching_schema,
+    create_road_screen_cache_schema,
 )
 from .classifications import activity_links, attach_year_tag, replace_activity_links
 from .gpx import MAX_GPX_BYTES, Point, parse_gpx, recorded_date
@@ -133,6 +134,7 @@ def create_vault(directory: Path, owner: str, passphrase: str) -> None:
                 create_map_cache_schema(database)
                 create_elevation_cache_schema(database)
                 create_poster_style_schema(database)
+                create_road_screen_cache_schema(database)
         with (candidate / OWNER).open("x", encoding="ascii") as owner_file:
             owner_file.write(owner)
             owner_file.flush()
@@ -162,6 +164,7 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
             (5,),
             (6,),
             (7,),
+            (8,),
             (ACTIVITY_SCHEMA_VERSION,),
         ):
             raise VaultFormatError
@@ -184,7 +187,9 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
                     create_map_cache_schema(connection)
                 if version in ((1,), (2,), (3,), (4,), (5,), (6,)):
                     create_elevation_cache_schema(connection)
-                create_poster_style_schema(connection)
+                if version in ((1,), (2,), (3,), (4,), (5,), (6,), (7,)):
+                    create_poster_style_schema(connection)
+                create_road_screen_cache_schema(connection)
         install_spatial_index(connection)
         return connection
     except BaseException:

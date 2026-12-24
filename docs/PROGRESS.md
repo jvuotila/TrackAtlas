@@ -1,5 +1,31 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-25 / Matched-map performance
+
+- A live browser capture showed map requests taking roughly 14–15 seconds,
+  with most of that time before the response began. Road matching was enabled.
+  The capture does not identify the exact backend bottleneck.
+- Profiling synthetic matched tracks showed repeated source-gap screening.
+  Schema v9 adds an encrypted, versioned per-source-segment screening cache.
+  Gap-free segments reuse the result; segments with gaps still reconstruct the
+  screened fallback. Complete source segments alone can populate the cache.
+- On macOS ARM64, Python 3.14.2 and SQLCipher 4.20, a synthetic benchmark of
+  60 matched tracks with 2,000 points each measured 0.505 s for the first
+  overview and a 0.204 s median for repeats. The same setup without this cache
+  measured approximately 0.487 s per repeated overview. A separate cold/warm
+  viewport measurement was 0.449 s versus 0.146–0.159 s. These are backend
+  measurements, not Home Assistant or end-to-end timings.
+- Reproduce with `.venv/bin/python -m experiments.map_pipeline_benchmark
+  --tracks 60 --points 2000 --repeats 3 --road-matches`.
+  The generated matched paths use synthetic source points.
+- Map, road-matching, import, vault and migration suites passed 142 tests;
+  Ruff, formatting, mypy and `git diff --check` passed. No dependencies were
+  added. The v8-to-v9 migration and failure rollback were tested with SQLCipher.
+  Older releases cannot open the migrated v9 vault; take a closed-vault backup
+  before upgrading if rollback may be needed.
+  Live performance and the first request after upgrading remain unverified; the
+  first request must screen uncached segments. Further profiling may be needed.
+
 ### Session — 2026-12-24 / M08 existing statistics
 
 - The maintainer chose to keep the current interface and verify or improve

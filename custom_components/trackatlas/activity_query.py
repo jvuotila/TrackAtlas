@@ -29,6 +29,7 @@ from .map_geometry import (
 from .map_index import DetailBounds, SegmentKey, visible_segments
 from .road_matching import read_road_matches, road_status
 from .speed_analysis import (
+    DISPLAY_PATH_ALGORITHM_VERSION,
     SPEED_ALGORITHM_VERSION,
     SpeedConfig,
     SpeedDiagnostics,
@@ -655,22 +656,43 @@ def _matched_source_points(
 
 
 def _road_match_display_paths(
+    connection: Connection,
+    activity_id: str,
     matches: dict[SegmentKey, list[list[Coordinate]]],
     source_rows: list[TimedMapPoint],
+    cache_rows: list[tuple[str, int, int, int, int]],
 ) -> list[list[Coordinate]]:
     """Replace a matched segment with screened source paths when needed."""
+    if not matches:
+        return []
     source_segments = {
         key: list(segment)
         for key, segment in groupby(source_rows, key=lambda point: point[:2])
     }
+    screened = {
+        (track, segment): bool(has_gaps)
+        for track, segment, has_gaps in connection.execute(
+            """
+            SELECT track_index, segment_index, has_gaps
+            FROM activity_road_screen_cache
+            WHERE activity_id = ? AND version = ?
+            """,
+            (activity_id, DISPLAY_PATH_ALGORITHM_VERSION),
+        )
+    }
     paths = []
     for key, matched_paths in matches.items():
         segment_rows = source_segments.get(key)
-        if segment_rows:
+        if segment_rows and screened.get(key) is not False:
             source_paths = _reliable_map_paths(segment_rows)
             source_edge_count = len(segment_rows) - 1
             display_edge_count = sum(len(path) - 1 for path in source_paths)
-            if display_edge_count < source_edge_count:
+            has_gaps = display_edge_count < source_edge_count
+            if key not in screened:
+                cache_rows.append(
+                    (activity_id, *key, DISPLAY_PATH_ALGORITHM_VERSION, int(has_gaps))
+                )
+            if has_gaps:
                 paths.extend(source_paths)
                 continue
         paths.extend(matched_paths)
@@ -1068,6 +1090,7 @@ def activity_map(
     tolerance = (detail[3] if detail else OVERVIEW_TOLERANCE_M) * tolerance_scale
     cache_overview = detail is None and not use_road_matches and speed_range is None
     overview_rows: list[CachedOverview] = []
+    road_screen_rows: list[tuple[str, int, int, int, int]] = []
     candidates = (
         visible_segments(connection, [file["id"] for file in files], bounds)
         if bounds is not None and (not use_road_matches or speed_range is not None)
@@ -1181,7 +1204,13 @@ def activity_map(
                 paths.extend(_reliable_map_paths(rows))
             else:
                 remaining_input -= matched_input + len(rows)
-                paths = _road_match_display_paths(matches, matched_source_points)
+                paths = _road_match_display_paths(
+                    connection,
+                    activity_id,
+                    matches,
+                    matched_source_points,
+                    road_screen_rows,
+                )
                 paths.extend(_reliable_map_paths(rows))
         # Clip before allocating the output budget. Out-of-view portions must
         # not force visible road bends back to a coarse whole-track overview.
@@ -1201,9 +1230,17 @@ def activity_map(
                     output_budget=point_limit if limited else 0,
                 )
             )
-    if overview_rows:
+    if overview_rows or road_screen_rows:
         with connection:
             store_overviews(connection, overview_rows)
+            connection.executemany(
+                """
+                INSERT INTO activity_road_screen_cache VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(activity_id, track_index, segment_index) DO UPDATE SET
+                    version = excluded.version, has_gaps = excluded.has_gaps
+                """,
+                road_screen_rows,
+            )
     return {"routes": routes, "truncated": truncated}
 
 

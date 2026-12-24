@@ -12,6 +12,7 @@ from time import perf_counter
 
 from custom_components.trackatlas import storage
 from custom_components.trackatlas.activity_query import activity_speeds, library_map
+from custom_components.trackatlas.road_matching import road_source, save_road_matches
 from custom_components.trackatlas.storage import create_vault, import_gpx, open_vault
 
 OWNER = "syntheticbenchmark"
@@ -45,6 +46,11 @@ def main() -> None:
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--fallback", action="store_true", help="Disable the R*Tree.")
     parser.add_argument(
+        "--road-matches",
+        action="store_true",
+        help="Use synthetic matched paths derived from each generated segment.",
+    )
+    parser.add_argument(
         "--legacy-overview",
         action="store_true",
         help="Clear imported overviews before the first map request.",
@@ -69,6 +75,15 @@ def main() -> None:
                 started = perf_counter()
                 import_gpx(db, f"synthetic-{track}.gpx", content)
                 record("Import per file", started)
+
+            if args.road_matches:
+                activity_ids = db.execute(
+                    "SELECT activity_id FROM activity_source"
+                ).fetchall()
+                for (activity_id,) in activity_ids:
+                    paths = road_source(db, activity_id)
+                    matches = {key: [points] for key, points in paths.items()}
+                    assert save_road_matches(db, activity_id, "auto", matches)
 
             has_rtree = bool(
                 db.execute(
@@ -100,13 +115,23 @@ def main() -> None:
                 import_gpx(db, "synthetic-duplicate.gpx", content)
                 record("Exact duplicate", started)
                 started = perf_counter()
-                overview = library_map(db, filters, UTC, today, False)
+                overview = library_map(
+                    db, filters, UTC, today, False, use_road_matches=args.road_matches
+                )
                 record("Overview repeats" if attempt else "Overview first", started)
                 if previous is not None:
                     assert overview == previous
                 previous = overview
                 started = perf_counter()
-                detail = library_map(db, filters, UTC, today, False, (61, 24, 8, 8))
+                detail = library_map(
+                    db,
+                    filters,
+                    UTC,
+                    today,
+                    False,
+                    (61, 24, 8, 8),
+                    use_road_matches=args.road_matches,
+                )
                 record("Buffered viewport", started)
                 started = perf_counter()
                 speed = activity_speeds(db, activity_id)
@@ -123,6 +148,7 @@ def main() -> None:
 
             print(f"{args.tracks} synthetic tracks × {args.points} vertices")
             print(f"R*Tree enabled: {has_rtree}")
+            print(f"Road-matched paths: {args.road_matches}")
             print(f"Overview JSON: {len(payload):,} bytes")
             print(f"Overview routes: {len(overview['routes'])}")
             print(f"Viewport routes: {len(detail['routes'])}")
