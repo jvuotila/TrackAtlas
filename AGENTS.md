@@ -23,6 +23,7 @@ Read the relevant project documentation before implementing changes.
 | docs/SECURITY_ARCHITECTURE.md | Mandatory security and privacy requirements |
 | docs/TESTING.md | Testing strategy and validation requirements |
 | docs/UI_GUIDELINES.md | Responsive design and accessibility |
+| docs/LAYOUT_PATTERNS.md | Approved panel layout, design tokens and decisions that must not be reversed |
 | docs/ACCEPTANCE.md | Release acceptance criteria |
 | docs/DECISIONS.md | Architecture decisions and their rationale |
 | docs/ROADMAP.md | Development milestones and future scope |
@@ -227,7 +228,14 @@ without a concrete benefit.
 
 ## 8. HTML, CSS, and User Interface
 
-Follow docs/UI_GUIDELINES.md.
+Follow docs/UI_GUIDELINES.md and docs/LAYOUT_PATTERNS.md.
+
+Before changing how the panel looks:
+
+- Read docs/LAYOUT_PATTERNS.md and find the pattern for the window you touch.
+- Put visual rules in `frontend/panel-layout.js` and use its `--ta-*` tokens.
+- Keep existing controls, handlers and translations; change presentation only.
+- Do not reintroduce a decision listed there as rejected without asking the owner.
 
 - Use semantic HTML.
 - Keep markup readable and consistently formatted.
