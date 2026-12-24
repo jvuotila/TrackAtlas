@@ -5463,12 +5463,16 @@ class TrackAtlasPanel extends HTMLElement {
     if (metrics) {
       metrics.hidden = !unlocked || !result;
       const labels = [text.activitiesArea, text.distance, text.mapElapsed];
+      const distances = result?.files.filter((file) => file.distance_m != null).length ?? 0;
+      const durations = result?.files.filter((file) => file.elapsed_us != null).length ?? 0;
+      const coverage = (/** @type {number} */ known) => known < count
+        ? ` (${known.toLocaleString(language)}/${count.toLocaleString(language)})` : "";
       const values = result && unlocked ? [
         new Intl.NumberFormat(language).format(count),
         !count ? new Intl.NumberFormat(language, {style: "unit", unit: "kilometer"}).format(0)
-          : result.distance_m === null ? text.unknown : formatDistance(result.distance_m, language, 0),
+          : (result.distance_m === null ? text.unknown : formatDistance(result.distance_m, language, 0)) + coverage(distances),
         !count ? formatMapDuration(0, language)
-          : result.elapsed_us === null ? text.unknown : formatMapDuration(result.elapsed_us, language),
+          : (result.elapsed_us === null ? text.unknown : formatMapDuration(result.elapsed_us, language)) + coverage(durations),
       ] : ["", "", ""];
       metrics.querySelectorAll("dt").forEach((label, index) => { label.textContent = labels[index]; });
       metrics.querySelectorAll("dd").forEach((value, index) => { value.textContent = values[index]; });

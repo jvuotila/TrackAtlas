@@ -1,5 +1,20 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-24 / M08 existing statistics
+
+- The maintainer chose to keep the current interface and verify or improve
+  statistics already shown rather than introduce a new statistics window.
+- The map summary now shows measurement coverage for partial or wholly
+  missing distance and elapsed-duration totals. Coverage applies to the
+  bounded map result; the existing limit warning still indicates when
+  additional matching activities are excluded.
+- The full Chromium panel suite passed 152 cases. Two focused backend tests
+  covering filtered map totals and owner authorization passed. Frontend type,
+  syntax, 11 JavaScript unit tests, Ruff and formatting checks passed.
+- No dependencies or migrations were added. Live Home Assistant and
+  real-device behavior of this change remain unverified. The additional
+  statistics described in F06 are not implemented by this slice.
+
 ### Session — 2026-12-24 / Layout layer and layout guide (branch `lovable/layout-refactor`)
 
 - Added `docs/LAYOUT_PATTERNS.md` with the approved window patterns, design
@@ -753,8 +768,8 @@
   next, verify the switch on the maintainer's installation.
 
 **Target:** `v0.1.0-alpha.1`
-**Last updated:** 2026-12-23
-**Current milestone:** M07 maps and shared filters, synthetic data only.
+**Last updated:** 2026-12-24
+**Current milestone:** M08 existing statistics review, synthetic data only.
 
 This file is the handover between development sessions. Read the relevant
 requirements and decision records before starting work.
@@ -767,8 +782,8 @@ requirements and decision records before starting work.
 | M04 | GPX parsing/import, duplicates, metrics and original export | [PR #19](https://github.com/jvuotila/TrackAtlas/pull/19) merged. Maintainer verified the v2-to-v3 upgrade, GPX preview, normalized duplicates and a Supervisor restore smoke test on Proxmox |
 | M05 | Activity metadata and classifications, edit/delete, filters | Merged ([PR #20](https://github.com/jvuotila/TrackAtlas/pull/20)); full synthetic HA OS walkthrough remains pending |
 | M06 | Responsive frontend, activity workflows and localization | Activity workspace merged ([PR #22](https://github.com/jvuotila/TrackAtlas/pull/22)); maintainer observed the updated Finnish lock card and activity list in HA OS. Full workflow verification pending. |
-| M07 | Maps, heatmaps and shared filter state | Map-first workspace, library routes and heatmaps merged ([PR #23](https://github.com/jvuotila/TrackAtlas/pull/23)). Maintainer saw routes in HA OS; heatmap and full workflow verification remain open. |
-| M08 | Statistics and equipment/category summaries | Not started |
+| M07 | Maps, heatmaps and shared filter state | Routes and heatmap received a partial HA smoke check. Remaining filter, dark-theme and phone/touch checks are deferred; full workflow verification remains open. |
+| M08 | Statistics and equipment/category summaries | In progress: reviewing existing statistics without a new window; the additional F06 statistics are not implemented. |
 | M09 | Integrated security, lifecycle, recovery, mobile and release validation | Not started |
 
 ### Session — 2026-12-16 / M01

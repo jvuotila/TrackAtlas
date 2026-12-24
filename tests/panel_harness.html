@@ -288,14 +288,15 @@
               return color ? [[file.id, color]] : [];
             }));
             const count = files.length;
-            const durations = files.flatMap((file) => file.elapsed_us === null ? [] : [file.elapsed_us]);
+            const distances = files.flatMap((file) => file.distance_m == null ? [] : [file.distance_m]);
+            const durations = files.flatMap((file) => file.elapsed_us == null ? [] : [file.elapsed_us]);
             resolve(Response.json({
               files, activity_count: count, library_count: importedSources.size,
               activities_limited: false, truncated: false,
               ...(roadMatching && {road_status: roadStatus}),
               ...(view === "restore" && {view: {mode, filters}}),
               month_bounds: dates.length ? [dates[0].slice(0, 7), dates.at(-1).slice(0, 7)] : null,
-              distance_m: files.reduce((total, file) => total + (file.distance_m ?? 0), 0),
+              distance_m: distances.length ? distances.reduce((total, distance) => total + distance, 0) : null,
               elapsed_us: durations.length ? durations.reduce((total, duration) => total + duration, 0) : null,
               ...(mode === "heatmap" ? {
                 heat: params.has("heatContrast") ? [
