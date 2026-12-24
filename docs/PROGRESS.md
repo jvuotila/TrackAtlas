@@ -45,6 +45,26 @@
   assertion in `test_integration.py`), mypy, and live Home Assistant or
   real-device checks. The dark theme has not been reviewed by the owner.
 
+### Session — 2026-12-24 / M07 live map smoke check
+
+- On a maintainer-provided test vault confirmed to contain synthetic data,
+  observed Routes and Heatmap rendering with an already-enabled OpenStreetMap
+  basemap on Home Assistant Core 2026.12.3. The map displayed its geometry
+  limit warning for the 170-activity library.
+- A category with no matching activities showed an empty map summary. Another
+  category showed 169 activities in both the map summary and activity list;
+  an activity opened from that list. These count checks do not prove that the
+  displayed map geometry contains every matching activity.
+- The browser canvas reported a 713 × 1965 viewport and a Safari 27 user
+  agent. The deployed layout asset was present, but its exact revision was
+  not verified. The category filter was cleared after the check.
+- This was a partial smoke check, not the full M07 workflow: touch interaction,
+  other filters, route/heatmap correctness at the display limits, dark theme,
+  other viewport sizes and real-device behavior remain open.
+- The maintainer deferred the remaining filter, dark-theme and phone/touch
+  checks for now while considering the desired phone workflows. This does not
+  change the existing release requirements or mark those checks as passed.
+
 ### Session — 2026-12-23 / Configure poster frame shading
 
 - Added a 10–50% frame-lightening slider in 5-point steps, defaulting to 10%.
