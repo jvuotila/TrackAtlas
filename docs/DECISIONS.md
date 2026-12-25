@@ -1228,6 +1228,8 @@ Superseded for Tracks mode by ADR-055.
   appear in the grouping. The latest year with data and All months are
   selected by default; only populated years and months are offered. All years
   includes all dated activities and cannot be combined with a specific month.
+- Equipment usage omits the unassigned equipment row, while its summary still
+  counts every matching activity once. Tag usage retains its unassigned row.
 
 ### ADR-053 — Keep panel translations in local JSON resources
 

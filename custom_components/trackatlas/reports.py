@@ -262,7 +262,8 @@ def usage_report(
             """,
             (activity_id,),
         ).fetchall()
-        for label_id, name in links or [(None, None)]:
+        groups = links if kind == "equipment" else links or [(None, None)]
+        for label_id, name in groups:
             if label_id not in grouped:
                 grouped[label_id] = {
                     "id": label_id,

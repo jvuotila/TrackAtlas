@@ -5,11 +5,12 @@ TrackAtlas is a privacy-first Home Assistant custom integration for importing, s
 TrackAtlas is designed to be activity-agnostic. It is not limited to a single use case such as motorcycling, cycling, hiking, or paddling. Users define their own categories, equipment, tags, and metadata.
 
 > [!WARNING]
-> TrackAtlas is currently under active development. The M01 foundation preview
-adds a sidebar panel and UI setup. The M02 vault is for synthetic
-validation; TrackAtlas cannot accept or store activity data.
-> Features described in this repository may be planned, partially implemented, or not yet available.
-> Security, privacy, and maintainability are first-class requirements for the project.
+> TrackAtlas is under active development and is not yet a production release.
+> GPX import, encrypted vault storage, activity management, maps, heatmaps,
+> reports, and poster creation are implemented, but release validation remains
+> incomplete. Use synthetic activity data until the security and privacy
+> acceptance gates have been verified. See [development progress](docs/PROGRESS.md)
+> and the [acceptance checklist](docs/ACCEPTANCE.md) for current limitations.
 
 ---
 
@@ -38,7 +39,7 @@ TrackAtlas is built around the following principles:
 - **Activity-agnostic design**
 - **Immutable original track data**
 - **Editable user-managed metadata**
-- **Mobile-first usability**
+- **Responsive usability on desktop and mobile** (validation incomplete)
 - **Responsive design**
 - **Meaningful and comprehensive testing**
 - **No telemetry**
@@ -171,7 +172,8 @@ TrackAtlas is intended to work well on:
 - laptops
 - large desktop screens
 
-Mobile support is a primary requirement, not an afterthought.
+Mobile support is a design requirement, not a verified compatibility claim.
+Real-device and Companion App validation remains incomplete.
 
 Core workflows should be usable on both small and large screens, including:
 
@@ -185,18 +187,9 @@ Core workflows should be usable on both small and large screens, including:
 
 ## Development Status
 
-TrackAtlas is in an early stage.
-
-At this stage, the repository is focused on:
-
-- project structure
-- architecture
-- security requirements
-- data model design
-- testing strategy
-- initial implementation planning
-
-This repository may contain documentation and specifications before all features are implemented.
+Core GPX and visualization workflows are implemented, while integrated security,
+recovery, lifecycle, mobile, and release validation remain incomplete. Some
+features in the roadmap are still planned or only partially implemented.
 
 ---
 
@@ -236,12 +229,13 @@ Avoid enabling this on a network you do not trust. The owner can select
 vault locks after restart or according to its idle policy. The owner
 binding and vault persist if the integration is removed. Copying or
 retaining a passphrase is the owner's responsibility; TrackAtlas has no
-password reset. Activity import remains unavailable.
+password reset. For development testing, import synthetic GPX files through
+the panel.
 
 The repository uses the HACS custom integration layout. Home Assistant Core
 2026.4.0 is the development baseline and HACS minimum. See the
 [validation record](docs/PROGRESS.md) for what has actually been tested before
-choosing a deployment. There is no published M01 release.
+choosing a deployment. No release has been published.
 
 ### Map detail
 

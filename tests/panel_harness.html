@@ -61,6 +61,7 @@
     window.mapRequests = 0;
     window.listRequests = 0;
     window.reportRequests = [];
+    window.posterRequests = [];
     window.mapFocusRequests = [];
     window.speedBoundsRequests = 0;
     window.mapDetails = [];
@@ -510,6 +511,7 @@
               return;
             }
             if (poster) {
+              window.posterRequests.push(id);
               const route = params.has("posterMultiDay")
                 ? [[[0, 0.02], [0, 0.025], [0, 0.03], [0, 0.035], [0, 0.04], [0, 0.045], [0, 0.05]]]
                 : params.has("posterRounding")

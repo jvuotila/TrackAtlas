@@ -1,5 +1,17 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-25 / Report and poster refinements
+
+- Omit the unassigned row from equipment usage while retaining all matching
+  activities in its summary. Tag usage still includes its unassigned row.
+- Open the existing poster dialog directly from map activity details, including
+  report-opened activities, without changing checkbox selections.
+- Update README development status and remove obsolete claims that GPX import
+  is unavailable. Mobile real-device and Companion App validation remain open.
+- Validation: 64 focused browser cases, three backend report cases and 11
+  JavaScript tests passed. Ruff, formatting, mypy, frontend type/build checks,
+  and `git diff --check` passed. No dependency or database migration was added.
+
 ### Session — Season highlights activity details
 
 - Show the winning activity in each Season highlights row. Open its existing

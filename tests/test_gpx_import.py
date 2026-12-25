@@ -2507,10 +2507,9 @@ async def test_equipment_report_is_lazy_current_and_respects_private_access(
     assert report["totals"]["moving_time_s"] == pytest.approx(5)
     assert report["totals"]["moving_time_count"] == 1
     rows = {row["name"]: row for row in report["rows"]}
-    assert set(rows) == {"Synthetic bike", "Synthetic shoes", None}
+    assert set(rows) == {"Synthetic bike", "Synthetic shoes"}
     assert rows["Synthetic bike"]["moving_time_s"] == pytest.approx(5)
     assert rows["Synthetic shoes"]["moving_time_s"] == pytest.approx(5)
-    assert rows[None]["moving_time_s"] is None
     assert await hass.async_add_executor_job(cache_count) == 2
 
     def remove_legacy_moving_time():
@@ -2668,6 +2667,8 @@ async def test_equipment_report_is_lazy_current_and_respects_private_access(
     after_delete = await (await client.post(url, json=query)).json()
     assert after_delete["period"] == "2019-02"
     assert after_delete["periods"] == ["2019-02", "2018-03"]
+    assert after_delete["totals"]["activity_count"] == 1
+    assert after_delete["rows"] == []
     for month in ("02", "03"):
         source = timed_gpx().replace(b"2020-01-01", f"2020-{month}-01".encode())
         assert (await upload(client, source)).status == 201
@@ -2703,6 +2704,15 @@ async def test_equipment_report_includes_activities_across_all_list_pages(
             "<time>2020-06-01T12:00:05Z</time></trkpt>"
         ).encode()
         assert (await upload(client, timed_gpx(points))).status == 201
+    equipment = await create_classification(client, "equipment", "Synthetic bike")
+    first_page = await query_activities(client)
+    last_page = await query_activities(client, before=first_page["next_cursor"])
+    selected = [first_page["files"][0], last_page["files"][0]]
+    assert (
+        await client.post(
+            BULK_URL, json=bulk_edit(selected, "equipment", "add", [equipment["id"]])
+        )
+    ).status == 200
     response = await client.post(
         "/api/trackatlas/usage-report",
         json={
@@ -2717,8 +2727,9 @@ async def test_equipment_report_includes_activities_across_all_list_pages(
     report = await response.json()
     assert report["periods"] == ["2020"]
     assert report["totals"]["activity_count"] == 52
-    assert report["rows"][0]["id"] is None
-    assert report["rows"][0]["activity_count"] == 52
+    assert len(report["rows"]) == 1
+    assert report["rows"][0]["id"] == equipment["id"]
+    assert report["rows"][0]["activity_count"] == 2
 
 
 async def test_season_highlights_use_single_activity_maxima(

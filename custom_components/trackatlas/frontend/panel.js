@@ -1206,6 +1206,7 @@ class TrackAtlasPanel extends HTMLElement {
           display: flex; flex-wrap: wrap; gap: 8px;
         }
         .poster-button { display: inline-flex; align-items: center; gap: 8px; }
+        .poster-button[hidden] { display: none; }
         .poster-button svg { flex: none; width: 16px; height: 16px; }
         .detail-actions .danger { color: var(--error-color, CanvasText); }
         .classifications-panel, .settings-panel { max-inline-size: 42rem; }
@@ -1854,7 +1855,10 @@ class TrackAtlasPanel extends HTMLElement {
           </header>
           <p class="map-track-status" aria-live="polite" hidden></p>
           <div class="map-track-facts"></div>
-          <button type="button" class="map-track-edit activity-primary"></button>
+          <div class="detail-actions">
+            <button type="button" class="map-track-edit activity-primary"></button>
+            <button type="button" class="map-track-poster activity-primary poster-button"><span></span></button>
+          </div>
         </section>
         <div class="workspace" id="activity-drawer" hidden>
           <header class="drawer-header">
@@ -2306,8 +2310,15 @@ class TrackAtlasPanel extends HTMLElement {
       const language = this.#language();
       void this.#editMetadata(file, messages[language]);
     });
+    const mapTrackPoster = /** @type {HTMLButtonElement} */ (root.querySelector(".map-track-poster"));
+    mapTrackPoster.prepend(createPosterIcon());
+    mapTrackPoster.addEventListener("click", () => {
+      const file = this.#reportTrack ?? this.#findActivity(this.#map.selection);
+      if (file && this.#metadataForm.hidden) this.#openPoster([file], mapTrackPoster);
+    });
     root.addEventListener("pointerdown", (event) => {
       const path = event.composedPath();
+      if (path.some((item) => item instanceof HTMLDialogElement && item.classList.contains("poster-dialog"))) return;
       if (this.#filterAnchor && !path.includes(this.#filterPopover) && !path.includes(this.#filterAnchor)) {
         this.#closeMapFilter();
       }
@@ -2352,7 +2363,7 @@ class TrackAtlasPanel extends HTMLElement {
     });
     this.#filesMessage = /** @type {HTMLParagraphElement} */ (root.querySelector(".files-message"));
     this.#bulkButton = /** @type {HTMLButtonElement} */ (root.querySelector(".bulk-classifications"));
-    this.#posterButton = /** @type {HTMLButtonElement} */ (root.querySelector(".poster-button"));
+    this.#posterButton = /** @type {HTMLButtonElement} */ (root.querySelector(".list-toolbar .poster-button"));
     this.#posterButton.prepend(createPosterIcon());
     this.#posterButton.addEventListener("click", () => this.#openPoster());
     this.#bulkForm = /** @type {HTMLFormElement} */ (root.querySelector("#bulk-editor"));
@@ -2444,6 +2455,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#drawerClose.addEventListener("click", () => this.#closeDrawer(true));
     root.addEventListener("keydown", (event) => {
       if (!(event instanceof KeyboardEvent) || event.key !== "Escape") return;
+      if (event.composedPath().some((item) => item instanceof HTMLDialogElement &&
+          item.classList.contains("poster-dialog"))) return;
       if (this.#closeMapFilter(true) || this.#closeMapTrack(true) || this.#closeDrawer(true)) {
         event.preventDefault();
       }
@@ -5513,6 +5526,10 @@ class TrackAtlasPanel extends HTMLElement {
     mapEdit.textContent = text.editMetadata;
     mapEdit.hidden = mapEditorOpen || !selected;
     mapEdit.disabled = Boolean(this.#metadataAbort);
+    const mapPoster = /** @type {HTMLButtonElement} */ (this.#mapTrackDetail.querySelector(".map-track-poster"));
+    /** @type {HTMLElement} */ (mapPoster.querySelector("span")).textContent = text.createPoster;
+    mapPoster.hidden = mapEditorOpen || !selected;
+    mapPoster.disabled = Boolean(this.#metadataAbort || this.#posterAbort);
     this.#mapTrackFacts.hidden = mapEditorOpen;
     const mapStatus = /** @type {HTMLElement} */ (this.#mapTrackDetail.querySelector(".map-track-status"));
     mapStatus.textContent = selected && this.#fileActionStatus ? text[this.#fileActionStatus] : "";
@@ -5999,12 +6016,13 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
-  #openPoster() {
+  /** @param {GPXFile[]} [files] @param {HTMLElement} [opener] */
+  #openPoster(files = [...this.#selectedActivityFiles.values()], opener) {
     const hass = this.#hass;
     const root = this.shadowRoot;
-    if (!hass || !root || this.#posterAbort || !this.#activitySelection.size ||
-        this.#activitySelection.size > MAX_BULK_ACTIVITIES) return;
-    const selected = [...this.#selectedActivityFiles.values()].map((file) => ({
+    if (!hass || !root || this.#posterAbort || !files.length ||
+        files.length > MAX_BULK_ACTIVITIES) return;
+    const selected = files.map((file) => ({
       id: file.id,
       name: file.name || file.filename,
       date: file.effective_date ?? file.gpx_date ?? null,
@@ -6046,6 +6064,9 @@ class TrackAtlasPanel extends HTMLElement {
       this.#osmAllowed, controller.signal, () => {
         if (this.#posterAbort === controller) this.#posterAbort = undefined;
         this.#render(false);
+        if (opener?.isConnected && this.#state === "unlocked" && !this.#mapTrackDetail.hidden) {
+          opener.focus();
+        }
       });
     } catch {
       if (!controller.signal.aborted) this.#fileActionStatus = "poster_failed";
