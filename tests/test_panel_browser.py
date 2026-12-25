@@ -3664,6 +3664,7 @@ def test_bulk_classifications_reload_only_when_filter_can_change(chromium):
     select.check()
     page.get_by_role("button", name="Bulk edit classifications").click()
     page.get_by_role("button", name="Synthetic weekend", exact=True).click()
+    page.wait_for_timeout(400)
     requests = page.evaluate("window.mapRequests")
     page.get_by_role("button", name="Apply to selected activities").click()
     expect(page.get_by_text("Classification changes saved.")).to_be_visible()
@@ -3683,6 +3684,7 @@ def test_bulk_classifications_reload_only_when_filter_can_change(chromium):
         "checkbox",
         name="Confirm removing or replacing links on the selected activities",
     ).check()
+    page.wait_for_timeout(400)
     requests = page.evaluate("window.mapRequests")
     page.get_by_role("button", name="Apply to selected activities").click()
     page.wait_for_function("count => window.mapRequests > count", arg=requests)
