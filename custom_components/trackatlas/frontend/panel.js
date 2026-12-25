@@ -1,10 +1,10 @@
-import { routeColors, DEFAULT_ROUTE_COLOR, RED_ROUTE_COLOR, routeColor } from "./route-colors.js";
+import { routeColors, DEFAULT_ROUTE_COLOR, routeColor } from "./route-colors.js";
 import { ActivityMap, DEFAULT_HEATMAP_END, DEFAULT_HEATMAP_START, DEFAULT_HEATMAP_STYLE, heatmapPalette, supportsBasemap } from "./activity-map.js";
 import { SPEED_GRADIENT_BACKGROUND, speedRatioAtPosition } from "./speed-gradient.js";
 import { createPosterIcon, formatMapDuration, openPosterDialog } from "./poster.js";
 import { PANEL_LAYOUT_STYLES } from "./panel-layout.js";
 
-/** @typedef {{language: string, user?: {id: string}, config?: {latitude?: number, longitude?: number, location_name?: string}, fetchWithAuth(path: string, options?: RequestInit): Promise<Response>}} HomeAssistant */
+/** @typedef {{language: string, user?: {id: string}, config?: {language?: string, latitude?: number, longitude?: number, location_name?: string}, fetchWithAuth(path: string, options?: RequestInit): Promise<Response>}} HomeAssistant */
 /** @typedef {"loading" | "uninitialized" | "locked" | "unlocked" | "unavailable"} State */
 /** @typedef {{activity_count: number, distance_m: number | null, distance_count: number,
  * moving_time_s: number | null, moving_time_count: number}} ReportAmounts */
@@ -169,14 +169,54 @@ const addClassificationLabel = /** @type {const} */ ({
  * favorite: boolean, groups: Record<ClassificationKind, string[]>,
  * missing: ClassificationKind[], rating_range?: [number, number], speed_range?: [number, number]}} ActivityFilters */
 
-/** @param {"en" | "fi"} name */
+const LANGUAGE_CHOICES = /** @type {const} */ ({
+  da: "Dansk",
+  de: "Deutsch",
+  et: "Eesti",
+  en: "English",
+  es: "Español",
+  fr: "Français",
+  it: "Italiano",
+  nb: "Norsk bokmål",
+  pl: "Polski",
+  fi: "Suomi",
+  sv: "Svenska",
+  el: "Ελληνικά",
+});
+/** @typedef {keyof typeof LANGUAGE_CHOICES} LanguageCode */
+/** @param {string} language @returns {language is LanguageCode} */
+function isLanguageCode(language) {
+  return Object.hasOwn(LANGUAGE_CHOICES, language);
+}
+
+/** @param {LanguageCode} code */
+function languageFlag(code) {
+  const designs = {
+    da: '<rect width="24" height="16" fill="#c8102e"/><path d="M7 0h3v16H7zM0 6h24v3H0z" fill="#fff"/>',
+    de: '<path fill="#000" d="M0 0h24v6H0z"/><path fill="#d00" d="M0 5h24v6H0z"/><path fill="#ffce00" d="M0 11h24v5H0z"/>',
+    et: '<path fill="#4891d9" d="M0 0h24v6H0z"/><path fill="#000" d="M0 5h24v6H0z"/><path fill="#fff" d="M0 11h24v5H0z"/>',
+    en: '<rect width="24" height="16" fill="#012169"/><path d="M0 0 24 16M24 0 0 16" stroke="#fff" stroke-width="4"/><path d="M0 0 24 16M24 0 0 16" stroke="#c8102e" stroke-width="1.5"/><path d="M12 0v16M0 8h24" stroke="#fff" stroke-width="5"/><path d="M12 0v16M0 8h24" stroke="#c8102e" stroke-width="2.5"/>',
+    es: '<rect width="24" height="16" fill="#aa151b"/><path fill="#f1bf00" d="M0 4h24v8H0z"/>',
+    fr: '<path fill="#002395" d="M0 0h8v16H0z"/><path fill="#fff" d="M8 0h8v16H8z"/><path fill="#ed2939" d="M16 0h8v16h-8z"/>',
+    it: '<path fill="#009246" d="M0 0h8v16H0z"/><path fill="#fff" d="M8 0h8v16H8z"/><path fill="#ce2b37" d="M16 0h8v16h-8z"/>',
+    nb: '<rect width="24" height="16" fill="#ba0c2f"/><path d="M8 0v16M0 8h24" stroke="#fff" stroke-width="4"/><path d="M8 0v16M0 8h24" stroke="#00205b" stroke-width="2"/>',
+    pl: '<path fill="#fff" d="M0 0h24v8H0z"/><path fill="#dc143c" d="M0 8h24v8H0z"/>',
+    fi: '<rect width="24" height="16" fill="#fff"/><path d="M8 0v16M0 8h24" stroke="#003580" stroke-width="3"/>',
+    sv: '<rect width="24" height="16" fill="#006aa7"/><path d="M8 0v16M0 8h24" stroke="#fecc00" stroke-width="3"/>',
+    el: '<rect width="24" height="16" fill="#0d5eaf"/><path d="M0 2.7h24M0 6.2h24M0 9.8h24M0 13.3h24" stroke="#fff" stroke-width="1.8"/><path fill="#0d5eaf" d="M0 0h9v9H0z"/><path d="M4.5 0v9M0 4.5h9" stroke="#fff" stroke-width="1.8"/>',
+  };
+  return `<svg class="language-flag" viewBox="0 0 24 16" aria-hidden="true">${designs[code]}</svg>`;
+}
+
+/** @param {LanguageCode} name */
 async function loadLanguage(name) {
   const response = await fetch(new URL(`./locales/${name}.json`, import.meta.url));
   if (!response.ok) throw new Error(`Could not load TrackAtlas language resource: ${name}`);
   return /** @type {typeof import("./locales/en.json")} */ (await response.json());
 }
 
-const [english, finnish] = await Promise.all([loadLanguage("en"), loadLanguage("fi")])
+const languageCodes = /** @type {LanguageCode[]} */ (Object.keys(LANGUAGE_CHOICES));
+const loadedLanguages = await Promise.all(languageCodes.map(loadLanguage))
   .catch((error) => {
     if (!customElements.get("trackatlas-panel")) {
       customElements.define("trackatlas-panel", class extends HTMLElement {
@@ -192,8 +232,12 @@ const [english, finnish] = await Promise.all([loadLanguage("en"), loadLanguage("
     }
     throw new Error("Could not load TrackAtlas language resources.", {cause: error});
   });
-const languages = {en: english, fi: finnish};
-const messages = {en: english.panel, fi: finnish.panel};
+const languages = /** @type {Record<LanguageCode, typeof import("./locales/en.json")>} */ (
+  Object.fromEntries(languageCodes.map((code, index) => [code, loadedLanguages[index]]))
+);
+const messages = /** @type {Record<LanguageCode, typeof import("./locales/en.json")["panel"]>} */ (
+  Object.fromEntries(languageCodes.map((code) => [code, languages[code].panel]))
+);
 for (const text of Object.values(messages)) {
   text.gpxHelp = text.gpxHelp.replace("{max}", String(MAX_BATCH_FILES));
   text.import_batch_too_large = text.import_batch_too_large.replace("{max}", String(MAX_BATCH_FILES));
@@ -345,6 +389,10 @@ class TrackAtlasPanel extends HTMLElement {
   #mapSummary;
   #mapLocation;
   #coordinateFormat = new Intl.NumberFormat("en", {maximumFractionDigits: 5, useGrouping: false});
+  /** @type {"auto" | LanguageCode} */
+  #languagePreference = "auto";
+  /** @type {LanguageCode | undefined} */
+  #settingsLanguage;
   #mapActions;
   #mapClearFiltersButton;
   #mapClearFiltersCount;
@@ -667,6 +715,13 @@ class TrackAtlasPanel extends HTMLElement {
           box-sizing: border-box; border: 3px solid white; border-radius: 50%;
           background: #167c35; box-shadow: 0 0 0 2px #172127, 0 2px 6px #0008;
           transform: translate(-50%, -50%); pointer-events: none;
+        }
+        .map-speed-tooltip {
+          position: absolute; z-index: 1; pointer-events: none; white-space: nowrap;
+          padding: 4px 8px; border-radius: 6px;
+          background: var(--card-background-color, Canvas);
+          color: var(--primary-text-color, CanvasText);
+          box-shadow: 0 2px 6px #0006;
         }
         .map-toolbar {
           position: absolute; inset: 12px 12px auto; z-index: 2;
@@ -1232,6 +1287,31 @@ class TrackAtlasPanel extends HTMLElement {
           border-block-end: 1px solid var(--workspace-border);
         }
         .settings-policy #transport { margin-block-end: 0; }
+        .language-picker { position: relative; }
+        .language-trigger {
+          width: 100%; min-height: 44px; display: flex; align-items: center;
+          justify-content: space-between; gap: 8px; text-align: start; font-size: 1rem;
+        }
+        .language-label { display: flex; align-items: center; gap: 8px; }
+        .language-flag {
+          width: 24px; height: 16px; flex: none;
+          border: 1px solid var(--divider-color, ButtonBorder); border-radius: 2px;
+        }
+        .language-options {
+          position: absolute; z-index: 20; inset-inline: 0; margin-top: 4px;
+          box-sizing: border-box; max-height: 320px; overflow-y: auto; padding: 4px;
+          background: var(--card-background-color, Canvas);
+          border: 1px solid var(--divider-color, ButtonBorder); border-radius: 8px;
+          box-shadow: 0 4px 12px rgb(0 0 0 / 20%);
+        }
+        .language-options[data-above] { bottom: calc(100% + 4px); margin-top: 0; }
+        .language-options button {
+          display: flex; align-items: center; gap: 8px; width: 100%;
+          min-height: 44px; border: 0; text-align: start; font-size: 1rem;
+        }
+        .language-options button[aria-selected="true"] {
+          background: var(--secondary-background-color, #e5e5e5);
+        }
         #change-passphrase-form {
           margin-block-start: 18px; padding-block-start: 14px;
           border-block-start: 1px solid var(--workspace-border);
@@ -1630,6 +1710,7 @@ class TrackAtlasPanel extends HTMLElement {
           <div class="map-tiles" aria-hidden="true"></div>
           <canvas aria-hidden="true"></canvas>
           <div class="map-profile-marker" aria-hidden="true" hidden></div>
+          <div class="map-speed-tooltip" aria-hidden="true" hidden></div>
           <div class="map-toolbar">
             <div class="map-shortcuts">
               <button type="button" data-map="import" aria-controls="activity-drawer">
@@ -2098,6 +2179,16 @@ class TrackAtlasPanel extends HTMLElement {
     this.#settingsHeading = /** @type {HTMLElement} */ (root.querySelector("#settings-heading"));
     this.#settingsForm = /** @type {HTMLFormElement} */ (root.querySelector("#settings-form"));
     this.#settingsControls = /** @type {HTMLFieldSetElement} */ (this.#settingsForm.querySelector("fieldset"));
+    root.addEventListener("pointerdown", (event) => {
+      const picker = this.#settingsControls.querySelector(".language-picker");
+      if (!picker || !(event.target instanceof Node) || picker.contains(event.target)) return;
+      const options = picker.querySelector(".language-options");
+      const trigger = picker.querySelector(".language-trigger");
+      if (options instanceof HTMLElement && trigger instanceof HTMLButtonElement) {
+        options.hidden = true;
+        trigger.setAttribute("aria-expanded", "false");
+      }
+    });
     this.#changePassphraseForm = /** @type {HTMLFormElement} */ (root.querySelector("#change-passphrase-form"));
     this.#changePassphraseForm.addEventListener("input", () => {
       /** @type {HTMLElement} */ (this.#changePassphraseForm.querySelector('[role="status"]')).hidden = true;
@@ -2178,7 +2269,7 @@ class TrackAtlasPanel extends HTMLElement {
       const file = this.#findActivity(this.#map.selection);
       if (!file || !this.#metadataForm.hidden) return;
       this.#mapTrackDetail.append(this.#metadataForm);
-      const language = this.#hass?.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en";
+      const language = this.#language();
       void this.#editMetadata(file, messages[language]);
     });
     root.addEventListener("pointerdown", (event) => {
@@ -2303,7 +2394,11 @@ class TrackAtlasPanel extends HTMLElement {
           this.#renderMapLocation(center, "");
           this.#queueMapDetail();
         }
-      }, /** @type {HTMLElement} */ (root.querySelector(".map-profile-marker")));
+      }, /** @type {HTMLElement} */ (root.querySelector(".map-profile-marker")),
+      /** @type {HTMLElement} */ (root.querySelector(".map-speed-tooltip")), (speed) => {
+        const language = this.#language();
+        return formatActivitySpeed(speed, messages[language], language);
+      });
     this.#workspace.addEventListener("transitionend", (event) => {
       if (event.target !== this.#workspace || event.propertyName !== "width" ||
           !this.#selectedId || this.#drawerSide !== "right" || this.#area !== "activities") return;
@@ -2390,16 +2485,27 @@ class TrackAtlasPanel extends HTMLElement {
   set hass(value) {
     const first = !this.#hass;
     const accountChanged = !first && value.user?.id !== this.#hass?.user?.id;
-    const languageChanged = value.language !== this.#hass?.language;
+    const previousLanguage = this.#language();
     this.#hass = value;
-    if (languageChanged) {
-      this.#coordinateFormat = new Intl.NumberFormat(value.language, {maximumFractionDigits: 5, useGrouping: false});
+    const languageChanged = previousLanguage !== this.#language();
+    if (languageChanged || first) {
+      this.#coordinateFormat = new Intl.NumberFormat(this.#language(), {maximumFractionDigits: 5, useGrouping: false});
     }
     const menuButton = this.shadowRoot?.querySelector("ha-menu-button");
     if (menuButton) Object.assign(menuButton, { hass: value });
     if (accountChanged) this.#resetSession();
     else if (languageChanged) this.#render();
     if ((first || accountChanged) && this.isConnected) void this.#load();
+  }
+
+  /** @returns {LanguageCode} */
+  #language() {
+    const language = this.#languagePreference === "auto"
+      ? this.#hass?.config?.language ?? this.#hass?.language ?? "en"
+      : this.#languagePreference;
+    const code = language.toLowerCase().split(/[-_]/)[0];
+    if (code === "no") return "nb";
+    return isLanguageCode(code) ? code : "en";
   }
 
   connectedCallback() {
@@ -2442,6 +2548,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#queuedIdleMinutes = undefined;
     this.#queuedFraming = undefined;
     this.#queuedSettings.clear();
+    this.#languagePreference = "auto";
+    this.#coordinateFormat = new Intl.NumberFormat(this.#language(), {maximumFractionDigits: 5, useGrouping: false});
     clearTimeout(this.#timer);
     this.#state = "loading";
     this.#osmAllowed = false;
@@ -2462,6 +2570,8 @@ class TrackAtlasPanel extends HTMLElement {
     const previousIdle = this.#idleMinutes;
     const restoreIdleFocus = body?.action === "set_idle" &&
       this.shadowRoot?.activeElement === this.#settingsControls.querySelector('select[name="idle"]');
+    const restoreLanguageFocus = body?.action === "set_language" &&
+      this.shadowRoot?.activeElement === this.#settingsControls.querySelector(".language-trigger");
     const previousTransport = this.#transport;
     const previousLocalHttp = this.#localHttpEnabled;
     const previousOsm = this.#osmAllowed;
@@ -2508,6 +2618,9 @@ class TrackAtlasPanel extends HTMLElement {
       if (request !== this.#request) return;
       if (response.ok && ["uninitialized", "locked", "unlocked"].includes(result.state)) {
         this.#state = result.state;
+        this.#languagePreference = typeof result.language === "string" && isLanguageCode(result.language)
+          ? result.language : "auto";
+        this.#coordinateFormat = new Intl.NumberFormat(this.#language(), {maximumFractionDigits: 5, useGrouping: false});
         this.#idleMinutes = result.idle_minutes;
         this.#transport = result.transport;
         this.#localHttpEnabled = result.local_http_enabled === true;
@@ -2551,9 +2664,12 @@ class TrackAtlasPanel extends HTMLElement {
           this.#transport !== previousTransport || this.#localHttpEnabled !== previousLocalHttp ||
           this.#osmAllowed !== previousOsm
         );
+        if (body?.action === "set_language" && this.#state === "unlocked" && this.#error) {
+          this.#errorMessage.hidden = true;
+        }
         if (body?.action === "change_passphrase" && this.#state === "unlocked") {
           const status = /** @type {HTMLElement} */ (this.#changePassphraseForm.querySelector('[role="status"]'));
-          const language = this.#hass?.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en";
+          const language = this.#language();
           const text = messages[language];
           status.textContent = !this.#error ? text.passphraseChanged
             : Object.hasOwn(text, this.#error) ? text[/** @type {keyof typeof text} */ (this.#error)] : text.unavailable;
@@ -2561,7 +2677,12 @@ class TrackAtlasPanel extends HTMLElement {
           status.hidden = false;
         }
         if (restoreIdleFocus && this.#drawerSide && this.#area === "settings") {
-          this.#settingsControls.querySelector("select")?.focus();
+          const select = this.#settingsControls.querySelector('select[name="idle"]');
+          if (select instanceof HTMLSelectElement) select.focus();
+        }
+        if (restoreLanguageFocus && this.#drawerSide && this.#area === "settings") {
+          const trigger = this.#settingsControls.querySelector(".language-trigger");
+          if (trigger instanceof HTMLButtonElement) trigger.focus();
         }
         if (previousState !== this.#state) {
           if (!this.#vaultHeading.hidden) this.#vaultHeading.focus();
@@ -2635,7 +2756,7 @@ class TrackAtlasPanel extends HTMLElement {
       const confirm = String(form.get("confirm") ?? "");
       source.reset();
       const status = /** @type {HTMLElement} */ (source.querySelector('[role="status"]'));
-      const language = this.#hass?.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en";
+      const language = this.#language();
       status.textContent = messages[language].passphraseChanging;
       status.dataset.result = "pending";
       status.hidden = false;
@@ -2880,7 +3001,7 @@ class TrackAtlasPanel extends HTMLElement {
       return;
     }
     const kind = /** @type {ClassificationKind} */ (key);
-    const text = messages[hass.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en"];
+    const text = messages[this.#language()];
     const loading = this.#filterContent(text);
     loading.setAttribute("role", "status");
     loading.textContent = text.filtersLoading;
@@ -2941,7 +3062,7 @@ class TrackAtlasPanel extends HTMLElement {
 
   /** @param {HomeAssistant} hass @param {"date" | "speed"} kind */
   async #loadRangeOptions(hass, kind) {
-    const text = messages[hass.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en"];
+    const text = messages[this.#language()];
     const loading = this.#filterContent(text);
     loading.setAttribute("role", "status");
     loading.textContent = text.mapLoading;
@@ -2981,7 +3102,7 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {"date" | "rating" | "speed"} kind @param {number | null} [speedMax]
    * @param {boolean} [speedLimited] @param {string[]} [months] */
   #showMapRange(kind, speedMax = null, speedLimited = false, months = []) {
-    const text = messages[this.#hass?.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en"];
+    const text = messages[this.#language()];
     const dates = kind === "date";
     const speeds = kind === "speed";
     if (dates && !months.length) {
@@ -3012,7 +3133,7 @@ class TrackAtlasPanel extends HTMLElement {
     body.className = "map-filter-range";
     const labels = dates ? [text.mapStartMonth, text.mapEndMonth]
       : speeds ? [text.mapMinSpeed, text.mapMaxSpeed] : [text.mapMinRating, text.mapMaxRating];
-    const speedFormat = speeds ? new Intl.NumberFormat(this.#hass?.language, {
+    const speedFormat = speeds ? new Intl.NumberFormat(this.#language(), {
       style: "unit", unit: "kilometer-per-hour",
     }) : undefined;
     const format = (/** @type {number} */ value) => {
@@ -3079,7 +3200,7 @@ class TrackAtlasPanel extends HTMLElement {
     const display = () => {
       const [start, end] = entries.map((input) => Number(input.value));
       if (speeds) {
-        output.textContent = `${start.toLocaleString(this.#hass?.language)} – ${format(end)}`;
+        output.textContent = `${start.toLocaleString(this.#language())} – ${format(end)}`;
       } else if (dates) {
         dateInputs.forEach(({month, year}, index) => {
           [year.value, month.value] = months[index ? end : start].split("-");
@@ -3272,7 +3393,7 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #renderRadiusValue() {
-    const language = this.#hass?.language ?? "en";
+    const language = this.#language();
     const value = new Intl.NumberFormat(language, {style: "unit", unit: "kilometer"})
       .format(Number(this.#radiusInput.value));
     const output = this.#framingSettings.querySelector("output");
@@ -3451,7 +3572,6 @@ class TrackAtlasPanel extends HTMLElement {
       this.#mapFailed = false;
       this.#render(false);
     }
-    let filteredBySpeed = this.#mapFilters.speed_range !== undefined;
     try {
       const response = await hass.fetchWithAuth("/api/trackatlas/activity-map", {
         method: "POST",
@@ -3487,7 +3607,6 @@ class TrackAtlasPanel extends HTMLElement {
         this.#mapMode = result.view.mode;
         this.#mapFilters = restoredFilters;
         this.#activitySearch.value = restoredSearch;
-        filteredBySpeed = this.#mapFilters.speed_range !== undefined;
         if (filtersChanged) void this.#loadFiles("", false);
         if (restoredSearch) {
           void this.#loadLibraryMap("remember");
@@ -3499,10 +3618,7 @@ class TrackAtlasPanel extends HTMLElement {
       if (this.#mapMode === "heatmap") this.#map.setHeat(result.heat ?? [], home);
       else {
         const routes = result.routes ?? {};
-        const colors = filteredBySpeed
-          ? Object.fromEntries(Object.keys(routes).map((id) => [id, RED_ROUTE_COLOR]))
-          : result.route_colors;
-        this.#map.setRoutes(routes, home, colors);
+        this.#map.setRoutes(routes, home, result.route_colors);
         const selectedActivityId = this.#drawerSide && this.#area === "activities"
           ? this.#selectedId : this.#map.selection;
         this.#map.selectRoute(selectedActivityId);
@@ -3524,7 +3640,7 @@ class TrackAtlasPanel extends HTMLElement {
         if (!this.#filesAbort && !this.#findActivity(this.#selectedId)) this.#selectedId = undefined;
         if (cameraRefresh && !this.#drawerSide && this.#state === "unlocked" &&
             !this.#closingVault && this.#transportPermitted()) {
-          const language = this.#hass?.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en";
+          const language = this.#language();
           this.#renderMap(messages[language], true);
         } else {
           this.#render(false);
@@ -3570,6 +3686,10 @@ class TrackAtlasPanel extends HTMLElement {
       }
       if (this.#selectedId !== id || this.#mapMode !== "routes" ||
           JSON.stringify(this.#mapFilters) !== filterSnapshot) return;
+      if (result?.error === "speed_no_match") {
+        this.#mapFailed = false;
+        return;
+      }
       if (!response.ok || !Array.isArray(result?.files) ||
           !result.routes || typeof result.routes !== "object" || !result.routes[id]) {
         this.#mapFailed = true;
@@ -3584,10 +3704,7 @@ class TrackAtlasPanel extends HTMLElement {
       const routes = {...(previous.routes ?? {}), ...result.routes};
       const routeColors = {...previous.route_colors, ...result.route_colors};
       this.#mapResult = {...previous, routes, route_colors: routeColors};
-      const colors = this.#mapFilters.speed_range
-        ? Object.fromEntries(Object.keys(routes).map((routeId) => [routeId, RED_ROUTE_COLOR]))
-        : routeColors;
-      this.#map.setRoutes(routes, this.#homeLocation(), colors);
+      this.#map.setRoutes(routes, this.#homeLocation(), routeColors);
       this.#map.selectRoute(id);
       this.#map.setSpeedGradient(
         id,
@@ -3686,7 +3803,7 @@ class TrackAtlasPanel extends HTMLElement {
           files: this.#mapResult.files.map((file) => byId.get(file.id) ?? file),
           route_colors: colors,
         };
-        if (this.#mapMode === "routes" && !this.#mapFilters.speed_range) {
+        if (this.#mapMode === "routes") {
           this.#map.setRouteColors(colors);
         }
       }
@@ -3813,7 +3930,7 @@ class TrackAtlasPanel extends HTMLElement {
         !this.#transportPermitted() || this.#filterAbort) return;
     const controller = new AbortController();
     this.#filterAbort = controller;
-    const text = messages[hass.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en"];
+    const text = messages[this.#language()];
     this.#fileActionStatus = "filtersLoading";
     this.#render(false);
     try {
@@ -3912,7 +4029,7 @@ class TrackAtlasPanel extends HTMLElement {
     const activities = [...this.#selectedActivityFiles.values()]
       .map(({id, revision}) => ({id, revision}));
     const count = activities.length;
-    const text = messages[hass.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en"];
+    const text = messages[this.#language()];
     if (!count || !window.confirm(text.confirmBulkDelete.replace("{count}", String(count)) + "\n\n" + text.deleteExplanation)) return;
     const body = {activities, confirm: true};
     const controller = new AbortController();
@@ -4076,7 +4193,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#bulkAbort = controller;
     const fields = this.#bulkForm.querySelector("fieldset");
     if (fields) fields.disabled = true;
-    const text = messages[hass.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en"];
+    const text = messages[this.#language()];
     this.#fileActionStatus = update ? "bulk_saving" : "classification_loading";
     this.#render(false);
     try {
@@ -4279,7 +4396,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#labelAbort = controller;
     const fields = this.#labelForm.querySelector("fieldset");
     if (fields) fields.disabled = true;
-    const text = messages[hass.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en"];
+    const text = messages[this.#language()];
     const removing = change && "confirmed_usage" in change;
     this.#fileActionStatus = "classification_loading";
     for (const choice of this.#classificationChoices) {
@@ -4343,7 +4460,7 @@ class TrackAtlasPanel extends HTMLElement {
     });
     const data = await response.json();
     this.#requireClassificationResponse(response, data);
-    const collator = new Intl.Collator(hass.language, {sensitivity: "base"});
+    const collator = new Intl.Collator(this.#language(), {sensitivity: "base"});
     return /** @type {Classification[]} */ (data.items)
       .sort((first, second) => collator.compare(first.name, second.name));
   }
@@ -4389,7 +4506,7 @@ class TrackAtlasPanel extends HTMLElement {
     const reset = this.#button("default-color", text.categoryDefaultColor);
     reset.type = "button";
     let color = initialColor ?? null;
-    const names = text.routeColorNames.split(",");
+    const names = text.routeColorNames.split(",").map((name) => name.trim());
     const update = () => {
       const displayed = routeColor(color ?? defaultColor);
       chip.style.backgroundColor = displayed;
@@ -4449,7 +4566,7 @@ class TrackAtlasPanel extends HTMLElement {
     heading.textContent = text.categoryIcon;
     const badges = document.createElement("div");
     badges.className = "map-filter-badges";
-    const language = this.#hass?.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en";
+    const language = this.#language();
     const names = languages[language].categoryIcons;
     const options = [["", text.defaultCategoryIcon], ...Object.entries(categoryIcons)
       .map(([id]) => [id, names[/** @type {keyof typeof names} */ (id)]])];
@@ -5191,7 +5308,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#workspace.dataset.area = this.#area;
     this.#drawerClose.setAttribute("aria-label", text.mapClose);
     this.#renderBasemap(text, unlocked);
-    const language = this.#hass?.language ?? "en";
+    const language = this.#language();
     const home = unlocked ? this.#homeLocation() : undefined;
     const locationLabel = this.#mapSummary.querySelector(".map-summary-home small");
     if (locationLabel) locationLabel.textContent = text.mapLocation;
@@ -5253,7 +5370,7 @@ class TrackAtlasPanel extends HTMLElement {
     const noSpeedPaths = filteredBySpeed && !result?.heat?.length && !Object.keys(result?.routes ?? {}).length;
     this.#mapMessages.textContent = this.#mapAbort ? text.mapLoading : this.#mapFailed ? text.mapFailed
       : result && (count || filteredBySpeed) ? [
-        noSpeedPaths ? text.mapNoSpeedMatches : "",
+        noSpeedPaths ? (this.#mapMode === "heatmap" ? text.mapNoSpeedMatches : text.mapNoSpeedActivities) : "",
         result.activities_limited ? text.mapLimited : "",
         result.truncated ? text.mapTruncated : "",
       ].filter(Boolean).join(" · ") : text.mapEmpty;
@@ -5734,7 +5851,7 @@ class TrackAtlasPanel extends HTMLElement {
         }
         if (!response.ok) throw new Error(result?.error || "style_failed");
         return result.result;
-      }, hass.language, languages[hass.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en"].poster,
+      }, this.#language(), languages[this.#language()].poster,
       this.#osmAllowed, controller.signal, () => {
         if (this.#posterAbort === controller) this.#posterAbort = undefined;
         this.#render(false);
@@ -6414,7 +6531,7 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #render(rebuild = true) {
-    const language = this.#hass?.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en";
+    const language = this.#language();
     const text = messages[language];
     this.#renderFiles(text, language);
     this.#message.lang = language;
@@ -6543,6 +6660,11 @@ class TrackAtlasPanel extends HTMLElement {
       }
       this.#renderVaultSettings(text);
       if (showingSettings) {
+        if (this.#settingsLanguage !== language) {
+          this.#heatmapForm.onsubmit = null;
+          this.#topSpeedLimitForm.onsubmit = null;
+          this.#settingsLanguage = language;
+        }
         for (const heading of this.#settingsArea.querySelectorAll("[data-settings-title]")) {
           const label = /** @type {keyof typeof text} */ (heading.getAttribute("data-settings-title"));
           heading.textContent = text[label];
@@ -6617,6 +6739,117 @@ class TrackAtlasPanel extends HTMLElement {
       if (this.#pending) this.#queuedIdleMinutes = minutes;
       else void this.#load({action: "set_idle", minutes});
     });
+    const languageLabel = document.createElement("span");
+    languageLabel.id = "language-label";
+    languageLabel.textContent = text.language;
+    const picker = document.createElement("div");
+    picker.className = "language-picker";
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "language-trigger";
+    trigger.setAttribute("role", "combobox");
+    trigger.setAttribute("aria-labelledby", languageLabel.id);
+    trigger.setAttribute("aria-haspopup", "listbox");
+    trigger.setAttribute("aria-expanded", "false");
+    trigger.setAttribute("aria-controls", "language-options");
+    const selected = document.createElement("span");
+    selected.className = "language-label";
+    if (this.#languagePreference !== "auto") {
+      selected.innerHTML = languageFlag(this.#languagePreference);
+      selected.append(document.createTextNode(LANGUAGE_CHOICES[this.#languagePreference]));
+    } else {
+      selected.textContent = text.languageAutomatic;
+    }
+    const arrow = document.createElement("span");
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "▾";
+    trigger.append(selected, arrow);
+    const options = document.createElement("div");
+    options.className = "language-options";
+    options.id = "language-options";
+    options.setAttribute("role", "listbox");
+    options.setAttribute("aria-labelledby", languageLabel.id);
+    options.hidden = true;
+    const choices = [
+      {value: "auto", label: text.languageAutomatic},
+      ...languageCodes.map((code) => ({value: code, label: LANGUAGE_CHOICES[code]})),
+    ];
+    for (const choice of choices) {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", String(choice.value === this.#languagePreference));
+      option.tabIndex = -1;
+      if (isLanguageCode(choice.value)) option.innerHTML = languageFlag(choice.value);
+      option.append(document.createTextNode(choice.label));
+      option.addEventListener("click", () => {
+        options.hidden = true;
+        trigger.setAttribute("aria-expanded", "false");
+        trigger.focus();
+        if (choice.value !== this.#languagePreference) {
+          this.#saveSetting({action: "set_language", language: choice.value}, () => {
+            const error = this.#settingsControls.querySelector("[data-language-error]");
+            if (error instanceof HTMLElement && this.#error && !this.#queuedSettings.has("set_language")) {
+              error.textContent = messages[this.#language()].languageSaveFailed;
+              error.hidden = false;
+            }
+          });
+        }
+      });
+      options.append(option);
+    }
+    const openOptions = () => {
+      const bounds = picker.getBoundingClientRect();
+      const workspace = this.#workspace.getBoundingClientRect();
+      const below = Math.min(window.innerHeight, workspace.bottom) - bounds.bottom;
+      const above = bounds.top - Math.max(0, workspace.top);
+      const openAbove = below < 200 && above > below;
+      options.toggleAttribute("data-above", openAbove);
+      options.style.maxHeight = `${Math.max(44, Math.min(320, (openAbove ? above : below) - 8))}px`;
+      options.hidden = false;
+      trigger.setAttribute("aria-expanded", "true");
+    };
+    trigger.addEventListener("click", () => {
+      if (options.hidden) {
+        openOptions();
+        const selectedOption = options.querySelector('[aria-selected="true"]');
+        if (selectedOption instanceof HTMLButtonElement) selectedOption.focus();
+      } else {
+        options.hidden = true;
+        trigger.setAttribute("aria-expanded", "false");
+      }
+    });
+    picker.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !options.hidden) {
+        options.hidden = true;
+        trigger.setAttribute("aria-expanded", "false");
+        trigger.focus();
+        event.preventDefault();
+        event.stopPropagation();
+      } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+        const buttons = [...options.querySelectorAll("button")];
+        const current = buttons.findIndex((button) => button === this.shadowRoot?.activeElement);
+        const index = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
+          : event.key === "ArrowDown" ? Math.min(current + 1, buttons.length - 1)
+            : current < 0 ? buttons.length - 1 : Math.max(current - 1, 0);
+        if (options.hidden) openOptions();
+        buttons[index]?.focus();
+        event.preventDefault();
+      }
+    });
+    picker.addEventListener("focusout", (event) => {
+      if (!(event.relatedTarget instanceof Node) || !picker.contains(event.relatedTarget)) {
+        options.hidden = true;
+        trigger.setAttribute("aria-expanded", "false");
+      }
+    });
+    picker.append(trigger, options);
+    this.#settingsControls.append(languageLabel, picker);
+    const languageError = document.createElement("p");
+    languageError.dataset.languageError = "";
+    languageError.setAttribute("role", "alert");
+    languageError.hidden = true;
+    this.#settingsControls.append(languageError);
     if (this.#osmAllowed) {
       this.#settingsControls.append(this.#button("revoke_osm", text.basemapRevoke));
     }

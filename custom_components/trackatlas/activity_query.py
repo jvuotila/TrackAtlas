@@ -767,6 +767,26 @@ def _speed_paths(
     return paths
 
 
+def _speed_matching_ids(
+    connection: Connection, activity_ids: list[str], speed_range: tuple[int, int]
+) -> tuple[set[str], bool]:
+    """Find activities with matching recorded legs within the map input budget."""
+    matching: set[str] = set()
+    remaining = MAP_INPUT_LIMIT
+    truncated = False
+    for index, activity_id in enumerate(activity_ids):
+        budget = remaining // (len(activity_ids) - index)
+        if budget < 2:
+            truncated = True
+            break
+        points, limited = _timed_map_points(connection, activity_id, budget)
+        remaining -= len(points)
+        truncated |= limited
+        if _speed_paths(points, speed_range):
+            matching.add(activity_id)
+    return matching, truncated
+
+
 def _map_peak_kmh(rows: list[TimedMapPoint]) -> float | None:
     # Use normalized, unsimplified samples. Quality hints are only available
     # when the speed card analyzes the original GPX.
@@ -1093,6 +1113,13 @@ def library_map(
     rows = matching[:MAP_ACTIVITY_LIMIT]
     if speed_bounds:
         return _map_speed_bounds(connection, [row[1] for row in rows])
+    speed_range = filters.get("speed_range")
+    speed_scan_limited = False
+    if speed_range is not None and not heatmap:
+        matching_ids, speed_scan_limited = _speed_matching_ids(
+            connection, [row[1] for row in rows], speed_range
+        )
+        rows = [row for row in rows if row[1] in matching_ids]
     distance = [row[7] for row in rows if row[7] is not None]
     duration = [row[8] for row in rows if row[8] is not None]
     library_count, month_bounds = _library_summary(connection, zone)
@@ -1126,6 +1153,16 @@ def library_map(
         if not focused_rows:
             result["_focus_matched"] = False
             return result
+        if speed_range is not None and not heatmap:
+            focused_ids, limited = _speed_matching_ids(
+                connection, [focused_rows[0][1]], speed_range
+            )
+            speed_scan_limited |= limited
+            if focused_rows[0][1] not in focused_ids:
+                result["_focus_matched"] = False
+                result["truncated"] = speed_scan_limited
+                result["_speed_no_match"] = not limited
+                return result
         focused_file = _activity_files(connection, focused_rows[:1], zone)[0]
         geometry = activity_map(
             connection,
@@ -1133,10 +1170,10 @@ def library_map(
             min(DETAIL_POINTS_PER_ACTIVITY, budget),
             use_road_matches=use_road_matches,
             tolerance_scale=tolerance_scale,
-            speed_range=filters.get("speed_range"),
+            speed_range=speed_range if heatmap else None,
         )
         result["routes"] = geometry["routes"]
-        result["truncated"] = geometry["truncated"]
+        result["truncated"] = geometry["truncated"] or speed_scan_limited
         result["_focus_matched"] = True
         return result
 
@@ -1147,9 +1184,9 @@ def library_map(
         detail,
         use_road_matches,
         tolerance_scale=tolerance_scale,
-        speed_range=filters.get("speed_range"),
+        speed_range=speed_range if heatmap else None,
     )
-    result["truncated"] = geometry["truncated"]
+    result["truncated"] = geometry["truncated"] or speed_scan_limited
     if heatmap:
         heat = []
         for paths in geometry["routes"].values():

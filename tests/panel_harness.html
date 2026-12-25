@@ -29,7 +29,9 @@
         for (const path of paths) {
           let run;
           for (let index = 1; index < path.length; index++) {
-            const speed = speeds[edge++ % speeds.length];
+            const speed = params.has("mixedSpeeds") && id === "seeded"
+              ? 75 : speeds[edge % speeds.length];
+            edge++;
             maximum = Math.max(maximum ?? 0, speed);
             if (!range || speed < range[0] || speed > range[1]) {
               run = undefined;
@@ -182,6 +184,7 @@
       ? {start: "#CCD1D1", end: "#FF0000", steps: Number(params.get("heatSteps"))} : undefined;
     let topSpeedLimit = 120;
     let topSpeedLimitEnabled = true;
+    let panelLanguage = params.get("panelLanguage") ?? "auto";
     let roadMatching = params.has("roadHistory");
     let roadProfile = "auto";
     const roadStatus = params.has("roadHistory")
@@ -189,9 +192,12 @@
     window.roadRequests = [];
     const hass = {
       language: params.get("language") ?? "en",
-      config: params.has("coordinates")
-        ? {latitude: 12.345678, longitude: -45.678912, location_name: "Synthetic home"}
-        : {latitude: 0, longitude: 0, location_name: "Synthetic home"},
+      config: {
+        language: params.get("systemLanguage") ?? params.get("language") ?? "en",
+        ...(params.has("coordinates")
+          ? {latitude: 12.345678, longitude: -45.678912, location_name: "Synthetic home"}
+          : {latitude: 0, longitude: 0, location_name: "Synthetic home"}),
+      },
       fetchWithAuth: (path, options) => new Promise((resolve, reject) => {
         if (path === "/api/trackatlas/usage-report") {
           if (state !== "unlocked") {
@@ -336,7 +342,18 @@
               window.mapDetails.push(query.detail ?? null);
             }
             window.lastMapSpeedRange = filters.speed_range;
-            if (filters.speed_range) routes = syntheticSpeedRoutes(routes, filters.speed_range).filtered;
+            if (filters.speed_range) {
+              const matching = syntheticSpeedRoutes(routes, filters.speed_range).filtered;
+              if (mode === "heatmap") routes = matching;
+              else {
+                routes = Object.fromEntries(Object.entries(routes).filter(([id]) => id in matching));
+                files = files.filter((file) => file.id in matching);
+                if (query.focus_activity_id && !(query.focus_activity_id in matching)) {
+                  resolve(Response.json({error: "speed_no_match"}, {status: 400}));
+                  return;
+                }
+              }
+            }
             const routeColors = Object.fromEntries(files.flatMap((file) => {
               const color = routeColorFor(file.id);
               return color ? [[file.id, color]] : [];
@@ -538,7 +555,7 @@
                 moving_average_kmh: 57.2,
                 top_speed_kmh: 100.1,
                 ...(gradient && {
-                  speed_legs: [[
+                  speed_legs: params.has("noSpeedLegs") ? [] : [[
                     ...route[0][0], ...route[0][1], 1, 57.2,
                   ]],
                 }),
@@ -752,6 +769,7 @@
           set_idle: () => { idleMinutes = body.minutes; },
           set_map_framing: () => { mapRadius = body.radius_km; mapFit = body.fit; },
           set_map_quality: () => { mapQuality = body.quality; },
+          set_language: () => { panelLanguage = body.language; },
           set_heatmap_style: () => { heatmapStyle = {start: body.start, end: body.end, steps: body.steps}; },
           set_top_speed_limit: () => {
             topSpeedLimit = body.limit_kmh;
@@ -768,6 +786,10 @@
         window.finishStatus = () => {
           if (params.has("deny")) {
             resolve(Response.json({error: "forbidden"}, {status: 403}));
+            return;
+          }
+          if (body.action === "set_language" && params.has("failLanguage")) {
+            resolve(Response.json({error: "save_failed"}, {status: 500}));
             return;
           }
           if (body.action === "change_passphrase" && body.new !== body.confirm) {
@@ -790,6 +812,7 @@
           actions[body.action]?.();
           resolve(Response.json({
             state, idle_minutes: idleMinutes, transport, local_http_enabled: localHttpEnabled,
+            language: panelLanguage,
             osm_allowed: osmAllowed,
             map_radius_km: mapRadius, map_fit: mapFit, map_quality: mapQuality,
             heatmap_style: heatmapStyle,
@@ -807,6 +830,8 @@
       }),
     };
     panel.hass = hass;
-    window.setPanelLanguage = (language) => { panel.hass = {...hass, language}; };
+    window.setPanelLanguage = (language) => {
+      panel.hass = {...hass, config: {...hass.config, language}};
+    };
   </script>
 </html>

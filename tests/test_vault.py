@@ -539,6 +539,35 @@ async def test_heatmap_style_is_validated_and_persists_per_owner(
     assert "track_highlight" not in status
 
 
+async def test_panel_language_is_validated_and_persists_per_owner(
+    hass, entry, hass_client, hass_read_only_access_token
+):
+    owner = await hass_client()
+    regular = await hass_client(hass_read_only_access_token)
+    preference = {"action": "set_language", "language": "fi"}
+    await initialize(owner)
+    assert (await (await owner.get(URL)).json())["language"] == "auto"
+    assert (await owner.post(URL, json=preference)).status == 409
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    for invalid in ("nl", "", True, None, ["fi"]):
+        response = await owner.post(URL, json=preference | {"language": invalid})
+        assert response.status == 400
+    for language in ("et", "sv", "nb", "da", "de", "fr", "es", "pl", "el", "it"):
+        response = await owner.post(URL, json=preference | {"language": language})
+        assert (await response.json())["language"] == language
+    assert (await (await owner.post(URL, json=preference)).json())["language"] == "fi"
+    await initialize(regular)
+    assert (await (await regular.get(URL)).json())["language"] == "auto"
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert (await (await owner.get(URL)).json())["language"] == "fi"
+    assert (await owner.post(URL, json=preference)).status == 409
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    response = await owner.post(URL, json=preference | {"language": "auto"})
+    assert (await response.json())["language"] == "auto"
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert (await (await owner.get(URL)).json())["language"] == "auto"
+
+
 async def test_removed_track_highlight_options_are_cleaned_on_load(hass, entry):
     legacy_style = {
         "color": "#00897B",

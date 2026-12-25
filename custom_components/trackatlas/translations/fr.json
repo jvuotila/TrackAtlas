@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configurer TrackAtlas",
+        "description": "Ajoutez l’aperçu de TrackAtlas à la barre latérale. L’importation et le stockage des activités ne sont pas disponibles dans cet aperçu."
+      }
+    }
+  }
+}

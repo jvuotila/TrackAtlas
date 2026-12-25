@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "TrackAtlas einrichten",
+        "description": "Füge die TrackAtlas-Vorschau zur Seitenleiste hinzu. Der Import und die Speicherung von Aktivitäten sind in der Vorschau nicht verfügbar."
+      }
+    }
+  }
+}

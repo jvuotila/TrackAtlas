@@ -884,6 +884,8 @@ Superseded for account eligibility and vault selection by ADR-017.
 
 ### Map speed filter
 
+Superseded for Tracks mode by ADR-055.
+
 - Read speed bounds only when the speed popover opens. Use the same activity
   selection as the map, ignoring the speed range and viewport so the scale is
   stable while the user adjusts it. Use the highest corroborated rolling
@@ -1249,3 +1251,28 @@ Superseded for account eligibility and vault selection by ADR-017.
   override changes the date bounds, or an older map request is still in flight.
   Keep the shared activity editor available from the map detail panel as well
   as the activity list, and clear it when the detail is closed or vault locks.
+
+### ADR-055 — Filter whole routes by recorded speed
+
+- In Tracks mode, match activities using their reliable recorded legs across
+  the entire activity, independently of the current viewport. Draw matching
+  activities normally, with their category colors, road-matched geometry when
+  enabled, and the active route's existing speed gradient. The map summary
+  describes the matching activities. The speed scan remains bounded and
+  reports truncation when its input budget is exhausted.
+- Keep Heatmap mode's existing per-leg speed filtering. The activity list
+  continues to ignore this map-only filter.
+- On mouse or pen hover, display the active route's accepted leg speed next to
+  the pointer using the same speed data as the gradient. Hide the tooltip for
+  missing or rejected samples and when the route is deselected or locked.
+
+### ADR-056 — Panel language preference
+
+- Save the panel language in the owner's existing integration options.
+  Automatic mode is the default and follows the Home Assistant system
+  configuration language; unsupported languages fall back to English.
+  Explicit English, Finnish, Estonian, Swedish, Norwegian Bokmål, Danish,
+  German, French, Spanish, Polish, Greek and Italian choices also control
+  formatting and poster text. Treat Home Assistant's `no` as Bokmål.
+- Allow changes only through the unlocked owner's settings. Apply saved
+  preferences to the lock screen as well, and reset them between accounts.

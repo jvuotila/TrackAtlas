@@ -34,6 +34,7 @@ from .road_matching import ROAD_PROFILES
 from .storage import MAX_SOURCE_ROWID, ActivityMetadata, ImportResult
 from .vault import (
     IDLE_MINUTES,
+    PANEL_LANGUAGES,
     Transport,
     Vault,
     VaultError,
@@ -196,6 +197,14 @@ class VaultView(HomeAssistantView):
                 if type(minutes) is int and minutes in IDLE_MINUTES:
                     return self._status(
                         await vault.async_set_idle(user_id, minutes, transport),
+                        transport,
+                    )
+
+            if action == "set_language" and data.keys() == {"action", "language"}:
+                language = data["language"]
+                if isinstance(language, str) and language in PANEL_LANGUAGES:
+                    return self._status(
+                        await vault.async_set_language(user_id, transport, language),
                         transport,
                     )
 
@@ -1346,8 +1355,11 @@ class ActivityMapView(HomeAssistantView):
                 focus_activity_id=focus_activity_id,
             )
             if focus_activity_id is not None:
+                speed_no_match = result.pop("_speed_no_match", False)
                 focus_matched = result.pop("_focus_matched", False)
                 if focus_matched is not True:
+                    if speed_no_match is True:
+                        return _response({"error": "speed_no_match"}, 400)
                     return _response({"error": "filters_invalid"}, 400)
             return _response(result)
         except VaultError as error:

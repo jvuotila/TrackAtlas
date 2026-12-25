@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Skonfiguruj TrackAtlas",
+        "description": "Dodaj podgląd TrackAtlas do paska bocznego. Importowanie i przechowywanie aktywności nie są dostępne w podglądzie."
+      }
+    }
+  }
+}

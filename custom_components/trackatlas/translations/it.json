@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configura TrackAtlas",
+        "description": "Aggiungi l’anteprima di TrackAtlas alla barra laterale. L’importazione e l’archiviazione delle attività non sono disponibili nell’anteprima."
+      }
+    }
+  }
+}

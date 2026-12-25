@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Konfigurer TrackAtlas",
+        "description": "Legg til forhåndsvisningen av TrackAtlas i sidepanelet. Import og lagring av aktiviteter er ikke tilgjengelig i forhåndsvisningen."
+      }
+    }
+  }
+}

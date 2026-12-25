@@ -77,6 +77,21 @@ from .storage import (
 IDLE_MINUTES = (0, 5, 15, 30, 1440, 10080, 43200)
 RETRY_SECONDS = 5
 USER_OPTIONS = "vault_users"
+PANEL_LANGUAGES = (
+    "auto",
+    "en",
+    "fi",
+    "et",
+    "sv",
+    "nb",
+    "da",
+    "de",
+    "fr",
+    "es",
+    "pl",
+    "el",
+    "it",
+)
 
 
 class Transport(StrEnum):
@@ -132,6 +147,7 @@ class VaultStatus(TypedDict):
     idle_minutes: int
     local_http_enabled: bool
     osm_allowed: bool
+    language: str
     road_matching_enabled: NotRequired[bool]
     road_matching_active: NotRequired[bool]
     road_matching_profile: NotRequired[str]
@@ -236,8 +252,12 @@ class Vault:
             "idle_minutes": self._idle_minutes(),
             "local_http_enabled": self._local_http_enabled(),
             "osm_allowed": self._options().get("allow_osm") is True,
+            "language": "auto",
         }
         options = self._options()
+        language = options.get("language")
+        if isinstance(language, str) and language in PANEL_LANGUAGES:
+            status["language"] = language
         radius = options.get("map_radius_km")
         if type(radius) is int and 1 <= radius <= 1000:
             status["map_radius_km"] = radius
@@ -451,6 +471,23 @@ class Vault:
                 options["allow_osm"] = True
             else:
                 options.pop("allow_osm", None)
+            self._store_options(options)
+            return self._status()
+
+    async def async_set_language(
+        self, user_id: str, transport: Transport, language: str
+    ) -> VaultStatus:
+        """Save the owner's panel language preference."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            options = self._options()
+            if language == "auto":
+                options.pop("language", None)
+            else:
+                options["language"] = language
             self._store_options(options)
             return self._status()
 
