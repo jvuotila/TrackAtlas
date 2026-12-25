@@ -29,6 +29,7 @@ from .classifications import (
 )
 from .gpx import MAX_GPX_BYTES
 from .poster_styles import MAX_NAME_LENGTH, valid_settings
+from .reports import ReportKind, ReportMode
 from .road_matching import ROAD_PROFILES
 from .storage import MAX_SOURCE_ROWID, ActivityMetadata, ImportResult
 from .vault import (
@@ -1015,6 +1016,74 @@ def _parse_filter_cursor(
         if not (1 <= year <= 9999 and 1 <= month <= 12):
             raise ValueError
     return rank, stamp, row_id
+
+
+class UsageReportView(HomeAssistantView):
+    """Generate an authenticated classification usage report on demand."""
+
+    url = "/api/trackatlas/usage-report"
+    name = "api:trackatlas:usage-report"
+    requires_auth = True
+
+    async def post(self, request: web.Request) -> web.Response:
+        data = await _read_json(request, MAX_REQUEST_BYTES)
+        if data is None or data.keys() != {"mode", "kind", "category", "tag", "period"}:
+            return _response({"error": "filters_invalid"}, 400)
+        mode, kind = data["mode"], data["kind"]
+        category, tag, period = data["category"], data["tag"], data["period"]
+        if (
+            mode not in ("year", "month")
+            or kind not in ("equipment", "tag")
+            or (category is not None and _activity_id(category) is None)
+            or (tag is not None and _activity_id(tag) is None)
+            or (
+                period is not None
+                and (
+                    not isinstance(period, str)
+                    or not fullmatch(
+                        r"[0-9]{4}" if mode == "year" else r"[0-9]{4}-(0[1-9]|1[0-2])",
+                        period,
+                    )
+                    or period.startswith("0000")
+                )
+            )
+        ):
+            return _response({"error": "filters_invalid"}, 400)
+        task = request.app[KEY_HASS].async_create_task(
+            self._report(
+                request,
+                mode,
+                kind,
+                _activity_id(category) if category is not None else None,
+                _activity_id(tag) if tag is not None else None,
+                period,
+            )
+        )
+        return await asyncio.shield(task)
+
+    async def _report(
+        self,
+        request: web.Request,
+        mode: ReportMode,
+        kind: ReportKind,
+        category: str | None,
+        tag: str | None,
+        period: str | None,
+    ) -> web.Response:
+        try:
+            vault = await _vault(request)
+            report = await vault.async_usage_report(
+                request[KEY_HASS_USER].id,
+                _classify_transport(request),
+                mode,
+                kind,
+                category,
+                tag,
+                period,
+            )
+            return _response(report)
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
 
 
 class ActivityListView(HomeAssistantView):

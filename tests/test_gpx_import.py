@@ -1,7 +1,9 @@
 """Synthetic GPX tests through the authenticated HA import path."""
 
 import asyncio
+import json
 from contextlib import closing
+from datetime import UTC, date
 from hashlib import sha256
 from importlib import import_module
 from pathlib import Path
@@ -2417,6 +2419,238 @@ async def test_activity_speeds_exclude_pauses_and_missing_times(entry, hass_clie
     assert "speed_legs" not in ordinary_speeds
     assert (await client.post(FILES_URL, json=request)).status == 404
     assert (await client.post(FILES_URL, json=request | {"speed": False})).status == 400
+
+
+async def test_equipment_report_is_lazy_current_and_respects_private_access(
+    hass,
+    entry,
+    storage,
+    hass_client,
+    hass_client_no_auth,
+    hass_admin_user,
+    hass_read_only_access_token,
+):
+    client = await hass_client()
+    anonymous = await hass_client_no_auth()
+    other_user = await hass_client(hass_read_only_access_token)
+    url = "/api/trackatlas/usage-report"
+    query = {
+        "mode": "month",
+        "kind": "equipment",
+        "category": None,
+        "tag": None,
+        "period": None,
+    }
+    assert (await anonymous.post(url, json=query)).status == 401
+    await initialize(client)
+    assert (await client.post(url, json=query)).status == 409
+    await unlock(client)
+    assert (await other_user.post(url, json=query)).status in (403, 409)
+    await hass.config.async_set_time_zone("UTC")
+
+    timed = timed_gpx()
+    untimed = timed_gpx(b"<trkpt lat='1' lon='1'/><trkpt lat='1' lon='1.001'/>")
+    older = timed_gpx().replace(b"2020-01-01", b"2018-03-01")
+    for source in (timed, untimed, older):
+        assert (await upload(client, source)).status == 201
+    files = (await query_activities(client))["files"]
+    timed_file = next(file for file in files if file["gpx_date"] == "2020-01-01")
+    untimed_file = next(file for file in files if file["gpx_date"] is None)
+    undated = timed_gpx(b"<trkpt lat='2' lon='2'/><trkpt lat='2' lon='2.001'/>")
+    assert (await upload(client, undated)).status == 201
+    category = await create_classification(client, "category", "Synthetic cycling")
+    gravel = await create_classification(client, "tag", "Synthetic gravel")
+    first = await create_classification(client, "equipment", "Synthetic bike")
+    second = await create_classification(client, "equipment", "Synthetic shoes")
+    for kind, labels, selected in (
+        ("category", [category["id"]], [timed_file, untimed_file]),
+        ("equipment", [first["id"], second["id"]], [timed_file]),
+        ("tag", [gravel["id"]], [timed_file]),
+    ):
+        current = await saved_activities(client)
+        selected_ids = {row["id"] for row in selected}
+        selected = [row for row in current if row["id"] in selected_ids]
+        assert (
+            await client.post(BULK_URL, json=bulk_edit(selected, kind, "add", labels))
+        ).status == 200
+    selection = {"id": untimed_file["id"]}
+    metadata = await (await client.post(METADATA_URL, json=selection)).json()
+    assert (
+        await client.put(
+            METADATA_URL,
+            json=selection | metadata | {"date_override": "2020-01-15"},
+        )
+    ).status == 200
+
+    directory = Path(
+        hass.config.path(".storage", "trackatlas_vaults", hass_admin_user.id)
+    )
+
+    def cache_count():
+        with closing(
+            storage.open_vault(directory, hass_admin_user.id, PASSPHRASE)
+        ) as db:
+            return db.execute("SELECT count(*) FROM activity_speed_cache").fetchone()[0]
+
+    assert await hass.async_add_executor_job(cache_count) == 0
+    response = await client.post(url, json=query)
+    assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
+    report = await response.json()
+    assert report["periods"] == ["2020-01", "2018-03"]
+    assert report["period"] == "2020-01"
+    assert report["undated_count"] == 1
+    assert report["totals"]["activity_count"] == 2
+    assert report["totals"]["moving_time_s"] == pytest.approx(5)
+    assert report["totals"]["moving_time_count"] == 1
+    rows = {row["name"]: row for row in report["rows"]}
+    assert set(rows) == {"Synthetic bike", "Synthetic shoes", None}
+    assert rows["Synthetic bike"]["moving_time_s"] == pytest.approx(5)
+    assert rows["Synthetic shoes"]["moving_time_s"] == pytest.approx(5)
+    assert rows[None]["moving_time_s"] is None
+    assert await hass.async_add_executor_job(cache_count) == 2
+
+    def remove_legacy_moving_time():
+        with (
+            closing(
+                storage.open_vault(directory, hass_admin_user.id, PASSPHRASE)
+            ) as db,
+            db,
+        ):
+            raw = db.execute(
+                "SELECT result FROM activity_speed_cache WHERE activity_id = ?",
+                (timed_file["id"],),
+            ).fetchone()[0]
+            old_result = json.loads(raw)
+            del old_result["moving_time_s"]
+            db.execute(
+                "UPDATE activity_speed_cache SET result = ? WHERE activity_id = ?",
+                (json.dumps(old_result), timed_file["id"]),
+            )
+
+    await hass.async_add_executor_job(remove_legacy_moving_time)
+    refreshed = await (await client.post(url, json=query)).json()
+    assert refreshed["totals"]["moving_time_s"] == pytest.approx(5)
+    only_labels = await (
+        await client.post(
+            url, json=query | {"category": category["id"], "tag": gravel["id"]}
+        )
+    ).json()
+    assert only_labels["category"] == category["id"]
+    assert only_labels["tag"] == gravel["id"]
+    assert only_labels["totals"]["activity_count"] == 1
+
+    def report_on(today):
+        module = import_module("custom_components.trackatlas.reports")
+        with closing(
+            storage.open_vault(directory, hass_admin_user.id, PASSPHRASE)
+        ) as db:
+            return module.usage_report(
+                db, UTC, today, "month", "equipment", None, None, None
+            )
+
+    assert (await hass.async_add_executor_job(report_on, date(2019, 2, 1)))[
+        "period"
+    ] == "2018-03"
+    assert (await hass.async_add_executor_job(report_on, date(2020, 1, 1)))[
+        "period"
+    ] == "2020-01"
+
+    await create_classification(client, "category", "Synthetic walking")
+    holiday = await create_classification(client, "tag", "Synthetic holiday")
+    timed_current = next(
+        row for row in await saved_activities(client) if row["id"] == timed_file["id"]
+    )
+    assert (
+        await client.post(
+            BULK_URL, json=bulk_edit([timed_current], "tag", "add", [holiday["id"]])
+        )
+    ).status == 200
+    filtered = await (
+        await client.post(
+            url, json=query | {"category": category["id"], "mode": "year"}
+        )
+    ).json()
+    assert filtered["periods"] == ["2020"]
+    assert filtered["totals"]["activity_count"] == 2
+    assert filtered["undated_count"] == 0
+    tagged = await (
+        await client.post(url, json=query | {"kind": "tag", "tag": gravel["id"]})
+    ).json()
+    assert tagged["totals"]["activity_count"] == 1
+    assert {row["name"] for row in tagged["rows"]} == {
+        "Synthetic gravel",
+        "Synthetic holiday",
+    }
+    all_tags = await (await client.post(url, json=query | {"kind": "tag"})).json()
+    assert {row["name"] for row in all_tags["rows"]} == {
+        "Synthetic gravel",
+        "Synthetic holiday",
+        None,
+    }
+    assert (await client.post(url, json=query | {"mode": "week"})).status == 400
+    assert (await client.post(url, json=query | {"period": "2020-13"})).status == 400
+
+    metadata = await (await client.post(METADATA_URL, json=selection)).json()
+    assert (
+        await client.put(
+            METADATA_URL, json=selection | metadata | {"date_override": "2019-02-01"}
+        )
+    ).status == 200
+    updated = await (await client.post(url, json=query)).json()
+    assert updated["periods"] == ["2020-01", "2019-02", "2018-03"]
+    assert updated["totals"]["activity_count"] == 1
+    current = next(
+        file
+        for file in await saved_activities(client)
+        if file["id"] == timed_file["id"]
+    )
+    assert (
+        await client.delete(
+            FILES_URL,
+            json={
+                "id": current["id"],
+                "revision": current["revision"],
+                "confirm": True,
+            },
+        )
+    ).status == 200
+    after_delete = await (await client.post(url, json=query)).json()
+    assert after_delete["period"] == "2019-02"
+    assert after_delete["periods"] == ["2019-02", "2018-03"]
+    assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
+    assert (await client.post(url, json=query)).status == 409
+
+
+async def test_equipment_report_includes_activities_across_all_list_pages(
+    entry, hass_client
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    for index in range(52):
+        latitude = f"{index / 1000:.3f}"
+        points = (
+            f"<trkpt lat='{latitude}' lon='0'><time>2020-06-01T12:00:00Z</time></trkpt>"
+            f"<trkpt lat='{latitude}' lon='0.001'>"
+            "<time>2020-06-01T12:00:05Z</time></trkpt>"
+        ).encode()
+        assert (await upload(client, timed_gpx(points))).status == 201
+    response = await client.post(
+        "/api/trackatlas/usage-report",
+        json={
+            "mode": "year",
+            "kind": "equipment",
+            "category": None,
+            "tag": None,
+            "period": "2020",
+        },
+    )
+    assert response.status == 200
+    report = await response.json()
+    assert report["periods"] == ["2020"]
+    assert report["totals"]["activity_count"] == 52
+    assert report["rows"][0]["id"] is None
+    assert report["rows"][0]["activity_count"] == 52
 
 
 async def test_activity_detail_returns_smoothed_elevation_profile(entry, hass_client):

@@ -1204,3 +1204,19 @@ Superseded for account eligibility and vault selection by ADR-017.
   depend on prior tracks, and process lifetime, private-data handling, memory,
   cancellation and end-to-end performance on the Home Assistant host have not
   been verified.
+
+### ADR-052 — Calculate equipment and tag reports on demand
+
+- Status: Accepted following the maintainer's Reports request; supersedes the
+  dedicated equipment-report portion of ADR-050.
+- Recompute report aggregates from current activities when requested, not on
+  startup or import. This accounts for imports, edits, classification changes
+  and deletion without an aggregate cache that could become stale.
+- Reuse the versioned per-activity speed analysis inside the encrypted vault,
+  adding moving time to new cache entries and lazily rebuilding older entries.
+  Group by effective local date, count each activity once in totals and credit
+  the full activity to every associated equipment item or tag. Undated
+  activities are excluded from period reports and their number is disclosed.
+  Category and tag filters each default to All and are hidden only when no
+  corresponding labels exist. Filters select activities; all linked
+  labels appear in the grouping, including co-occurring tags.

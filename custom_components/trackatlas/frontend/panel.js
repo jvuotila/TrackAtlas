@@ -6,6 +6,12 @@ import { PANEL_LAYOUT_STYLES } from "./panel-layout.js";
 
 /** @typedef {{language: string, user?: {id: string}, config?: {latitude?: number, longitude?: number, location_name?: string}, fetchWithAuth(path: string, options?: RequestInit): Promise<Response>}} HomeAssistant */
 /** @typedef {"loading" | "uninitialized" | "locked" | "unlocked" | "unavailable"} State */
+/** @typedef {{activity_count: number, distance_m: number | null, distance_count: number,
+ * moving_time_s: number | null, moving_time_count: number}} ReportAmounts */
+/** @typedef {ReportAmounts & {id: string | null, name: string | null}} UsageReportRow */
+/** @typedef {{categories: {id: string, name: string}[], tags: {id: string, name: string}[],
+ * category: string | null, tag: string | null, periods: string[], period: string | null,
+ * undated_count: number, totals: ReportAmounts, rows: UsageReportRow[]}} UsageReport */
 const MAX_GPX_BYTES = 16 * 1024 * 1024;
 const MAX_BATCH_FILES = 100;
 const VISIBLE_IMPORT_FILES = 3;
@@ -163,6 +169,24 @@ const addClassificationLabel = /** @type {const} */ ({
 
 const messages = {
   en: {
+    reports: "Reports",
+    reportEquipment: "Equipment usage",
+    reportTags: "Tag usage",
+    reportDescription: "Explore your activities over time.",
+    reportYear: "Year",
+    reportMonth: "Month",
+    reportCategory: "Category",
+    reportTag: "Tag",
+    reportAll: "All",
+    reportPeriod: "Period",
+    reportMovingTime: "Moving time",
+    reportLoading: "Loading report…",
+    reportEmpty: "No activities match the selected filters.",
+    reportError: "Could not load the report.",
+    reportRetry: "Retry",
+    reportUndated: "{count} activities without a date are excluded.",
+    reportExplanation: "Each equipment item receives the full activity. Totals count each activity once.",
+    reportTagExplanation: "Each tag receives the full activity. Totals count each activity once.",
     mapRoutes: "Routes",
     mapHeatmap: "Heatmap",
     mapLayer: "Map layer",
@@ -510,6 +534,24 @@ const messages = {
     month: "1 month (30 days)",
   },
   fi: {
+    reports: "Raportit",
+    reportEquipment: "Varusteiden käyttö",
+    reportTags: "Tunnisteiden käyttö",
+    reportDescription: "Tarkastele aktiviteetteja eri ajanjaksoina.",
+    reportYear: "Vuosi",
+    reportMonth: "Kuukausi",
+    reportCategory: "Kategoria",
+    reportTag: "Tunniste",
+    reportAll: "Kaikki",
+    reportPeriod: "Ajanjakso",
+    reportMovingTime: "Aika liikkeessä",
+    reportLoading: "Ladataan raporttia…",
+    reportEmpty: "Valituilla suodattimilla ei ole aktiviteetteja.",
+    reportError: "Raporttia ei voitu ladata.",
+    reportRetry: "Yritä uudelleen",
+    reportUndated: "{count} päiväyksetöntä aktiviteettia jätettiin pois.",
+    reportExplanation: "Kukin varuste saa aktiviteetin koko määrän. Yhteenvedossa aktiviteetti lasketaan vain kerran.",
+    reportTagExplanation: "Kukin tunniste saa aktiviteetin koko määrän. Yhteenvedossa aktiviteetti lasketaan vain kerran.",
     mapRoutes: "Reitit",
     mapHeatmap: "Lämpökartta",
     mapLayer: "Karttataso",
@@ -1063,6 +1105,28 @@ class TrackAtlasPanel extends HTMLElement {
   #vaultHeading;
   #classificationArea;
   #classificationHeading;
+  #reportsArea;
+  #reportsHeading;
+  /** @type {UsageReport | undefined} */
+  #report;
+  /** @type {AbortController | undefined} */
+  #reportAbort;
+  /** @type {"year" | "month"} */
+  #reportMode = "year";
+  /** @type {"equipment" | "tag"} */
+  #reportKind = "equipment";
+  /** @type {string | null} */
+  #reportCategory = null;
+  /** @type {string | null} */
+  #reportTag = null;
+  /** @type {string | null} */
+  #reportPeriod = null;
+  /** @type {"name" | "moving_time_s" | "distance_m"} */
+  #reportSort = "moving_time_s";
+  #reportDescending = true;
+  #reportError = false;
+  /** @type {unknown[] | undefined} */
+  #lastReportRender;
   #settingsArea;
   #settingsHeading;
   #settingsForm;
@@ -1087,7 +1151,7 @@ class TrackAtlasPanel extends HTMLElement {
   #mapTrackClose;
   #detailContent;
   #detailClose;
-  /** @type {"activities" | "import" | "classifications" | "settings"} */
+  /** @type {"activities" | "import" | "classifications" | "settings" | "reports"} */
   #area = "activities";
   /** @type {string | undefined} */
   #selectedId;
@@ -2273,6 +2337,9 @@ class TrackAtlasPanel extends HTMLElement {
               <button type="button" data-map="manage" aria-controls="activity-drawer">
                 ${gearIcon}
               </button>
+              <button type="button" data-map="reports" aria-controls="activity-drawer">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10h4v10M10 20V4h4v16M16 20v-7h4v7M2 20h20"/></svg>
+              </button>
             </div>
             <div class="map-ribbons">
               <div class="map-ribbon map-filters" role="group">
@@ -2403,9 +2470,30 @@ class TrackAtlasPanel extends HTMLElement {
             <h2 id="import-heading" tabindex="-1" hidden></h2>
             <h2 id="classification-heading" tabindex="-1" hidden></h2>
             <h2 id="settings-heading" tabindex="-1" hidden></h2>
+            <h2 id="reports-heading" tabindex="-1" hidden></h2>
             <button type="button" class="drawer-close">×</button>
           </header>
           <p class="file-action-message" aria-live="polite" hidden></p>
+          <section class="work-area reports-panel" aria-labelledby="reports-heading" hidden>
+            <div class="report-kinds">
+              <button type="button" data-report-kind="equipment"></button>
+              <button type="button" data-report-kind="tag"></button>
+            </div>
+            <h3></h3>
+            <p class="report-description"></p>
+            <div class="report-controls">
+              <div class="report-modes">
+                <button type="button" data-report-mode="year"></button>
+                <button type="button" data-report-mode="month"></button>
+              </div>
+              <label class="report-category"><span data-report-label="category"></span><select name="report-category"></select></label>
+              <label class="report-tag"><span data-report-label="tag"></span><select name="report-tag"></select></label>
+              <label><span data-report-label="period"></span><select name="report-period"></select></label>
+            </div>
+            <p class="report-status" role="status"></p>
+            <button type="button" class="report-retry" hidden></button>
+            <div class="report-content"></div>
+          </section>
           <section id="saved-files" class="work-area activity-grid" aria-labelledby="saved-files-heading">
             <div class="activity-index">
               <div class="work-card">
@@ -2645,6 +2733,58 @@ class TrackAtlasPanel extends HTMLElement {
     this.#vaultHeading = /** @type {HTMLElement} */ (root.querySelector("#vault-heading"));
     this.#classificationArea = /** @type {HTMLElement} */ (root.querySelector(".classifications-panel"));
     this.#classificationHeading = /** @type {HTMLElement} */ (root.querySelector("#classification-heading"));
+    this.#reportsArea = /** @type {HTMLElement} */ (root.querySelector(".reports-panel"));
+    this.#reportsHeading = /** @type {HTMLElement} */ (root.querySelector("#reports-heading"));
+    this.#reportsArea.addEventListener("click", (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest(".report-retry")) {
+        void this.#loadReport();
+        return;
+      }
+      const kindButton = target.closest("button[data-report-kind]");
+      if (kindButton instanceof HTMLButtonElement) {
+        const kind = kindButton.dataset.reportKind;
+        if ((kind === "equipment" || kind === "tag") && kind !== this.#reportKind) {
+          this.#reportKind = kind;
+          void this.#loadReport();
+        }
+      }
+      const modeButton = target.closest("button[data-report-mode]");
+      if (modeButton instanceof HTMLButtonElement) {
+        const mode = modeButton.dataset.reportMode;
+        if ((mode === "year" || mode === "month") && mode !== this.#reportMode) {
+          this.#reportMode = mode;
+          this.#reportPeriod = null;
+          void this.#loadReport();
+        }
+      }
+      const sortButton = target.closest("button[data-report-sort]");
+      if (sortButton instanceof HTMLButtonElement) {
+        const sort = sortButton.dataset.reportSort;
+        if (sort === "name" || sort === "moving_time_s" || sort === "distance_m") {
+          this.#reportDescending = sort === this.#reportSort ? !this.#reportDescending : sort !== "name";
+          this.#reportSort = sort;
+          this.#render(false);
+          const button = this.#reportsArea.querySelector(`button[data-report-sort="${sort}"]`);
+          if (button instanceof HTMLButtonElement) button.focus();
+        }
+      }
+    });
+    this.#reportsArea.addEventListener("change", (event) => {
+      const target = event.target;
+      if (!(target instanceof HTMLSelectElement)) return;
+      if (target.name === "report-category") {
+        this.#reportCategory = target.value || null;
+        this.#reportPeriod = null;
+      } else if (target.name === "report-tag") {
+        this.#reportTag = target.value || null;
+        this.#reportPeriod = null;
+      } else if (target.name === "report-period") {
+        this.#reportPeriod = target.value || null;
+      } else return;
+      void this.#loadReport();
+    });
     this.#settingsArea = /** @type {HTMLElement} */ (root.querySelector(".settings-panel"));
     this.#settingsHeading = /** @type {HTMLElement} */ (root.querySelector("#settings-heading"));
     this.#settingsForm = /** @type {HTMLFormElement} */ (root.querySelector("#settings-form"));
@@ -2890,11 +3030,12 @@ class TrackAtlasPanel extends HTMLElement {
         else if (button.getAttribute("aria-controls") === "map-filter-popover") {
           void this.#openMapFilter(button);
         } else {
-          const left = action === "import" || action === "manage";
+          const left = action === "import" || action === "manage" || action === "reports";
           const area = action === "manage" ? "classifications"
-            : action === "settings" || action === "import" ? action : "activities";
+            : action === "settings" || action === "import" || action === "reports" ? action : "activities";
           this.#openDrawer(left ? "left" : "right", area, button);
           if (area === "classifications") void this.#manageClassifications("category");
+          if (area === "reports" && this.#area === "reports") void this.#loadReport();
 
         }
       });
@@ -2959,6 +3100,7 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #resetSession() {
+    this.#clearReport();
     this.#clearMap();
     this.#mapMode = "routes";
     this.#drawerSide = "";
@@ -5338,9 +5480,232 @@ class TrackAtlasPanel extends HTMLElement {
     if (row instanceof HTMLButtonElement) row.focus();
   }
 
+  #clearReport() {
+    this.#reportAbort?.abort();
+    this.#reportAbort = undefined;
+    this.#report = undefined;
+    this.#reportMode = "year";
+    this.#reportKind = "equipment";
+    this.#reportCategory = null;
+    this.#reportTag = null;
+    this.#reportPeriod = null;
+    this.#reportSort = "moving_time_s";
+    this.#reportDescending = true;
+    this.#reportError = false;
+    this.#lastReportRender = undefined;
+    this.#reportsArea.querySelector(".report-content")?.replaceChildren();
+    this.#reportsArea.querySelectorAll("select").forEach((select) => select.replaceChildren());
+    const status = this.#reportsArea.querySelector(".report-status");
+    if (status) status.textContent = "";
+  }
+
+  async #loadReport() {
+    const hass = this.#hass;
+    if (!hass || !this.isConnected || this.#area !== "reports" ||
+        !this.#drawerSide || this.#state !== "unlocked" || !this.#transportPermitted()) return;
+    this.#reportAbort?.abort();
+    const controller = new AbortController();
+    this.#reportAbort = controller;
+    this.#reportError = false;
+    this.#render(false);
+    try {
+      const response = await hass.fetchWithAuth("/api/trackatlas/usage-report", {
+        method: "POST",
+        cache: "no-store",
+        signal: controller.signal,
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          mode: this.#reportMode, kind: this.#reportKind, category: this.#reportCategory,
+          tag: this.#reportTag, period: this.#reportPeriod,
+        }),
+      });
+      const result = await response.json();
+      if (controller.signal.aborted || this.#reportAbort !== controller) return;
+      if (result?.error === "vault_locked") {
+        this.#resetSession();
+        void this.#load();
+        return;
+      }
+      if (!response.ok) {
+        this.#reportError = true;
+        return;
+      }
+      this.#report = /** @type {UsageReport} */ (result);
+      this.#reportPeriod = this.#report.period;
+      this.#reportCategory = this.#report.category;
+      this.#reportTag = this.#report.tag;
+    } catch {
+      if (!controller.signal.aborted) this.#reportError = true;
+    } finally {
+      if (!controller.signal.aborted && this.#reportAbort === controller) {
+        this.#reportAbort = undefined;
+        this.#render(false);
+      }
+    }
+  }
+
+  /** @param {typeof messages.en} text @param {string} language */
+  #renderReport(text, language) {
+    const renderState = [
+      this.#report, language, this.#reportMode, this.#reportKind, this.#reportCategory,
+      this.#reportTag, this.#reportPeriod, Boolean(this.#reportAbort), this.#reportError,
+      this.#reportSort, this.#reportDescending,
+    ];
+    if (this.#lastReportRender?.every((value, index) => value === renderState[index])) return;
+    this.#lastReportRender = renderState;
+    const area = this.#reportsArea;
+    const heading = area.querySelector("h3");
+    const description = area.querySelector(".report-description");
+    const status = area.querySelector(".report-status");
+    const content = area.querySelector(".report-content");
+    const retry = /** @type {HTMLButtonElement} */ (area.querySelector(".report-retry"));
+    const categoryLabel = area.querySelector('[data-report-label="category"]');
+    const tagLabel = area.querySelector('[data-report-label="tag"]');
+    const periodLabel = area.querySelector('[data-report-label="period"]');
+    if (!heading || !description || !status || !content || !categoryLabel || !tagLabel || !periodLabel) return;
+    heading.textContent = this.#reportKind === "equipment" ? text.reportEquipment : text.reportTags;
+    retry.textContent = text.reportRetry;
+    retry.hidden = !this.#reportError;
+    description.textContent = text.reportDescription;
+    categoryLabel.textContent = text.reportCategory;
+    tagLabel.textContent = text.reportTag;
+    periodLabel.textContent = text.reportPeriod;
+    for (const button of area.querySelectorAll("button[data-report-kind]")) {
+      if (!(button instanceof HTMLButtonElement)) continue;
+      const equipment = button.dataset.reportKind === "equipment";
+      button.textContent = equipment ? text.reportEquipment : text.reportTags;
+      button.setAttribute("aria-pressed", String(this.#reportKind === (equipment ? "equipment" : "tag")));
+    }
+    for (const button of area.querySelectorAll("button[data-report-mode]")) {
+      if (!(button instanceof HTMLButtonElement)) continue;
+      const year = button.dataset.reportMode === "year";
+      button.textContent = year ? text.reportYear : text.reportMonth;
+      button.setAttribute("aria-pressed", String(this.#reportMode === (year ? "year" : "month")));
+    }
+
+    /** @param {string} name @param {[string, string][]} entries @param {string} selected */
+    const updateOptions = (name, entries, selected) => {
+      const select = /** @type {HTMLSelectElement} */ (area.querySelector(`select[name="${name}"]`));
+      const existing = [...select.options].map((option) => [option.value, option.text]);
+      if (JSON.stringify(existing) !== JSON.stringify(entries)) {
+        select.replaceChildren(...entries.map(([value, label]) => new Option(label, value)));
+      }
+      select.value = selected;
+    };
+    const report = this.#report;
+    updateOptions("report-category", [
+      ["", text.reportAll], ...(report?.categories ?? []).map((item) => /** @type {[string, string]} */ ([item.id, item.name])),
+    ], this.#reportCategory ?? "");
+    updateOptions("report-tag", [
+      ["", text.reportAll], ...(report?.tags ?? []).map((item) => /** @type {[string, string]} */ ([item.id, item.name])),
+    ], this.#reportTag ?? "");
+    const categoryControl = /** @type {HTMLElement} */ (area.querySelector(".report-category"));
+    const tagControl = /** @type {HTMLElement} */ (area.querySelector(".report-tag"));
+    categoryControl.hidden = !report?.categories.length;
+    tagControl.hidden = !report?.tags.length;
+    updateOptions("report-period", (report?.periods ?? []).map((period) => [period, period]),
+      this.#reportPeriod ?? "");
+    const periodSelect = /** @type {HTMLSelectElement} */ (area.querySelector('select[name="report-period"]'));
+    periodSelect.disabled = Boolean(this.#reportAbort) || !report?.periods.length;
+    status.textContent = this.#reportAbort ? text.reportLoading : this.#reportError ? text.reportError
+      : !report?.period ? text.reportEmpty : "";
+    content.replaceChildren();
+    if (this.#reportAbort || this.#reportError || !report) return;
+    if (report.undated_count) {
+      const notice = document.createElement("p");
+      notice.textContent = text.reportUndated.replace("{count}", report.undated_count.toLocaleString(language));
+      content.append(notice);
+    }
+    if (!report.period) return;
+
+    /** @param {number | null} value @param {number} known @param {number} count @param {"time" | "distance"} kind */
+    const measurement = (value, known, count, kind) => {
+      const formatted = value === null ? text.unknown
+        : kind === "distance" ? formatDistance(value, language)
+        : value > 0 && value < 60
+          ? new Intl.NumberFormat(language, {style: "unit", unit: "second", maximumFractionDigits: 2}).format(value)
+          : formatMapDuration(value * 1e6, language);
+      return known < count ? `${formatted} (${known}/${count})` : formatted;
+    };
+    const summary = document.createElement("dl");
+    summary.className = "report-summary";
+    const amounts = report.totals;
+    for (const [label, value] of [
+      [text.reportMovingTime, measurement(amounts.moving_time_s, amounts.moving_time_count, amounts.activity_count, "time")],
+      [text.distance, measurement(amounts.distance_m, amounts.distance_count, amounts.activity_count, "distance")],
+      [text.activitiesArea, amounts.activity_count.toLocaleString(language)],
+    ]) {
+      const item = document.createElement("div");
+      const term = document.createElement("dt");
+      const detail = document.createElement("dd");
+      term.textContent = label;
+      detail.textContent = value;
+      item.append(term, detail);
+      summary.append(item);
+    }
+    const explanation = document.createElement("p");
+    explanation.textContent = this.#reportKind === "equipment" ? text.reportExplanation : text.reportTagExplanation;
+    content.append(summary, explanation);
+    const wrapper = document.createElement("div");
+    wrapper.className = "report-table-scroll";
+    const table = document.createElement("table");
+    const header = table.createTHead().insertRow();
+    for (const [key, label] of /** @type {const} */ ([
+      ["name", this.#reportKind === "equipment" ? text.equipment : text.tag],
+      ["moving_time_s", text.reportMovingTime], ["distance_m", text.distance],
+    ])) {
+      const cell = document.createElement("th");
+      cell.scope = "col";
+      if (key === this.#reportSort) cell.setAttribute("aria-sort", this.#reportDescending ? "descending" : "ascending");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.reportSort = key;
+      button.textContent = label + (key === this.#reportSort ? (this.#reportDescending ? " ↓" : " ↑") : "");
+      cell.append(button);
+      header.append(cell);
+    }
+    const body = table.createTBody();
+    const sort = this.#reportSort;
+    const direction = this.#reportDescending ? -1 : 1;
+    const missing = this.#reportKind === "equipment" ? text.noEquipment : text.noTag;
+    const rows = [...report.rows].sort((a, b) => {
+      if (sort === "name") return direction * (a.name ?? missing).localeCompare(b.name ?? missing, language);
+      const left = a[sort], right = b[sort];
+      if (left === null || right === null) return left === right ? 0 : left === null ? 1 : -1;
+      return direction * (left - right);
+    });
+    for (const row of rows) {
+      const tableRow = body.insertRow();
+      const name = document.createElement("th");
+      name.scope = "row";
+      name.textContent = row.name ?? missing;
+      tableRow.append(name);
+      for (const [key, known, kind] of /** @type {const} */ ([
+        ["moving_time_s", "moving_time_count", "time"], ["distance_m", "distance_count", "distance"],
+      ])) {
+        const cell = tableRow.insertCell();
+        const value = row[key], total = amounts[key];
+        cell.textContent = measurement(value, row[known], row.activity_count, kind);
+        if (value !== null && total !== null && total > 0) {
+          const percentage = Math.min(100, value / total * 100);
+          const label = document.createElement("small");
+          label.textContent = ` ${new Intl.NumberFormat(language, {maximumFractionDigits: 1}).format(percentage)}%`;
+          const bar = document.createElement("span");
+          bar.className = "report-bar";
+          const fill = document.createElement("span");
+          fill.style.width = `${percentage}%`;
+          bar.append(fill);
+          cell.append(label, bar);
+        }
+      }
+    }
+    wrapper.append(table);
+    content.append(wrapper);
+  }
+
   /**
    * @param {"left" | "right"} side
-   * @param {"activities" | "import" | "classifications" | "settings"} area
+   * @param {"activities" | "import" | "classifications" | "settings" | "reports"} area
    * @param {HTMLElement} opener
    */
   #openDrawer(side, area, opener) {
@@ -5357,13 +5722,15 @@ class TrackAtlasPanel extends HTMLElement {
     else this.#render(area === "settings");
     const heading = area === "settings" ? this.#settingsHeading
       : area === "classifications" ? this.#classificationHeading
-      : area === "import" ? this.#importHeading : this.#filesHeading;
+      : area === "import" ? this.#importHeading
+      : area === "reports" ? this.#reportsHeading : this.#filesHeading;
     heading.focus();
   }
 
   /** @param {boolean} restoreFocus */
   #closeDrawer(restoreFocus) {
     if (!this.#drawerSide || this.#drawerClose.disabled) return false;
+    this.#clearReport();
     this.#drawerSide = "";
     this.#changePassphraseForm.reset();
     /** @type {HTMLElement} */ (this.#changePassphraseForm.querySelector('[role="status"]')).hidden = true;
@@ -5505,7 +5872,7 @@ class TrackAtlasPanel extends HTMLElement {
       rating: ["rating", "mapFilterRating"], speed: ["mapSpeed", "mapFilterSpeed"],
     });
     const buttonLabels = /** @type {const} */ ({
-      import: "mapImport", manage: "mapManage", activities: "mapActivityList",
+      import: "mapImport", manage: "mapManage", reports: "reports", activities: "mapActivityList",
       settings: "integrationSettings",
       "zoom-in": "mapZoomIn", "zoom-out": "mapZoomOut", "reset-view": "mapReset", home: "mapCenterHome",
       routes: "mapRoutes", heatmap: "mapHeatmap",
@@ -5585,6 +5952,7 @@ class TrackAtlasPanel extends HTMLElement {
     const unlocked = this.#state === "unlocked" && !this.#closingVault && this.#transportPermitted();
     this.#workspace.lang = language;
     if (!unlocked) {
+      this.#clearReport();
       this.#clearMap();
       this.#drawerSide = "";
       this.#drawerOpener = undefined;
@@ -5613,13 +5981,17 @@ class TrackAtlasPanel extends HTMLElement {
     this.#importArea.hidden = this.#area !== "import";
     this.#classificationArea.hidden = this.#area !== "classifications";
     this.#settingsArea.hidden = this.#area !== "settings";
+    this.#reportsArea.hidden = this.#area !== "reports";
     this.#filesHeading.hidden = this.#filesSection.hidden;
     this.#importHeading.hidden = this.#importArea.hidden;
     this.#classificationHeading.hidden = this.#classificationArea.hidden;
     this.#settingsHeading.hidden = this.#settingsArea.hidden;
+    this.#reportsHeading.hidden = this.#reportsArea.hidden;
     this.#filesHeading.textContent = text.savedFiles;
     this.#classificationHeading.textContent = text.classificationArea;
     this.#settingsHeading.textContent = text.integrationSettings;
+    this.#reportsHeading.textContent = text.reports;
+    if (!this.#reportsArea.hidden) this.#renderReport(text, language);
     this.#renderFramingSettings(text);
     this.#renderRoadSettings(text);
     this.#importHeading.textContent = text.importActivities;

@@ -1,5 +1,24 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-25 / Equipment and tag reports
+
+- Add an on-demand Reports workspace with equipment and tag usage, year/month
+  periods, sortable columns and category/tag filters. Filters appear whenever
+  at least one label exists; All includes unlabelled activities. Only periods
+  with matching activities are offered. Reports use effective local dates,
+  show undated exclusions and measurement coverage, and credit every linked
+  label while counting each activity once in summary totals (ADR-052).
+- Aggregate from current vault data on request. Reuse encrypted per-activity
+  speed analysis, lazily upgrading older cached results with moving time.
+  No new dependency or database schema migration is required. The first
+  report for uncached activities may take longer; live Home Assistant and
+  real-device performance have not been verified.
+- The import, vault, speed and schema suites passed 160 tests; the full browser
+  suite passed 161, and subsequent focused checks covered Finnish controls,
+  responsive layout, sorting, filters, retry and lock cleanup.
+  Ruff, formatting, mypy, frontend type/build checks, 11 JavaScript tests and
+  `git diff --check` passed.
+
 ### Session — 2026-12-25 / Avoid unnecessary display-gap calculations
 
 - Skip neighborhood and median calculations when a leg cannot satisfy the
