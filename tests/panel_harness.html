@@ -58,6 +58,7 @@
     window.importYearOptions = [];
     window.mapRequests = 0;
     window.listRequests = 0;
+    window.reportRequests = [];
     window.mapFocusRequests = [];
     window.speedBoundsRequests = 0;
     window.mapDetails = [];
@@ -188,6 +189,49 @@
         ? {latitude: 12.345678, longitude: -45.678912, location_name: "Synthetic home"}
         : {latitude: 0, longitude: 0, location_name: "Synthetic home"},
       fetchWithAuth: (path, options) => new Promise((resolve, reject) => {
+        if (path === "/api/trackatlas/usage-report") {
+          if (state !== "unlocked") {
+            resolve(Response.json({error: "vault_locked"}, {status: 409}));
+            return;
+          }
+          const query = JSON.parse(options.body);
+          window.reportRequests.push(query);
+          if (params.has("failReportOnce") && window.reportRequests.length === 1) {
+            resolve(Response.json({error: "metrics_failed"}, {status: 503}));
+            return;
+          }
+          const periods = query.category === "cycling" || query.tag === "gravel"
+            ? query.mode === "year" ? ["2023"] : ["2023-02"]
+            : query.mode === "year" ? ["2025", "2023"] : ["2025-11", "2025-02", "2023-02"];
+          const period = periods.includes(query.period) ? query.period : periods[0];
+          const amounts = (count, distance, time) => ({
+            activity_count: count, distance_m: distance, distance_count: count,
+            moving_time_s: time, moving_time_count: count,
+          });
+          const categories = [
+            {id: "cycling", name: "Synthetic cycling"},
+            {id: "walking", name: "Synthetic walking"},
+          ].slice(0, Number(params.get("reportCategories") ?? 2));
+          const tags = [
+            {id: "gravel", name: "Synthetic gravel"},
+            {id: "holiday", name: "Synthetic holiday"},
+          ].slice(0, Number(params.get("reportTags") ?? 2));
+          const response = {
+            categories, tags, category: query.category, tag: query.tag, periods, period,
+            undated_count: 0, totals: amounts(2, 3000, 900),
+            rows: query.kind === "equipment"
+              ? [
+                {id: "bike", name: "Synthetic bike", ...amounts(1, 2000, 600)},
+                {id: "boots", name: "Synthetic boots", ...amounts(1, 1000, 300)},
+              ] : [
+                {id: "gravel", name: "Synthetic gravel", ...amounts(1, 2000, 600)},
+                {id: "holiday", name: "Synthetic holiday", ...amounts(1, 1000, 300)},
+              ],
+          };
+          if (params.has("delayReport")) setTimeout(() => resolve(Response.json(response)), 1000);
+          else resolve(Response.json(response));
+          return;
+        }
         if (path === "/api/trackatlas/poster-styles") {
           if (state !== "unlocked") {
             resolve(Response.json({error: "vault_locked"}, {status: 409}));

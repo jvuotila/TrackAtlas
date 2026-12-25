@@ -93,6 +93,25 @@ Product identity: TrackAtlas; domain `trackatlas`; target `0.1.0-alpha.1`. Engli
 - Document tested encrypted backup/restore procedure and recovery limitations; lost passphrase means data cannot be recovered in alpha. Take a closed-vault backup before changing the passphrase; existing backups retain their original passphrase. Explicit original GPX export is intentionally plaintext outside the vault. No password reset that silently replaces data; recovery key workflow remains deferred.
 - No online integrations or telemetry by default. See [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) for mandatory details.
 
+### Equipment and tag usage reports
+
+- Open Reports on demand to inspect equipment or tag usage by year or month,
+  with category and tag filters (All by default). Hide each filter only when
+  no corresponding labels exist. All includes unlabelled activities; a single
+  label can still be selected to restrict the report. Offer only periods
+  containing matching activities, defaulting to the current period or the
+  most recent past period with data.
+  If all available dates are in the future, use the latest available period.
+- Group by effective local date; exclude undated activities and disclose their
+  count. Show moving time, distance and activity count, with measurement coverage.
+  Credit each linked equipment item or tag for the complete activity; show
+  unassigned activities separately and count each activity once in the summary.
+  Filters select activities, and grouped rows include all of their labels,
+  including tags that co-occur with a selected tag.
+- Sort the report table by its columns. Reuse encrypted per-activity speed
+  analysis where possible, and calculate aggregates from current activity data
+  only when Reports is requested.
+
 ## Screens
 
 1. Locked / first-time setup.
@@ -100,6 +119,7 @@ Product identity: TrackAtlas; domain `trackatlas`; target `0.1.0-alpha.1`. Engli
 3. Activities: searchable/scrollable list, import, details, edit, bulk edit, delete, export.
 4. Categories, Equipment and Tags: reusable management and statistics.
 5. Settings: lock controls, basemap configuration, backup instructions and version/about.
+6. Reports: equipment and tag usage by year or month, category and tag.
 
 ### F08 — Responsive UI and quality
 - Mobile-first and desktop-capable: all MVP functions work on phones, tablets and large desktop screens. Use adaptive layout, touch-friendly controls, mobile file picker, accessible filter drawers, responsive map and forms, and HA theme/localization support. No desktop-only core flows. Follow `UI_GUIDELINES.md` for viewport, interaction and accessibility acceptance.

@@ -45,6 +45,7 @@ from .classifications import (
 from .gpx import GPXError, GPXLimitError
 from .poster import PosterActivity, poster_activity
 from .poster_styles import delete_style, list_styles, save_style
+from .reports import ReportKind, ReportMode, UsageReport, usage_report
 from .road_matching import (
     ROAD_MATCH_PORT,
     ROAD_PROFILES,
@@ -842,6 +843,41 @@ class Vault:
                 raise VaultError("file_not_found", 404)
             self._schedule_idle()
             return speeds
+
+    async def async_usage_report(
+        self,
+        user_id: str,
+        transport: Transport,
+        mode: ReportMode,
+        kind: ReportKind,
+        category: str | None,
+        tag: str | None,
+        period: str | None,
+    ) -> UsageReport:
+        """Calculate a report only while the authorized owner's vault is unlocked."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            zone = await dt_util.async_get_time_zone(self.hass.config.time_zone) or UTC
+            try:
+                result = await self.hass.async_add_executor_job(
+                    usage_report,
+                    self._database,
+                    zone,
+                    dt_util.now(zone).date(),
+                    mode,
+                    kind,
+                    category,
+                    tag,
+                    period,
+                )
+            except (*STORAGE_ERRORS, GPXError, ValueError):
+                raise VaultError("metrics_failed", 503) from None
+            await self._authorize(user_id)
+            self._schedule_idle()
+            return result
 
     async def async_poster_activity(
         self, user_id: str, transport: Transport, activity_id: str

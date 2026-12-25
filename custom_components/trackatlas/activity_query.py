@@ -775,6 +775,7 @@ class ActivitySpeeds(TypedDict):
     moving_average_kmh: float | None
     top_speed_kmh: float | None
     diagnostics: SpeedDiagnostics
+    moving_time_s: NotRequired[float | None]
     speed_legs: NotRequired[list[tuple[float, float, float, float, float, float]]]
     elevation: NotRequired[ElevationResult | None]
 
@@ -816,6 +817,7 @@ def activity_speeds(
     config: SpeedConfig = SpeedConfig(),
     *,
     include_gradient: bool = False,
+    include_moving_time: bool = False,
 ) -> ActivitySpeeds | None:
     """Cache analysis by immutable source identity, algorithm and parameters."""
     key = dumps((SPEED_ALGORITHM_VERSION, config.max_gap_s, config.window_s))
@@ -826,11 +828,18 @@ def activity_speeds(
     ).fetchone()
     if cached is not None:
         cached_result = cast(ActivitySpeeds, loads(cached[0]))
+    else:
+        cached_result = None
+    if cached_result is not None and (
+        not include_moving_time or "moving_time_s" in cached_result
+    ):
         cached_speeds: ActivitySpeeds = {
             "moving_average_kmh": cached_result["moving_average_kmh"],
             "top_speed_kmh": cached_result["top_speed_kmh"],
             "diagnostics": cached_result["diagnostics"],
         }
+        if include_moving_time:
+            cached_speeds["moving_time_s"] = cached_result["moving_time_s"]
         if not include_gradient:
             return cached_speeds
         original = read_original_gpx(connection, activity_id)
@@ -868,6 +877,11 @@ def activity_speeds(
         "top_speed_kmh": top * 3.6 if top is not None else None,
         "diagnostics": analysis.diagnostics,
     }
+    moving_time = (
+        analysis.moving_time_s if analysis.diagnostics["segment_count"] > 0 else None
+    )
+    if include_moving_time:
+        result["moving_time_s"] = moving_time
     if gradient_gpx is not None:
         result["speed_legs"] = speed_gradient_legs(
             (segment for track in gradient_gpx.tracks for segment in track),
@@ -883,6 +897,7 @@ def activity_speeds(
         "moving_average_kmh": result["moving_average_kmh"],
         "top_speed_kmh": result["top_speed_kmh"],
         "diagnostics": result["diagnostics"],
+        "moving_time_s": moving_time,
     }
     with connection:
         connection.execute(

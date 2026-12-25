@@ -31,6 +31,7 @@ from .vault_api import (
     GPXImportView,
     PosterStylesView,
     RoadMatchingView,
+    UsageReportView,
     VaultView,
 )
 
@@ -101,6 +102,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.http.register_view(PosterStylesView)
     hass.http.register_view(ActivityMetadataView)
     hass.http.register_view(ActivityListView)
+    hass.http.register_view(UsageReportView)
     hass.http.register_view(ActivityBulkDeleteView)
     hass.http.register_view(ActivityMapView)
     hass.http.register_view(RoadMatchingView)
