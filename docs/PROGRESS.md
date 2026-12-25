@@ -1,5 +1,26 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-25 / Avoid unnecessary display-gap calculations
+
+- Skip neighborhood and median calculations when a leg cannot satisfy the
+  existing relative distance-and-time gap rule. Absolute gaps and unstable
+  long-leg clusters retain their existing checks, including boundary values.
+  Display geometry, cache versions, vault schema and dependencies are unchanged.
+- In an encrypted synthetic vault with 170 winding tracks of 10,000 points,
+  high map quality and the existing 600,000-input-point limit, median backend
+  timings over three alternating runs were 4.762 s before / 4.252 s after for
+  a road-matched overview, 4.235 / 3.792 s for matched detail, and
+  5.089 / 4.358 s for original detail. The complete results matched exactly.
+  The result cache was disabled and derived database caches were warmed; this
+  is not a Home Assistant or cold-start measurement. The synthetic comparison
+  script is in the session workspace at `files/benchmark_gap_screening.py`
+  and runs with `PYTHONPATH=. .venv/bin/python -u <script>`.
+- A separate deterministic comparison matched 15,198 synthetic leg decisions,
+  including threshold and cluster cases. Actual Home Assistant performance
+  remains unverified.
+- Speed, map and road-matching tests passed 45 cases; GPX import and vault
+  tests passed 117. Ruff, formatting, mypy and `git diff --check` passed.
+
 ### Session — 2026-12-25 / Reuse repeated map results
 
 - Keep at most two recently used complete map responses in the unlocked vault's

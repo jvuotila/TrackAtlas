@@ -199,18 +199,17 @@ def _is_display_gap_leg(legs: list[_Leg], index: int) -> bool:
     ):
         return True
 
-    neighbors = legs[max(0, index - _LOCAL_RADIUS) : index]
-    neighbors += legs[index + 1 : index + 1 + _LOCAL_RADIUS]
-    if len(neighbors) >= 2:
-        typical_distance = median(item.distance for item in neighbors)
-        typical_seconds = median(item.seconds for item in neighbors)
-        if (
-            leg.distance > _DISPLAY_GAP_DISTANCE_M
-            and leg.seconds > _DISPLAY_GAP_SECONDS
-            and leg.distance > typical_distance * _DISPLAY_GAP_LOCAL_MULTIPLIER
-            and leg.seconds > typical_seconds * _DISPLAY_GAP_LOCAL_MULTIPLIER
-        ):
-            return True
+    if leg.distance > _DISPLAY_GAP_DISTANCE_M and leg.seconds > _DISPLAY_GAP_SECONDS:
+        neighbors = legs[max(0, index - _LOCAL_RADIUS) : index]
+        neighbors += legs[index + 1 : index + 1 + _LOCAL_RADIUS]
+        if len(neighbors) >= 2:
+            typical_distance = median(item.distance for item in neighbors)
+            typical_seconds = median(item.seconds for item in neighbors)
+            if (
+                leg.distance > typical_distance * _DISPLAY_GAP_LOCAL_MULTIPLIER
+                and leg.seconds > typical_seconds * _DISPLAY_GAP_LOCAL_MULTIPLIER
+            ):
+                return True
 
     return (
         leg.distance >= _DISPLAY_GAP_CLUSTER_DISTANCE_M

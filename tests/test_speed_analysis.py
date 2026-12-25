@@ -213,6 +213,39 @@ def test_display_geometry_splits_an_isolated_long_distance_and_time_gap(analysis
     )
 
 
+@pytest.mark.parametrize(
+    ("distance", "seconds"),
+    [(999.0, 61.0), (1_000.0, 60.0), (1_000.0, 61.0), (1_001.0, 60.0)],
+)
+def test_short_or_boundary_display_legs_skip_unneeded_medians(
+    analysis, monkeypatch, distance, seconds
+):
+    point = analysis.Point(0.0, 0.0, None, 0)
+    normal = analysis._Leg(point, point, 10.0, 1.0, 10.0, False)
+    candidate = analysis._Leg(point, point, distance, seconds, 1.0, False)
+
+    def unexpected_median(_):
+        pytest.fail("A leg outside the relative-gap thresholds needs no median")
+
+    monkeypatch.setattr(analysis, "median", unexpected_median)
+    assert not analysis._is_display_gap_leg([normal, candidate, normal], 1)
+
+
+def test_display_gap_thresholds_preserve_relative_absolute_and_cluster_rules(analysis):
+    point = analysis.Point(0.0, 0.0, None, 0)
+
+    def leg(distance, seconds):
+        return analysis._Leg(point, point, distance, seconds, 1.0, False)
+
+    normal = leg(10, 1)
+    assert analysis._is_display_gap_leg([normal, leg(1_001, 61), normal], 1)
+    assert analysis._is_display_gap_leg([leg(10_000, 60)], 0)
+    assert analysis._is_display_gap_leg(
+        [leg(1_000, 60), leg(2_000, 120), leg(4_000, 240)], 0
+    )
+    assert not analysis._is_display_gap_leg([leg(1_000, 60)] * 3, 0)
+
+
 def test_display_geometry_keeps_consistently_sparse_and_untimed_tracks(analysis):
     sparse = route(analysis, [10.0] * 8, interval=600)
     untimed = [
