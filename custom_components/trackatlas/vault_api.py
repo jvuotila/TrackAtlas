@@ -1452,6 +1452,11 @@ class GPXFilesView(HomeAssistantView):
                 self._poster(request, activity_id)
             )
             return await asyncio.shield(task)
+        if data.keys() == {"id", "detail"} and data["detail"] is True:
+            task = request.app[KEY_HASS].async_create_task(
+                self._detail(request, activity_id)
+            )
+            return await asyncio.shield(task)
         include_gradient = (
             data.keys() == {"id", "speed", "gradient"}
             and data["speed"] is True
@@ -1466,6 +1471,19 @@ class GPXFilesView(HomeAssistantView):
             self._calculate_metrics(request, activity_id, speed_only, include_gradient)
         )
         return await asyncio.shield(task)
+
+    async def _detail(self, request: web.Request, activity_id: str) -> web.Response:
+        try:
+            vault = await _vault(request)
+            return _response(
+                await vault.async_activity_detail(
+                    request[KEY_HASS_USER].id,
+                    _classify_transport(request),
+                    activity_id,
+                )
+            )
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
 
     async def _poster(self, request: web.Request, activity_id: str) -> web.Response:
         try:

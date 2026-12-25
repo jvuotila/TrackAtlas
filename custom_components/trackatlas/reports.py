@@ -35,6 +35,8 @@ class ReportRow(ReportAmounts):
     id: str | None
     name: str | None
     value: NotRequired[float | None]
+    activity_id: NotRequired[str | None]
+    activity_name: NotRequired[str | None]
 
 
 class ReportLabel(TypedDict):
@@ -148,7 +150,7 @@ def usage_report(
     if equipment:
         filters["groups"][ClassificationKind.EQUIPMENT] = [equipment]
 
-    activities: dict[str, list[str]] = {}
+    activities: dict[str, list[tuple[str, str]]] = {}
     undated_count = 0
     cursor: tuple[int, int, int] | None = None
     while True:
@@ -164,7 +166,7 @@ def usage_report(
                 undated_count += 1
                 continue
             key = effective[:7]
-            activities.setdefault(key, []).append(row[1])
+            activities.setdefault(key, []).append((row[1], row[3] or row[2]))
         if len(rows) <= GPX_PAGE_SIZE:
             break
         last = rows[GPX_PAGE_SIZE - 1]
@@ -187,13 +189,13 @@ def usage_report(
     totals = _empty_amounts()
     grouped: dict[str | None, ReportRow] = {}
     selected_activities = [
-        activity_id
-        for month, activity_ids in activities.items()
+        (activity_id, activity_name)
+        for month, activity_items in activities.items()
         if selected
         and (selected == "all" or month == selected or month[:4] == selected)
-        for activity_id in activity_ids
+        for activity_id, activity_name in activity_items
     ]
-    for activity_id in selected_activities:
+    for activity_id, activity_name in selected_activities:
         if kind == "highlights":
             links = connection.execute(
                 """
@@ -229,11 +231,15 @@ def usage_report(
                         "id": label_id,
                         "name": name,
                         "value": None,
+                        "activity_id": None,
+                        "activity_name": None,
                         **_empty_amounts(),
                     }
                 previous = grouped[label_id].get("value")
                 if value is not None and (previous is None or value > previous):
                     grouped[label_id]["value"] = value
+                    grouped[label_id]["activity_id"] = activity_id
+                    grouped[label_id]["activity_name"] = activity_name
             continue
         if not ensure_gpx_metrics(connection, activity_id):
             raise ValueError("Activity disappeared while producing report")

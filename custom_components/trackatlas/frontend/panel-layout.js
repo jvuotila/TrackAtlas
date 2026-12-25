@@ -106,6 +106,8 @@ export const PANEL_LAYOUT_STYLES = `
 .report-table-scroll table { width: 100%; border-collapse: collapse; text-align: start; font-variant-numeric: tabular-nums; }
 .report-table-scroll :is(th, td) { min-width: 110px; padding: 12px 8px; border-bottom: 1px solid var(--ta-border); text-align: start; }
 .report-table-scroll thead button { min-height: 44px; padding: 4px 0; border: 0; background: transparent; color: var(--ta-text); font-weight: 700; cursor: pointer; }
+.report-table-scroll .report-activity { min-height: 44px; padding: 4px 0; border: 0; background: transparent; color: var(--ta-primary); text-align: start; text-decoration: underline; overflow-wrap: anywhere; cursor: pointer; }
+.map-track-detail { z-index: 3; }
 .report-table-scroll small { color: var(--ta-muted); }
 .report-bar { display: block; height: 5px; margin-top: 6px; border-radius: 4px; background: var(--ta-inset); }
 .report-bar > span { display: block; height: 100%; border-radius: inherit; background: var(--ta-primary); }

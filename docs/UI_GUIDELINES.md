@@ -23,6 +23,8 @@ The approved window layout, its design tokens and the decisions that must not be
 - Date period, category, equipment, tag and rating filters remain accessible at all widths. On phones use a drawer/sheet or equivalent compact controls with apply/reset and visible active-filter summary. On wide screens prefer persistent filters when useful. Preserve selection across layout changes; clear private state on lock.
 - The map Date filter skips months with no dated activities matching the other activity filters. Split each editable endpoint into digit-only month and year fields alongside the slider.
 - Activity listing uses responsive cards/list or an appropriate table layout. No essential information or edit/export/delete actions disappear on mobile. Forms support touch, keyboard, mobile file picker, and desktop drag/drop as enhancement only. Show GPX per-file progress, errors and duplicate outcomes.
+- Season highlights activity links open the map activity details without closing
+  the report. When the panels overlap, place activity details above the report.
 - Keep activity-list selection, bulk actions, search and filters beneath the
   fixed drawer heading, pinned to the top of the independently scrolling
   activity index. Limit their height and allow

@@ -1286,3 +1286,7 @@ Superseded for Tracks mode by ADR-055.
   gain calculations and their existing encrypted caches. An unknown measurement
   is never treated as zero. Compute only the selected measurement on demand,
   and default to the latest year and descending measurement order.
+- Include the winning activity's ID and name with each known value. For ties,
+  retain the first activity in the existing descending activity-date order.
+  Fetch its details on demand independently of map filters; only highlight
+  geometry already present on the map.

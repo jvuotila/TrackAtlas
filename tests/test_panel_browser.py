@@ -468,6 +468,172 @@ def test_season_highlights_controls_and_sorting(chromium, width):
     assert not unexpected
 
 
+@pytest.mark.parametrize("width", [320, 1440])
+def test_highlight_opens_map_detail_above_report(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 900})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    page.get_by_label("Vault passphrase").fill("synthetic report test")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    page.get_by_role("button", name="Reports", exact=True).click()
+    report = page.locator(".workspace")
+    report.get_by_role("button", name="Season highlights").click()
+    link = report.get_by_role("button", name="previously-imported.gpx")
+    expect(link).to_be_visible()
+    link.click()
+    detail = page.locator(".map-track-detail")
+    expect(detail).to_be_visible()
+    heading = detail.get_by_role("heading", name="previously-imported.gpx")
+    expect(heading).to_be_visible()
+    expect(detail.locator("[data-speed=average]")).to_have_text("57.2 km/h")
+    expect(report).to_be_visible()
+    report_box, detail_box = report.bounding_box(), detail.bounding_box()
+    assert report_box and detail_box
+    if width == 320:
+        assert report_box["x"] < detail_box["x"] + detail_box["width"]
+        assert page.evaluate("""() => {
+          const root = document.querySelector("trackatlas-panel").shadowRoot;
+          const detail = root.querySelector(".map-track-detail");
+          const box = detail.getBoundingClientRect();
+          return detail.contains(root.elementFromPoint(box.left + 20, box.top + 20));
+        }""")
+    else:
+        assert report_box["x"] + report_box["width"] <= detail_box["x"]
+    detail.get_by_role("button", name="Close activity details").click()
+    expect(detail).to_be_hidden()
+    expect(link).to_be_focused()
+    expect(report).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
+
+def test_highlight_respects_filters_without_reloading_map(chromium):
+    page = chromium.new_page(viewport={"width": 800, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    page.get_by_label("Vault passphrase").fill("synthetic report test")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    page.get_by_role("button", name="Filter by rating").click()
+    page.get_by_role("slider", name="Lowest rating").press("End")
+    expect(page.locator(".map-summary dd").first).to_have_text("1")
+    page.get_by_role("button", name="Filter by rating").click()
+    assert page.evaluate("window.lastMapActivityIds") == ["other"]
+    page.get_by_role("button", name="Reports", exact=True).click()
+    report = page.locator(".workspace")
+    report.get_by_role("button", name="Season highlights").click()
+    map_requests = page.evaluate("window.mapRequests")
+    canvas_before = page.locator("canvas").evaluate("canvas => canvas.toDataURL()")
+    report.get_by_role("button", name="previously-imported.gpx").click()
+    detail = page.locator(".map-track-detail")
+    heading = detail.get_by_role("heading", name="previously-imported.gpx")
+    expect(heading).to_be_visible()
+    expect(detail.locator("[data-speed=average]")).to_have_text("57.2 km/h")
+    assert page.evaluate("window.lastMapActivityIds") == ["other"]
+    assert page.evaluate("window.mapRequests") == map_requests
+    canvas_after = page.locator("canvas").evaluate("canvas => canvas.toDataURL()")
+    assert canvas_after == canvas_before
+    assert not unexpected
+
+
+def test_highlight_selects_visible_route_without_reloading_map(chromium):
+    page = chromium.new_page(viewport={"width": 1200, "height": 800})
+    unexpected = serve_panel(page)
+    page.add_init_script("""
+      window.mapStrokes = [];
+      const context = CanvasRenderingContext2D.prototype;
+      const {clearRect, stroke} = context;
+      const mapCanvas = () => document.querySelector("trackatlas-panel")
+        ?.shadowRoot?.querySelector("canvas");
+      context.clearRect = function (...args) {
+        if (this.canvas === mapCanvas()) window.mapStrokes = [];
+        return clearRect.apply(this, args);
+      };
+      context.stroke = function (...args) {
+        if (this.canvas === mapCanvas()) window.mapStrokes.push(this.strokeStyle);
+        return stroke.apply(this, args);
+      };
+    """)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    page.get_by_label("Vault passphrase").fill("synthetic report test")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    page.wait_for_function("window.mapStrokes.includes('#2563eb')")
+    page.get_by_role("button", name="Reports", exact=True).click()
+    page.get_by_role("button", name="Season highlights").click()
+    requests = page.evaluate("window.mapRequests")
+    page.get_by_role("button", name="previously-imported.gpx").click()
+    expect(page.locator(".map-track-detail")).to_be_visible()
+    page.wait_for_function("window.mapStrokes.includes('#1b8a2a')")
+    assert page.evaluate("window.mapRequests") == requests
+    assert not unexpected
+
+
+def test_edit_report_activity_outside_map_filter_refreshes_both_views(chromium):
+    page = chromium.new_page(viewport={"width": 1440, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    page.get_by_label("Vault passphrase").fill("synthetic report test")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    page.get_by_role("button", name="Filter by rating").click()
+    page.get_by_role("slider", name="Lowest rating").press("End")
+    expect(page.locator(".map-summary dd").first).to_have_text("1")
+    page.get_by_role("button", name="Filter by rating").click()
+    page.get_by_role("button", name="Reports", exact=True).click()
+    report = page.locator(".workspace")
+    report.get_by_role("button", name="Season highlights").click()
+    report.get_by_role("button", name="previously-imported.gpx").click()
+    detail = page.locator(".map-track-detail")
+    expect(detail).to_be_visible()
+    detail.get_by_role("button", name="Edit activity").click()
+    editor = detail.get_by_role("group", name="Edit activity")
+    editor.get_by_label("Activity name").fill("Updated synthetic activity")
+    requests = page.evaluate("window.mapRequests")
+    editor.get_by_role("button", name="Save activity").click()
+    heading = detail.get_by_role("heading", name="Updated synthetic activity")
+    link = report.get_by_role("button", name="Updated synthetic activity")
+    expect(heading).to_be_visible()
+    expect(link).to_be_visible()
+    assert page.evaluate("window.lastMapActivityIds") == ["other"]
+    assert page.evaluate("window.mapRequests") == requests
+    assert not unexpected
+
+
+def test_report_track_response_is_discarded_after_lock(chromium):
+    page = chromium.new_page(viewport={"width": 1200, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&delayReportTrack")
+    page.get_by_label("Vault passphrase").fill("synthetic report test")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Reports", exact=True).click()
+    page.get_by_role("button", name="Season highlights").click()
+    page.get_by_role("button", name="previously-imported.gpx").click()
+    page.wait_for_function("typeof window.finishReportTrack === 'function'")
+    page.get_by_role("button", name="Lock vault").evaluate("button => button.click()")
+    page.evaluate("window.finishReportTrack()")
+    expect(page.locator(".map-track-detail")).to_be_hidden()
+    expect(page.locator(".report-content")).to_be_empty()
+    assert not unexpected
+
+
+def test_report_track_response_is_discarded_after_switching_report(chromium):
+    page = chromium.new_page(viewport={"width": 1200, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&delayReportTrack")
+    page.get_by_label("Vault passphrase").fill("synthetic report test")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Reports", exact=True).click()
+    page.get_by_role("button", name="Season highlights").click()
+    page.get_by_role("button", name="previously-imported.gpx").click()
+    page.wait_for_function("typeof window.finishReportTrack === 'function'")
+    page.get_by_role("button", name="Equipment usage").click()
+    page.evaluate("window.finishReportTrack()")
+    expect(page.locator(".map-track-detail")).to_be_hidden()
+    assert not unexpected
+
+
 @pytest.mark.parametrize("width", [320, 768, 1440])
 def test_reports_load_on_open_filter_period_and_sort(chromium, width):
     page = chromium.new_page(viewport={"width": width, "height": 900})

@@ -117,7 +117,9 @@ Product identity: TrackAtlas; domain `trackatlas`; target `0.1.0-alpha.1`. Engli
   item, show the highest known value from a single activity in that year,
   sorted descending by default. Credit an activity to each linked item; omit
   activities without equipment and keep missing measurements unknown. Use the
-  same measurements and effective dates as activity details.
+  same measurements and effective dates as activity details. Show the
+  corresponding activity name, opening its details without changing map filters.
+  Highlight it only when its route is already visible on the map.
 
 ## Screens
 

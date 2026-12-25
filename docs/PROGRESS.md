@@ -1,5 +1,18 @@
 # TrackAtlas — development progress
 
+### Session — Season highlights activity details
+
+- Show the winning activity in each Season highlights row. Open its existing
+  detail editor alongside the report; highlight only routes already visible
+  under the current map filters. Details remain above the report on narrow
+  screens (ADR-057).
+- Fetch activity details on demand using the existing owner authorization and
+  vault locking checks. No dependency or database migration was introduced.
+  Live Home Assistant and real-device behavior remain unverified.
+- Validation: 222 browser tests and 81 GPX import/backend tests passed; the
+  added report-switch race test passed separately. Ruff, mypy, frontend type
+  and build checks, and `git diff --check` passed.
+
 ### Session — 2026-12-25 / Season highlights
 
 - Add a third report showing each equipment item's largest single-activity

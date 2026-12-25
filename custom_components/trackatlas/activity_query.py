@@ -39,7 +39,7 @@ from .speed_analysis import (
     reliable_display_paths,
     speed_gradient_legs,
 )
-from .storage import GPX_PAGE_SIZE, GPXFile, read_original_gpx
+from .storage import GPX_PAGE_SIZE, GPXFile, ensure_gpx_metrics, read_original_gpx
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -370,6 +370,29 @@ def _activity_files(
             file["route_color"] = route_color
         files.append(file)
     return files
+
+
+def activity_detail(
+    connection: Connection, activity_id: str, zone: tzinfo, today: date
+) -> GPXFile | None:
+    """Read one activity independently of the current list and map filters."""
+    if not ensure_gpx_metrics(connection, activity_id):
+        return None
+    filters: ActivityFilters = {
+        "search": "",
+        "groups": {kind: [] for kind in ClassificationKind},
+        "missing": set(),
+        "rating": None,
+        "favorite": False,
+        "period": "all",
+        "anchor": None,
+        "start": None,
+        "end": None,
+    }
+    rows, _ = _select_activities(
+        connection, filters, None, zone, today, 1, activity_id=activity_id
+    )
+    return _activity_files(connection, rows, zone)[0] if rows else None
 
 
 def list_activities(
