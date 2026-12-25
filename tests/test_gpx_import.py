@@ -2721,6 +2721,126 @@ async def test_equipment_report_includes_activities_across_all_list_pages(
     assert report["rows"][0]["activity_count"] == 52
 
 
+async def test_season_highlights_use_single_activity_maxima(hass, entry, hass_client):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    await hass.config.async_set_time_zone("UTC")
+    bike = await create_classification(client, "equipment", "Synthetic bike")
+    shoes = await create_classification(client, "equipment", "Synthetic shoes")
+    unknown = await create_classification(client, "equipment", "Synthetic unknown")
+    files = []
+    for day, spacing, seconds, height in (
+        ("2020-01-01", 0.001, 10, 4),
+        ("2020-01-02", 0.002, 30, 8),
+        ("2019-01-01", 0.003, 10, 12),
+        ("2020-01-03", 0.004, 10, 16),
+    ):
+        points = b"".join(
+            (
+                f"<trkpt lat='0' lon='{index * spacing}'>"
+                f"<ele>{100 + index * height}</ele>"
+                f"<time>{day}T00:{index * seconds // 60:02d}:"
+                f"{index * seconds % 60:02d}Z</time></trkpt>"
+            ).encode()
+            for index in range(3)
+        )
+        assert (await upload(client, timed_gpx(points))).status == 201
+        existing_ids = {row["id"] for row in files}
+        activities = await saved_activities(client)
+        files.append(next(row for row in activities if row["id"] not in existing_ids))
+    untimed = timed_gpx(b"<trkpt lat='1' lon='1'/><trkpt lat='1' lon='1.001'/>")
+    assert (await upload(client, untimed)).status == 201
+    existing_ids = {row["id"] for row in files}
+    untimed_file = next(
+        row for row in await saved_activities(client) if row["id"] not in existing_ids
+    )
+    metadata = await (
+        await client.post(METADATA_URL, json={"id": untimed_file["id"]})
+    ).json()
+    assert (
+        await client.put(
+            METADATA_URL,
+            json={"id": untimed_file["id"]}
+            | metadata
+            | {"date_override": "2020-03-01"},
+        )
+    ).status == 200
+    for file, labels in (
+        (files[0], [bike["id"], shoes["id"]]),
+        (files[1], [bike["id"]]),
+        (files[2], [bike["id"]]),
+        (untimed_file, [unknown["id"], bike["id"]]),
+    ):
+        current = next(
+            row for row in await saved_activities(client) if row["id"] == file["id"]
+        )
+        assert (
+            await client.post(
+                BULK_URL, json=bulk_edit([current], "equipment", "add", labels)
+            )
+        ).status == 200
+
+    url = "/api/trackatlas/usage-report"
+    query = {
+        "kind": "highlights",
+        "mode": "year",
+        "category": None,
+        "tag": None,
+        "equipment": None,
+        "period": "2020",
+        "metric": "distance",
+    }
+    cold_elevation = await (
+        await client.post(url, json=query | {"metric": "elevation"})
+    ).json()
+    cold_rows = {row["name"]: row["value"] for row in cold_elevation["rows"]}
+    assert cold_rows["Synthetic bike"] == pytest.approx(16)
+    assert cold_rows["Synthetic unknown"] is None
+    activity_values = {}
+    for file in files[:2]:
+        details = await (
+            await client.post(
+                FILES_URL, json={"id": file["id"], "speed": True, "gradient": True}
+            )
+        ).json()
+        activity_values[file["id"]] = details
+    await client.post(url, json=query)
+    latest = {row["id"]: row for row in (await query_activities(client))["files"]}
+    for metric, expected in (
+        ("distance", max(latest[file["id"]]["distance_m"] for file in files[:2])),
+        ("duration", 60_000_000),
+        (
+            "speed",
+            max(
+                activity_values[file["id"]]["moving_average_kmh"] for file in files[:2]
+            ),
+        ),
+        ("elevation", 16),
+    ):
+        response = await client.post(url, json=query | {"metric": metric})
+        assert response.status == 200
+        report = await response.json()
+        rows = {row["name"]: row["value"] for row in report["rows"]}
+        assert set(rows) == {"Synthetic bike", "Synthetic shoes", "Synthetic unknown"}
+        assert rows["Synthetic bike"] == pytest.approx(expected)
+        if metric in ("speed", "duration", "elevation"):
+            assert rows["Synthetic unknown"] is None
+    assert rows["Synthetic shoes"] == pytest.approx(8)
+    previous_year = await (
+        await client.post(url, json=query | {"period": "2019"})
+    ).json()
+    assert {row["name"] for row in previous_year["rows"]} == {"Synthetic bike"}
+    for invalid in (
+        {"metric": "invalid"},
+        {"mode": "month"},
+        {"period": "all"},
+        {"category": bike["id"]},
+        {"metric": None},
+    ):
+        assert (await client.post(url, json=query | invalid)).status == 400
+
+
 async def test_activity_detail_returns_smoothed_elevation_profile(entry, hass_client):
     client = await hass_client()
     await initialize(client)

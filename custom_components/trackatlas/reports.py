@@ -2,15 +2,21 @@
 
 from datetime import date, tzinfo
 from sqlite3 import Connection
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
-from .activity_query import ActivityFilters, _select_activities, activity_speeds
+from .activity_query import (
+    ActivityFilters,
+    _activity_elevation,
+    _select_activities,
+    activity_speeds,
+)
 from .classifications import ClassificationKind
 from .gpx import recorded_date
 from .storage import GPX_PAGE_SIZE, ensure_gpx_metrics
 
 ReportMode = Literal["year", "month"]
-ReportKind = Literal["equipment", "tag"]
+ReportKind = Literal["equipment", "tag", "highlights"]
+HighlightMetric = Literal["distance", "speed", "duration", "elevation"]
 
 
 class ReportAmounts(TypedDict):
@@ -28,6 +34,7 @@ class ReportRow(ReportAmounts):
 
     id: str | None
     name: str | None
+    value: NotRequired[float | None]
 
 
 class ReportLabel(TypedDict):
@@ -85,10 +92,20 @@ def usage_report(
     tag: str | None,
     requested_period: str | None,
     equipment: str | None = None,
+    metric: HighlightMetric | None = None,
 ) -> UsageReport:
     """Aggregate current activity data, calculating moving time only on request."""
-    if kind not in ("equipment", "tag"):
+    if kind not in ("equipment", "tag", "highlights"):
         raise ValueError("Invalid report kind")
+    if kind == "highlights" and (
+        mode != "year"
+        or requested_period == "all"
+        or category is not None
+        or tag is not None
+        or equipment is not None
+        or metric not in ("distance", "speed", "duration", "elevation")
+    ):
+        raise ValueError("Invalid highlights filters")
     categories: list[ReportLabel] = [
         {"id": item_id, "name": name}
         for item_id, name in connection.execute(
@@ -177,6 +194,47 @@ def usage_report(
         for activity_id in activity_ids
     ]
     for activity_id in selected_activities:
+        if kind == "highlights":
+            links = connection.execute(
+                """
+                SELECT equipment.id, equipment.name
+                FROM activity_equipment AS link
+                JOIN equipment ON equipment.id = link.equipment_id
+                WHERE link.activity_id = ?
+                """,
+                (activity_id,),
+            ).fetchall()
+            if not links:
+                continue
+            if metric in ("distance", "duration"):
+                if not ensure_gpx_metrics(connection, activity_id):
+                    raise ValueError("Activity disappeared while producing report")
+                distance, elapsed = connection.execute(
+                    "SELECT distance_m, elapsed_us FROM activity_metrics "
+                    "WHERE activity_id = ?",
+                    (activity_id,),
+                ).fetchone()
+                value = distance if metric == "distance" else elapsed
+            elif metric == "speed":
+                speeds = activity_speeds(connection, activity_id)
+                if speeds is None:
+                    raise ValueError("Activity disappeared while producing report")
+                value = speeds["moving_average_kmh"]
+            else:
+                elevation = _activity_elevation(connection, activity_id)
+                value = elevation["gain_m"] if elevation is not None else None
+            for label_id, name in links:
+                if label_id not in grouped:
+                    grouped[label_id] = {
+                        "id": label_id,
+                        "name": name,
+                        "value": None,
+                        **_empty_amounts(),
+                    }
+                previous = grouped[label_id].get("value")
+                if value is not None and (previous is None or value > previous):
+                    grouped[label_id]["value"] = value
+            continue
         if not ensure_gpx_metrics(connection, activity_id):
             raise ValueError("Activity disappeared while producing report")
         distance = connection.execute(
@@ -203,7 +261,11 @@ def usage_report(
                 grouped[label_id] = {
                     "id": label_id,
                     "name": name,
-                    **_empty_amounts(),
+                    "activity_count": 0,
+                    "distance_m": None,
+                    "distance_count": 0,
+                    "moving_time_s": None,
+                    "moving_time_count": 0,
                 }
             _add(grouped[label_id], distance, moving)
     return {

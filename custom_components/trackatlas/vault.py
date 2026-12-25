@@ -45,7 +45,7 @@ from .classifications import (
 from .gpx import GPXError, GPXLimitError
 from .poster import PosterActivity, poster_activity
 from .poster_styles import delete_style, list_styles, save_style
-from .reports import ReportKind, ReportMode, UsageReport, usage_report
+from .reports import HighlightMetric, ReportKind, ReportMode, UsageReport, usage_report
 from .road_matching import (
     ROAD_MATCH_PORT,
     ROAD_PROFILES,
@@ -891,6 +891,7 @@ class Vault:
         tag: str | None,
         period: str | None,
         equipment: str | None = None,
+        metric: HighlightMetric | None = None,
     ) -> UsageReport:
         """Calculate a report only while the authorized owner's vault is unlocked."""
         async with self._mutex:
@@ -911,6 +912,7 @@ class Vault:
                     tag,
                     period,
                     equipment,
+                    metric,
                 )
             except (*STORAGE_ERRORS, GPXError, ValueError):
                 raise VaultError("metrics_failed", 503) from None

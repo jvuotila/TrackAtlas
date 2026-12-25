@@ -5,6 +5,7 @@ import json
 from datetime import date
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
 from re import fullmatch
+from typing import cast
 from urllib.parse import unquote
 
 from aiohttp import web
@@ -29,7 +30,7 @@ from .classifications import (
 )
 from .gpx import MAX_GPX_BYTES
 from .poster_styles import MAX_NAME_LENGTH, valid_settings
-from .reports import ReportKind, ReportMode
+from .reports import HighlightMetric, ReportKind, ReportMode
 from .road_matching import ROAD_PROFILES
 from .storage import MAX_SOURCE_ROWID, ActivityMetadata, ImportResult
 from .vault import (
@@ -1040,15 +1041,28 @@ class UsageReportView(HomeAssistantView):
         if (
             data is None
             or not required <= data.keys()
-            or data.keys() - required - {"equipment"}
+            or data.keys() - required - {"equipment", "metric"}
         ):
             return _response({"error": "filters_invalid"}, 400)
         mode, kind = data["mode"], data["kind"]
         category, tag, period = data["category"], data["tag"], data["period"]
         equipment = data.get("equipment")
+        metric = data.get("metric")
         if (
             mode not in ("year", "month")
-            or kind not in ("equipment", "tag")
+            or kind not in ("equipment", "tag", "highlights")
+            or (
+                kind == "highlights"
+                and (
+                    mode != "year"
+                    or period == "all"
+                    or category is not None
+                    or tag is not None
+                    or equipment is not None
+                    or metric not in ("distance", "speed", "duration", "elevation")
+                )
+            )
+            or (kind != "highlights" and metric is not None)
             or (category is not None and _activity_id(category) is None)
             or (tag is not None and _activity_id(tag) is None)
             or (equipment is not None and _activity_id(equipment) is None)
@@ -1081,6 +1095,7 @@ class UsageReportView(HomeAssistantView):
                 _activity_id(tag) if tag is not None else None,
                 period,
                 _activity_id(equipment) if equipment is not None else None,
+                cast(HighlightMetric | None, metric),
             )
         )
         return await asyncio.shield(task)
@@ -1094,6 +1109,7 @@ class UsageReportView(HomeAssistantView):
         tag: str | None,
         period: str | None,
         equipment: str | None,
+        metric: HighlightMetric | None,
     ) -> web.Response:
         try:
             vault = await _vault(request)
@@ -1106,6 +1122,7 @@ class UsageReportView(HomeAssistantView):
                 tag,
                 period,
                 equipment,
+                metric,
             )
             return _response(report)
         except VaultError as error:

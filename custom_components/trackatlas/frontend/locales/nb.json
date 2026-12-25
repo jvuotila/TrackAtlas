@@ -3,6 +3,8 @@
     "reports": "Rapporter",
     "reportEquipment": "Utstyrbruk",
     "reportTags": "Merkebruksstatistikk",
+    "reportSeasonHighlights": "Sesongens høydepunkter",
+    "reportType": "Type",
     "reportDescription": "Utforsk aktivitetene dine over tid.",
     "reportYear": "År",
     "reportMonth": "Måned",

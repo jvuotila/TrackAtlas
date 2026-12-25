@@ -3,6 +3,8 @@
     "reports": "Reports",
     "reportEquipment": "Equipment usage",
     "reportTags": "Tag usage",
+    "reportSeasonHighlights": "Season highlights",
+    "reportType": "Type",
     "reportDescription": "Explore your activities over time.",
     "reportYear": "Year",
     "reportMonth": "Month",

@@ -431,6 +431,43 @@ def unlock_and_open_activities(page):
     page.get_by_role("button", name="Activity list", exact=True).click()
 
 
+@pytest.mark.parametrize("width", [320, 1440])
+def test_season_highlights_controls_and_sorting(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 900})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic report test")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Reports", exact=True).click()
+    drawer = page.locator(".workspace")
+    drawer.get_by_role("button", name="Season highlights").click()
+    expect(drawer.get_by_role("heading", name="Season highlights")).to_be_visible()
+    assert drawer.locator(".report-controls select:visible").evaluate_all(
+        "selects => selects.map(select => select.name)"
+    ) == ["report-year", "report-metric"]
+    year = drawer.get_by_role("combobox", name="Year")
+    assert year.locator("option").all_text_contents() == ["2025", "2023"]
+    rows = drawer.locator(".report-table-scroll tbody tr")
+    expect(rows).to_have_count(2)
+    expect(rows.first).to_contain_text("Synthetic bike")
+    expect(rows.last).to_contain_text("0.5 km")
+    metric = drawer.get_by_role("combobox", name="Type")
+    metric.select_option("speed")
+    expect(rows.first).to_contain_text("Synthetic boots")
+    expect(rows.first).to_contain_text("30")
+    assert page.evaluate("window.reportRequests.at(-1).metric") == "speed"
+    metric.select_option("duration")
+    expect(rows.first).to_contain_text("Synthetic boots")
+    expect(rows.first).to_contain_text("00:00:45")
+    metric.select_option("elevation")
+    expect(rows.first).to_contain_text("Synthetic boots")
+    expect(rows.last).to_contain_text("Unknown")
+    year.select_option("2023")
+    assert page.evaluate("window.reportRequests.at(-1).period") == "2023"
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
+
 @pytest.mark.parametrize("width", [320, 768, 1440])
 def test_reports_load_on_open_filter_period_and_sort(chromium, width):
     page = chromium.new_page(viewport={"width": width, "height": 900})
