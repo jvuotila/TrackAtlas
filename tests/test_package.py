@@ -1,6 +1,7 @@
 """Check the package contract without a release or network access."""
 
 import json
+import re
 from pathlib import Path
 
 from packaging.version import Version
@@ -8,6 +9,30 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = ROOT / "custom_components" / "trackatlas"
+
+
+def test_frontend_locales_have_matching_keys_and_placeholders():
+    locale_dir = COMPONENT / "frontend" / "locales"
+    english, finnish = (
+        json.loads((locale_dir / f"{language}.json").read_text())
+        for language in ("en", "fi")
+    )
+
+    def check_resources(first, second):
+        assert first.keys() == second.keys()
+        for key, value in first.items():
+            other = second[key]
+            if isinstance(value, dict):
+                assert isinstance(other, dict)
+                check_resources(value, other)
+            else:
+                assert isinstance(value, str) and value
+                assert isinstance(other, str) and other
+                assert set(re.findall(r"\{[a-zA-Z_]+\}", value)) == set(
+                    re.findall(r"\{[a-zA-Z_]+\}", other)
+                )
+
+    check_resources(english, finnish)
 
 
 def test_custom_repository_packages_the_required_files():

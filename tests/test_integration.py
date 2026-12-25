@@ -75,6 +75,13 @@ async def test_first_ui_setup_and_lifecycle(
     layout_asset = await client.get("/trackatlas-assets/panel-layout.js")
     assert layout_asset.status == 200 and "javascript" in layout_asset.content_type
     assert "PANEL_LAYOUT_STYLES" in await layout_asset.text()
+    for language in ("en", "fi"):
+        language_asset = await client.get(f"/trackatlas-assets/locales/{language}.json")
+        assert language_asset.status == 200
+        assert language_asset.content_type == "application/json"
+        resource = await language_asset.json()
+        assert resource["panel"]["reports"]
+        assert resource["poster"]["title"]
     pig = await client.get("/trackatlas-assets/ajolasipossu.svg")
     assert pig.status == 200 and pig.content_type == "image/svg+xml"
     assert "<svg" in await pig.text()

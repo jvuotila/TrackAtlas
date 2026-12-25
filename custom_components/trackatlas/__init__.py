@@ -85,6 +85,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 cache_headers=False,
             ),
             StaticPathConfig(
+                "/trackatlas-assets/locales/en.json",
+                str(frontend_path / "locales" / "en.json"),
+                cache_headers=False,
+            ),
+            StaticPathConfig(
+                "/trackatlas-assets/locales/fi.json",
+                str(frontend_path / "locales" / "fi.json"),
+                cache_headers=False,
+            ),
+            StaticPathConfig(
                 "/trackatlas-assets/ajolasipossu.svg",
                 str(frontend_path / "ajolasipossu.svg"),
                 cache_headers=False,

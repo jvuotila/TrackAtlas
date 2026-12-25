@@ -1,16 +1,16 @@
 import {SPEED_GRADIENT_GREEN, speedGradientColor} from "./speed-gradient.js";
 
 const POSTER_MAP_STYLES = [
-  {id: "normal", en: "Normal", fi: "Normaali", filter: "none", dark: false},
-  {id: "parchment", en: "Parchment", fi: "Pergamentti", filter: "grayscale(1) sepia(0.65) saturate(0.7)", dark: false},
-  {id: "ocean", en: "Ocean", fi: "Meri", filter: "grayscale(1) sepia(0.6) saturate(1.3) hue-rotate(155deg)", dark: false},
-  {id: "graphite", en: "Graphite", fi: "Grafiitti", filter: "grayscale(1) contrast(1.2) brightness(1.03)", dark: false},
-  {id: "gray", en: "Grayscale", fi: "Harmaasävy", filter: "grayscale(1)", dark: false},
-  {id: "light-monochrome", en: "Light monochrome", fi: "Vaalea yksivärinen", filter: "grayscale(1) contrast(0.7) brightness(1.18)", dark: false},
-  {id: "midnight", en: "Midnight", fi: "Yö", filter: "grayscale(1) invert(1) sepia(0.5) saturate(1.5) hue-rotate(155deg) brightness(0.7)", dark: true},
-  {id: "propia", en: "Propia", fi: "Propia", filter: "invert(0.8) hue-rotate(180deg) saturate(2) sepia(0.5) hue-rotate(160deg)", dark: true},
-  {id: "camilo", en: "Camilo", fi: "Camilo", filter: "saturate(0.9) hue-rotate(65deg) brightness(1.04)", dark: false},
-  {id: "fantic", en: "Fantic", fi: "Fantic", filter: "saturate(0.5) contrast(0.9) brightness(1.05)", dark: false},
+  {id: "normal", filter: "none", dark: false},
+  {id: "parchment", filter: "grayscale(1) sepia(0.65) saturate(0.7)", dark: false},
+  {id: "ocean", filter: "grayscale(1) sepia(0.6) saturate(1.3) hue-rotate(155deg)", dark: false},
+  {id: "graphite", filter: "grayscale(1) contrast(1.2) brightness(1.03)", dark: false},
+  {id: "gray", filter: "grayscale(1)", dark: false},
+  {id: "light-monochrome", filter: "grayscale(1) contrast(0.7) brightness(1.18)", dark: false},
+  {id: "midnight", filter: "grayscale(1) invert(1) sepia(0.5) saturate(1.5) hue-rotate(155deg) brightness(0.7)", dark: true},
+  {id: "propia", filter: "invert(0.8) hue-rotate(180deg) saturate(2) sepia(0.5) hue-rotate(160deg)", dark: true},
+  {id: "camilo", filter: "saturate(0.9) hue-rotate(65deg) brightness(1.04)", dark: false},
+  {id: "fantic", filter: "saturate(0.5) contrast(0.9) brightness(1.05)", dark: false},
 ];
 
 /** @typedef {[number, number]} Coordinate */
@@ -909,101 +909,12 @@ export function createPosterIcon() {
  * @param {Omit<PosterActivity, "data">[]} selected
  * @param {(id: string, signal: AbortSignal) => Promise<PosterData>} load
  * @param {(data: {action: string, name?: string, settings?: Record<string, string | number | boolean>, overwrite?: boolean}, signal: AbortSignal) => Promise<{name: string, settings: Record<string, unknown>}[]>} styleRequest
- * @param {string} language @param {boolean} osm @param {AbortSignal} sessionSignal
+ * @param {string} language @param {typeof import("./locales/en.json")["poster"]} text
+ * @param {boolean} osm @param {AbortSignal} sessionSignal
  * @param {() => void} onClose
  */
-export function openPosterDialog(root, selected, load, styleRequest, language, osm, sessionSignal, onClose) {
-  const fi = language.toLowerCase().startsWith("fi");
-  const text = fi ? {
-    title: "Luo juliste", name: "Otsikko", style: "Karttatyyli",
-    portrait: "Pysty", landscape: "Vaaka", orientation: "Orientaatio",
-    ratio: "Kuvasuhde", resolution: "Resoluutio", date: "Päivämäärät", distance: "Matka",
-    duration: "Kokonaiskesto",
-    gain: "Nousumetrit", speed: "Keskituntinopeus", gear: "Varusteet", close: "Sulje",
-    unlockColors: "Avaa värien lukitus", lockColors: "Lukitse värit",
-    unlockFrameColor: "Avaa kehyksen värin lukitus", lockFrameColor: "Lukitse kehyksen väri",
-    addIcon: "Lisää ikonit",
-    topSpeed: "Huippunopeus", fontColor: "Fontin väri", routeColor: "Reitin väri",
-    routeWidth: "Reittiviivan leveys", routeStyle: "Reitin tyyli",
-    addFrame: "Lisää kehys", frameColor: "Kehyksen väri", frameWidth: "Kehyksen leveys",
-    margin: "Marginaali", attributionOrientation: "OSM-tekijämerkinnän suunta",
-    horizontalAttribution: "Alareunassa vaakasuunnassa",
-    verticalAttribution: "Oikeassa reunassa pystysuunnassa",
-    panMap: "Siirrä karttaa",
-    panMapInstructions: "Vedä karttaa tai liikuta nuolinäppäimillä. Esc palauttaa keskelle.",
-    frameShadow: "Varjo", frameLighten: "Kehyksen vaalennus",
-    direction: "Ajosuunta",
-    directionPosition: (/** @type {number} */ number) => `${number}. nuolen sijainti (%)`,
-    directionOffset: "Nuolen etäisyys reitistä", directionSide: "Nuolen puoli",
-    directionRight: "Oikealla ajosuuntaan nähden", directionLeft: "Vasemmalla ajosuuntaan nähden",
-    pauses: "Lisää tauot", pauseDuration: "Tauon pituus (h)",
-    importStyle: "Tuo tyylit", exportStyle: "Vie tyylit",
-    savedStyles: "Tallennetut tyylit", defaultStyle: "Oletusasetukset",
-    saveStyle: "Tallenna tyyli", styleName: "Tyylin nimi", cancel: "Peruuta",
-    deleteStyle: "Poista tyyli", confirmDelete: "Poistetaanko valittu tyyli?",
-    confirmOverwrite: "Samanniminen tyyli on jo olemassa. Korvataanko se?",
-    confirm: "Vahvista", styleSaved: "Tyyli tallennettu.", styleDeleted: "Tyyli poistettu.",
-    styleNameRequired: "Anna tyylille nimi.",
-    styleFailed: "Tyylien käsittely epäonnistui.", styleLimit: "Tallennettujen tyylien enimmäismäärä on saavutettu.",
-    styleImported: "Tyylit tuotu. Puuttuvat tai tuntemattomat asetukset käyttävät oletuksia.",
-    styleImportFailed: "Tyylitiedostoa ei voitu lukea. Tarkista tiedoston muoto ja koko.",
-    styleExportFailed: "Tyylejä ei voitu viedä. Tarkista asetusten arvot.",
-    solid: "Yksivärinen", gradient: "Nopeuden mukaan", format: "Julisteen asetukset",
-    include: "Näytä julisteessa", preview: "Julisteen esikatselu",
-    invalidFrameWidth: "Valitse kehyksen leveydeksi 10–80 pikseliä kymmenen pikselin välein.",
-    invalidPauseDuration: "Anna tauon pituudeksi vähintään 0,25 h varttitunnin välein.",
-    styleSamples: "Tyylikuvat ja värisävyt ovat suuntaa antavia; kartan kohteita ei voi värittää erikseen.",
-    download: "Luo juliste", loading: "Ladataan reittejä…", drawing: "Luodaan kuvaa…",
-    failed: "Julisteen luonti epäonnistui.", tiles: "Karttatiiliä ei voitu ladata.",
-    geometry: "Reitiltä ei löytynyt piirrettävää geometriaa.", limit: "Valituissa reiteissä on liikaa pisteitä.",
-    mismatch: "Reitit eivät yhdisty", gap: "Etäisyys", unknown: "Tuntematon virhe",
-    notice: "Ladattava kuva sisältää yksityisiä reittitietoja.",
-    noMap: "Karttapohja ei ole käytössä; kartalla näkyvät vain reitti ja tausta.",
-  } : {
-    title: "Create poster", name: "Title", style: "Map style",
-    portrait: "Portrait", landscape: "Landscape", orientation: "Orientation",
-    ratio: "Aspect ratio", resolution: "Resolution", date: "Dates", distance: "Distance",
-    duration: "Total duration",
-    gain: "Elevation gain", speed: "Average speed", gear: "Equipment", close: "Close",
-    unlockColors: "Unlock colors", lockColors: "Lock colors",
-    unlockFrameColor: "Unlock frame color", lockFrameColor: "Lock frame color",
-    addIcon: "Add icons",
-    topSpeed: "Top speed", fontColor: "Font color", routeColor: "Route color",
-    routeWidth: "Route line width", routeStyle: "Route style",
-    addFrame: "Add frame", frameColor: "Frame color", frameWidth: "Frame width",
-    margin: "Poster margin", attributionOrientation: "OSM attribution orientation",
-    horizontalAttribution: "Bottom, horizontal", verticalAttribution: "Right edge, vertical",
-    panMap: "Move map",
-    panMapInstructions: "Drag the map or move it with the arrow keys. Escape resets the position.",
-    frameShadow: "Shadow", frameLighten: "Frame lightening",
-    direction: "Driving direction",
-    directionPosition: (/** @type {number} */ number) => `Arrow ${number} position (%)`,
-    directionOffset: "Arrow distance from route", directionSide: "Arrow side",
-    directionRight: "Right of travel direction", directionLeft: "Left of travel direction",
-    pauses: "Add pauses", pauseDuration: "Pause duration (hours)",
-    importStyle: "Import styles", exportStyle: "Export styles",
-    savedStyles: "Saved styles", defaultStyle: "Default settings",
-    saveStyle: "Save style", styleName: "Style name", cancel: "Cancel",
-    deleteStyle: "Delete style", confirmDelete: "Delete the selected style?",
-    confirmOverwrite: "A style with this name already exists. Replace it?",
-    confirm: "Confirm", styleSaved: "Style saved.", styleDeleted: "Style deleted.",
-    styleNameRequired: "Enter a style name.",
-    styleFailed: "Could not manage styles.", styleLimit: "The maximum number of saved styles has been reached.",
-    styleImported: "Styles imported. Missing or unknown settings use their defaults.",
-    styleImportFailed: "Could not read the style file. Check its format and size.",
-    styleExportFailed: "Could not export styles. Check the setting values.",
-    solid: "Solid color", gradient: "Speed gradient", format: "Poster format",
-    include: "Include on poster", preview: "Poster preview",
-    invalidFrameWidth: "Choose a frame width from 10 to 80 pixels in 10-pixel steps.",
-    invalidPauseDuration: "Enter a pause duration of at least 0.25 hours in quarter-hour steps.",
-    styleSamples: "Style thumbnails and colors are illustrative; map features cannot be colored separately.",
-    download: "Create poster", loading: "Loading activities…", drawing: "Creating image…",
-    failed: "Could not create poster.", tiles: "Could not load map tiles.",
-    geometry: "No drawable route geometry was found.", limit: "The selected routes have too many points.",
-    mismatch: "Activities do not connect", gap: "Distance", unknown: "Unknown error",
-    notice: "The downloaded image contains private route information.",
-    noMap: "The basemap is disabled; only the route and background are shown.",
-  };
+export function openPosterDialog(root, selected, load, styleRequest, language, text, osm, sessionSignal, onClose) {
+  ;
   const dialog = document.createElement("dialog");
   dialog.className = "poster-dialog";
   dialog.innerHTML = `<style>
@@ -1448,7 +1359,7 @@ export function openPosterDialog(root, selected, load, styleRequest, language, o
     const sample = swatch.querySelector("svg");
     if (sample) sample.style.filter = mapStyle.filter;
     const caption = document.createElement("span");
-    caption.textContent = fi ? mapStyle.fi : mapStyle.en;
+    caption.textContent = text.mapStyles[/** @type {keyof typeof text.mapStyles} */ (mapStyle.id)];
     label.append(input, swatch, caption);
     mapStyleChoices.append(label);
     return {mapStyle, input};
@@ -2213,7 +2124,7 @@ export function openPosterDialog(root, selected, load, styleRequest, language, o
           arrows.forEach((arrow, index) => {
             const position = routeDirectionPositions.get(arrow.sectionKey) ?? 0.33;
             const input = rangeField(
-              text.directionPosition(index + 1), 5, 95, 1, Math.round(position * 100),
+              text.directionPosition.replace("{number}", String(index + 1)), 5, 95, 1, Math.round(position * 100),
               "%", positionFields,
             );
             input.dataset.sectionKey = arrow.sectionKey;
