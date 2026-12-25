@@ -108,7 +108,8 @@ Product identity: TrackAtlas; domain `trackatlas`; target `0.1.0-alpha.1`. Engli
   Credit each linked equipment item or tag for the complete activity; show
   unassigned activities separately and count each activity once in the summary.
   Filters select activities, and grouped rows include all of their labels.
-- Sort the report table by its columns. Reuse encrypted per-activity speed
+- Sort the report table by its columns, defaulting to distance descending.
+  Reuse encrypted per-activity speed
   analysis where possible, and calculate aggregates from current activity data
   only when Reports is requested.
 

@@ -103,6 +103,72 @@ def test_panel_waits_for_status_and_handles_denial(chromium, query, message):
     assert not unexpected
 
 
+def test_panel_updates_when_home_assistant_language_changes(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    expect(page.get_by_label("Vault passphrase")).to_be_visible()
+    page.evaluate("window.setPanelLanguage('fi-FI')")
+    expect(page.get_by_label("Holvin tunnuslause")).to_be_visible()
+    page.evaluate("window.setPanelLanguage('sv')")
+    expect(page.get_by_label("Vault passphrase")).to_be_visible()
+    assert not unexpected
+
+
+def test_panel_upgrades_properties_set_before_language_resources_load(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    html = HARNESS.read_text().replace(
+        '<script type="module">',
+        """<script>
+          const panel = document.querySelector("trackatlas-panel");
+          panel.hass = {language: "en", fetchWithAuth: () =>
+            Promise.resolve(Response.json({state: "locked", transport: "secure"}))};
+          panel.narrow = true;
+        </script>
+        <script type="module">""",
+        1,
+    )
+    served = []
+
+    def serve_early_properties(route):
+        served.append(True)
+        route.fulfill(body=html, content_type="text/html")
+
+    page.route(
+        re.compile(r"^https://trackatlas\.test/\?locked$"), serve_early_properties
+    )
+    page.goto(f"{ORIGIN}/?locked")
+    expect(page.get_by_label("Vault passphrase")).to_be_visible()
+    assert page.evaluate(
+        """() => {
+          const panel = document.querySelector("trackatlas-panel");
+          return !Object.hasOwn(panel, "hass") && !Object.hasOwn(panel, "narrow");
+        }"""
+    )
+    assert served and not unexpected
+
+
+@pytest.mark.parametrize("body,status", [("unavailable", 503), ("not JSON", 200)])
+def test_panel_reports_failure_to_load_language_resources(chromium, body, status):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.route(
+        "**/locales/fi.json",
+        lambda route: route.fulfill(status=status, body=body),
+    )
+    page.goto(ORIGIN)
+    expect(page.get_by_role("alert")).to_contain_text(
+        "Could not load TrackAtlas language resources."
+    )
+    assert any(
+        "Could not load TrackAtlas language resources" in error for error in errors
+    )
+    assert not unexpected
+
+
 def serve_panel(page, tile_requests=None):
     """Serve packaged assets and optionally intercept tiles with a local image."""
     unexpected = []
@@ -117,6 +183,8 @@ def serve_panel(page, tile_requests=None):
             "/activity-map.js": PANEL.with_name("activity-map.js"),
             "/route-colors.js": PANEL.with_name("route-colors.js"),
             "/panel-layout.js": PANEL.with_name("panel-layout.js"),
+            "/locales/en.json": PANEL.parent / "locales" / "en.json",
+            "/locales/fi.json": PANEL.parent / "locales" / "fi.json",
             "/ajolasipossu.svg": PANEL.with_name("ajolasipossu.svg"),
             "/trackatlas-icon.png": PANEL.parents[1] / "brand" / "icon.png",
         }
@@ -297,6 +365,37 @@ def test_report_launcher_spacing_matches_toolbar_gap(chromium, width):
     assert spacing["actual"] == pytest.approx(spacing["expected"], abs=0.5)
     launcher.click()
     expect(page.get_by_role("heading", name="Reports")).to_be_visible()
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1440])
+def test_reports_default_to_distance_sort_when_opened(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 900})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic report test")
+    page.get_by_role("button", name="Unlock vault").click()
+    launcher = page.get_by_role("button", name="Reports", exact=True)
+    launcher.click()
+    drawer = page.locator(".workspace")
+    rows = drawer.locator(".report-table-scroll tbody tr")
+    distance_header = drawer.locator('th:has(button[data-report-sort="distance_m"])')
+    expect(distance_header).to_have_attribute("aria-sort", "descending")
+    expect(rows.first).to_contain_text("Synthetic bike")
+    expect(drawer.locator(".report-content")).not_to_contain_text(
+        "Each equipment item receives"
+    )
+
+    drawer.get_by_role("button", name="Moving time", exact=True).click()
+    expect(rows.first).to_contain_text("Synthetic boots")
+    drawer.get_by_role("button", name="Close panel", exact=True).click()
+    launcher.click()
+    expect(distance_header).to_have_attribute("aria-sort", "descending")
+    expect(rows.first).to_contain_text("Synthetic bike")
+    drawer.get_by_role("button", name="Tag usage", exact=True).click()
+    expect(distance_header).to_have_attribute("aria-sort", "descending")
+    expect(rows.first).to_contain_text("Synthetic gravel")
+    expect(drawer.locator(".report-content")).not_to_contain_text("Each tag receives")
     assert not unexpected
 
 
@@ -5470,12 +5569,12 @@ def test_heatmap_colors_count_distinct_activities_and_cap_at_five(chromium):
     settings.get_by_role("button", name="Blue", exact=True).click()
     settings.get_by_label("End color · #FF0000").click()
     settings.get_by_role("button", name="Green", exact=True).click()
-    settings.get_by_label("Intermediate color steps").select_option("8")
+    settings.get_by_label("Color steps").select_option("10")
     expect(page.locator(".map-heat-legend")).to_contain_text("10+ tracks")
     expect(page.locator(".map-heat-legend small")).to_have_text(
-        "Overlapping tracks · 8 intermediate steps"
+        "Overlapping tracks · 10 color steps"
     )
-    settings.get_by_label("Intermediate color steps").select_option("2")
+    settings.get_by_label("Color steps").select_option("4")
     assert preview.evaluate("canvas => canvas.toDataURL()") != default_preview
     expect(settings.get_by_role("button", name=re.compile(r"^Save"))).to_have_count(0)
     expect(settings.get_by_role("status")).to_have_text("Heatmap colors saved.")
@@ -5493,6 +5592,62 @@ def test_heatmap_colors_count_distinct_activities_and_cap_at_five(chromium):
     page.get_by_role("button", name="Routes", exact=True).click()
     expect(tiles).to_have_css("filter", "none")
     assert tile_requests and not unexpected
+
+
+@pytest.mark.parametrize(("stored", "total"), [(0, 2), (10, 12)])
+def test_heatmap_total_steps_preserve_saved_settings(chromium, stored, total):
+    page = chromium.new_page(viewport={"width": 390, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&heatSteps={stored}")
+    page.get_by_label("Vault passphrase").fill("synthetic heatmap settings")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Heatmap", exact=True).click()
+    legend = page.locator(".map-heat-legend")
+    expect(legend).to_contain_text(f"{total}+ tracks")
+    expect(legend.locator("small")).to_contain_text(f"{total} color steps")
+    page.get_by_role("button", name="Integration settings").click()
+    open_settings_section(page, "Map settings")
+    settings = page.get_by_role("form", name="Heatmap colors")
+    steps = settings.get_by_label("Color steps")
+    expect(steps).to_have_value(str(total))
+    assert steps.locator("option").all_text_contents() == [
+        str(number) for number in range(2, 13)
+    ]
+    steps.select_option("6")
+    expect(settings.get_by_role("status")).to_have_text("Heatmap colors saved.")
+    assert (
+        page.evaluate(
+            """() => window.vaultRequests
+          .filter(request => request.action === "set_heatmap_style").at(-1).steps"""
+        )
+        == 4
+    )
+    expect(legend).to_contain_text("6+ tracks")
+    expect(legend.locator("small")).to_contain_text("6 color steps")
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 768, 1440])
+def test_settings_select_arrows_are_inset_and_support_forced_colors(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 900})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic settings")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings").click()
+    selects = page.locator(".settings-content select")
+    assert selects.count() >= 3
+    for select in selects.all():
+        expect(select).to_have_css("appearance", "none")
+        expect(select).to_have_css("padding-right", "32px")
+        expect(select).to_have_css(
+            "background-position", "calc(100% - 16px) 50%, calc(100% - 12px) 50%"
+        )
+    page.emulate_media(forced_colors="active")
+    for select in selects.all():
+        expect(select).to_have_css("appearance", "auto")
+        expect(select).to_have_css("background-image", "none")
+    assert not unexpected
 
 
 @pytest.mark.parametrize("width,dark", [(320, False), (768, True), (1440, True)])

@@ -2,7 +2,7 @@
   "name": "trackatlas-dev",
   "private": true,
   "scripts": {
-    "check": "tsc --noEmit --allowJs --checkJs --strict --target ES2022 --module ES2022 custom_components/trackatlas/frontend/panel.js",
+    "check": "tsc --noEmit --allowJs --checkJs --strict --target ES2022 --module ES2022 --moduleResolution bundler --resolveJsonModule custom_components/trackatlas/frontend/panel.js",
     "test": "node --test tests/test_poster.mjs",
     "build": "node --check custom_components/trackatlas/frontend/panel.js && node --check custom_components/trackatlas/frontend/activity-map.js && node --check custom_components/trackatlas/frontend/route-colors.js && node --check custom_components/trackatlas/frontend/speed-gradient.js && node --check custom_components/trackatlas/frontend/poster.js && node --check custom_components/trackatlas/frontend/panel-layout.js"
   },

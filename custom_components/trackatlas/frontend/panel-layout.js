@@ -82,15 +82,18 @@ export const PANEL_LAYOUT_STYLES = `
 .report-controls-divider { align-self: end; height: 24px; margin-block-end: 10px; border-inline-start: 1px solid var(--ta-border); }
 .report-controls label { display: grid; flex: 1 1 130px; gap: 6px; font-weight: 600; }
 .report-controls label[hidden] { display: none; }
-.workspace[data-area="reports"] .report-controls select {
-  width: 100%; appearance: none; padding-inline-end: 32px;
+.workspace[data-area="reports"] .report-controls select { width: 100%; }
+.workspace[data-area="reports"] .report-controls select,
+.workspace[data-area="settings"] .settings-content select {
+  appearance: none; padding-inline-end: 32px;
   background-image: linear-gradient(45deg, transparent 50%, var(--ta-text) 50%),
     linear-gradient(135deg, var(--ta-text) 50%, transparent 50%);
   background-repeat: no-repeat; background-size: 4px 4px;
   background-position: right 16px center, right 12px center;
 }
 @media (forced-colors: active) {
-  .workspace[data-area="reports"] .report-controls select { appearance: auto; background-image: none; }
+  .workspace[data-area="reports"] .report-controls select,
+  .workspace[data-area="settings"] .settings-content select { appearance: auto; background-image: none; }
 }
 .report-kinds { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 10px; background: var(--ta-inset); }
 .report-kinds button { min-height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--ta-text); padding-inline: 14px; cursor: pointer; }

@@ -946,6 +946,9 @@ Superseded for account eligibility and vault selection by ADR-017.
   Save committed changes automatically and serialize writes through the vault
   request queue. A newer pending change for the same preference supersedes the
   earlier pending value.
+- Present the total number of heatmap colors (including endpoints) in settings
+  and the legend. Keep the existing stored intermediate-step count and API
+  unchanged; convert by two at the UI boundary so saved ramps do not change.
 
 ### Road-match status and coverage
 
@@ -1223,3 +1226,14 @@ Superseded for account eligibility and vault selection by ADR-017.
   appear in the grouping. The latest year with data and All months are
   selected by default; only populated years and months are offered. All years
   includes all dated activities and cannot be combined with a specific month.
+
+### ADR-053 — Keep panel translations in local JSON resources
+
+- Store panel, category-icon and poster translations in local per-language JSON
+  files, separate from Home Assistant's integration setup translations.
+  Serve these files with the integration's local assets; fail visibly if loading
+  fails. Keep a minimal bilingual bootstrap error in JavaScript so that failure
+  can be reported even when the resources are unavailable.
+- Load resources using fetch instead of JSON module imports to avoid imposing
+  newer import-attribute syntax requirements. Device and Companion App
+  compatibility has not been verified.

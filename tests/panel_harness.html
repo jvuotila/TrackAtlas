@@ -175,7 +175,8 @@
     let mapRadius = 300;
     let mapFit = false;
     let mapQuality = "balanced";
-    let heatmapStyle;
+    let heatmapStyle = params.has("heatSteps")
+      ? {start: "#CCD1D1", end: "#FF0000", steps: Number(params.get("heatSteps"))} : undefined;
     let topSpeedLimit = 120;
     let topSpeedLimitEnabled = true;
     let roadMatching = params.has("roadHistory");
@@ -183,7 +184,7 @@
     const roadStatus = params.has("roadHistory")
       ? {seeded: {auto: "matched"}, other: {auto: "unmatched"}} : {};
     window.roadRequests = [];
-    panel.hass = {
+    const hass = {
       language: params.get("language") ?? "en",
       config: params.has("coordinates")
         ? {latitude: 12.345678, longitude: -45.678912, location_name: "Synthetic home"}
@@ -229,11 +230,11 @@
             undated_count: 0, totals: amounts(2, 3000, 900),
             rows: query.kind === "equipment"
               ? [
-                {id: "bike", name: "Synthetic bike", ...amounts(1, 2000, 600)},
-                {id: "boots", name: "Synthetic boots", ...amounts(1, 1000, 300)},
+                {id: "bike", name: "Synthetic bike", ...amounts(1, 2000, 300)},
+                {id: "boots", name: "Synthetic boots", ...amounts(1, 1000, 600)},
               ] : [
-                {id: "gravel", name: "Synthetic gravel", ...amounts(1, 2000, 600)},
-                {id: "holiday", name: "Synthetic holiday", ...amounts(1, 1000, 300)},
+                {id: "gravel", name: "Synthetic gravel", ...amounts(1, 2000, 300)},
+                {id: "holiday", name: "Synthetic holiday", ...amounts(1, 1000, 600)},
               ],
           };
           if (params.has("delayReport")) setTimeout(() => resolve(Response.json(response)), 1000);
@@ -737,6 +738,7 @@
         const body = JSON.parse(options.body ?? "{}");
         window.vaultRequests.push({
           action: body.action, localHttp: body.allow_local_http,
+          ...(body.action === "set_heatmap_style" && {steps: body.steps}),
         });
         const actions = {
           initialize: () => {
@@ -802,5 +804,7 @@
         }
       }),
     };
+    panel.hass = hass;
+    window.setPanelLanguage = (language) => { panel.hass = {...hass, language}; };
   </script>
 </html>

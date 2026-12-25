@@ -1,5 +1,21 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-25 / Frontend resources and appearance settings
+
+- Move English and Finnish panel, category-icon and poster text to locally
+  served JSON resources. Home Assistant setup translations remain separate;
+  failed frontend resource loads display an error rather than a partial UI.
+- Show the total number of heatmap colors, including endpoints, in settings
+  and the map legend. Stored intermediate-step values and existing palettes
+  remain unchanged. Inset native settings select arrows, retaining a native
+  forced-colors fallback.
+- Default equipment and tag reports to descending distance and remove the
+  explanatory aggregation text. No dependency or vault migration was added.
+  Live Home Assistant and real-device behavior remain unverified.
+- The browser suite passed 177 tests; integration, package and vault checks
+  passed 45. Ruff, formatting, mypy, frontend type/build checks, 11 JavaScript
+  tests and `git diff --check` passed.
+
 ### Session — 2026-12-25 / Report filter and period controls
 
 - Equipment usage filters by category and tag; tag usage filters by category
