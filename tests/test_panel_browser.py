@@ -634,6 +634,77 @@ def test_report_track_response_is_discarded_after_switching_report(chromium):
     assert not unexpected
 
 
+@pytest.mark.parametrize("width", [320, 1440])
+def test_map_activity_opens_single_activity_poster(chromium, width):
+    page = chromium.new_page(viewport={"width": 800, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    page.get_by_label("Vault passphrase").fill("synthetic poster test")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    page.mouse.move(400, 400)
+    page.mouse.wheel(0, 300)
+    page.mouse.wheel(0, 300)
+    page.wait_for_function("""() => {
+      const root = document.querySelector("trackatlas-panel").shadowRoot;
+      const canvas = root.querySelector("canvas");
+      const scale = canvas.width / canvas.clientWidth;
+      return canvas.getContext("2d")
+        .getImageData(603 * scale, 400 * scale, 1, 1).data[3] > 0;
+    }""")
+    page.mouse.click(603, 400)
+    detail = page.locator(".map-track-detail")
+    expect(detail).to_be_visible()
+    page.set_viewport_size({"width": width, "height": 800})
+    button = detail.get_by_role("button", name="Create poster")
+    button.click()
+    dialog = page.locator("dialog.poster-dialog")
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_label("Title")).to_have_value("previously-imported.gpx")
+    expect(dialog.get_by_role("button", name="Create poster")).to_be_enabled()
+    assert page.evaluate("window.posterRequests") == ["seeded"]
+    dialog.get_by_label("Title").fill("Synthetic poster")
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    expect(detail).to_be_visible()
+    expect(button).to_be_focused()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
+
+def test_filtered_report_activity_opens_poster_and_locks_safely(chromium):
+    page = chromium.new_page(viewport={"width": 1440, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    page.get_by_label("Vault passphrase").fill("synthetic poster test")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    page.get_by_role("button", name="Filter by rating").click()
+    page.get_by_role("slider", name="Lowest rating").press("End")
+    expect(page.locator(".map-summary dd").first).to_have_text("1")
+    page.get_by_role("button", name="Filter by rating").click()
+    page.get_by_role("button", name="Reports", exact=True).click()
+    report = page.locator(".workspace")
+    report.get_by_role("button", name="Season highlights").click()
+    report.get_by_role("button", name="previously-imported.gpx").click()
+    detail = page.locator(".map-track-detail")
+    detail.get_by_role("button", name="Create poster").click()
+    dialog = page.locator("dialog.poster-dialog")
+    expect(dialog.get_by_label("Title")).to_have_value("previously-imported.gpx")
+    expect(dialog.get_by_role("button", name="Create poster")).to_be_enabled()
+    assert page.evaluate("window.posterRequests") == ["seeded"]
+    assert page.evaluate("window.lastMapActivityIds") == ["other"]
+    dialog.get_by_role("button", name="Close", exact=True).click()
+    expect(report).to_be_visible()
+    expect(detail).to_be_visible()
+    detail.get_by_role("button", name="Create poster").click()
+    expect(dialog).to_be_visible()
+    page.get_by_role("button", name="Lock vault").evaluate("button => button.click()")
+    expect(dialog).to_have_count(0)
+    expect(detail).to_be_hidden()
+    assert not unexpected
+
+
 @pytest.mark.parametrize("width", [320, 768, 1440])
 def test_reports_load_on_open_filter_period_and_sort(chromium, width):
     page = chromium.new_page(viewport={"width": width, "height": 900})
@@ -5244,6 +5315,7 @@ def test_map_activity_editor_saves_cancels_and_clears_on_lock(chromium, width):
     edit = popup.get_by_role("button", name="Edit activity")
     edit.click()
     editor = popup.get_by_role("group", name="Edit activity")
+    expect(popup.get_by_role("button", name="Create poster")).to_have_count(0)
     name = editor.get_by_label("Activity name")
     expect(name).to_be_focused()
     name.fill("Synthetic map edit")
