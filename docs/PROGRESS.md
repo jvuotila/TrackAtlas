@@ -1,5 +1,16 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-25 / Report filter and period controls
+
+- Equipment usage filters by category and tag; tag usage filters by category
+  and equipment. Separate year and month selectors default to the latest year
+  with data and All months, showing only populated months for the chosen year.
+  The date selectors precede the classification filters, with a divider
+  between them. Filter changes select the latest matching year and All months.
+  All years aggregates dated activities across years and disables Month.
+- The report API accepts an optional equipment filter and retains compatibility
+  with existing requests. No dependency or database migration was introduced.
+
 ### Session — 2026-12-25 / Equipment and tag reports
 
 - Add an on-demand Reports workspace with equipment and tag usage, year/month

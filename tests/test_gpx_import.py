@@ -2539,13 +2539,13 @@ async def test_equipment_report_is_lazy_current_and_respects_private_access(
     assert only_labels["tag"] == gravel["id"]
     assert only_labels["totals"]["activity_count"] == 1
 
-    def report_on(today):
+    def report_on(today, mode="month"):
         module = import_module("custom_components.trackatlas.reports")
         with closing(
             storage.open_vault(directory, hass_admin_user.id, PASSPHRASE)
         ) as db:
             return module.usage_report(
-                db, UTC, today, "month", "equipment", None, None, None
+                db, UTC, today, mode, "equipment", None, None, None
             )
 
     assert (await hass.async_add_executor_job(report_on, date(2019, 2, 1)))[
@@ -2554,8 +2554,13 @@ async def test_equipment_report_is_lazy_current_and_respects_private_access(
     assert (await hass.async_add_executor_job(report_on, date(2020, 1, 1)))[
         "period"
     ] == "2020-01"
+    latest_year = await hass.async_add_executor_job(report_on, date(2019, 2, 1), "year")
+    assert latest_year["period"] == "2020"
+    assert latest_year["years"] == ["2020", "2018"]
+    assert latest_year["months"] == ["2020-01", "2018-03"]
+    assert latest_year["totals"]["activity_count"] == 2
 
-    await create_classification(client, "category", "Synthetic walking")
+    walking = await create_classification(client, "category", "Synthetic walking")
     holiday = await create_classification(client, "tag", "Synthetic holiday")
     timed_current = next(
         row for row in await saved_activities(client) if row["id"] == timed_file["id"]
@@ -2587,6 +2592,48 @@ async def test_equipment_report_is_lazy_current_and_respects_private_access(
         "Synthetic holiday",
         None,
     }
+    equipment_tags = await (
+        await client.post(
+            url,
+            json=query
+            | {
+                "kind": "tag",
+                "category": category["id"],
+                "equipment": first["id"],
+            },
+        )
+    ).json()
+    assert equipment_tags["equipment"] == first["id"]
+    assert equipment_tags["totals"]["activity_count"] == 1
+    assert equipment_tags["periods"] == ["2020-01"]
+    assert {row["name"] for row in equipment_tags["rows"]} == {
+        "Synthetic gravel",
+        "Synthetic holiday",
+    }
+    assert {item["id"] for item in equipment_tags["equipment_options"]} == {
+        first["id"],
+        second["id"],
+    }
+    no_equipment_match = await (
+        await client.post(url, json=query | {"kind": "tag", "equipment": "0" * 32})
+    ).json()
+    assert no_equipment_match["periods"] == []
+    assert no_equipment_match["totals"]["activity_count"] == 0
+    category_and_equipment = await (
+        await client.post(
+            url,
+            json=query
+            | {
+                "kind": "tag",
+                "category": walking["id"],
+                "equipment": first["id"],
+            },
+        )
+    ).json()
+    assert category_and_equipment["years"] == []
+    assert category_and_equipment["months"] == []
+    assert category_and_equipment["totals"]["activity_count"] == 0
+    assert (await client.post(url, json=query | {"equipment": 123})).status == 400
     assert (await client.post(url, json=query | {"mode": "week"})).status == 400
     assert (await client.post(url, json=query | {"period": "2020-13"})).status == 400
 
@@ -2617,6 +2664,23 @@ async def test_equipment_report_is_lazy_current_and_respects_private_access(
     after_delete = await (await client.post(url, json=query)).json()
     assert after_delete["period"] == "2019-02"
     assert after_delete["periods"] == ["2019-02", "2018-03"]
+    for month in ("02", "03"):
+        source = timed_gpx().replace(b"2020-01-01", f"2020-{month}-01".encode())
+        assert (await upload(client, source)).status == 201
+    annual = await (
+        await client.post(url, json=query | {"mode": "year", "period": "2020"})
+    ).json()
+    assert annual["totals"]["activity_count"] == 2
+    assert annual["months"][:2] == ["2020-03", "2020-02"]
+    monthly = await (await client.post(url, json=query | {"period": "2020-02"})).json()
+    assert monthly["totals"]["activity_count"] == 1
+    all_years = await (
+        await client.post(url, json=query | {"mode": "year", "period": "all"})
+    ).json()
+    assert all_years["period"] == "all"
+    assert all_years["totals"]["activity_count"] == 4
+    assert all_years["undated_count"] == 1
+    assert (await client.post(url, json=query | {"period": "all"})).status == 400
     assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
     assert (await client.post(url, json=query)).status == 409
 

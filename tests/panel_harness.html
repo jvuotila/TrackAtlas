@@ -200,10 +200,12 @@
             resolve(Response.json({error: "metrics_failed"}, {status: 503}));
             return;
           }
-          const periods = query.category === "cycling" || query.tag === "gravel"
-            ? query.mode === "year" ? ["2023"] : ["2023-02"]
-            : query.mode === "year" ? ["2025", "2023"] : ["2025-11", "2025-02", "2023-02"];
-          const period = periods.includes(query.period) ? query.period : periods[0];
+          const months = query.category === "cycling" || query.tag === "gravel" || query.equipment === "bike"
+            ? ["2023-02"] : ["2025-11", "2025-02", "2023-02"];
+          const years = [...new Set(months.map((month) => month.slice(0, 4)))];
+          const periods = query.mode === "year" ? years : months;
+          const period = query.mode === "year" && query.period === "all"
+            ? "all" : periods.includes(query.period) ? query.period : periods[0];
           const amounts = (count, distance, time) => ({
             activity_count: count, distance_m: distance, distance_count: count,
             moving_time_s: time, moving_time_count: count,
@@ -216,8 +218,14 @@
             {id: "gravel", name: "Synthetic gravel"},
             {id: "holiday", name: "Synthetic holiday"},
           ].slice(0, Number(params.get("reportTags") ?? 2));
+          const equipmentOptions = [
+            {id: "bike", name: "Synthetic bike"},
+            {id: "boots", name: "Synthetic boots"},
+          ].slice(0, Number(params.get("reportEquipment") ?? 2));
           const response = {
-            categories, tags, category: query.category, tag: query.tag, periods, period,
+            categories, tags, equipment_options: equipmentOptions,
+            category: query.category, tag: query.tag, equipment: query.equipment,
+            years, months, periods, period,
             undated_count: 0, totals: amounts(2, 3000, 900),
             rows: query.kind === "equipment"
               ? [

@@ -1027,24 +1027,38 @@ class UsageReportView(HomeAssistantView):
 
     async def post(self, request: web.Request) -> web.Response:
         data = await _read_json(request, MAX_REQUEST_BYTES)
-        if data is None or data.keys() != {"mode", "kind", "category", "tag", "period"}:
+        required = {"mode", "kind", "category", "tag", "period"}
+        if (
+            data is None
+            or not required <= data.keys()
+            or data.keys() - required - {"equipment"}
+        ):
             return _response({"error": "filters_invalid"}, 400)
         mode, kind = data["mode"], data["kind"]
         category, tag, period = data["category"], data["tag"], data["period"]
+        equipment = data.get("equipment")
         if (
             mode not in ("year", "month")
             or kind not in ("equipment", "tag")
             or (category is not None and _activity_id(category) is None)
             or (tag is not None and _activity_id(tag) is None)
+            or (equipment is not None and _activity_id(equipment) is None)
             or (
                 period is not None
                 and (
                     not isinstance(period, str)
-                    or not fullmatch(
-                        r"[0-9]{4}" if mode == "year" else r"[0-9]{4}-(0[1-9]|1[0-2])",
-                        period,
+                    or (
+                        not (mode == "year" and period == "all")
+                        and (
+                            not fullmatch(
+                                r"[0-9]{4}"
+                                if mode == "year"
+                                else r"[0-9]{4}-(0[1-9]|1[0-2])",
+                                period,
+                            )
+                            or period.startswith("0000")
+                        )
                     )
-                    or period.startswith("0000")
                 )
             )
         ):
@@ -1057,6 +1071,7 @@ class UsageReportView(HomeAssistantView):
                 _activity_id(category) if category is not None else None,
                 _activity_id(tag) if tag is not None else None,
                 period,
+                _activity_id(equipment) if equipment is not None else None,
             )
         )
         return await asyncio.shield(task)
@@ -1069,6 +1084,7 @@ class UsageReportView(HomeAssistantView):
         category: str | None,
         tag: str | None,
         period: str | None,
+        equipment: str | None,
     ) -> web.Response:
         try:
             vault = await _vault(request)
@@ -1080,6 +1096,7 @@ class UsageReportView(HomeAssistantView):
                 category,
                 tag,
                 period,
+                equipment,
             )
             return _response(report)
         except VaultError as error:

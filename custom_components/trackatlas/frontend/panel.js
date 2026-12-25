@@ -10,7 +10,9 @@ import { PANEL_LAYOUT_STYLES } from "./panel-layout.js";
  * moving_time_s: number | null, moving_time_count: number}} ReportAmounts */
 /** @typedef {ReportAmounts & {id: string | null, name: string | null}} UsageReportRow */
 /** @typedef {{categories: {id: string, name: string}[], tags: {id: string, name: string}[],
- * category: string | null, tag: string | null, periods: string[], period: string | null,
+ * equipment_options: {id: string, name: string}[], category: string | null,
+ * tag: string | null, equipment: string | null, years: string[], months: string[],
+ * periods: string[], period: string | null,
  * undated_count: number, totals: ReportAmounts, rows: UsageReportRow[]}} UsageReport */
 const MAX_GPX_BYTES = 16 * 1024 * 1024;
 const MAX_BATCH_FILES = 100;
@@ -178,7 +180,6 @@ const messages = {
     reportCategory: "Category",
     reportTag: "Tag",
     reportAll: "All",
-    reportPeriod: "Period",
     reportMovingTime: "Moving time",
     reportLoading: "Loading report…",
     reportEmpty: "No activities match the selected filters.",
@@ -543,7 +544,6 @@ const messages = {
     reportCategory: "Kategoria",
     reportTag: "Tunniste",
     reportAll: "Kaikki",
-    reportPeriod: "Ajanjakso",
     reportMovingTime: "Aika liikkeessä",
     reportLoading: "Ladataan raporttia…",
     reportEmpty: "Valituilla suodattimilla ei ole aktiviteetteja.",
@@ -1120,6 +1120,8 @@ class TrackAtlasPanel extends HTMLElement {
   /** @type {string | null} */
   #reportTag = null;
   /** @type {string | null} */
+  #reportEquipment = null;
+  /** @type {string | null} */
   #reportPeriod = null;
   /** @type {"name" | "moving_time_s" | "distance_m"} */
   #reportSort = "moving_time_s";
@@ -1380,7 +1382,7 @@ class TrackAtlasPanel extends HTMLElement {
           border: 1px solid var(--divider-color, #c0d0cc);
           border-radius: 12px; box-shadow: var(--ha-card-box-shadow, 0 4px 16px rgb(0 0 0 / 12%));
         }
-        .map-shortcuts { gap: 12px; justify-self: start; }
+        .map-shortcuts { --map-shortcut-gap: 12px; gap: var(--map-shortcut-gap); justify-self: start; }
         .map-library-controls { display: flex; align-items: center; gap: 8px; justify-self: end; }
         .map-library-controls .map-icon-button { display: grid; place-items: center; width: 46px; padding: 0; }
         .map-toolbar button, .map-zoom button, .drawer-close, .detail-close { min-height: 44px; }
@@ -1736,7 +1738,7 @@ class TrackAtlasPanel extends HTMLElement {
           .map-ribbons { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
         }
         @container trackatlas-panel (max-width: 420px) {
-          .map-shortcuts { gap: 6px; }
+          .map-shortcuts { --map-shortcut-gap: 6px; }
           .brand-card { padding-inline-end: 8px; gap: 6px; }
           .brand-card h1 { font-size: 15px; }
           .brand-icon { width: 48px; height: 48px; }
@@ -2482,13 +2484,16 @@ class TrackAtlasPanel extends HTMLElement {
             <h3></h3>
             <p class="report-description"></p>
             <div class="report-controls">
-              <div class="report-modes">
-                <button type="button" data-report-mode="year"></button>
-                <button type="button" data-report-mode="month"></button>
+              <div class="report-dates">
+                <label><span data-report-label="year"></span><select name="report-year"></select></label>
+                <label><span data-report-label="month"></span><select name="report-month"></select></label>
               </div>
-              <label class="report-category"><span data-report-label="category"></span><select name="report-category"></select></label>
-              <label class="report-tag"><span data-report-label="tag"></span><select name="report-tag"></select></label>
-              <label><span data-report-label="period"></span><select name="report-period"></select></label>
+              <div class="report-classifications">
+                <span class="report-controls-divider" aria-hidden="true"></span>
+                <label class="report-category"><span data-report-label="category"></span><select name="report-category"></select></label>
+                <label class="report-tag"><span data-report-label="tag"></span><select name="report-tag"></select></label>
+                <label class="report-equipment"><span data-report-label="equipment"></span><select name="report-equipment"></select></label>
+              </div>
             </div>
             <p class="report-status" role="status"></p>
             <button type="button" class="report-retry" hidden></button>
@@ -2750,15 +2755,6 @@ class TrackAtlasPanel extends HTMLElement {
           void this.#loadReport();
         }
       }
-      const modeButton = target.closest("button[data-report-mode]");
-      if (modeButton instanceof HTMLButtonElement) {
-        const mode = modeButton.dataset.reportMode;
-        if ((mode === "year" || mode === "month") && mode !== this.#reportMode) {
-          this.#reportMode = mode;
-          this.#reportPeriod = null;
-          void this.#loadReport();
-        }
-      }
       const sortButton = target.closest("button[data-report-sort]");
       if (sortButton instanceof HTMLButtonElement) {
         const sort = sortButton.dataset.reportSort;
@@ -2776,12 +2772,24 @@ class TrackAtlasPanel extends HTMLElement {
       if (!(target instanceof HTMLSelectElement)) return;
       if (target.name === "report-category") {
         this.#reportCategory = target.value || null;
+        this.#reportMode = "year";
         this.#reportPeriod = null;
       } else if (target.name === "report-tag") {
         this.#reportTag = target.value || null;
+        this.#reportMode = "year";
         this.#reportPeriod = null;
-      } else if (target.name === "report-period") {
+      } else if (target.name === "report-equipment") {
+        this.#reportEquipment = target.value || null;
+        this.#reportMode = "year";
+        this.#reportPeriod = null;
+      } else if (target.name === "report-year") {
+        this.#reportMode = "year";
         this.#reportPeriod = target.value || null;
+      } else if (target.name === "report-month") {
+        const year = this.#reportPeriod?.slice(0, 4);
+        if (!year || year === "all") return;
+        this.#reportMode = target.value ? "month" : "year";
+        this.#reportPeriod = target.value ? `${year}-${target.value}` : year;
       } else return;
       void this.#loadReport();
     });
@@ -5488,6 +5496,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#reportKind = "equipment";
     this.#reportCategory = null;
     this.#reportTag = null;
+    this.#reportEquipment = null;
     this.#reportPeriod = null;
     this.#reportSort = "moving_time_s";
     this.#reportDescending = true;
@@ -5516,7 +5525,9 @@ class TrackAtlasPanel extends HTMLElement {
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
           mode: this.#reportMode, kind: this.#reportKind, category: this.#reportCategory,
-          tag: this.#reportTag, period: this.#reportPeriod,
+          tag: this.#reportKind === "equipment" ? this.#reportTag : null,
+          equipment: this.#reportKind === "tag" ? this.#reportEquipment : null,
+          period: this.#reportPeriod,
         }),
       });
       const result = await response.json();
@@ -5533,7 +5544,8 @@ class TrackAtlasPanel extends HTMLElement {
       this.#report = /** @type {UsageReport} */ (result);
       this.#reportPeriod = this.#report.period;
       this.#reportCategory = this.#report.category;
-      this.#reportTag = this.#report.tag;
+      if (this.#reportKind === "equipment") this.#reportTag = this.#report.tag;
+      else this.#reportEquipment = this.#report.equipment;
     } catch {
       if (!controller.signal.aborted) this.#reportError = true;
     } finally {
@@ -5548,7 +5560,7 @@ class TrackAtlasPanel extends HTMLElement {
   #renderReport(text, language) {
     const renderState = [
       this.#report, language, this.#reportMode, this.#reportKind, this.#reportCategory,
-      this.#reportTag, this.#reportPeriod, Boolean(this.#reportAbort), this.#reportError,
+      this.#reportTag, this.#reportEquipment, this.#reportPeriod, Boolean(this.#reportAbort), this.#reportError,
       this.#reportSort, this.#reportDescending,
     ];
     if (this.#lastReportRender?.every((value, index) => value === renderState[index])) return;
@@ -5561,28 +5573,25 @@ class TrackAtlasPanel extends HTMLElement {
     const retry = /** @type {HTMLButtonElement} */ (area.querySelector(".report-retry"));
     const categoryLabel = area.querySelector('[data-report-label="category"]');
     const tagLabel = area.querySelector('[data-report-label="tag"]');
-    const periodLabel = area.querySelector('[data-report-label="period"]');
-    if (!heading || !description || !status || !content || !categoryLabel || !tagLabel || !periodLabel) return;
+    const equipmentLabel = area.querySelector('[data-report-label="equipment"]');
+    const yearLabel = area.querySelector('[data-report-label="year"]');
+    const monthLabel = area.querySelector('[data-report-label="month"]');
+    if (!heading || !description || !status || !content || !categoryLabel || !tagLabel || !equipmentLabel || !yearLabel || !monthLabel) return;
     heading.textContent = this.#reportKind === "equipment" ? text.reportEquipment : text.reportTags;
     retry.textContent = text.reportRetry;
     retry.hidden = !this.#reportError;
     description.textContent = text.reportDescription;
     categoryLabel.textContent = text.reportCategory;
     tagLabel.textContent = text.reportTag;
-    periodLabel.textContent = text.reportPeriod;
+    equipmentLabel.textContent = text.equipment;
+    yearLabel.textContent = text.reportYear;
+    monthLabel.textContent = text.reportMonth;
     for (const button of area.querySelectorAll("button[data-report-kind]")) {
       if (!(button instanceof HTMLButtonElement)) continue;
       const equipment = button.dataset.reportKind === "equipment";
       button.textContent = equipment ? text.reportEquipment : text.reportTags;
       button.setAttribute("aria-pressed", String(this.#reportKind === (equipment ? "equipment" : "tag")));
     }
-    for (const button of area.querySelectorAll("button[data-report-mode]")) {
-      if (!(button instanceof HTMLButtonElement)) continue;
-      const year = button.dataset.reportMode === "year";
-      button.textContent = year ? text.reportYear : text.reportMonth;
-      button.setAttribute("aria-pressed", String(this.#reportMode === (year ? "year" : "month")));
-    }
-
     /** @param {string} name @param {[string, string][]} entries @param {string} selected */
     const updateOptions = (name, entries, selected) => {
       const select = /** @type {HTMLSelectElement} */ (area.querySelector(`select[name="${name}"]`));
@@ -5599,14 +5608,33 @@ class TrackAtlasPanel extends HTMLElement {
     updateOptions("report-tag", [
       ["", text.reportAll], ...(report?.tags ?? []).map((item) => /** @type {[string, string]} */ ([item.id, item.name])),
     ], this.#reportTag ?? "");
+    updateOptions("report-equipment", [
+      ["", text.reportAll], ...(report?.equipment_options ?? []).map((item) => /** @type {[string, string]} */ ([item.id, item.name])),
+    ], this.#reportEquipment ?? "");
     const categoryControl = /** @type {HTMLElement} */ (area.querySelector(".report-category"));
     const tagControl = /** @type {HTMLElement} */ (area.querySelector(".report-tag"));
+    const equipmentControl = /** @type {HTMLElement} */ (area.querySelector(".report-equipment"));
     categoryControl.hidden = !report?.categories.length;
-    tagControl.hidden = !report?.tags.length;
-    updateOptions("report-period", (report?.periods ?? []).map((period) => [period, period]),
-      this.#reportPeriod ?? "");
-    const periodSelect = /** @type {HTMLSelectElement} */ (area.querySelector('select[name="report-period"]'));
-    periodSelect.disabled = Boolean(this.#reportAbort) || !report?.periods.length;
+    tagControl.hidden = this.#reportKind !== "equipment" || !report?.tags.length;
+    equipmentControl.hidden = this.#reportKind !== "tag" || !report?.equipment_options.length;
+    const classifications = /** @type {HTMLElement} */ (area.querySelector(".report-classifications"));
+    classifications.hidden = categoryControl.hidden && tagControl.hidden && equipmentControl.hidden;
+    const selectedYear = this.#reportPeriod?.slice(0, 4) ?? "";
+    updateOptions("report-year", [
+      ["all", text.reportAll], ...(report?.years ?? []).map((year) => /** @type {[string, string]} */ ([year, year])),
+    ], selectedYear);
+    const monthFormatter = new Intl.DateTimeFormat(language, {month: "long", timeZone: "UTC"});
+    updateOptions("report-month", [
+      ["", text.reportAll],
+      ...(report?.months ?? []).filter((month) => month.startsWith(`${selectedYear}-`))
+        .map((month) => /** @type {[string, string]} */ ([
+          month.slice(5), monthFormatter.format(new Date(Date.UTC(2020, Number(month.slice(5)) - 1, 1))),
+        ])),
+    ], this.#reportMode === "month" ? this.#reportPeriod?.slice(5) ?? "" : "");
+    const yearSelect = /** @type {HTMLSelectElement} */ (area.querySelector('select[name="report-year"]'));
+    const monthSelect = /** @type {HTMLSelectElement} */ (area.querySelector('select[name="report-month"]'));
+    yearSelect.disabled = Boolean(this.#reportAbort) || !report?.years.length;
+    monthSelect.disabled = Boolean(this.#reportAbort) || !selectedYear || selectedYear === "all";
     status.textContent = this.#reportAbort ? text.reportLoading : this.#reportError ? text.reportError
       : !report?.period ? text.reportEmpty : "";
     content.replaceChildren();

@@ -1217,6 +1217,9 @@ Superseded for account eligibility and vault selection by ADR-017.
   Group by effective local date, count each activity once in totals and credit
   the full activity to every associated equipment item or tag. Undated
   activities are excluded from period reports and their number is disclosed.
-  Category and tag filters each default to All and are hidden only when no
-  corresponding labels exist. Filters select activities; all linked
-  labels appear in the grouping, including co-occurring tags.
+  Equipment reports filter by category and tag; tag reports filter by category
+  and equipment. Filters default to All and are hidden only when no
+  corresponding labels exist. Filters select activities; all linked labels
+  appear in the grouping. The latest year with data and All months are
+  selected by default; only populated years and months are offered. All years
+  includes all dated activities and cannot be combined with a specific month.
