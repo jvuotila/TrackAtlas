@@ -179,27 +179,56 @@ def test_reports_load_on_open_filter_period_and_sort(chromium, width):
     drawer = page.locator(".workspace")
     expect(drawer.get_by_role("heading", name="Equipment usage")).to_be_visible()
     category = drawer.get_by_role("combobox", name="Category", exact=True)
-    period = drawer.get_by_role("combobox", name="Period", exact=True)
+    tag = drawer.get_by_role("combobox", name="Tag", exact=True)
+    year = drawer.get_by_role("combobox", name="Year", exact=True)
+    month = drawer.get_by_role("combobox", name="Month", exact=True)
+    expect(year).to_have_value("2025")
+    assert drawer.locator(".report-controls select:visible").evaluate_all(
+        "selects => selects.map(select => select.name)"
+    ) == ["report-year", "report-month", "report-category", "report-tag"]
+    expect(drawer.locator(".report-controls-divider")).to_be_visible()
+    for select in (category, tag, year, month):
+        expect(select).to_have_css(
+            "background-position-x", "calc(100% - 16px), calc(100% - 12px)"
+        )
+    page.emulate_media(forced_colors="active")
+    expect(category).to_have_css("appearance", "auto")
+    page.emulate_media(forced_colors="none")
     expect(category).to_have_value("")
-    expect(period).to_have_value("2025")
-    assert period.locator("option").all_text_contents() == ["2025", "2023"]
+    expect(month).to_have_value("")
+    assert year.locator("option").all_text_contents() == ["All", "2025", "2023"]
+    assert month.locator("option").all_text_contents() == [
+        "All",
+        "November",
+        "February",
+    ]
     assert page.evaluate("window.reportRequests[0]") == {
         "mode": "year",
         "kind": "equipment",
         "category": None,
         "tag": None,
+        "equipment": None,
         "period": None,
     }
 
-    drawer.get_by_role("button", name="Month", exact=True).click()
-    expect(period).to_have_value("2025-11")
-    assert period.locator("option").all_text_contents() == [
-        "2025-11",
-        "2025-02",
-        "2023-02",
-    ]
-    period.select_option("2025-02")
-    expect(period).to_have_value("2025-02")
+    year.select_option("all")
+    expect(month).to_have_value("")
+    expect(month).to_be_disabled()
+    assert month.locator("option").all_text_contents() == ["All"]
+    assert page.evaluate("window.reportRequests.at(-1).period") == "all"
+    year.select_option("2023")
+    expect(month).to_be_enabled()
+    expect(month).to_have_value("")
+    assert month.locator("option").all_text_contents() == ["All", "February"]
+    year.select_option("2025")
+    expect(month.locator("option")).to_have_count(3)
+    month.select_option("02")
+    expect(month).to_have_value("02")
+    assert page.evaluate("window.reportRequests.at(-1).period") == "2025-02"
+    month.select_option("")
+    expect(month).to_have_value("")
+    assert page.evaluate("window.reportRequests.at(-1).period") == "2025"
+    assert page.evaluate("window.reportRequests.at(-1).mode") == "year"
     expect(page.locator(".report-table-scroll tbody tr")).to_have_count(2)
     drawer.get_by_role("button", name="Equipment", exact=True).click()
     expect(page.locator(".report-table-scroll tbody tr").first).to_contain_text(
@@ -210,21 +239,64 @@ def test_reports_load_on_open_filter_period_and_sort(chromium, width):
         "Synthetic boots"
     )
     category.select_option("cycling")
-    expect(period).to_have_value("2023-02")
-    assert period.locator("option").all_text_contents() == ["2023-02"]
-    tag = drawer.get_by_role("combobox", name="Tag", exact=True)
+    expect(year).to_have_value("2023")
+    expect(month).to_have_value("")
+    assert year.locator("option").all_text_contents() == ["All", "2023"]
     tag.select_option("gravel")
-    expect(period).to_have_value("2023-02")
+    expect(year).to_have_value("2023")
     drawer.get_by_role("button", name="Tag usage", exact=True).click()
     expect(drawer.get_by_role("heading", name="Tag usage")).to_be_visible()
+    equipment_filter = drawer.get_by_role("combobox", name="Equipment", exact=True)
+    expect(equipment_filter).to_have_value("")
+    expect(tag).to_be_hidden()
     expect(page.locator(".report-table-scroll tbody")).to_contain_text(
         "Synthetic gravel"
     )
-    assert page.evaluate("window.reportRequests.at(-1).tag") == "gravel"
+    assert page.evaluate("window.reportRequests.at(-1).tag") is None
     assert page.evaluate("window.reportRequests.at(-1).kind") == "tag"
+    equipment_filter.select_option("bike")
+    expect(year).to_have_value("2023")
+    assert page.evaluate("window.reportRequests.at(-1).equipment") == "bike"
+    assert page.evaluate("window.reportRequests.at(-1).category") == "cycling"
+    drawer.get_by_role("button", name="Equipment usage", exact=True).click()
+    expect(tag).to_have_value("gravel")
+    expect(equipment_filter).to_be_hidden()
+    expect(page.locator(".report-table-scroll tbody tr")).to_have_count(2)
+    assert page.evaluate("window.reportRequests.at(-1).equipment") is None
+    assert page.evaluate("window.reportRequests.at(-1).tag") == "gravel"
+    drawer.get_by_role("button", name="Tag usage", exact=True).click()
+    expect(equipment_filter).to_have_value("bike")
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     drawer.get_by_role("button", name="Close panel", exact=True).click()
     assert page.locator(".report-content").inner_text() == ""
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 390, 1920, 2560])
+def test_report_launcher_spacing_matches_toolbar_gap(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 900})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic report test")
+    page.get_by_role("button", name="Unlock vault").click()
+    launcher = page.get_by_role("button", name="Reports", exact=True)
+    expect(launcher).to_be_visible()
+    spacing = page.evaluate(
+        """() => {
+          const root = document.querySelector("trackatlas-panel").shadowRoot;
+          const shortcuts = root.querySelector(".map-shortcuts");
+          const brand = shortcuts.querySelector(".brand-card").getBoundingClientRect();
+          const button = shortcuts.querySelector('[data-map="reports"]');
+          const report = button.getBoundingClientRect();
+          return {
+            actual: report.top - brand.bottom,
+            expected: parseFloat(getComputedStyle(shortcuts).columnGap),
+          };
+        }"""
+    )
+    assert spacing["actual"] == pytest.approx(spacing["expected"], abs=0.5)
+    launcher.click()
+    expect(page.get_by_role("heading", name="Reports")).to_be_visible()
     assert not unexpected
 
 
@@ -267,16 +339,27 @@ def test_report_controls_are_localized_in_finnish(chromium):
     expect(page.get_by_role("heading", name="Varusteiden käyttö")).to_be_visible()
     expect(page.get_by_role("combobox", name="Kategoria")).to_have_value("")
     expect(page.get_by_role("combobox", name="Tunniste")).to_have_value("")
+    expect(page.get_by_role("combobox", name="Vuosi")).to_have_value("2025")
+    expect(page.get_by_role("combobox", name="Kuukausi")).to_have_value("")
     page.get_by_role("button", name="Tunnisteiden käyttö", exact=True).click()
     expect(page.get_by_role("heading", name="Tunnisteiden käyttö")).to_be_visible()
+    expect(page.get_by_role("combobox", name="Varusteet")).to_have_value("")
+    expect(page.locator('select[name="report-tag"]')).to_be_hidden()
     assert not unexpected
 
 
-@pytest.mark.parametrize("categories,tags", [(0, 0), (1, 1), (1, 2), (2, 1)])
-def test_report_hides_only_empty_category_and_tag_filters(chromium, categories, tags):
+@pytest.mark.parametrize(
+    "categories,tags,equipment", [(0, 0, 0), (1, 1, 1), (1, 2, 2), (2, 1, 0)]
+)
+def test_report_hides_only_empty_classification_filters(
+    chromium, categories, tags, equipment
+):
     page = chromium.new_page()
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&reportCategories={categories}&reportTags={tags}")
+    page.goto(
+        f"{ORIGIN}/?locked&reportCategories={categories}"
+        f"&reportTags={tags}&reportEquipment={equipment}"
+    )
     page.get_by_label("Vault passphrase").fill("synthetic report test")
     page.get_by_role("button", name="Unlock vault").click()
     page.get_by_role("button", name="Reports", exact=True).click()
@@ -295,14 +378,28 @@ def test_report_hides_only_empty_category_and_tag_filters(chromium, categories, 
     assert page.evaluate("window.reportRequests[0].tag") is None
     if categories == 1:
         category.select_option("cycling")
-        expect(page.locator('select[name="report-period"]')).to_have_value("2023")
+        expect(page.locator('select[name="report-year"]')).to_have_value("2023")
         assert page.evaluate("window.reportRequests.at(-1).category") == "cycling"
     if tags == 1:
         tag.select_option("gravel")
-        expect(page.locator('select[name="report-period"]')).to_have_value("2023")
+        expect(page.locator('select[name="report-year"]')).to_have_value("2023")
         assert page.evaluate("window.reportRequests.at(-1).tag") == "gravel"
     page.get_by_role("button", name="Tag usage", exact=True).click()
     expect(page.get_by_role("heading", name="Tag usage")).to_be_visible()
+    expect(tag).to_be_hidden()
+    equipment_filter = page.locator('select[name="report-equipment"]')
+    if equipment == 0:
+        expect(equipment_filter).to_be_hidden()
+    else:
+        expect(equipment_filter).to_be_visible()
+        expect(equipment_filter).to_have_value("")
+    if categories == 0 and equipment == 0:
+        expect(page.locator(".report-controls-divider")).to_be_hidden()
+    if equipment == 1:
+        equipment_filter.select_option("bike")
+        expect(page.locator('select[name="report-year"]')).to_have_value("2023")
+        assert page.evaluate("window.reportRequests.at(-1).equipment") == "bike"
+        assert page.evaluate("window.reportRequests.at(-1).tag") is None
     assert not unexpected
 
 

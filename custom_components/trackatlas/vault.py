@@ -853,6 +853,7 @@ class Vault:
         category: str | None,
         tag: str | None,
         period: str | None,
+        equipment: str | None = None,
     ) -> UsageReport:
         """Calculate a report only while the authorized owner's vault is unlocked."""
         async with self._mutex:
@@ -872,6 +873,7 @@ class Vault:
                     category,
                     tag,
                     period,
+                    equipment,
                 )
             except (*STORAGE_ERRORS, GPXError, ValueError):
                 raise VaultError("metrics_failed", 503) from None
