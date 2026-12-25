@@ -3540,6 +3540,159 @@ def test_manage_classifications_and_assign_multiple_labels(chromium):
     assert not unexpected
 
 
+def test_classification_edits_update_colors_without_reloading_map(chromium):
+    page = chromium.new_page(viewport={"width": 1000, "height": 800})
+    page.add_init_script("""
+      window.mapStrokes = [];
+      const context = CanvasRenderingContext2D.prototype;
+      const {clearRect, stroke} = context;
+      const mapCanvas = () => document.querySelector("trackatlas-panel")
+        ?.shadowRoot?.querySelector("canvas");
+      context.clearRect = function (...args) {
+        if (this.canvas === mapCanvas()) window.mapStrokes = [];
+        return clearRect.apply(this, args);
+      };
+      context.stroke = function (...args) {
+        if (this.canvas === mapCanvas()) window.mapStrokes.push(this.strokeStyle);
+        return stroke.apply(this, args);
+      };
+    """)
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&metadata")
+    page.get_by_label("Vault passphrase").fill("synthetic classification test")
+    unlock_and_open_activities(page)
+    expect(page.locator(".map-summary dd").first).to_have_text("1")
+    open_classifications(page)
+    page.get_by_role("button", name="Add category", exact=True).wait_for()
+    page.wait_for_timeout(400)
+    requests = page.evaluate("window.mapRequests")
+    for collection, add, label in (
+        ("Categories", "Add category", "Synthetic color"),
+        ("Equipment", "Add equipment", "Synthetic gear"),
+        ("Tags", "Add tag", "Synthetic tag"),
+    ):
+        page.get_by_role("button", name=collection, exact=True).click()
+        page.get_by_role("button", name=add, exact=True).click()
+        page.get_by_role("textbox", name="Name", exact=True).fill(label)
+        if collection == "Categories":
+            page.locator(".category-color-picker summary").click()
+            page.get_by_role("button", name="Pink", exact=True).click()
+        page.get_by_role("button", name="Save classification").click()
+        expect(page.get_by_text("Classification saved.", exact=True)).to_be_visible()
+    assert page.evaluate("window.mapRequests") == requests
+
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    open_activity(page, "previously-imported.gpx")
+    page.get_by_role("button", name="Edit activity", exact=True).click()
+    for label in ("Synthetic color", "Synthetic gear", "Synthetic tag"):
+        page.get_by_role("button", name=label, exact=True).click()
+    page.wait_for_timeout(400)
+    requests = page.evaluate("window.mapRequests")
+    page.get_by_role("button", name="Save activity").click()
+    expect(page.get_by_text("Activity saved.", exact=True)).to_be_visible()
+    assert page.evaluate("window.mapRequests") == requests
+    page.get_by_role("button", name="Close activity details").click()
+    page.wait_for_function("() => window.mapStrokes.includes('#ec4899')")
+
+    open_classifications(page)
+    page.get_by_role("button", name="Categories", exact=True).click()
+    page.get_by_role("button", name="Edit classification Synthetic color").click()
+    page.locator(".category-color-picker summary").click()
+    page.get_by_role("button", name="Green", exact=True).click()
+    page.wait_for_timeout(400)
+    requests = page.evaluate("window.mapRequests")
+    page.get_by_role("button", name="Save classification").click()
+    expect(page.get_by_text("Classification saved.", exact=True)).to_be_visible()
+    page.wait_for_function("() => window.mapStrokes.includes('#16a34a')")
+    assert page.evaluate("window.mapRequests") == requests
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name="Delete classification Synthetic color").click()
+    expect(page.get_by_text("Classification deleted.", exact=True)).to_be_visible()
+    page.wait_for_function("() => window.mapStrokes.includes('#2563eb')")
+    assert page.evaluate("window.mapRequests") == requests
+    assert not unexpected
+
+
+def test_filtered_classification_change_refreshes_map(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk")
+    page.get_by_label("Vault passphrase").fill("synthetic filter test")
+    unlock_and_open_activities(page)
+    open_activity(page, "previously-imported.gpx")
+    page.get_by_role("button", name="Edit activity", exact=True).click()
+    page.get_by_role("button", name="Synthetic hills", exact=True).click()
+    requests = page.evaluate("window.mapRequests")
+    page.get_by_role("button", name="Save activity").click()
+    expect(page.get_by_text("Activity saved.", exact=True)).to_be_visible()
+    assert page.evaluate("window.mapRequests") == requests
+    page.get_by_role("button", name="Close activity details").click()
+    page.get_by_role("button", name="Filter by category").click()
+    page.locator(".map-filter-popover").get_by_role(
+        "button", name="Synthetic hills", exact=True
+    ).click()
+    expect(page.locator(".map-summary dd").first).to_have_text("1")
+    page.get_by_role("button", name="Filter by category").click()
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    open_activity(page, "previously-imported.gpx")
+    page.get_by_role("button", name="Edit activity", exact=True).click()
+    page.get_by_role("button", name="Synthetic bicycle", exact=True).click()
+    requests = page.evaluate("window.mapRequests")
+    page.get_by_role("button", name="Save activity").click()
+    expect(page.get_by_text("Activity saved.", exact=True)).to_be_visible()
+    assert page.evaluate("window.mapRequests") == requests
+    page.get_by_role("button", name="Edit activity", exact=True).click()
+    page.get_by_role("button", name="Synthetic hills", exact=True).click()
+    requests = page.evaluate("window.mapRequests")
+    page.get_by_role("button", name="Save activity").click()
+    page.wait_for_function("count => window.mapRequests > count", arg=requests)
+    expect(page.locator(".map-summary dd").first).to_have_text("0")
+    assert page.evaluate("window.lastMapActivityIds") == []
+    assert not unexpected
+
+
+def test_bulk_classifications_reload_only_when_filter_can_change(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk")
+    page.get_by_label("Vault passphrase").fill("synthetic bulk filter test")
+    unlock_and_open_activities(page)
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    select = page.get_by_role(
+        "checkbox", name="Select activity previously-imported.gpx"
+    )
+    select.check()
+    page.get_by_role("button", name="Bulk edit classifications").click()
+    page.get_by_role("button", name="Synthetic weekend", exact=True).click()
+    page.wait_for_timeout(400)
+    requests = page.evaluate("window.mapRequests")
+    page.get_by_role("button", name="Apply to selected activities").click()
+    expect(page.get_by_text("Classification changes saved.")).to_be_visible()
+    assert page.evaluate("window.mapRequests") == requests
+    page.get_by_role("button", name="Filter by tag").click()
+    page.locator(".map-filter-popover").get_by_role(
+        "button", name="Synthetic weekend", exact=True
+    ).click()
+    expect(page.locator(".map-summary dd").first).to_have_text("1")
+    page.get_by_role("button", name="Filter by tag").click()
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    select.check()
+    page.get_by_role("button", name="Bulk edit classifications").click()
+    page.get_by_role("radio", name="Remove", exact=True).check()
+    page.get_by_role("button", name="Synthetic weekend", exact=True).click()
+    page.get_by_role(
+        "checkbox",
+        name="Confirm removing or replacing links on the selected activities",
+    ).check()
+    page.wait_for_timeout(400)
+    requests = page.evaluate("window.mapRequests")
+    page.get_by_role("button", name="Apply to selected activities").click()
+    page.wait_for_function("count => window.mapRequests > count", arg=requests)
+    expect(page.locator(".map-summary dd").first).to_have_text("0")
+    assert page.evaluate("window.lastMapActivityIds") == []
+    assert not unexpected
+
+
 def test_bulk_edit_confirmation_and_reopened_associations(chromium):
     page = chromium.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
     unexpected = serve_panel(page)
@@ -4576,7 +4729,7 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     expect(detail.locator(".detail-data dt").first).to_have_text("Equipment")
     expect(detail.locator(".detail-data dt").last).to_have_text("Original file")
     expect(detail.get_by_text("Date from GPX", exact=True)).to_have_count(0)
-    expect(detail.get_by_role("button")).to_have_count(1)
+    expect(detail.get_by_role("button", name="Edit activity")).to_be_visible()
     expect(page.get_by_role("list", name="Imported GPX files")).not_to_be_visible()
     expect(page.get_by_role("navigation", name="TrackAtlas views")).not_to_be_visible()
     expect(page.get_by_role("button", name="View selected activity")).to_have_count(0)
@@ -4601,6 +4754,63 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     assert page.evaluate(far_overlay)
     page.get_by_role("button", name="Reset map view").click()
     assert not page.evaluate(far_overlay)
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 800, 1440])
+def test_map_activity_editor_saves_cancels_and_clears_on_lock(chromium, width):
+    page = chromium.new_page(viewport={"width": 800, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    page.get_by_label("Vault passphrase").fill("synthetic map editor test")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    page.mouse.move(400, 400)
+    page.mouse.wheel(0, 300)
+    page.mouse.wheel(0, 300)
+    page.wait_for_function("""() => {
+      const root = document.querySelector("trackatlas-panel").shadowRoot;
+      const canvas = root.querySelector("canvas");
+      const scale = canvas.width / canvas.clientWidth;
+      return canvas.getContext("2d")
+        .getImageData(603 * scale, 400 * scale, 1, 1).data[3] > 0;
+    }""")
+    page.mouse.click(603, 400)
+    popup = page.locator(".map-track-detail")
+    expect(popup).to_be_visible()
+    page.set_viewport_size({"width": width, "height": 800})
+    edit = popup.get_by_role("button", name="Edit activity")
+    edit.click()
+    editor = popup.get_by_role("group", name="Edit activity")
+    name = editor.get_by_label("Activity name")
+    expect(name).to_be_focused()
+    name.fill("Synthetic map edit")
+    editor.get_by_role("button", name="Synthetic weekend", exact=True).click()
+    box = popup.bounding_box()
+    assert box and box["width"] == pytest.approx(min(560, width - 24), abs=1)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert popup.evaluate("popup => popup.scrollWidth <= popup.clientWidth")
+    page.wait_for_timeout(400)
+    requests = page.evaluate("window.mapRequests")
+    editor.get_by_role("button", name="Save activity").click()
+    expect(popup.get_by_text("Activity saved.")).to_be_visible()
+    expect(popup.get_by_role("heading", name="Synthetic map edit")).to_be_visible()
+    expect(popup.get_by_text("Synthetic weekend", exact=True)).to_be_visible()
+    assert page.evaluate("window.mapRequests") == requests
+    edit.click()
+    expect(name).to_have_value("Synthetic map edit")
+    expect(editor.get_by_role("button", name="Synthetic weekend")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    name.fill("Discarded synthetic name")
+    editor.get_by_role("button", name="Cancel", exact=True).click()
+    expect(popup.get_by_role("heading", name="Synthetic map edit")).to_be_visible()
+    expect(edit).to_be_focused()
+    edit.click()
+    expect(name).to_have_value("Synthetic map edit")
+    page.get_by_role("button", name="Lock vault").evaluate("button => button.click()")
+    expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
+    expect(editor).to_have_count(0)
     assert not unexpected
 
 

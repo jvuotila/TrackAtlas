@@ -276,6 +276,12 @@ export class ActivityMap {
     this.draw();
   }
 
+  /** @param {Record<string, string>} colors */
+  setRouteColors(colors) {
+    this.#routeColors = colors;
+    this.draw();
+  }
+
   /** @param {string | undefined} id @param {SpeedGradientLegs} legs */
   setSpeedGradient(id, legs) {
     if (id && this.#speedGradient?.id === id &&

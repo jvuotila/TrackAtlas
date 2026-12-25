@@ -190,7 +190,7 @@ export const PANEL_LAYOUT_STYLES = `
 .workspace .detail-actions { padding-top: 20px; border-top: 1px solid var(--ta-divider); }
 .workspace .list-toolbar { gap: 10px; padding-block: 4px 8px; }
 .workspace .list-toolbar button, .workspace .detail-actions button { min-height: 40px; border-radius: 8px; font-size: 12px; font-weight: 700; }
-.workspace .poster-button, .workspace .activity-primary { background: var(--ta-primary); color: var(--ta-on-primary); border-color: var(--ta-primary); }
+.workspace .poster-button, :is(.workspace, .map-track-detail) .activity-primary { background: var(--ta-primary); color: var(--ta-on-primary); border-color: var(--ta-primary); }
 .workspace .bulk-classifications { background: var(--ta-page); color: var(--ta-text); border-color: var(--ta-border); }
 .workspace .bulk-delete-button { display: inline-flex; width: auto; gap: 8px; padding-inline: 12px; color: var(--ta-danger); border-color: var(--ta-border); }
 .workspace .bulk-delete-count { position: static; transform: none; background: var(--ta-danger); color: var(--ta-on-primary); }

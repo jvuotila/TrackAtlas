@@ -1,5 +1,16 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-25 / Map editing and classification updates
+
+- The map track detail now offers the same activity editor as the activity
+  list, with a wider responsive panel. The editor is cleared on close or lock.
+- Classification and association changes update activity data and route colors
+  without refetching map geometry unless relevant filters, date bounds or an
+  in-flight map request require it (ADR-054). No dependency or migration was
+  introduced. Live Home Assistant and real-device performance remain unverified.
+- Validation: 183 browser tests, 101 backend tests and 11 JavaScript tests
+  passed; Ruff, mypy and the frontend type check and build also passed.
+
 ### Session — 2026-12-25 / Frontend resources and appearance settings
 
 - Move English and Finnish panel, category-icon and poster text to locally

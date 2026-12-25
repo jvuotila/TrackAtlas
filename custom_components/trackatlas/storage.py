@@ -552,6 +552,7 @@ class GPXFile(TypedDict):
     favorite: NotRequired[bool]
     category_icon: NotRequired[str]
     category_icons: NotRequired[dict[str, str]]
+    route_color: NotRequired[str]
     labels: NotRequired[dict[str, list[str]]]
 
 

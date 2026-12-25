@@ -1237,3 +1237,15 @@ Superseded for account eligibility and vault selection by ADR-017.
 - Load resources using fetch instead of JSON module imports to avoid imposing
   newer import-attribute syntax requirements. Device and Companion App
   compatibility has not been verified.
+
+### ADR-054 — Update map metadata without reloading geometry
+
+- Creating a classification does not change existing routes. Refresh the
+  activity list after edits to classifications or activity metadata and apply
+  its category-derived route colors to the existing map layer. Category color
+  precedence remains identical to the map query. Do not fetch geometry solely
+  for classification labels, colors, or unfiltered association edits.
+- Reload the map when a changed value can affect an active filter, a date
+  override changes the date bounds, or an older map request is still in flight.
+  Keep the shared activity editor available from the map detail panel as well
+  as the activity list, and clear it when the detail is closed or vault locks.
