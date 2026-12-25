@@ -2721,10 +2721,19 @@ async def test_equipment_report_includes_activities_across_all_list_pages(
     assert report["rows"][0]["activity_count"] == 52
 
 
-async def test_season_highlights_use_single_activity_maxima(hass, entry, hass_client):
+async def test_season_highlights_use_single_activity_maxima(
+    hass, entry, hass_client, hass_client_no_auth, hass_read_only_access_token
+):
     client = await hass_client()
+    anonymous = await hass_client_no_auth()
+    other_user = await hass_client(hass_read_only_access_token)
+    detail_request = {"id": "0" * 32, "detail": True}
+    assert (await anonymous.post(FILES_URL, json=detail_request)).status == 401
     await initialize(client)
+    assert (await client.post(FILES_URL, json=detail_request)).status == 409
     await unlock(client)
+    assert (await other_user.post(FILES_URL, json=detail_request)).status in (403, 409)
+    assert (await client.post(FILES_URL, json=detail_request)).status == 404
     await hass.config.async_set_time_zone("UTC")
     bike = await create_classification(client, "equipment", "Synthetic bike")
     shoes = await create_classification(client, "equipment", "Synthetic shoes")
@@ -2766,6 +2775,14 @@ async def test_season_highlights_use_single_activity_maxima(hass, entry, hass_cl
             | {"date_override": "2020-03-01"},
         )
     ).status == 200
+    for file, name in zip(
+        files[:2], ("Synthetic short", "Synthetic long"), strict=True
+    ):
+        selection = {"id": file["id"]}
+        metadata = await (await client.post(METADATA_URL, json=selection)).json()
+        assert (
+            await client.put(METADATA_URL, json=selection | metadata | {"name": name})
+        ).status == 200
     for file, labels in (
         (files[0], [bike["id"], shoes["id"]]),
         (files[1], [bike["id"]]),
@@ -2807,26 +2824,40 @@ async def test_season_highlights_use_single_activity_maxima(hass, entry, hass_cl
         activity_values[file["id"]] = details
     await client.post(url, json=query)
     latest = {row["id"]: row for row in (await query_activities(client))["files"]}
-    for metric, expected in (
-        ("distance", max(latest[file["id"]]["distance_m"] for file in files[:2])),
-        ("duration", 60_000_000),
+    for metric, expected, winner in (
+        ("distance", max(latest[file["id"]]["distance_m"] for file in files[:2]), 1),
+        ("duration", 60_000_000, 1),
         (
             "speed",
             max(
                 activity_values[file["id"]]["moving_average_kmh"] for file in files[:2]
             ),
+            0,
         ),
-        ("elevation", 16),
+        ("elevation", 16, 1),
     ):
         response = await client.post(url, json=query | {"metric": metric})
         assert response.status == 200
         report = await response.json()
-        rows = {row["name"]: row["value"] for row in report["rows"]}
+        rows = {row["name"]: row for row in report["rows"]}
         assert set(rows) == {"Synthetic bike", "Synthetic shoes", "Synthetic unknown"}
-        assert rows["Synthetic bike"] == pytest.approx(expected)
+        assert rows["Synthetic bike"]["value"] == pytest.approx(expected)
+        assert rows["Synthetic bike"]["activity_id"] == files[winner]["id"]
+        assert rows["Synthetic bike"]["activity_name"] == (
+            "Synthetic short" if winner == 0 else "Synthetic long"
+        )
         if metric in ("speed", "duration", "elevation"):
-            assert rows["Synthetic unknown"] is None
-    assert rows["Synthetic shoes"] == pytest.approx(8)
+            assert rows["Synthetic unknown"]["value"] is None
+            assert rows["Synthetic unknown"]["activity_id"] is None
+            assert rows["Synthetic unknown"]["activity_name"] is None
+    assert rows["Synthetic shoes"]["value"] == pytest.approx(8)
+    detail = await (
+        await client.post(FILES_URL, json={"id": files[1]["id"], "detail": True})
+    ).json()
+    assert detail["name"] == "Synthetic long"
+    assert detail["id"] == files[1]["id"]
+    assert detail["metrics_ready"] is True
+    assert detail["labels"]["equipment"] == ["Synthetic bike"]
     previous_year = await (
         await client.post(url, json=query | {"period": "2019"})
     ).json()

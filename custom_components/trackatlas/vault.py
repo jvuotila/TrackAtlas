@@ -25,6 +25,7 @@ from .activity_query import (
     BulkDeleteRequest,
     MapDetail,
     MapResultCache,
+    activity_detail,
     activity_speeds,
     bulk_delete_activities,
     library_map,
@@ -58,6 +59,7 @@ from .road_matching import (
 from .storage import (
     STORAGE_ERRORS,
     ActivityMetadata,
+    GPXFile,
     GPXFilePage,
     ImportResult,
     change_vault_passphrase,
@@ -849,6 +851,32 @@ class Vault:
             if not found:
                 raise VaultError("file_not_found", 404)
             self._schedule_idle()
+
+    async def async_activity_detail(
+        self, user_id: str, transport: Transport, activity_id: str
+    ) -> GPXFile:
+        """Read a single activity while the owner's vault remains unlocked."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            zone = await dt_util.async_get_time_zone(self.hass.config.time_zone) or UTC
+            try:
+                result = await self.hass.async_add_executor_job(
+                    activity_detail,
+                    self._database,
+                    activity_id,
+                    zone,
+                    dt_util.now(zone).date(),
+                )
+            except (*STORAGE_ERRORS, GPXError):
+                raise VaultError("metrics_failed", 503) from None
+            await self._authorize(user_id)
+            if result is None:
+                raise VaultError("file_not_found", 404)
+            self._schedule_idle()
+            return result
 
     async def async_activity_speeds(
         self,

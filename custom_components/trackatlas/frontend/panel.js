@@ -8,7 +8,8 @@ import { PANEL_LAYOUT_STYLES } from "./panel-layout.js";
 /** @typedef {"loading" | "uninitialized" | "locked" | "unlocked" | "unavailable"} State */
 /** @typedef {{activity_count: number, distance_m: number | null, distance_count: number,
  * moving_time_s: number | null, moving_time_count: number}} ReportAmounts */
-/** @typedef {ReportAmounts & {id: string | null, name: string | null, value?: number | null}} UsageReportRow */
+/** @typedef {ReportAmounts & {id: string | null, name: string | null, value?: number | null,
+ * activity_id?: string | null, activity_name?: string | null}} UsageReportRow */
 /** @typedef {{categories: {id: string, name: string}[], tags: {id: string, name: string}[],
  * equipment_options: {id: string, name: string}[], category: string | null,
  * tag: string | null, equipment: string | null, years: string[], months: string[],
@@ -476,6 +477,13 @@ class TrackAtlasPanel extends HTMLElement {
   #reportSort = "distance_m";
   #reportDescending = true;
   #reportError = false;
+  /** @type {GPXFile | undefined} */
+  #reportTrack;
+  /** @type {AbortController | undefined} */
+  #reportTrackAbort;
+  /** @type {HTMLElement | undefined} */
+  #reportTrackOpener;
+  #reportTrackError = false;
   /** @type {unknown[] | undefined} */
   #lastReportRender;
   #settingsArea;
@@ -2137,6 +2145,8 @@ class TrackAtlasPanel extends HTMLElement {
       if (kindButton instanceof HTMLButtonElement) {
         const kind = kindButton.dataset.reportKind;
         if ((kind === "equipment" || kind === "tag" || kind === "highlights") && kind !== this.#reportKind) {
+          this.#reportTrackAbort?.abort();
+          this.#reportTrackAbort = undefined;
           const changingHighlights = kind === "highlights" || this.#reportKind === "highlights";
           this.#reportKind = kind;
           if (changingHighlights) {
@@ -2150,6 +2160,11 @@ class TrackAtlasPanel extends HTMLElement {
           }
           void this.#loadReport();
         }
+      }
+      const activityButton = target.closest("button[data-report-activity]");
+      if (activityButton instanceof HTMLButtonElement && activityButton.dataset.reportActivity) {
+        void this.#openReportTrack(activityButton.dataset.reportActivity, activityButton);
+        return;
       }
       const sortButton = target.closest("button[data-report-sort]");
       if (sortButton instanceof HTMLButtonElement) {
@@ -2285,7 +2300,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#mapTrackClose.addEventListener("click", () => this.#closeMapTrack(true));
     const mapTrackEdit = /** @type {HTMLButtonElement} */ (root.querySelector(".map-track-edit"));
     mapTrackEdit.addEventListener("click", () => {
-      const file = this.#findActivity(this.#map.selection);
+      const file = this.#reportTrack ?? this.#findActivity(this.#map.selection);
       if (!file || !this.#metadataForm.hidden) return;
       this.#mapTrackDetail.append(this.#metadataForm);
       const language = this.#language();
@@ -2296,7 +2311,8 @@ class TrackAtlasPanel extends HTMLElement {
       if (this.#filterAnchor && !path.includes(this.#filterPopover) && !path.includes(this.#filterAnchor)) {
         this.#closeMapFilter();
       }
-      if (!path.includes(this.#mapTrackDetail) && !(path[0] instanceof HTMLCanvasElement)) {
+      const inReport = this.#area === "reports" && path.includes(this.#reportsArea);
+      if (!inReport && !path.includes(this.#mapTrackDetail) && !(path[0] instanceof HTMLCanvasElement)) {
         this.#closeMapTrack(false);
       }
     });
@@ -2907,6 +2923,11 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #clearMap() {
+    this.#reportTrackAbort?.abort();
+    this.#reportTrackAbort = undefined;
+    this.#reportTrack = undefined;
+    this.#reportTrackOpener = undefined;
+    this.#reportTrackError = false;
     this.#roadAbort?.abort();
     this.#roadAbort = undefined;
     this.#roadProgress = undefined;
@@ -4760,7 +4781,12 @@ class TrackAtlasPanel extends HTMLElement {
           (filters.favorite && previous.favorite !== update.favorite) ||
           (Boolean(filters.search) && (previous.name !== update.name || previous.notes !== update.notes)) ||
           classificationKinds.some((kind) => this.#classificationFilterActive(kind) && changedLabels(kind));
+        const fromReport = this.#reportTrack?.id === file.id;
         await this.#loadFiles("metadata_saved", refreshMap);
+        if (fromReport && this.#reportTrack?.id === file.id) {
+          await this.#openReportTrack(file.id, undefined, false);
+          if (this.#area === "reports" && this.#drawerSide) void this.#loadReport();
+        }
       } else {
         const items = await this.#loadClassificationItems(hass, controller.signal);
         if (controller.signal.aborted) return;
@@ -4991,6 +5017,9 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #clearReport() {
+    this.#reportTrackAbort?.abort();
+    this.#reportTrackAbort = undefined;
+    this.#reportTrackError = false;
     this.#reportAbort?.abort();
     this.#reportAbort = undefined;
     this.#report = undefined;
@@ -5060,12 +5089,55 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
+  /** @param {string} id @param {HTMLElement | undefined} opener @param {boolean} [focus] */
+  async #openReportTrack(id, opener, focus = true) {
+    const hass = this.#hass;
+    if (!hass || !this.isConnected || this.#state !== "unlocked" ||
+        !this.#transportPermitted() || this.#metadataAbort) return;
+    this.#reportTrackAbort?.abort();
+    const controller = new AbortController();
+    this.#reportTrackAbort = controller;
+    this.#reportTrackError = false;
+    try {
+      const response = await hass.fetchWithAuth("/api/trackatlas/files", {
+        method: "POST", cache: "no-store", signal: controller.signal,
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({id, detail: true}),
+      });
+      const result = await response.json();
+      if (controller.signal.aborted || this.#reportTrackAbort !== controller) return;
+      if ([401, 403].includes(response.status) || result?.error === "vault_locked") {
+        this.#resetSession();
+        void this.#load();
+        return;
+      }
+      if (!response.ok || result?.id !== id) {
+        this.#reportTrackError = true;
+        return;
+      }
+      this.#clearMetadata();
+      this.#reportTrack = /** @type {GPXFile} */ (result);
+      if (opener) this.#reportTrackOpener = opener;
+      if (focus) this.#fileActionStatus = "";
+      this.#render(false);
+      if (focus) this.#mapTrackClose.focus();
+    } catch {
+      if (!controller.signal.aborted) this.#reportTrackError = true;
+    } finally {
+      if (!controller.signal.aborted && this.#reportTrackAbort === controller) {
+        this.#reportTrackAbort = undefined;
+        this.#render(false);
+      }
+    }
+  }
+
   /** @param {typeof messages.en} text @param {string} language */
   #renderReport(text, language) {
     const renderState = [
       this.#report, language, this.#reportMode, this.#reportKind, this.#reportCategory,
       this.#reportTag, this.#reportEquipment, this.#reportPeriod, Boolean(this.#reportAbort), this.#reportError,
-      this.#reportSort, this.#reportDescending, this.#reportMetric,
+      this.#reportSort, this.#reportDescending, this.#reportMetric, this.#reportTrackError,
+      this.#metadataForm.hidden,
     ];
     if (this.#lastReportRender?.every((value, index) => value === renderState[index])) return;
     this.#lastReportRender = renderState;
@@ -5151,7 +5223,7 @@ class TrackAtlasPanel extends HTMLElement {
     const monthSelect = /** @type {HTMLSelectElement} */ (area.querySelector('select[name="report-month"]'));
     yearSelect.disabled = Boolean(this.#reportAbort) || !report?.years.length;
     monthSelect.disabled = Boolean(this.#reportAbort) || !selectedYear || selectedYear === "all";
-    status.textContent = this.#reportAbort ? text.reportLoading : this.#reportError ? text.reportError
+    status.textContent = this.#reportAbort ? text.reportLoading : this.#reportError || this.#reportTrackError ? text.reportError
       : !report?.period ? text.reportEmpty : "";
     content.replaceChildren();
     if (this.#reportAbort || this.#reportError || !report) return;
@@ -5182,6 +5254,10 @@ class TrackAtlasPanel extends HTMLElement {
         cell.append(button);
         header.append(cell);
       }
+      const activityHeader = document.createElement("th");
+      activityHeader.scope = "col";
+      activityHeader.textContent = text.activityName;
+      header.append(activityHeader);
       const direction = this.#reportDescending ? -1 : 1;
       const rows = [...report.rows].sort((a, b) => {
         if (this.#reportSort === "name") return direction * (a.name ?? "").localeCompare(b.name ?? "", language);
@@ -5205,6 +5281,18 @@ class TrackAtlasPanel extends HTMLElement {
           : this.#reportMetric === "speed" ? formatActivitySpeed(value, text, language)
           : this.#reportMetric === "duration" ? formatDuration(value)
           : new Intl.NumberFormat(language, {style: "unit", unit: "meter", maximumFractionDigits: 0}).format(value);
+        const activityCell = tableRow.insertCell();
+        if (row.activity_id && row.activity_name) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "report-activity";
+          button.disabled = !this.#metadataForm.hidden || Boolean(this.#metadataAbort);
+          button.dataset.reportActivity = row.activity_id;
+          button.textContent = row.activity_name;
+          activityCell.append(button);
+        } else {
+          activityCell.textContent = text.unknown;
+        }
       }
       wrapper.append(table);
       content.append(wrapper);
@@ -5348,9 +5436,24 @@ class TrackAtlasPanel extends HTMLElement {
     if (this.#metadataAbort) return true;
     this.#clearMetadata();
     this.#fileActionStatus = "";
+    this.#reportTrackAbort?.abort();
+    this.#reportTrackAbort = undefined;
+    const opener = this.#reportTrackOpener;
+    const activityId = this.#reportTrack?.id;
+    this.#reportTrack = undefined;
+    this.#reportTrackOpener = undefined;
     this.#map.selectRoute(undefined);
     this.#render(false);
-    if (restoreFocus) this.#mapActions.find((button) => button.dataset.map === "activities")?.focus();
+    if (restoreFocus) {
+      if (opener?.isConnected) opener.focus();
+      else if (activityId && this.#area === "reports" && this.#drawerSide) {
+        const replacement = this.#reportsArea.querySelector(
+          `button[data-report-activity="${CSS.escape(activityId)}"]`
+        );
+        if (replacement instanceof HTMLButtonElement) replacement.focus();
+        else this.#reportsHeading.focus();
+      } else this.#mapActions.find((button) => button.dataset.map === "activities")?.focus();
+    }
     return true;
   }
 
@@ -5398,8 +5501,10 @@ class TrackAtlasPanel extends HTMLElement {
       unlocked ? this.#hass?.config?.location_name || text.mapHome : "");
     const homeButton = /** @type {HTMLButtonElement} */ (this.#mapSummary.querySelector(".map-summary-pin"));
     homeButton.hidden = !home;
-    const selected = unlocked && !this.#drawerSide && this.#mapMode === "routes"
-      ? this.#findActivity(this.#map.selection) : undefined;
+    const selected = unlocked && this.#reportTrack && (!this.#drawerSide || this.#area === "reports")
+      ? this.#reportTrack
+      : unlocked && !this.#drawerSide && this.#mapMode === "routes"
+        ? this.#findActivity(this.#map.selection) : undefined;
     this.#mapTrackDetail.hidden = !selected;
     this.#mapTrackClose.setAttribute("aria-label", text.closeTrackDetails);
     this.#mapTrackClose.disabled = Boolean(this.#metadataAbort);
@@ -5565,11 +5670,15 @@ class TrackAtlasPanel extends HTMLElement {
       this.#periodOverrides.clear();
     }
     const selected = this.#findActivity(this.#selectedId);
-    const speedId = !unlocked ? undefined : this.#drawerSide
+    const reportTrack = this.#reportTrack && (!this.#drawerSide || this.#area === "reports")
+      ? this.#reportTrack : undefined;
+    const speedId = !unlocked ? undefined : reportTrack?.id ?? (this.#drawerSide
       ? (this.#area === "activities" ? selected?.id : undefined)
-      : (this.#mapMode === "routes" ? this.#map.selection : undefined);
+      : (this.#mapMode === "routes" ? this.#map.selection : undefined));
     void this.#loadActivitySpeeds(speedId, text, language);
     const activeMapTrackId = !unlocked || this.#mapMode !== "routes" ? undefined
+      : reportTrack
+        ? (Object.hasOwn(this.#mapResult?.routes ?? {}, reportTrack.id) ? reportTrack.id : undefined)
       : this.#drawerSide
         ? (this.#area === "activities" ? selected?.id : undefined)
         : this.#map.selection;

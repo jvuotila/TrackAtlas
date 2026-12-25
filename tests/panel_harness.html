@@ -252,8 +252,12 @@
               duration: [30000000, 45000000], elevation: [null, 100],
             }[query.metric];
             response.rows = [
-              {id: "bike", name: "Synthetic bike", value: values[0]},
-              {id: "boots", name: "Synthetic boots", value: values[1]},
+              {id: "bike", name: "Synthetic bike", value: values[0],
+                activity_id: values[0] === null ? null : "seeded",
+                activity_name: values[0] === null ? null : (importedSources.get("seeded")?.name || "previously-imported.gpx")},
+              {id: "boots", name: "Synthetic boots", value: values[1],
+                activity_id: values[1] === null ? null : "other",
+                activity_name: values[1] === null ? null : (importedSources.get("other")?.name || "another-synthetic.gpx")},
             ];
           }
           if (params.has("delayReport")) setTimeout(() => resolve(Response.json(response)), 1000);
@@ -485,10 +489,24 @@
               resolve(Response.json({result: "deleted"}));
             }
           } else if (options.method === "POST") {
-            const {id, speed, gradient, poster} = JSON.parse(options.body);
+            const {id, speed, gradient, poster, detail} = JSON.parse(options.body);
             const file = files.find((candidate) => candidate.id === id);
             if (!file) {
               resolve(Response.json({error: "file_not_found"}, {status: 404}));
+              return;
+            }
+            if (detail) {
+              const metadata = metadataById.get(id);
+              const result = () => resolve(Response.json({
+                ...file,
+                effective_date: metadata?.date_override || file.gpx_date || null,
+                labels: Object.fromEntries(["category", "equipment", "tag"].map(kind => [
+                  kind, (metadata?.associations?.[kind] ?? [])
+                    .map(label => classifications.get(label)?.name).filter(Boolean),
+                ])),
+              }));
+              if (params.has("delayReportTrack")) window.finishReportTrack = result;
+              else result();
               return;
             }
             if (poster) {
