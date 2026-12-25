@@ -246,6 +246,16 @@
                 {id: "holiday", name: "Synthetic holiday", ...amounts(1, 1000, 600)},
               ],
           };
+          if (query.kind === "highlights") {
+            const values = {
+              distance: [2000, 500], speed: [20, 30],
+              duration: [30000000, 45000000], elevation: [null, 100],
+            }[query.metric];
+            response.rows = [
+              {id: "bike", name: "Synthetic bike", value: values[0]},
+              {id: "boots", name: "Synthetic boots", value: values[1]},
+            ];
+          }
           if (params.has("delayReport")) setTimeout(() => resolve(Response.json(response)), 1000);
           else resolve(Response.json(response));
           return;

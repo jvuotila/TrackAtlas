@@ -8,7 +8,7 @@ import { PANEL_LAYOUT_STYLES } from "./panel-layout.js";
 /** @typedef {"loading" | "uninitialized" | "locked" | "unlocked" | "unavailable"} State */
 /** @typedef {{activity_count: number, distance_m: number | null, distance_count: number,
  * moving_time_s: number | null, moving_time_count: number}} ReportAmounts */
-/** @typedef {ReportAmounts & {id: string | null, name: string | null}} UsageReportRow */
+/** @typedef {ReportAmounts & {id: string | null, name: string | null, value?: number | null}} UsageReportRow */
 /** @typedef {{categories: {id: string, name: string}[], tags: {id: string, name: string}[],
  * equipment_options: {id: string, name: string}[], category: string | null,
  * tag: string | null, equipment: string | null, years: string[], months: string[],
@@ -460,8 +460,10 @@ class TrackAtlasPanel extends HTMLElement {
   #reportAbort;
   /** @type {"year" | "month"} */
   #reportMode = "year";
-  /** @type {"equipment" | "tag"} */
+  /** @type {"equipment" | "tag" | "highlights"} */
   #reportKind = "equipment";
+  /** @type {"distance" | "speed" | "duration" | "elevation"} */
+  #reportMetric = "distance";
   /** @type {string | null} */
   #reportCategory = null;
   /** @type {string | null} */
@@ -470,7 +472,7 @@ class TrackAtlasPanel extends HTMLElement {
   #reportEquipment = null;
   /** @type {string | null} */
   #reportPeriod = null;
-  /** @type {"name" | "moving_time_s" | "distance_m"} */
+  /** @type {"name" | "moving_time_s" | "distance_m" | "value"} */
   #reportSort = "distance_m";
   #reportDescending = true;
   #reportError = false;
@@ -1862,13 +1864,15 @@ class TrackAtlasPanel extends HTMLElement {
             <div class="report-kinds">
               <button type="button" data-report-kind="equipment"></button>
               <button type="button" data-report-kind="tag"></button>
+              <button type="button" data-report-kind="highlights"></button>
             </div>
             <h3></h3>
             <p class="report-description"></p>
             <div class="report-controls">
               <div class="report-dates">
                 <label><span data-report-label="year"></span><select name="report-year"></select></label>
-                <label><span data-report-label="month"></span><select name="report-month"></select></label>
+                <label class="report-month"><span data-report-label="month"></span><select name="report-month"></select></label>
+                <label class="report-metric" hidden><span data-report-label="metric"></span><select name="report-metric"></select></label>
               </div>
               <div class="report-classifications">
                 <span class="report-controls-divider" aria-hidden="true"></span>
@@ -2132,15 +2136,25 @@ class TrackAtlasPanel extends HTMLElement {
       const kindButton = target.closest("button[data-report-kind]");
       if (kindButton instanceof HTMLButtonElement) {
         const kind = kindButton.dataset.reportKind;
-        if ((kind === "equipment" || kind === "tag") && kind !== this.#reportKind) {
+        if ((kind === "equipment" || kind === "tag" || kind === "highlights") && kind !== this.#reportKind) {
+          const changingHighlights = kind === "highlights" || this.#reportKind === "highlights";
           this.#reportKind = kind;
+          if (changingHighlights) {
+            this.#reportMode = "year";
+            this.#reportPeriod = null;
+            this.#reportCategory = null;
+            this.#reportTag = null;
+            this.#reportEquipment = null;
+            this.#reportSort = kind === "highlights" ? "value" : "distance_m";
+            this.#reportDescending = true;
+          }
           void this.#loadReport();
         }
       }
       const sortButton = target.closest("button[data-report-sort]");
       if (sortButton instanceof HTMLButtonElement) {
         const sort = sortButton.dataset.reportSort;
-        if (sort === "name" || sort === "moving_time_s" || sort === "distance_m") {
+        if (sort === "name" || sort === "moving_time_s" || sort === "distance_m" || sort === "value") {
           this.#reportDescending = sort === this.#reportSort ? !this.#reportDescending : sort !== "name";
           this.#reportSort = sort;
           this.#render(false);
@@ -2152,7 +2166,12 @@ class TrackAtlasPanel extends HTMLElement {
     this.#reportsArea.addEventListener("change", (event) => {
       const target = event.target;
       if (!(target instanceof HTMLSelectElement)) return;
-      if (target.name === "report-category") {
+      if (target.name === "report-metric") {
+        if (!["distance", "speed", "duration", "elevation"].includes(target.value)) return;
+        this.#reportMetric = /** @type {"distance" | "speed" | "duration" | "elevation"} */ (target.value);
+        this.#reportSort = "value";
+        this.#reportDescending = true;
+      } else if (target.name === "report-category") {
         this.#reportCategory = target.value || null;
         this.#reportMode = "year";
         this.#reportPeriod = null;
@@ -4977,6 +4996,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#report = undefined;
     this.#reportMode = "year";
     this.#reportKind = "equipment";
+    this.#reportMetric = "distance";
     this.#reportCategory = null;
     this.#reportTag = null;
     this.#reportEquipment = null;
@@ -5011,6 +5031,7 @@ class TrackAtlasPanel extends HTMLElement {
           tag: this.#reportKind === "equipment" ? this.#reportTag : null,
           equipment: this.#reportKind === "tag" ? this.#reportEquipment : null,
           period: this.#reportPeriod,
+          ...(this.#reportKind === "highlights" ? {metric: this.#reportMetric} : {}),
         }),
       });
       const result = await response.json();
@@ -5028,7 +5049,7 @@ class TrackAtlasPanel extends HTMLElement {
       this.#reportPeriod = this.#report.period;
       this.#reportCategory = this.#report.category;
       if (this.#reportKind === "equipment") this.#reportTag = this.#report.tag;
-      else this.#reportEquipment = this.#report.equipment;
+      else if (this.#reportKind === "tag") this.#reportEquipment = this.#report.equipment;
     } catch {
       if (!controller.signal.aborted) this.#reportError = true;
     } finally {
@@ -5044,13 +5065,13 @@ class TrackAtlasPanel extends HTMLElement {
     const renderState = [
       this.#report, language, this.#reportMode, this.#reportKind, this.#reportCategory,
       this.#reportTag, this.#reportEquipment, this.#reportPeriod, Boolean(this.#reportAbort), this.#reportError,
-      this.#reportSort, this.#reportDescending,
+      this.#reportSort, this.#reportDescending, this.#reportMetric,
     ];
     if (this.#lastReportRender?.every((value, index) => value === renderState[index])) return;
     this.#lastReportRender = renderState;
     const area = this.#reportsArea;
     const heading = area.querySelector("h3");
-    const description = area.querySelector(".report-description");
+    const description = /** @type {HTMLElement | null} */ (area.querySelector(".report-description"));
     const status = area.querySelector(".report-status");
     const content = area.querySelector(".report-content");
     const retry = /** @type {HTMLButtonElement} */ (area.querySelector(".report-retry"));
@@ -5059,21 +5080,25 @@ class TrackAtlasPanel extends HTMLElement {
     const equipmentLabel = area.querySelector('[data-report-label="equipment"]');
     const yearLabel = area.querySelector('[data-report-label="year"]');
     const monthLabel = area.querySelector('[data-report-label="month"]');
-    if (!heading || !description || !status || !content || !categoryLabel || !tagLabel || !equipmentLabel || !yearLabel || !monthLabel) return;
-    heading.textContent = this.#reportKind === "equipment" ? text.reportEquipment : text.reportTags;
+    const metricLabel = area.querySelector('[data-report-label="metric"]');
+    if (!heading || !description || !status || !content || !categoryLabel || !tagLabel || !equipmentLabel || !yearLabel || !monthLabel || !metricLabel) return;
+    const highlights = this.#reportKind === "highlights";
+    heading.textContent = highlights ? text.reportSeasonHighlights : this.#reportKind === "equipment" ? text.reportEquipment : text.reportTags;
     retry.textContent = text.reportRetry;
     retry.hidden = !this.#reportError;
     description.textContent = text.reportDescription;
+    description.hidden = highlights;
     categoryLabel.textContent = text.reportCategory;
     tagLabel.textContent = text.reportTag;
     equipmentLabel.textContent = text.equipment;
     yearLabel.textContent = text.reportYear;
     monthLabel.textContent = text.reportMonth;
+    metricLabel.textContent = text.reportType;
     for (const button of area.querySelectorAll("button[data-report-kind]")) {
       if (!(button instanceof HTMLButtonElement)) continue;
-      const equipment = button.dataset.reportKind === "equipment";
-      button.textContent = equipment ? text.reportEquipment : text.reportTags;
-      button.setAttribute("aria-pressed", String(this.#reportKind === (equipment ? "equipment" : "tag")));
+      const kind = button.dataset.reportKind;
+      button.textContent = kind === "equipment" ? text.reportEquipment : kind === "tag" ? text.reportTags : text.reportSeasonHighlights;
+      button.setAttribute("aria-pressed", String(this.#reportKind === kind));
     }
     /** @param {string} name @param {[string, string][]} entries @param {string} selected */
     const updateOptions = (name, entries, selected) => {
@@ -5097,15 +5122,23 @@ class TrackAtlasPanel extends HTMLElement {
     const categoryControl = /** @type {HTMLElement} */ (area.querySelector(".report-category"));
     const tagControl = /** @type {HTMLElement} */ (area.querySelector(".report-tag"));
     const equipmentControl = /** @type {HTMLElement} */ (area.querySelector(".report-equipment"));
-    categoryControl.hidden = !report?.categories.length;
+    categoryControl.hidden = highlights || !report?.categories.length;
     tagControl.hidden = this.#reportKind !== "equipment" || !report?.tags.length;
     equipmentControl.hidden = this.#reportKind !== "tag" || !report?.equipment_options.length;
     const classifications = /** @type {HTMLElement} */ (area.querySelector(".report-classifications"));
     classifications.hidden = categoryControl.hidden && tagControl.hidden && equipmentControl.hidden;
     const selectedYear = this.#reportPeriod?.slice(0, 4) ?? "";
     updateOptions("report-year", [
-      ["all", text.reportAll], ...(report?.years ?? []).map((year) => /** @type {[string, string]} */ ([year, year])),
+      ...(highlights ? [] : /** @type {[string, string][]} */ ([["all", text.reportAll]])),
+      ...(report?.years ?? []).map((year) => /** @type {[string, string]} */ ([year, year])),
     ], selectedYear);
+    const metricLabels = {
+      distance: text.distance, speed: text.movingAverageSpeed,
+      duration: text.elapsedDuration, elevation: text.elevationGain,
+    };
+    updateOptions("report-metric", Object.entries(metricLabels), this.#reportMetric);
+    /** @type {HTMLElement} */ (area.querySelector(".report-month")).hidden = highlights;
+    /** @type {HTMLElement} */ (area.querySelector(".report-metric")).hidden = !highlights;
     const monthFormatter = new Intl.DateTimeFormat(language, {month: "long", timeZone: "UTC"});
     updateOptions("report-month", [
       ["", text.reportAll],
@@ -5128,6 +5161,55 @@ class TrackAtlasPanel extends HTMLElement {
       content.append(notice);
     }
     if (!report.period) return;
+
+    if (highlights) {
+      if (!report.rows.length) {
+        status.textContent = text.reportEmpty;
+        return;
+      }
+      const wrapper = document.createElement("div");
+      wrapper.className = "report-table-scroll";
+      const table = document.createElement("table");
+      const header = table.createTHead().insertRow();
+      for (const [key, label] of /** @type {const} */ ([["name", text.equipment], ["value", metricLabels[this.#reportMetric]]])) {
+        const cell = document.createElement("th");
+        cell.scope = "col";
+        if (key === this.#reportSort) cell.setAttribute("aria-sort", this.#reportDescending ? "descending" : "ascending");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.reportSort = key;
+        button.textContent = label + (key === this.#reportSort ? (this.#reportDescending ? " ↓" : " ↑") : "");
+        cell.append(button);
+        header.append(cell);
+      }
+      const direction = this.#reportDescending ? -1 : 1;
+      const rows = [...report.rows].sort((a, b) => {
+        if (this.#reportSort === "name") return direction * (a.name ?? "").localeCompare(b.name ?? "", language);
+        const left = a.value ?? null, right = b.value ?? null;
+        if (left === null || right === null) return left === right ? 0 : left === null ? 1 : -1;
+        return direction * (left - right);
+      });
+      const body = table.createTBody();
+      for (const row of rows) {
+        const tableRow = body.insertRow();
+        const name = document.createElement("th");
+        name.scope = "row";
+        name.textContent = row.name;
+        tableRow.append(name);
+        const value = row.value ?? null;
+        const cell = tableRow.insertCell();
+        cell.textContent = value === null ? text.unknown
+          : this.#reportMetric === "distance" ? new Intl.NumberFormat(language, {
+            style: "unit", unit: "kilometer", maximumFractionDigits: 2,
+          }).format(value / 1000)
+          : this.#reportMetric === "speed" ? formatActivitySpeed(value, text, language)
+          : this.#reportMetric === "duration" ? formatDuration(value)
+          : new Intl.NumberFormat(language, {style: "unit", unit: "meter", maximumFractionDigits: 0}).format(value);
+      }
+      wrapper.append(table);
+      content.append(wrapper);
+      return;
+    }
 
     /** @param {number | null} value @param {number} known @param {number} count @param {"time" | "distance"} kind */
     const measurement = (value, known, count, kind) => {
@@ -5179,7 +5261,7 @@ class TrackAtlasPanel extends HTMLElement {
     const missing = this.#reportKind === "equipment" ? text.noEquipment : text.noTag;
     const rows = [...report.rows].sort((a, b) => {
       if (sort === "name") return direction * (a.name ?? missing).localeCompare(b.name ?? missing, language);
-      const left = a[sort], right = b[sort];
+      const left = a[sort] ?? null, right = b[sort] ?? null;
       if (left === null || right === null) return left === right ? 0 : left === null ? 1 : -1;
       return direction * (left - right);
     });

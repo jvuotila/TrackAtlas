@@ -1276,3 +1276,13 @@ Superseded for Tracks mode by ADR-055.
   formatting and poster text. Treat Home Assistant's `no` as Bokmål.
 - Allow changes only through the unlocked owner's settings. Apply saved
   preferences to the lock screen as well, and reset them between accounts.
+
+### ADR-057 — Season highlights by equipment
+
+- Season highlights compares each equipment item's best single activity in
+  the selected year, rather than summing its activities. An activity contributes
+  to every linked item; unassigned activities are excluded.
+- Reuse activity distance, elapsed duration, moving average speed and elevation
+  gain calculations and their existing encrypted caches. An unknown measurement
+  is never treated as zero. Compute only the selected measurement on demand,
+  and default to the latest year and descending measurement order.

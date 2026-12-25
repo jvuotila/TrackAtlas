@@ -112,6 +112,12 @@ Product identity: TrackAtlas; domain `trackatlas`; target `0.1.0-alpha.1`. Engli
   Reuse encrypted per-activity speed
   analysis where possible, and calculate aggregates from current activity data
   only when Reports is requested.
+- Season highlights offers a year and measurement selector for distance,
+  moving average speed, elapsed duration or elevation gain. For each equipment
+  item, show the highest known value from a single activity in that year,
+  sorted descending by default. Credit an activity to each linked item; omit
+  activities without equipment and keep missing measurements unknown. Use the
+  same measurements and effective dates as activity details.
 
 ## Screens
 

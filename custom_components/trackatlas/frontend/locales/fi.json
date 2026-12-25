@@ -3,6 +3,8 @@
     "reports": "Raportit",
     "reportEquipment": "Varusteiden käyttö",
     "reportTags": "Tunnisteiden käyttö",
+    "reportSeasonHighlights": "Kauden huiput",
+    "reportType": "Tyyppi",
     "reportDescription": "Tarkastele aktiviteetteja eri ajanjaksoina.",
     "reportYear": "Vuosi",
     "reportMonth": "Kuukausi",

@@ -812,7 +812,7 @@ class ActivitySpeeds(TypedDict):
 def _activity_elevation(
     connection: Connection,
     activity_id: str,
-    segments: list[list[Point]],
+    segments: list[list[Point]] | None = None,
 ) -> ElevationResult | None:
     cached = connection.execute(
         """
@@ -824,6 +824,12 @@ def _activity_elevation(
     if cached is not None and cached[0] == ELEVATION_ALGORITHM_VERSION:
         return cast(ElevationResult | None, loads(cached[1]))
 
+    if segments is None:
+        original = read_original_gpx(connection, activity_id)
+        if original is None:
+            raise ValueError("Activity disappeared while calculating elevation")
+        gpx = parse_gpx(original, speed_analysis=True)
+        segments = [segment for track in gpx.tracks for segment in track]
     result = calculate_elevation(segments)
     with connection:
         connection.execute(

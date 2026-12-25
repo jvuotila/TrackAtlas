@@ -1,5 +1,20 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-25 / Season highlights
+
+- Add a third report showing each equipment item's largest single-activity
+  distance, moving average speed, elapsed duration or elevation gain for a
+  selected year (ADR-057). Activities with multiple items contribute to each;
+  activities without equipment are excluded and unknown values remain unknown.
+- Reuse existing encrypted measurements and compute only the selected type.
+  No dependency or database migration was introduced. New report labels follow
+  the existing language resources; translations require linguistic review.
+  Live Home Assistant and real-device behavior remain unverified.
+- Validation: 216 browser tests and 105 backend, metrics, integration and
+  package tests passed. Focused tests also passed after the final unit-format
+  and missing-value changes. Frontend type/build checks, 11 JavaScript tests,
+  Ruff, mypy and `git diff --check` passed.
+
 ### Session — 2026-12-25 / Panel language
 
 - General settings allow the owner to choose English, Finnish, Estonian,
