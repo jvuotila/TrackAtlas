@@ -1064,6 +1064,7 @@ async def test_category_track_color_overrides_default_and_survives_reload(
     await unlock(client)
 
     activity = (await query_activities(client))["files"][0]
+    assert activity["route_color"] == "#BE123C"
     assert activity["category_icon"] == "ski"
     assert activity["category_icons"] == {"Alpine ride": "ski", "Woodland": "hiking"}
     for category, expected in ((rename, "hiking"), (second, None)):
@@ -1087,6 +1088,9 @@ async def test_category_track_color_overrides_default_and_survives_reload(
         ).status == 200
         routes = await (await client.post(url, json=query)).json()
         assert routes.get("route_colors") == expected
+        activity = (await query_activities(client))["files"][0]
+        expected_color = next(iter(expected.values())) if expected else None
+        assert activity.get("route_color") == expected_color
 
 
 async def test_association_rollback_and_classification_vault_isolation(

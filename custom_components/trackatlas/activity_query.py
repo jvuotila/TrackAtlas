@@ -326,21 +326,28 @@ def _activity_files(
         ) = row
         labels: dict[str, list[str]] = {}
         icons: dict[str, str] = {}
+        route_color = None
         for kind in ClassificationKind:
             icon_column = (
                 "label.icon" if kind == ClassificationKind.CATEGORY else "NULL"
             )
+            color_column = (
+                "label.color" if kind == ClassificationKind.CATEGORY else "NULL"
+            )
             linked_labels = connection.execute(
-                f"SELECT label.name, {icon_column} FROM activity_{kind} AS link "
+                f"SELECT label.name, {icon_column}, {color_column} "
+                f"FROM activity_{kind} AS link "
                 f"JOIN {kind} AS label ON label.id = link.{kind}_id "
                 "WHERE link.activity_id = ? ORDER BY label.name_key, label.id",
                 (activity_id,),
             ).fetchall()
-            labels[kind.value] = [label for label, _ in linked_labels]
+            labels[kind.value] = [label for label, _, _ in linked_labels]
             if kind == ClassificationKind.CATEGORY:
-                for label, raw_icon in linked_labels:
+                for label, raw_icon, raw_color in linked_labels:
                     if icon := category_icon(raw_icon):
                         icons[label] = icon
+                    if route_color is None:
+                        route_color = category_color(raw_color)
         gpx_date = recorded_date(recorded, zone) if recorded is not None else None
         file: GPXFile = {
             "id": activity_id,
@@ -359,6 +366,8 @@ def _activity_files(
         if icons:
             file["category_icon"] = next(iter(icons.values()))
             file["category_icons"] = icons
+        if route_color:
+            file["route_color"] = route_color
         files.append(file)
     return files
 
@@ -1155,24 +1164,9 @@ def library_map(
         return result
 
     result["routes"] = geometry["routes"]
-    colors: dict[str, str] = {}
-    for file in files:
-        activity_id = file["id"]
-        candidates = connection.execute(
-            """
-            SELECT category.color
-            FROM activity_category AS link
-            JOIN category ON category.id = link.category_id
-            WHERE link.activity_id = ? AND category.color IS NOT NULL
-            ORDER BY category.name_key, category.id
-            """,
-            (activity_id,),
-        )
-        for (value,) in candidates:
-            if color := category_color(value):
-                colors[activity_id] = color
-                break
-        candidates.close()
+    colors = {
+        file["id"]: file["route_color"] for file in files if "route_color" in file
+    }
     if colors:
         result["route_colors"] = colors
     if cache is not None and cache_key is not None:

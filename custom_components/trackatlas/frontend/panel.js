@@ -98,7 +98,7 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 /** @typedef {{id: string, filename: string, name?: string, revision: number, metrics_ready: boolean,
  * distance_m: number | null, elapsed_us: number | null, gpx_date?: string | null, effective_date?: string | null,
  * effective_order?: [number, string, string],
- * rating?: number | null, favorite?: boolean, category_icon?: string, category_icons?: Record<string, string>,
+ * rating?: number | null, favorite?: boolean, category_icon?: string, category_icons?: Record<string, string>, route_color?: string,
  * labels?: Record<ClassificationKind, string[]>}} GPXFile */
 /** @typedef {[number, number, number, number, number, number]} SpeedGradientLeg */
 /** @typedef {[number, number]} ElevationProfilePoint */
@@ -1015,7 +1015,7 @@ class TrackAtlasPanel extends HTMLElement {
         .workspace[data-area="settings"] { width: min(520px, calc(100% - 24px)); }
         .map-track-detail {
           position: absolute; inset: var(--map-panel-top, 76px) 12px auto auto; z-index: 2;
-          box-sizing: border-box; width: min(400px, calc(100% - 24px));
+          box-sizing: border-box; width: min(560px, calc(100% - 24px));
           max-height: calc(100% - var(--map-panel-top, 76px) - 12px);
           overflow: auto; overscroll-behavior: contain; padding: 16px;
           background: var(--card-background-color, Canvas);
@@ -1590,7 +1590,7 @@ class TrackAtlasPanel extends HTMLElement {
           display: inline-flex; align-items: center; gap: 5px;
           padding: 4px 8px; border-radius: 999px; background: var(--workspace-tint);
         }
-        .activity-detail #activity-editor :is(input:not([type="checkbox"]), select, textarea) {
+        :is(.activity-detail, .map-track-detail) #activity-editor :is(input:not([type="checkbox"]), select, textarea) {
           background: var(--workspace-inset); border-color: var(--workspace-border); border-radius: 10px;
         }
         @container activity-workspace (min-width: 860px) {
@@ -1761,7 +1761,9 @@ class TrackAtlasPanel extends HTMLElement {
             </div>
             <button type="button" class="map-track-close detail-close">×</button>
           </header>
+          <p class="map-track-status" aria-live="polite" hidden></p>
           <div class="map-track-facts"></div>
+          <button type="button" class="map-track-edit activity-primary"></button>
         </section>
         <div class="workspace" id="activity-drawer" hidden>
           <header class="drawer-header">
@@ -2171,6 +2173,14 @@ class TrackAtlasPanel extends HTMLElement {
     this.#mapTrackFacts = /** @type {HTMLElement} */ (root.querySelector(".map-track-facts"));
     this.#mapTrackClose = /** @type {HTMLButtonElement} */ (root.querySelector(".map-track-close"));
     this.#mapTrackClose.addEventListener("click", () => this.#closeMapTrack(true));
+    const mapTrackEdit = /** @type {HTMLButtonElement} */ (root.querySelector(".map-track-edit"));
+    mapTrackEdit.addEventListener("click", () => {
+      const file = this.#findActivity(this.#map.selection);
+      if (!file || !this.#metadataForm.hidden) return;
+      this.#mapTrackDetail.append(this.#metadataForm);
+      const language = this.#hass?.language.toLowerCase().split("-")[0] === "fi" ? "fi" : "en";
+      void this.#editMetadata(file, messages[language]);
+    });
     root.addEventListener("pointerdown", (event) => {
       const path = event.composedPath();
       if (this.#filterAnchor && !path.includes(this.#filterPopover) && !path.includes(this.#filterAnchor)) {
@@ -2313,12 +2323,14 @@ class TrackAtlasPanel extends HTMLElement {
     this.#mapClearFiltersButton = /** @type {HTMLButtonElement} */ (root.querySelector(".map-clear-filters"));
     this.#mapClearFiltersCount = /** @type {HTMLElement} */ (this.#mapClearFiltersButton.querySelector(".map-filter-count"));
     this.#mapClearFiltersButton.addEventListener("click", () => {
+      if (this.#metadataAbort && !this.#mapTrackDetail.hidden) return;
       this.#closeMapFilter();
       this.#clearSharedFilters();
       this.#mapActions.find((button) => button.dataset.map === "date")?.focus();
     });
     for (const button of this.#mapActions) {
       button.addEventListener("click", () => {
+        if (this.#metadataAbort && !this.#mapTrackDetail.hidden) return;
         const action = button.dataset.map;
         if (action === "zoom-in") this.#map.zoom(2 / 3);
         else if (action === "zoom-out") this.#map.zoom(1.5);
@@ -2731,8 +2743,8 @@ class TrackAtlasPanel extends HTMLElement {
       || (this.#transport === "local_http" && (this.#localHttpEnabled || this.#setupLocalHttp));
   }
 
-  /** @param {boolean} keepFiltersOpen @param {boolean} keepPoster */
-  #clearFiles(keepFiltersOpen = false, keepPoster = false) {
+  /** @param {boolean} keepFiltersOpen @param {boolean} keepPoster @param {boolean} keepClassifications */
+  #clearFiles(keepFiltersOpen = false, keepPoster = false, keepClassifications = false) {
     if (!keepPoster) {
       this.#posterAbort?.abort();
       this.#posterAbort = undefined;
@@ -2742,7 +2754,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#clearDeleteForm();
     this.#clearBulkEdit();
     this.#clearMetadata();
-    this.#closeClassifications();
+    if (!keepClassifications) this.#closeClassifications();
     this.#fileActionAbort?.abort();
     this.#fileActionAbort = undefined;
     this.#fileActionStatus = "";
@@ -3616,12 +3628,12 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   /** @param {"" | "activity_deleted" | "metadata_saved" | "bulk_saved" | "bulk_unchanged" | "bulk_delete_done" | "delete_stale"} actionStatus
-   * @param {boolean} refreshMap @param {boolean} preserveSelection */
-  async #loadFiles(actionStatus = "", refreshMap = true, preserveSelection = false) {
+   * @param {boolean} refreshMap @param {boolean} preserveSelection @param {boolean} keepClassifications */
+  async #loadFiles(actionStatus = "", refreshMap = true, preserveSelection = false, keepClassifications = false) {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" || !this.#transportPermitted()) return;
     const selectedActivities = preserveSelection ? [...this.#selectedActivityFiles] : [];
-    this.#clearFiles(true, true);
+    this.#clearFiles(true, true, keepClassifications);
     for (const [id, file] of selectedActivities) {
       this.#activitySelection.add(id);
       this.#selectedActivityFiles.set(id, file);
@@ -3662,6 +3674,22 @@ class TrackAtlasPanel extends HTMLElement {
       } while (before);
       // Publish only the complete list so monthly totals never describe a partial page.
       this.#files = files;
+      if (!refreshMap && this.#mapResult) {
+        const byId = new Map(files.map((file) => [file.id, file]));
+        const colors = {...this.#mapResult.route_colors};
+        for (const file of files) {
+          if (file.route_color) colors[file.id] = file.route_color;
+          else delete colors[file.id];
+        }
+        this.#mapResult = {
+          ...this.#mapResult,
+          files: this.#mapResult.files.map((file) => byId.get(file.id) ?? file),
+          route_colors: colors,
+        };
+        if (this.#mapMode === "routes" && !this.#mapFilters.speed_range) {
+          this.#map.setRouteColors(colors);
+        }
+      }
       for (const file of files) {
         if (this.#activitySelection.has(file.id)) {
           this.#selectedActivityFiles.set(file.id, file);
@@ -3746,6 +3774,11 @@ class TrackAtlasPanel extends HTMLElement {
     const {rating, rating_range: ratingRange, favorite, missing, groups} = this.#mapFilters;
     return Number(rating !== null || ratingRange !== undefined) + Number(favorite) + missing.length +
       Object.values(groups).reduce((count, ids) => count + ids.length, 0);
+  }
+
+  /** @param {ClassificationKind} kind */
+  #classificationFilterActive(kind) {
+    return this.#mapFilters.groups[kind].length > 0 || this.#mapFilters.missing.includes(kind);
   }
 
   #hasFlatActivityResults() {
@@ -4059,9 +4092,12 @@ class TrackAtlasPanel extends HTMLElement {
         if (controller.signal.aborted) return;
         this.#requireClassificationResponse(response, result);
         this.#bulkAbort = undefined;
-        await this.#loadFiles(
-          result.changed.length ? "bulk_saved" : "bulk_unchanged"
+        const refreshMap = result.changed.length > 0 && (
+          Boolean(this.#mapAbort || this.#focusRouteAbort || !this.#mapResult) ||
+          classificationKinds.some((kind) =>
+            Object.hasOwn(update.labels_by_kind, kind) && this.#classificationFilterActive(kind))
         );
+        await this.#loadFiles(result.changed.length ? "bulk_saved" : "bulk_unchanged", refreshMap);
       } else {
         const items = await this.#loadClassificationItems(hass, controller.signal);
         if (controller.signal.aborted) return;
@@ -4268,11 +4304,17 @@ class TrackAtlasPanel extends HTMLElement {
         } else {
           this.#requireClassificationResponse(response, result);
           status = removing ? "classification_deleted" : "classification_saved";
+          const refreshMap = Boolean(this.#mapAbort || this.#focusRouteAbort || !this.#mapResult) ||
+            Boolean(removing && (
+              this.#mapFilters.groups[kind].includes(change.id) ||
+              (change.confirmed_usage > 0 && this.#mapFilters.missing.includes(kind))
+            ));
           if (removing) {
             this.#mapFilters.groups[kind] = this.#mapFilters.groups[kind].filter((id) => id !== change.id);
           }
-          if (removing) this.#refreshFilteredViews();
-          else void this.#loadLibraryMap();
+          if (removing && refreshMap) await this.#loadLibraryMap("remember");
+          else if (refreshMap && change.id) await this.#loadLibraryMap();
+          if (change.id) await this.#loadFiles("", false, true, true);
         }
       }
       const items = await this.#loadClassificationItems(hass, controller.signal);
@@ -4534,11 +4576,12 @@ class TrackAtlasPanel extends HTMLElement {
     this.#metadataForm.onsubmit = null;
     this.#metadataForm.replaceChildren();
     this.#metadataForm.hidden = true;
+    this.#detailContent.after(this.#metadataForm);
   }
 
   /** @param {GPXFile} file @param {typeof messages.en} text
-   * @param {ActivityMetadata} [update] */
-  async #editMetadata(file, text, update) {
+   * @param {ActivityMetadata} [update] @param {ActivityMetadata} [previous] */
+  async #editMetadata(file, text, update, previous) {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" ||
         !this.#transportPermitted() || this.#metadataAbort || this.#labelAbort || !this.#labelForm.hidden) return;
@@ -4569,7 +4612,19 @@ class TrackAtlasPanel extends HTMLElement {
           : response.status === 404 ? "file_not_found" : "metadata_failed";
       } else if (update) {
         this.#metadataAbort = undefined;
-        await this.#loadFiles("metadata_saved");
+        const filters = this.#mapFilters;
+        const changedLabels = (/** @type {ClassificationKind} */ kind) => {
+          const before = previous?.associations?.[kind] ?? [];
+          const after = update.associations?.[kind] ?? [];
+          return before.length !== after.length || before.some((id) => !after.includes(id));
+        };
+        const refreshMap = !previous || Boolean(this.#mapAbort || this.#focusRouteAbort || !this.#mapResult) ||
+          previous.date_override !== update.date_override ||
+          ((filters.rating !== null || filters.rating_range !== undefined) && previous.rating !== update.rating) ||
+          (filters.favorite && previous.favorite !== update.favorite) ||
+          (Boolean(filters.search) && (previous.name !== update.name || previous.notes !== update.notes)) ||
+          classificationKinds.some((kind) => this.#classificationFilterActive(kind) && changedLabels(kind));
+        await this.#loadFiles("metadata_saved", refreshMap);
       } else {
         const items = await this.#loadClassificationItems(hass, controller.signal);
         if (controller.signal.aborted) return;
@@ -4594,7 +4649,9 @@ class TrackAtlasPanel extends HTMLElement {
 
   /** @param {GPXFile} file */
   #focusEdit(file) {
-    const edit = this.#detailContent.querySelector('[data-edit-id="' + CSS.escape(file.id) + '"]');
+    const edit = this.#mapTrackDetail.hidden
+      ? this.#detailContent.querySelector('[data-edit-id="' + CSS.escape(file.id) + '"]')
+      : this.#mapTrackDetail.querySelector(".map-track-edit");
     if (edit instanceof HTMLButtonElement) edit.focus();
     else if (this.#state === "unlocked" && this.#area === "activities") this.#filesHeading.focus();
   }
@@ -4704,7 +4761,7 @@ class TrackAtlasPanel extends HTMLElement {
         date_override: date.value || null,
         revision: metadata.revision,
         associations,
-      });
+      }, metadata);
     };
     name.focus();
   }
@@ -5089,6 +5146,9 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {boolean} restoreFocus */
   #closeMapTrack(restoreFocus) {
     if (this.#mapTrackDetail.hidden) return false;
+    if (this.#metadataAbort) return true;
+    this.#clearMetadata();
+    this.#fileActionStatus = "";
     this.#map.selectRoute(undefined);
     this.#render(false);
     if (restoreFocus) this.#mapActions.find((button) => button.dataset.map === "activities")?.focus();
@@ -5143,6 +5203,16 @@ class TrackAtlasPanel extends HTMLElement {
       ? this.#findActivity(this.#map.selection) : undefined;
     this.#mapTrackDetail.hidden = !selected;
     this.#mapTrackClose.setAttribute("aria-label", text.closeTrackDetails);
+    this.#mapTrackClose.disabled = Boolean(this.#metadataAbort);
+    const mapEditorOpen = this.#mapTrackDetail.contains(this.#metadataForm) && !this.#metadataForm.hidden;
+    const mapEdit = /** @type {HTMLButtonElement} */ (this.#mapTrackDetail.querySelector(".map-track-edit"));
+    mapEdit.textContent = text.editMetadata;
+    mapEdit.hidden = mapEditorOpen || !selected;
+    mapEdit.disabled = Boolean(this.#metadataAbort);
+    this.#mapTrackFacts.hidden = mapEditorOpen;
+    const mapStatus = /** @type {HTMLElement} */ (this.#mapTrackDetail.querySelector(".map-track-status"));
+    mapStatus.textContent = selected && this.#fileActionStatus ? text[this.#fileActionStatus] : "";
+    mapStatus.hidden = !this.#fileActionStatus;
     this.#renderActivityHeading(
       selected, this.#mapTrackHeading, this.#mapTrackCategory, this.#mapTrackDate, text,
     );

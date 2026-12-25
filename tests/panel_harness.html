@@ -84,6 +84,9 @@
     const metadataById = new Map();
     let nextClassification = 0;
     const classifications = new Map();
+    const routeColorFor = (id) => (metadataById.get(id)?.associations.category ?? [])
+      .map(category => classifications.get(category))
+      .filter(item => item?.color).sort((a, b) => a.name.localeCompare(b.name))[0]?.color;
     if (params.has("bulk")) {
       importedSources.set("other", {
         id: "other", filename: "another-synthetic.gpx", metrics_ready: true,
@@ -335,9 +338,7 @@
             window.lastMapSpeedRange = filters.speed_range;
             if (filters.speed_range) routes = syntheticSpeedRoutes(routes, filters.speed_range).filtered;
             const routeColors = Object.fromEntries(files.flatMap((file) => {
-              const categories = metadataById.get(file.id)?.associations.category ?? [];
-              const color = categories.map(id => classifications.get(id))
-                .filter(item => item?.color).sort((a, b) => a.name.localeCompare(b.name))[0]?.color;
+              const color = routeColorFor(file.id);
               return color ? [[file.id, color]] : [];
             }));
             const count = files.length;
@@ -393,6 +394,7 @@
                 .sort((first, second) => first.name.localeCompare(second.name));
               return {
                 ...row,
+                ...(routeColorFor(row.id) && {route_color: routeColorFor(row.id)}),
                 ...(recordedCalendar && {
                   effective_order: [
                     Number(Boolean(metadata?.date_override || row.gpx_date)),
