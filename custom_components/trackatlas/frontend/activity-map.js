@@ -111,8 +111,10 @@ export class ActivityMap {
   #profileMarker;
   /** @type {HTMLElement | undefined} */
   #profileMarkerElement;
-  /** @type {Array<[number, number, number, number, number]>} */
+  /** @type {Array<[number, number, number, number, number, number]>} */
   #projectedSpeedLegs = [];
+  #speedTooltip;
+  #formatSpeed;
   #tiles;
   #attribution;
   /** @type {Map<string, HTMLImageElement>} */
@@ -158,8 +160,10 @@ export class ActivityMap {
    * @param {(id?: string) => void} select
    * @param {() => void} viewChanged
    * @param {HTMLElement} [profileMarker]
+   * @param {HTMLElement} [speedTooltip]
+   * @param {(speed: number) => string} [formatSpeed]
    */
-  constructor(canvas, tiles, attribution, select, viewChanged, profileMarker) {
+  constructor(canvas, tiles, attribution, select, viewChanged, profileMarker, speedTooltip, formatSpeed) {
     this.#backgroundCanvas.width = this.#backgroundCanvas.height = 1;
     this.#tiles = tiles;
     this.#attribution = attribution;
@@ -168,6 +172,8 @@ export class ActivityMap {
     this.#select = select;
     this.#viewChanged = viewChanged;
     this.#profileMarkerElement = profileMarker;
+    this.#speedTooltip = speedTooltip;
+    this.#formatSpeed = formatSpeed;
     this.#observer = new ResizeObserver(() => this.draw());
     this.#palette = getComputedStyle(canvas);
     canvas.addEventListener("pointerdown", (event) => {
@@ -215,6 +221,7 @@ export class ActivityMap {
       const scale = this.#scale();
       if (!scale) return;
       event.preventDefault();
+      this.#clearHover();
       const unit = mode === WheelEvent.DOM_DELTA_LINE ? 16
         : mode === WheelEvent.DOM_DELTA_PAGE ? canvas.clientHeight : 1;
       const delta = Math.max(-300, Math.min(300, event.deltaY * unit));
@@ -241,7 +248,42 @@ export class ActivityMap {
       this.#hoverFrame = 0;
       const hovered = this.#hoverPoint && this.#routeAt(...this.#hoverPoint);
       this.#canvas.classList.toggle("route-hover", Boolean(hovered));
+      this.#showSpeedTooltip();
     });
+  }
+
+  #showSpeedTooltip() {
+    const tooltip = this.#speedTooltip;
+    const point = this.#hoverPoint;
+    if (!tooltip) return;
+    tooltip.hidden = true;
+    if (!point || !this.#selection || !this.#drawn.has(this.#selection) ||
+        this.#speedGradient?.id !== this.#selection || !this.#formatSpeed) return;
+    const scale = this.#scale();
+    let nearest = 7 * 7;
+    let speed;
+    for (const [x1, y1, x2, y2, , kmh] of this.#projectedSpeedLegs) {
+      if (this.#mercator && Math.abs(x2 - x1) > this.#mercator.worldSize / 2) continue;
+      const startX = this.#drawCenterX + x1 * scale;
+      const startY = this.#drawCenterY - y1 * scale;
+      const dx = (x2 - x1) * scale;
+      const dy = (y1 - y2) * scale;
+      const length = dx * dx + dy * dy;
+      const fraction = length
+        ? Math.max(0, Math.min(1, ((point[0] - startX) * dx + (point[1] - startY) * dy) / length))
+        : 0;
+      const distance = (point[0] - startX - fraction * dx) ** 2 +
+        (point[1] - startY - fraction * dy) ** 2;
+      if (distance < nearest) {
+        nearest = distance;
+        speed = kmh;
+      }
+    }
+    if (speed === undefined) return;
+    tooltip.textContent = this.#formatSpeed(speed);
+    tooltip.hidden = false;
+    tooltip.style.left = `${Math.max(0, Math.min(point[0] + 14, this.#canvas.clientWidth - tooltip.offsetWidth))}px`;
+    tooltip.style.top = `${Math.max(0, Math.min(point[1] + 14, this.#canvas.clientHeight - tooltip.offsetHeight))}px`;
   }
 
   #clearHover() {
@@ -249,6 +291,7 @@ export class ActivityMap {
     this.#hoverFrame = 0;
     this.#hoverPoint = undefined;
     this.#canvas.classList.remove("route-hover");
+    if (this.#speedTooltip) this.#speedTooltip.hidden = true;
   }
 
   connect() {
@@ -263,6 +306,7 @@ export class ActivityMap {
   /** @param {Routes} routes @param {Coordinate | undefined} home
    * @param {Record<string, string>} colors */
   setRoutes(routes, home, colors = {}) {
+    this.#clearHover();
     this.#routeColors = colors;
     const origin = home ?? this.#origin ?? Object.values(routes).find((route) => route.length)?.[0]?.[0];
     this.#origin = origin;
@@ -286,6 +330,7 @@ export class ActivityMap {
   setSpeedGradient(id, legs) {
     if (id && this.#speedGradient?.id === id &&
         (this.#speedGradient.legs === legs || (!this.#speedGradient.legs.length && !legs.length))) return;
+    this.#clearHover();
     if (!id) {
       if (!this.#speedGradient) return;
       this.#speedGradient = undefined;
@@ -300,6 +345,7 @@ export class ActivityMap {
 
   /** @param {HeatTracks} tracks @param {Coordinate | undefined} home */
   setHeat(tracks, home) {
+    this.#clearHover();
     const origin = home ?? this.#origin ?? tracks[0]?.[0]?.[0];
     this.#origin = origin;
     this.#home = home;
@@ -363,7 +409,7 @@ export class ActivityMap {
     );
   }
 
-  /** @param {SpeedGradientLegs} legs @returns {Array<[number, number, number, number, number]>} */
+  /** @param {SpeedGradientLegs} legs @returns {Array<[number, number, number, number, number, number]>} */
   #projectSpeedLegs(legs) {
     const origin = this.#origin;
     if (!origin) return [];
@@ -373,14 +419,14 @@ export class ActivityMap {
     const project = mercator
       ? (point) => projectForTiles(point, home, mercator.center, mercator.worldSize)
       : (point) => point;
-    /** @type {Array<[number, number, number, number, number]>} */
+    /** @type {Array<[number, number, number, number, number, number]>} */
     const projectedLegs = [];
-    for (const [firstLat, firstLon, secondLat, secondLon, ratio] of legs) {
+    for (const [firstLat, firstLon, secondLat, secondLon, ratio, speed] of legs) {
       const first = projectFromHome([firstLat, firstLon], origin);
       const second = projectFromHome([secondLat, secondLon], origin);
       const start = project(first);
       const end = project(second);
-      projectedLegs.push([start[0], start[1], end[0], end[1], ratio]);
+      projectedLegs.push([start[0], start[1], end[0], end[1], ratio, speed]);
     }
     return projectedLegs;
   }
@@ -433,6 +479,7 @@ export class ActivityMap {
   /** @param {string | undefined} id */
   selectRoute(id) {
     if (id === this.#selection) return;
+    this.#clearHover();
     this.#selection = id;
     this.setProfileMarker(undefined);
     if (this.#speedGradient?.id !== id) this.#setSpeedGradient(undefined, []);

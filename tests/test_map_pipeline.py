@@ -392,6 +392,37 @@ def test_buffered_bbox_reads_only_candidate_segments(
             )
 
 
+def test_speed_filter_selects_whole_activity_independently_of_viewport(
+    pipeline, tmp_path, monkeypatch
+):
+    storage, query, _ = pipeline
+    path = tmp_path / "vault"
+    storage.create_vault(path, OWNER, PASSPHRASE)
+    with closing(storage.open_vault(path, OWNER, PASSPHRASE)) as db:
+        near = [(0, 0), (0, 0.0001)]
+        far = [(0, 1), (0, 1.0002)]
+        content = gpx_segments(near, far)
+        assert storage.import_gpx(db, "matching.gpx", content) == "imported"
+        assert storage.import_gpx(db, "slow.gpx", gpx_segments(near)) == "imported"
+        ids = dict(db.execute("SELECT filename, activity_id FROM activity_source"))
+        detail = (0, 0, 1, 5)
+        result = map_result(query, db, detail=detail, speed_range=(70, 90))
+        assert result["activity_count"] == 1
+        assert result["routes"] == {ids["matching.gpx"]: [near]}
+        focused = map_result(
+            query, db, focus_activity_id=ids["matching.gpx"], speed_range=(70, 90)
+        )
+        assert focused["_focus_matched"]
+        assert focused["routes"][ids["matching.gpx"]] == [near, far]
+        unmatched = map_result(
+            query, db, focus_activity_id=ids["slow.gpx"], speed_range=(70, 90)
+        )
+        assert not unmatched["_focus_matched"]
+
+        monkeypatch.setattr(query, "MAP_INPUT_LIMIT", 4)
+        assert map_result(query, db, speed_range=(70, 90))["truncated"]
+
+
 def test_cached_overviews_and_speed_bounds_preserve_input_budget(
     pipeline, tmp_path, monkeypatch
 ):

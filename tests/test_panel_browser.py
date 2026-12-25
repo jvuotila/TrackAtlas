@@ -110,8 +110,191 @@ def test_panel_updates_when_home_assistant_language_changes(chromium):
     expect(page.get_by_label("Vault passphrase")).to_be_visible()
     page.evaluate("window.setPanelLanguage('fi-FI')")
     expect(page.get_by_label("Holvin tunnuslause")).to_be_visible()
-    page.evaluate("window.setPanelLanguage('sv')")
+    page.evaluate("window.setPanelLanguage('nl')")
     expect(page.get_by_label("Vault passphrase")).to_be_visible()
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1024])
+def test_language_setting_uses_system_default_and_persists(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&language=en&systemLanguage=fi-FI")
+    page.get_by_label("Holvin tunnuslause").fill("synthetic language test")
+    page.get_by_role("button", name="Avaa holvin lukitus").click()
+    page.get_by_role("button", name="Integraation asetukset", exact=True).click()
+    language = page.get_by_role("combobox", name="Kieli", exact=True)
+    expect(language).to_contain_text("Home Assistantin oletuskieli")
+    assert page.locator("#settings-form").evaluate("""form => {
+      const idle = form.querySelector('select[name="idle"]');
+      const language = form.querySelector('.language-trigger');
+      const afterIdle = idle.compareDocumentPosition(language)
+        & Node.DOCUMENT_POSITION_FOLLOWING;
+      return Boolean(afterIdle)
+        && form.nextElementSibling.id === "change-passphrase-form";
+    }""")
+    language.focus()
+    language.click()
+    page.get_by_role("option", name="English", exact=True).click()
+    language = page.get_by_role("combobox", name="Language", exact=True)
+    expect(language).to_contain_text("English")
+    expect(language).to_be_focused()
+    expect(page.get_by_text("General settings", exact=True)).to_be_visible()
+    page.evaluate("window.setPanelLanguage('nl')")
+    expect(language).to_contain_text("English")
+    language.click()
+    page.get_by_role("option", name="Suomi", exact=True).click()
+    expect(page.get_by_role("combobox", name="Kieli", exact=True)).to_contain_text(
+        "Suomi"
+    )
+    page.get_by_role("button", name="Lukitse holvi").click()
+    expect(page.get_by_label("Holvin tunnuslause")).to_be_visible()
+    page.get_by_label("Holvin tunnuslause").fill("synthetic language test")
+    page.get_by_role("button", name="Avaa holvin lukitus").click()
+    page.get_by_role("button", name="Integraation asetukset", exact=True).click()
+    page.get_by_role("combobox", name="Kieli", exact=True).click()
+    page.get_by_role("option", name="Home Assistantin oletuskieli").click()
+    expect(page.get_by_role("combobox", name="Language", exact=True)).to_contain_text(
+        "Home Assistant default"
+    )
+    page.evaluate("window.setPanelLanguage('fi-FI')")
+    expect(page.get_by_role("combobox", name="Kieli", exact=True)).to_contain_text(
+        "Home Assistantin oletuskieli"
+    )
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
+
+def test_language_setting_failure_restores_preference_and_reports_error(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&failLanguage")
+    page.get_by_label("Vault passphrase").fill("synthetic language test")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.get_by_role("combobox", name="Language", exact=True).click()
+    page.get_by_role("option", name="Suomi", exact=True).click()
+    expect(page.get_by_role("combobox", name="Language", exact=True)).to_contain_text(
+        "Home Assistant default"
+    )
+    expect(page.locator("[data-language-error]")).to_have_text(
+        "Language could not be saved."
+    )
+    expect(page.locator("[data-language-error]")).to_be_visible()
+    assert not unexpected
+
+
+def test_language_setting_updates_cached_settings_sections(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic language test")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    open_settings_section(page, "Map settings")
+    expect(page.get_by_text("Heatmap colors", exact=True)).to_be_visible()
+    open_settings_section(page, "Activity details")
+    expect(page.get_by_label("Top speed display limit (km/h)")).to_be_visible()
+    open_settings_section(page, "General settings")
+    page.get_by_role("combobox", name="Language", exact=True).click()
+    page.get_by_role("option", name="Suomi", exact=True).click()
+    open_settings_section(page, "Kartan asetukset")
+    expect(page.get_by_text("Lämpökartan värit", exact=True)).to_be_visible()
+    open_settings_section(page, "Aktiviteetin tiedot")
+    expect(page.get_by_label("Huippunopeuden näyttöraja (km/h)")).to_be_visible()
+    assert not unexpected
+
+
+@pytest.mark.parametrize(
+    ("system_language", "expected"),
+    [
+        ("et-EE", "et"),
+        ("sv-SE", "sv"),
+        ("no", "nb"),
+        ("nb-NO", "nb"),
+        ("da-DK", "da"),
+        ("de-DE", "de"),
+        ("fr-FR", "fr"),
+        ("es-ES", "es"),
+        ("pl-PL", "pl"),
+        ("el-GR", "el"),
+        ("it-IT", "it"),
+        ("nl", "en"),
+    ],
+)
+def test_system_language_selects_supported_catalog(chromium, system_language, expected):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&systemLanguage={system_language}")
+    resource = json.loads((PANEL.parent / "locales" / f"{expected}.json").read_text())
+    expect(
+        page.get_by_label(resource["panel"]["passphrase"], exact=True)
+    ).to_be_visible()
+    assert not unexpected
+
+
+def test_language_picker_supports_keyboard_and_displays_flags(chromium):
+    page = chromium.new_page(viewport={"width": 320, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic language test")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    picker = page.get_by_role("combobox", name="Language", exact=True)
+    picker.focus()
+    picker.press("ArrowDown")
+    expect(picker).to_have_attribute("aria-expanded", "true")
+    options = page.get_by_role("listbox").get_by_role("option")
+    expect(options).to_have_count(13)
+    assert page.locator(".language-options svg.language-flag").count() == 12
+    page.keyboard.press("End")
+    expect(options.last).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(picker).to_be_focused()
+    expect(picker).to_have_attribute("aria-expanded", "false")
+    picker.click()
+    page.locator(".drawer-header").click(position={"x": 5, "y": 5})
+    expect(picker).to_have_attribute("aria-expanded", "false")
+    picker.press("ArrowDown")
+    page.get_by_role("option", name="Suomi", exact=True).focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("combobox", name="Kieli", exact=True)).to_be_focused()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
+
+@pytest.mark.parametrize(
+    ("code", "label"),
+    [
+        ("et", "Eesti"),
+        ("sv", "Svenska"),
+        ("nb", "Norsk bokmål"),
+        ("da", "Dansk"),
+        ("de", "Deutsch"),
+        ("fr", "Français"),
+        ("es", "Español"),
+        ("pl", "Polski"),
+        ("el", "Ελληνικά"),
+        ("it", "Italiano"),
+    ],
+)
+def test_language_picker_saves_requested_language(chromium, code, label):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic language test")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.get_by_role("combobox", name="Language", exact=True).click()
+    page.get_by_role("option", name=label, exact=True).click()
+    resource = json.loads((PANEL.parent / "locales" / f"{code}.json").read_text())
+    picker = page.get_by_role(
+        "combobox", name=resource["panel"]["language"], exact=True
+    )
+    expect(picker).to_contain_text(label)
+    expect(picker.locator("svg.language-flag")).to_have_count(1)
+    page.evaluate("window.setPanelLanguage('fi')")
+    expect(picker).to_contain_text(label)
     assert not unexpected
 
 
@@ -183,8 +366,23 @@ def serve_panel(page, tile_requests=None):
             "/activity-map.js": PANEL.with_name("activity-map.js"),
             "/route-colors.js": PANEL.with_name("route-colors.js"),
             "/panel-layout.js": PANEL.with_name("panel-layout.js"),
-            "/locales/en.json": PANEL.parent / "locales" / "en.json",
-            "/locales/fi.json": PANEL.parent / "locales" / "fi.json",
+            **{
+                f"/locales/{code}.json": PANEL.parent / "locales" / f"{code}.json"
+                for code in (
+                    "en",
+                    "fi",
+                    "et",
+                    "sv",
+                    "nb",
+                    "da",
+                    "de",
+                    "fr",
+                    "es",
+                    "pl",
+                    "el",
+                    "it",
+                )
+            },
             "/ajolasipossu.svg": PANEL.with_name("ajolasipossu.svg"),
             "/trackatlas-icon.png": PANEL.parents[1] / "brand" / "icon.png",
         }
@@ -3990,7 +4188,7 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
 
 
 @pytest.mark.parametrize("width", [390, 1024])
-def test_map_speed_slider_steps_and_red_routes(chromium, width):
+def test_map_speed_slider_steps_and_normal_route_colors(chromium, width):
     page = chromium.new_page(viewport={"width": width, "height": 844}, has_touch=True)
     unexpected = serve_panel(page)
     page.add_init_script("""
@@ -4014,7 +4212,6 @@ def test_map_speed_slider_steps_and_red_routes(chromium, width):
     expect(page.locator(".map-summary dd").first).to_have_text("2")
     track_color_visible = "(color) => window.mapStrokes.includes(color)"
     default_blue = "#2563eb"
-    filtered_red = "#e53935"
     page.wait_for_function(track_color_visible, arg=default_blue)
     assert page.evaluate("window.speedBoundsRequests") == 0
     requests = page.evaluate("window.mapRequests")
@@ -4032,19 +4229,37 @@ def test_map_speed_slider_steps_and_red_routes(chromium, width):
     expect(minimum).to_have_value("105")
     expect(speed.locator(".map-filter-count")).to_have_text("1")
     page.wait_for_function("JSON.stringify(window.lastMapSpeedRange) === '[105,110]'")
-    page.wait_for_function(track_color_visible, arg=filtered_red)
-    assert not page.evaluate(track_color_visible, default_blue)
+    page.wait_for_function(track_color_visible, arg=default_blue)
+    assert page.evaluate("Object.keys(window.activityRoutes).length") == 2
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
     maximum.press("ArrowLeft")
     expect(maximum).to_have_value("105")
     page.wait_for_function("JSON.stringify(window.lastMapSpeedRange) === '[105,105]'")
-    expect(
-        page.get_by_text("No track sections match this speed range.")
-    ).to_be_visible()
+    expect(page.get_by_text("No tracks match this speed range.")).to_be_visible()
     page.get_by_role("button", name="Clear all map filters").click()
     page.wait_for_function("window.lastMapSpeedRange == null")
     page.wait_for_function(track_color_visible, arg=default_blue)
     expect(speed.locator(".map-filter-count")).to_be_hidden()
-    assert not page.evaluate(track_color_visible, filtered_red)
+    assert not unexpected
+
+
+def test_opening_activity_outside_speed_filter_does_not_report_map_failure(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&mixedSpeeds")
+    page.get_by_label("Vault passphrase").fill("synthetic speed filter test")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    page.get_by_role("button", name="Filter by speed").click()
+    minimum = page.get_by_role("slider", name="Minimum speed")
+    minimum.press("End")
+    minimum.press("ArrowLeft")
+    expect(page.locator(".map-summary dd").first).to_have_text("1")
+    page.get_by_role("button", name="Filter by speed").click()
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    open_activity(page, "previously-imported.gpx")
+    page.wait_for_function("() => window.mapFocusRequests.includes('seeded')")
+    expect(page.get_by_text("Could not load the activity map.")).to_be_hidden()
     assert not unexpected
 
 
@@ -4754,6 +4969,50 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     assert page.evaluate(far_overlay)
     page.get_by_role("button", name="Reset map view").click()
     assert not page.evaluate(far_overlay)
+    assert not unexpected
+
+
+@pytest.mark.parametrize(
+    ("osm", "no_speed"), [(False, False), (True, False), (False, True)]
+)
+def test_selected_map_track_shows_local_speed_on_hover(chromium, osm, no_speed):
+    page = chromium.new_page(viewport={"width": 1200, "height": 800})
+    tile_requests = []
+    unexpected = serve_panel(page, tile_requests)
+    page.goto(
+        f"{ORIGIN}/?locked&bulk&farTrack"
+        + ("&osmAllowed" if osm else "")
+        + ("&noSpeedLegs" if no_speed else "")
+    )
+    page.get_by_label("Vault passphrase").fill("synthetic hover test")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    page.mouse.move(600, 400)
+    page.mouse.wheel(0, 300)
+    page.mouse.wheel(0, 300)
+    canvas = page.locator(".map-surface canvas")
+    page.mouse.move(803, 400)
+    expect(canvas).to_have_css("cursor", "pointer")
+    tooltip = page.locator(".map-speed-tooltip")
+    expect(tooltip).to_be_hidden()
+    page.mouse.click(803, 400)
+    detail = page.locator(".map-track-detail")
+    expect(detail).to_be_visible()
+    expect(detail.locator("[data-speed=average]")).to_have_text("57.2 km/h")
+    page.mouse.move(600, 500)
+    page.mouse.down()
+    page.mouse.move(200, 500, steps=5)
+    page.mouse.up()
+    page.mouse.move(403, 400)
+    if no_speed:
+        expect(tooltip).to_be_hidden()
+    else:
+        expect(tooltip).to_have_text("57.2 km/h")
+        expect(tooltip).to_be_visible()
+    page.mouse.move(100, 500)
+    expect(tooltip).to_be_hidden()
+    page.get_by_role("button", name="Lock vault").evaluate("button => button.click()")
+    expect(tooltip).to_be_hidden()
     assert not unexpected
 
 

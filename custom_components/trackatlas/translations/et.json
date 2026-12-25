@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Seadista TrackAtlas",
+        "description": "Lisa TrackAtlase eelvaade külgribale. Tegevuste importimine ja salvestamine pole eelvaates saadaval."
+      }
+    }
+  }
+}

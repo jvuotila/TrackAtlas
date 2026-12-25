@@ -1,5 +1,30 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-25 / Panel language
+
+- General settings allow the owner to choose English, Finnish, Estonian,
+  Swedish, Norwegian Bokmål, Danish, German, French, Spanish, Polish, Greek,
+  Italian, or the Home Assistant system language with an English fallback
+  (ADR-056). The selection is stored per owner and applies to panel and poster
+  formatting; no dependency or database migration was introduced.
+- The new translations are machine-generated drafts. Review found incorrect
+  vault terminology and mixed-language text, including in privacy-related
+  messages. Some issues were corrected, but all translations still require
+  language review; resource and browser tests cannot establish their quality.
+
+### Session — 2026-12-25 / Speed filter and route hover
+
+- In Tracks mode, the speed filter now selects whole activities by their
+  recorded speeds and draws their routes normally; Heatmap mode retains
+  per-leg filtering. The active route displays a reliable leg's speed on
+  pointer hover (ADR-055). No dependency or migration was added.
+- The speed scan remains bounded and may report truncation for large libraries.
+  Live Home Assistant and real-device behavior remain unverified.
+- Validation: 185 browser tests and 120 map, GPX and speed backend tests
+  passed; focused tests also cover excluded activity selection and unavailable
+  hover speeds. Ruff, mypy, frontend type/build checks and 11 JavaScript tests
+  passed.
+
 ### Session — 2026-12-25 / Map editing and classification updates
 
 - The map track detail now offers the same activity editor as the activity

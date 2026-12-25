@@ -18,7 +18,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .road_matching import ROAD_MATCH_PORT
 from .road_setup import RoadSetupDownloadView
-from .vault import VaultRuntime
+from .vault import PANEL_LANGUAGES, VaultRuntime
 from .vault_api import (
     ActivityBulkDeleteView,
     ActivityListView,
@@ -84,15 +84,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 str(frontend_path / "poster.js"),
                 cache_headers=False,
             ),
-            StaticPathConfig(
-                "/trackatlas-assets/locales/en.json",
-                str(frontend_path / "locales" / "en.json"),
-                cache_headers=False,
-            ),
-            StaticPathConfig(
-                "/trackatlas-assets/locales/fi.json",
-                str(frontend_path / "locales" / "fi.json"),
-                cache_headers=False,
+            *(
+                StaticPathConfig(
+                    f"/trackatlas-assets/locales/{language}.json",
+                    str(frontend_path / "locales" / f"{language}.json"),
+                    cache_headers=False,
+                )
+                for language in PANEL_LANGUAGES
+                if language != "auto"
             ),
             StaticPathConfig(
                 "/trackatlas-assets/ajolasipossu.svg",

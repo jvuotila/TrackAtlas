@@ -20,7 +20,20 @@ MODULE_URL = "/trackatlas-assets/panel.js"
 
 @pytest.mark.parametrize(
     ("language", "title"),
-    [("en", "Set up TrackAtlas"), ("fi", "Ota TrackAtlas käyttöön")],
+    [
+        ("en", "Set up TrackAtlas"),
+        ("fi", "Ota TrackAtlas käyttöön"),
+        ("et", "Seadista TrackAtlas"),
+        ("sv", "Konfigurera TrackAtlas"),
+        ("nb", "Konfigurer TrackAtlas"),
+        ("da", "Konfigurer TrackAtlas"),
+        ("de", "TrackAtlas einrichten"),
+        ("fr", "Configurer TrackAtlas"),
+        ("es", "Configurar TrackAtlas"),
+        ("pl", "Skonfiguruj TrackAtlas"),
+        ("el", "Ρύθμιση του TrackAtlas"),
+        ("it", "Configura TrackAtlas"),
+    ],
 )
 async def test_translations_are_loaded_by_home_assistant(hass, language, title):
     translations = await async_get_translations(hass, language, "config", [DOMAIN])
@@ -75,7 +88,20 @@ async def test_first_ui_setup_and_lifecycle(
     layout_asset = await client.get("/trackatlas-assets/panel-layout.js")
     assert layout_asset.status == 200 and "javascript" in layout_asset.content_type
     assert "PANEL_LAYOUT_STYLES" in await layout_asset.text()
-    for language in ("en", "fi"):
+    for language in (
+        "en",
+        "fi",
+        "et",
+        "sv",
+        "nb",
+        "da",
+        "de",
+        "fr",
+        "es",
+        "pl",
+        "el",
+        "it",
+    ):
         language_asset = await client.get(f"/trackatlas-assets/locales/{language}.json")
         assert language_asset.status == 200
         assert language_asset.content_type == "application/json"

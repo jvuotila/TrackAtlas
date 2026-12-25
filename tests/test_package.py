@@ -13,10 +13,7 @@ COMPONENT = ROOT / "custom_components" / "trackatlas"
 
 def test_frontend_locales_have_matching_keys_and_placeholders():
     locale_dir = COMPONENT / "frontend" / "locales"
-    english, finnish = (
-        json.loads((locale_dir / f"{language}.json").read_text())
-        for language in ("en", "fi")
-    )
+    english = json.loads((locale_dir / "en.json").read_text())
 
     def check_resources(first, second):
         assert first.keys() == second.keys()
@@ -32,7 +29,18 @@ def test_frontend_locales_have_matching_keys_and_placeholders():
                     re.findall(r"\{[a-zA-Z_]+\}", other)
                 )
 
-    check_resources(english, finnish)
+    codes = {"en", "fi", "et", "sv", "nb", "da", "de", "fr", "es", "pl", "el", "it"}
+    assert {path.stem for path in locale_dir.glob("*.json")} == codes
+    for language in codes:
+        translated = json.loads((locale_dir / f"{language}.json").read_text())
+        check_resources(english, translated)
+        color_names = translated["panel"]["routeColorNames"].split(",")
+        assert len(color_names) == 12 and all(name.strip() for name in color_names)
+        instructions = translated["panel"]["roadSetupCopy"]
+        assert all(
+            name in instructions
+            for name in ("valhalla_finland", "local_apps", "addons")
+        )
 
 
 def test_custom_repository_packages_the_required_files():

@@ -2947,12 +2947,31 @@ async def test_speed_filter_uses_timed_edges_before_simplifying(entry, hass_clie
     response = await client.post(url, json=selected | {"view": "remember"})
     assert response.status == 200
     paths = [[[0, 0], [0, 0.001]], [[0, 0.002], [0, 0.003]]]
-    assert (await response.json())["routes"] == {activity_id: paths}
+    filtered = await response.json()
+    assert filtered["routes"] == full["routes"]
+    assert filtered["activity_count"] == 1
     restored = await (await client.post(url, json=request | {"view": "restore"})).json()
-    assert restored["routes"] == {activity_id: paths}
+    assert restored["routes"] == full["routes"]
     assert restored["view"]["filters"]["speed_range"] == [100, 120]
     heatmap = await (await client.post(url, json=selected | {"mode": "heatmap"})).json()
     assert heatmap["heat"] == [paths]
+    unmatched = await (
+        await client.post(
+            url, json=selected | {"filters": activity_filters(speed_range=[500, 600])}
+        )
+    ).json()
+    assert unmatched["routes"] == {}
+    assert unmatched["activity_count"] == 0
+    focused = await client.post(
+        url,
+        json={
+            "mode": "routes",
+            "filters": activity_filters(speed_range=[500, 600]),
+            "focus_activity_id": activity_id,
+        },
+    )
+    assert focused.status == 400
+    assert await focused.json() == {"error": "speed_no_match"}
     assert (
         await client.post(
             url, json=selected | {"filters": activity_filters(speed_range=[120, 100])}

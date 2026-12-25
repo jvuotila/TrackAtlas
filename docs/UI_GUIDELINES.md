@@ -38,12 +38,15 @@ The approved window layout, its design tokens and the decisions that must not be
   Narrow workspaces show either the list or details at a time.
 - Star rating supports touch, keyboard and screen-reader labels (1–5 and unrated). Notes, classifications and equipment editing must be comfortable on a phone. Modal dialogs manage focus, support cancel and prevent background interaction. Primary actions remain reachable above virtual keyboard/safe areas; avoid fixed elements that conceal inputs.
 - Use semantic elements, labeled controls, logical tab order, visible focus, sufficient contrast, and non-color status cues. Aim for WCAG 2.2 AA in applicable web UI criteria; verify rather than claim conformance. Support text enlargement and long localized labels; do not disable browser zoom. Provide textual activity/summary alternatives for map-only information.
-- Support HA light/dark themes, English/Finnish and extensible localization; do not hardcode visible strings. Provide clear loading, empty, error, locked, success and offline states. Never cache private routes or metadata in persistent browser storage. Clear rendered data and transient frontend state on lock; do not show private map behind a lock dialog.
+- Support HA light/dark themes and the supported, extensible language resources; do not hardcode visible strings. Provide clear loading, empty, error, locked, success and offline states. Never cache private routes or metadata in persistent browser storage. Clear rendered data and transient frontend state on lock; do not show private map behind a lock dialog.
 - Store frontend UI text, including icon and poster-style labels, in
-  `custom_components/trackatlas/frontend/locales/en.json` and `fi.json` with
+  `custom_components/trackatlas/frontend/locales/<language>.json` with
   matching keys and interpolation placeholders. Home Assistant setup translations
   remain in `custom_components/trackatlas/translations/`. The bilingual bootstrap
   error must remain available if the frontend language resources cannot load.
+- General settings provide a per-owner language selector after the idle-lock
+  setting, with language names and local flag icons. Automatic mode follows
+  the Home Assistant system language and uses English when it is unsupported.
 - Keep frontend assets local and avoid external fonts/scripts. Use bounded map queries/rendering and avoid unnecessary re-renders. Respect reduced-motion preferences.
 
 ## Final vault transport UI
@@ -92,6 +95,8 @@ All core functions must be available on both mobile and desktop: setup/unlock, G
 - The speed-gradient legend lives below the activity distance, duration and
   moving-speed tiles. It labels only the low/high bounds and the 1.0× average;
   hovering or focusing the bar reveals the ratio at that color.
+  Hovering a reliable leg of the active map route shows its speed beside the
+  pointer; unavailable or rejected leg speeds do not display a value.
   The heatmap color controls use side-by-side endpoints. Small track samples
   update while adjusting a control. Settings save on committed changes, such
   as selecting a swatch or releasing a slider.

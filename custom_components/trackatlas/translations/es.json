@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configurar TrackAtlas",
+        "description": "Añade la vista previa de TrackAtlas a la barra lateral. La importación y el almacenamiento de actividades no están disponibles en esta vista previa."
+      }
+    }
+  }
+}
