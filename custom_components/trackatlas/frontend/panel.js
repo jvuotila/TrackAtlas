@@ -1300,6 +1300,7 @@ class TrackAtlasPanel extends HTMLElement {
         .backup-dialog label:not([hidden]) { display: grid; gap: 6px; margin-block: 12px; }
         .backup-dialog input { max-width: 100%; }
         .backup-progress { width: 100%; accent-color: var(--primary-color); }
+        .backup-progress-wrap:not([hidden]) { margin-block-end: 16px; }
         .map-settings > :not(:first-child) {
           margin-block-start: 14px; padding-block-start: 14px; border-block-start: 1px solid var(--workspace-border);
         }
@@ -2117,7 +2118,10 @@ class TrackAtlasPanel extends HTMLElement {
               <input name="backup" type="file" accept=".db,application/octet-stream">
             </label>
             <p role="status" aria-live="polite"></p>
-            <progress class="backup-progress" hidden></progress>
+            <div class="backup-progress-wrap" hidden>
+              <progress class="backup-progress"></progress>
+              <span class="backup-percent" aria-hidden="true"></span>
+            </div>
             <div class="detail-actions">
               <button type="button" class="backup-cancel"></button>
               <button type="submit" class="activity-primary"></button>
@@ -4011,6 +4015,8 @@ class TrackAtlasPanel extends HTMLElement {
     const file = /** @type {HTMLInputElement} */ (this.#backupForm.elements.namedItem("backup"));
     const status = /** @type {HTMLElement} */ (this.#backupForm.querySelector('[role="status"]'));
     const progress = /** @type {HTMLProgressElement} */ (this.#backupForm.querySelector(".backup-progress"));
+    const progressWrap = /** @type {HTMLElement} */ (this.#backupForm.querySelector(".backup-progress-wrap"));
+    const percent = /** @type {HTMLElement} */ (this.#backupForm.querySelector(".backup-percent"));
     const submit = /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector('[type="submit"]'));
     this.#backupForm.reset();
     this.#backupForm.dataset.action = action;
@@ -4025,7 +4031,9 @@ class TrackAtlasPanel extends HTMLElement {
     submit.disabled = false;
     submit.textContent = action === "export" ? text.backupExport : text.backupRestore;
     status.textContent = "";
-    progress.hidden = true;
+    progressWrap.hidden = true;
+    progress.removeAttribute("value");
+    percent.textContent = "";
     progress.setAttribute("aria-label", text.backupRunning);
     this.#backupDialog.showModal();
   }
@@ -4040,6 +4048,8 @@ class TrackAtlasPanel extends HTMLElement {
     const fileInput = /** @type {HTMLInputElement} */ (this.#backupForm.elements.namedItem("backup"));
     const status = /** @type {HTMLElement} */ (this.#backupForm.querySelector('[role="status"]'));
     const progress = /** @type {HTMLProgressElement} */ (this.#backupForm.querySelector(".backup-progress"));
+    const progressWrap = /** @type {HTMLElement} */ (this.#backupForm.querySelector(".backup-progress-wrap"));
+    const percent = /** @type {HTMLElement} */ (this.#backupForm.querySelector(".backup-percent"));
     const submit = /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector('[type="submit"]'));
     const cancel = /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector(".backup-cancel"));
     const file = fileInput.files?.[0];
@@ -4056,15 +4066,53 @@ class TrackAtlasPanel extends HTMLElement {
     clearTimeout(this.#timer);
     submit.disabled = true;
     cancel.disabled = true;
-    status.textContent = text.backupRunning;
-    progress.hidden = false;
     let uncertain = false;
+    let pollTimer = 0;
+    let polling = false;
+    let pollActive = false;
+    /** @param {string} label @param {number} completed @param {number} total */
+    const showProgress = (label, completed, total) => {
+      if (status.textContent !== label) status.textContent = label;
+      if (progress.getAttribute("aria-label") !== label) progress.setAttribute("aria-label", label);
+      if (Number.isSafeInteger(completed) && Number.isSafeInteger(total) &&
+          total > 0 && completed >= 0 && completed <= total) {
+        const value = Math.floor(completed / total * 100);
+        progress.max = 100;
+        if (!progress.hasAttribute("value") || progress.value !== value) {
+          progress.value = value;
+          percent.textContent = `${value}%`;
+        }
+      } else {
+        progress.removeAttribute("value");
+        percent.textContent = "";
+      }
+    };
     try {
+      /** @type {FileSystemFileHandle | undefined} */
+      let saveHandle;
+      const picker = /** @type {Window & {showSaveFilePicker?: (options: {suggestedName: string}) => Promise<FileSystemFileHandle>}} */ (window).showSaveFilePicker;
+      if (action === "export" && picker) {
+        try {
+          saveHandle = await picker.call(window, {suggestedName: "trackatlas-backup.db"});
+        } catch (error) {
+          if (error instanceof DOMException && error.name === "AbortError") return;
+          throw error;
+        }
+        if (controller.signal.aborted) return;
+      }
+      status.textContent = text.backupRunning;
+      progressWrap.hidden = false;
+      progress.removeAttribute("value");
+      percent.textContent = "";
       /** @type {RequestInit} */
       const request = {method: "POST", cache: "no-store", signal: controller.signal};
+      let progressId = "";
       if (action === "export") {
+        const random = new Uint8Array(16);
+        crypto.getRandomValues(random);
+        progressId = Array.from(random, (byte) => byte.toString(16).padStart(2, "0")).join("");
         request.headers = {"Content-Type": "application/json"};
-        request.body = JSON.stringify({passphrase});
+        request.body = JSON.stringify({passphrase, progress_id: progressId});
       } else {
         const form = new FormData();
         form.append("metadata", JSON.stringify({
@@ -4075,7 +4123,37 @@ class TrackAtlasPanel extends HTMLElement {
         form.append("backup", file);
         request.body = form;
       }
-      const response = await hass.fetchWithAuth(`/api/trackatlas/backup/${action}`, request);
+      const responsePromise = hass.fetchWithAuth(`/api/trackatlas/backup/${action}`, request);
+      if (action === "export") {
+        pollActive = true;
+        const poll = async () => {
+          if (!pollActive || polling) return;
+          polling = true;
+          try {
+            const result = await hass.fetchWithAuth("/api/trackatlas/backup/export/progress", {
+              method: "POST", cache: "no-store", signal: controller.signal,
+              headers: {"Content-Type": "application/json"},
+              body: JSON.stringify({progress_id: progressId}),
+            });
+            if (!pollActive || !result.ok) return;
+            const detail = await result.json();
+            if (!pollActive) return;
+            if (detail.phase === "creating" || detail.phase === "checking") {
+              const label = detail.phase === "creating" ? text.backupCreating : text.backupChecking;
+              showProgress(label, detail.completed, detail.total);
+            }
+          } catch {
+            if (pollActive && !controller.signal.aborted) showProgress(text.backupRunning, 0, 0);
+          } finally {
+            polling = false;
+          }
+        };
+        pollTimer = window.setInterval(() => void poll(), 500);
+        void poll();
+      }
+      const response = await responsePromise;
+      pollActive = false;
+      clearInterval(pollTimer);
       if (controller.signal.aborted) return;
       if (!response.ok) {
         const result = await response.json();
@@ -4087,15 +4165,49 @@ class TrackAtlasPanel extends HTMLElement {
           ? text.backupFailed : Object.hasOwn(text, code)
           ? text[/** @type {keyof typeof text} */ (code)] : text.backupFailed;
       } else if (action === "export") {
-        const blob = await response.blob();
-        if (controller.signal.aborted) return;
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.download = "trackatlas-backup.db";
-        link.click();
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        status.textContent = text.backupExported;
+        if (!response.body) throw new Error("Missing backup response");
+        const length = Number(response.headers.get("Content-Length"));
+        const total = Number.isSafeInteger(length) && length > 0 &&
+          !response.headers.has("Content-Encoding") ? length : 0;
+        let received = 0;
+        showProgress(text.backupDownloading, 0, total);
+        const reader = response.body.getReader();
+        const stream = new ReadableStream({
+          async pull(destination) {
+            const chunk = await reader.read();
+            if (chunk.done) {
+              if (total && received !== total) throw new Error("Incomplete backup response");
+              destination.close();
+              return;
+            }
+            received += chunk.value.byteLength;
+            if (total && received > total) throw new Error("Invalid backup response length");
+            showProgress(text.backupDownloading, received, total);
+            destination.enqueue(chunk.value);
+          },
+          cancel(reason) { return reader.cancel(reason); },
+        });
+        try {
+          if (saveHandle) {
+            const writable = await saveHandle.createWritable();
+            await stream.pipeTo(writable, {signal: controller.signal});
+            if (controller.signal.aborted) return;
+            this.#backupDialog.close();
+          } else {
+            const blob = await new Response(stream).blob();
+            if (controller.signal.aborted) return;
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = "trackatlas-backup.db";
+            link.click();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            status.textContent = text.backupDownloadStarted;
+          }
+        } catch (error) {
+          await reader.cancel(error);
+          throw error;
+        }
       } else {
         this.#backupAbort = undefined;
         this.#backupDialog.close();
@@ -4109,9 +4221,11 @@ class TrackAtlasPanel extends HTMLElement {
         status.textContent = uncertain ? text.restore_uncertain : text.backupFailed;
       }
     } finally {
+      pollActive = false;
+      clearInterval(pollTimer);
       if (this.#backupAbort === controller) {
         this.#backupAbort = undefined;
-        progress.hidden = true;
+        progressWrap.hidden = true;
         submit.disabled = uncertain;
         cancel.disabled = false;
         if (this.#state === "unlocked") this.#timer = window.setTimeout(() => void this.#load(), 30000);

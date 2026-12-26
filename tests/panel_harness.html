@@ -737,18 +737,33 @@
           resolve(Response.json({changed}));
           return;
         }
+        if (path === "/api/trackatlas/backup/export/progress") {
+          resolve(Response.json(window.backupProgress ?? {phase: "starting", completed: 0, total: 0}));
+          return;
+        }
         if (path === "/api/trackatlas/backup/export") {
           const body = JSON.parse(options.body);
           window.backupRequests.push({action: "export", hasPassphrase: !!body.passphrase});
           if (params.has("delayBackup")) {
             window.finishBackupExport = () => resolve(new Response(new ReadableStream({
               start(controller) {
+                const bytes = new TextEncoder().encode("synthetic encrypted backup");
+                let sent = 0;
+                window.sendBackupChunk = () => {
+                  controller.enqueue(bytes.subarray(0, 10));
+                  sent = 10;
+                };
                 window.finishBackupBody = () => {
-                  controller.enqueue(new TextEncoder().encode("synthetic encrypted backup"));
+                  controller.enqueue(bytes.subarray(sent));
                   controller.close();
                 };
               },
-            }), {headers: {"Content-Type": "application/octet-stream"}}));
+            }), {headers: {
+              "Content-Type": "application/octet-stream",
+              ...(params.has("unknownBackupLength") ? {} : {
+                "Content-Length": params.has("badBackupLength") ? "27" : "26",
+              }),
+            }}));
             return;
           }
           if (params.has("failBackup")) {

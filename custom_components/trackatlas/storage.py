@@ -1,7 +1,7 @@
 """SQLCipher vault bootstrap and on-disk owner binding."""
 
 import os
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import closing, contextmanager
 from datetime import tzinfo
 from enum import StrEnum
@@ -211,6 +211,7 @@ def write_encrypted_backup(
     owner: str,
     passphrase: str,
     destination: Path,
+    progress: Callable[[str, int, int], None] | None = None,
 ) -> None:
     """Write a new encrypted snapshot while the caller serializes vault access."""
     if database.in_transaction:
@@ -220,14 +221,31 @@ def write_encrypted_backup(
     os.close(descriptor)
     try:
         with closing(_connect(destination, passphrase, "rw")) as backup:
-            database.backup(backup)
+            if progress is None:
+                database.backup(backup)
+            else:
+
+                def copied(_status: int, remaining: int, total: int) -> None:
+                    if total > 0:
+                        progress("creating", total - remaining, total)
+
+                progress("creating", 0, 0)
+                database.backup(backup, pages=128, progress=copied)
         with closing(_connect(destination, passphrase, "rw")) as backup:
-            if (
-                backup.execute("SELECT owner FROM vault").fetchmany(2) != [(owner,)]
-                or backup.execute("PRAGMA cipher_integrity_check").fetchall() != []
-                or backup.execute("PRAGMA quick_check").fetchall() != [("ok",)]
-            ):
+            if progress is not None:
+                progress("checking", 0, 3)
+            if backup.execute("SELECT owner FROM vault").fetchmany(2) != [(owner,)]:
                 raise VaultFormatError
+            if progress is not None:
+                progress("checking", 1, 3)
+            if backup.execute("PRAGMA cipher_integrity_check").fetchall() != []:
+                raise VaultFormatError
+            if progress is not None:
+                progress("checking", 2, 3)
+            if backup.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                raise VaultFormatError
+            if progress is not None:
+                progress("checking", 3, 3)
         with destination.open("rb") as backup_file:
             os.fsync(backup_file.fileno())
     except BaseException:
@@ -236,13 +254,22 @@ def write_encrypted_backup(
 
 
 def create_temporary_encrypted_backup(
-    database: Connection, directory: Path, owner: str, passphrase: str
+    database: Connection,
+    directory: Path,
+    owner: str,
+    passphrase: str,
+    progress: Callable[[str, int, int], None] | None = None,
 ) -> TemporaryDirectory[str]:
     """Create an encrypted snapshot in a private temporary directory."""
     temporary = TemporaryDirectory(prefix=".trackatlas-export-", dir=directory.parent)
     try:
         write_encrypted_backup(
-            database, directory, owner, passphrase, Path(temporary.name) / DATABASE
+            database,
+            directory,
+            owner,
+            passphrase,
+            Path(temporary.name) / DATABASE,
+            progress,
         )
     except BaseException:
         temporary.cleanup()

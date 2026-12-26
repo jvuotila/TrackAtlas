@@ -412,6 +412,78 @@ async def test_backup_export_requires_allowed_transport(
         assert await response.json() == {"error": "secure_transport"}
 
 
+@pytest.mark.parametrize("phase", ["creating", "checking"])
+async def test_backup_export_progress_is_owner_scoped_and_transient(
+    entry,
+    hass_client,
+    hass_read_only_access_token,
+    monkeypatch,
+    phase,
+    connection_policy,
+):
+    vault_module = import_module("custom_components.trackatlas.vault")
+    owner = await hass_client()
+    other = await hass_client(hass_read_only_access_token)
+    connection_policy("secure")
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    original = vault_module.create_temporary_encrypted_backup
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+    progress_id = "a" * 32
+
+    def paused_backup(database, directory, user_id, passphrase, progress):
+        def report(current_phase, completed, total):
+            progress(current_phase, completed, total)
+            if current_phase == phase and completed > 0 and not release.is_set():
+                loop.call_soon_threadsafe(started.set)
+                if not release.wait(10):
+                    raise TimeoutError("synthetic progress did not resume")
+
+        return original(database, directory, user_id, passphrase, report)
+
+    monkeypatch.setattr(
+        vault_module, "create_temporary_encrypted_backup", paused_backup
+    )
+    task = asyncio.create_task(
+        owner.post(
+            BACKUP_EXPORT_URL,
+            json={"passphrase": PASSPHRASE, "progress_id": progress_id},
+        )
+    )
+    try:
+        await asyncio.wait_for(started.wait(), 10)
+        endpoint = f"{BACKUP_EXPORT_URL}/progress"
+        progress = await owner.post(endpoint, json={"progress_id": progress_id})
+        assert progress.status == 200
+        assert progress.headers["Cache-Control"] == "no-store"
+        result = await progress.json()
+        assert result["phase"] == phase
+        assert 0 < result["completed"] <= result["total"]
+        denied = await other.post(endpoint, json={"progress_id": progress_id})
+        assert denied.status == 404
+        malformed = await owner.post(endpoint, json={"progress_id": "invalid"})
+        assert malformed.status == 400
+        connection_policy("other_http")
+        insecure = await owner.post(endpoint, json={"progress_id": progress_id})
+        assert insecure.status == 400
+        assert await insecure.json() == {"error": "secure_transport"}
+        connection_policy("secure")
+        release.set()
+        response = await task
+        assert response.status == 200
+        await response.read()
+        for _ in range(100):
+            progress = await owner.post(endpoint, json={"progress_id": progress_id})
+            if progress.status == 404:
+                break
+            await asyncio.sleep(0.01)
+        assert progress.status == 404
+    finally:
+        release.set()
+
+
 async def test_backup_export_reports_failure_and_removes_temporary_files(
     entry, hass_client, vault_path, monkeypatch
 ):
@@ -424,10 +496,18 @@ async def test_backup_export_reports_failure_and_removes_temporary_files(
         raise sqlcipher.DatabaseError("synthetic snapshot failure")
 
     monkeypatch.setattr(storage, "write_encrypted_backup", fail_backup)
-    response = await owner.post(BACKUP_EXPORT_URL, json={"passphrase": PASSPHRASE})
+    progress_id = "b" * 32
+    response = await owner.post(
+        BACKUP_EXPORT_URL,
+        json={"passphrase": PASSPHRASE, "progress_id": progress_id},
+    )
     assert response.status == 503
     assert await response.json() == {"error": "export_failed"}
     assert list(vault_path.parent.glob(".trackatlas-export-*")) == []
+    progress = await owner.post(
+        f"{BACKUP_EXPORT_URL}/progress", json={"progress_id": progress_id}
+    )
+    assert progress.status == 404
     await get_state(owner, "unlocked")
 
 
@@ -522,7 +602,10 @@ async def test_large_portable_backup_through_http(
                     )
 
     await hass.async_add_executor_job(populate)
-    export = await source.post(BACKUP_EXPORT_URL, json={"passphrase": PASSPHRASE})
+    export = await source.post(
+        BACKUP_EXPORT_URL,
+        json={"passphrase": PASSPHRASE, "progress_id": "c" * 32},
+    )
     assert export.status == 200
     backup_path = tmp_path / "synthetic-encrypted-backup.db"
     with backup_path.open("wb") as file:

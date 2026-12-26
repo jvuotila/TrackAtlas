@@ -24,7 +24,13 @@ This log records decisions and evidence, not implementation progress. Read [SPEC
   remain open. No VFS implementation or extra dependency has been selected.
 - The browser download must also avoid requiring memory proportional to the
   backup where platform APIs permit; compatible behavior on browsers without
-  streaming-to-file support remains an open implementation decision.
+  streaming-to-file support uses the normal Blob download and cannot confirm
+  saving. Where the file picker is available, wait for the writable stream to
+  close before closing the export dialog. A denied picker reports an error.
+- Report snapshot page-copy progress and the number of completed verification
+  checks through transient, owner-scoped authenticated requests. Download
+  progress is a separate phase when the response length is known. Verification
+  percentages count completed checks and do not estimate time within a check.
 
 ### Portable vault backup and restore — synthetic testing
 

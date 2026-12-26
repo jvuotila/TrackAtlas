@@ -226,6 +226,7 @@ def test_restore_uncertain_result_prevents_immediate_retry(chromium, failure):
 def test_backup_settings_export_and_confirm_replacement(chromium, width):
     page = chromium.new_page(viewport={"width": width, "height": 800})
     unexpected = serve_panel(page)
+    page.add_init_script("window.showSaveFilePicker = undefined;")
     page.goto(f"{ORIGIN}/?locked")
     page.get_by_label("Vault passphrase").fill("synthetic passphrase")
     page.get_by_role("button", name="Unlock vault").click()
@@ -241,7 +242,9 @@ def test_backup_settings_export_and_confirm_replacement(chromium, width):
     with page.expect_download() as downloading:
         dialog.get_by_role("button", name="Download backup").click()
     assert downloading.value.suggested_filename == "trackatlas-backup.db"
-    expect(dialog.get_by_role("status")).to_have_text("Encrypted backup downloaded.")
+    expect(dialog.get_by_role("status")).to_have_text(
+        "Backup download started. Check the browser to confirm it was saved."
+    )
     dialog.get_by_role("button", name="Cancel").click()
     page.get_by_role("button", name="Restore backup").click()
     expect(dialog.get_by_label("Encrypted backup file")).to_be_visible()
@@ -278,40 +281,52 @@ def test_backup_settings_export_and_confirm_replacement(chromium, width):
 def test_backup_export_shows_progress_until_download_is_ready(chromium, width):
     page = chromium.new_page(viewport={"width": width, "height": 800})
     unexpected = serve_panel(page)
+    page.add_init_script("window.showSaveFilePicker = undefined;")
     page.goto(f"{ORIGIN}/?locked&delayBackup")
+    page.evaluate("window.backupProgress = {phase: 'creating', completed: 1, total: 4}")
     page.get_by_label("Vault passphrase").fill("synthetic passphrase")
     page.get_by_role("button", name="Unlock vault").click()
     page.get_by_role("button", name="Integration settings", exact=True).click()
     page.get_by_text("Backup and restore", exact=True).click()
     page.get_by_role("button", name="Download backup").click()
     dialog = page.locator(".backup-dialog")
-    progress = dialog.get_by_role(
-        "progressbar", name="Please wait; do not close this page."
-    )
+    progress = dialog.locator(".backup-progress")
     expect(progress).to_be_hidden()
     dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
     submit = dialog.get_by_role("button", name="Download backup")
     submit.click()
     expect(progress).to_be_visible()
     expect(submit).to_be_disabled()
+    expect(dialog.get_by_role("status")).to_have_text("Creating backup")
+    expect(progress).to_have_attribute("value", "25")
+    expect(dialog.locator(".backup-percent")).to_have_text("25%")
+    expect(dialog.locator(".backup-progress-wrap")).to_have_css("margin-bottom", "16px")
+    page.evaluate("window.backupProgress = {phase: 'checking', completed: 1, total: 3}")
     expect(dialog.get_by_role("status")).to_have_text(
-        "Please wait; do not close this page."
+        "Checking backup (checks completed)"
     )
+    expect(progress).to_have_attribute("value", "33")
     assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
     page.evaluate("window.finishBackupExport()")
     expect(progress).to_be_visible()
+    expect(dialog.get_by_role("status")).to_have_text("Downloading backup")
+    page.evaluate("window.sendBackupChunk()")
+    expect(progress).to_have_attribute("value", "38")
     with page.expect_download() as downloading:
         page.evaluate("window.finishBackupBody()")
     assert downloading.value.suggested_filename == "trackatlas-backup.db"
     expect(progress).to_be_hidden()
     expect(submit).to_be_enabled()
-    expect(dialog.get_by_role("status")).to_have_text("Encrypted backup downloaded.")
+    expect(dialog.get_by_role("status")).to_have_text(
+        "Backup download started. Check the browser to confirm it was saved."
+    )
     assert not unexpected
 
 
 def test_backup_export_failure_hides_progress_and_reports_backup_error(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
+    page.add_init_script("window.showSaveFilePicker = undefined;")
     page.goto(f"{ORIGIN}/?locked&failBackup")
     page.get_by_label("Vault passphrase").fill("synthetic passphrase")
     page.get_by_role("button", name="Unlock vault").click()
@@ -325,6 +340,105 @@ def test_backup_export_failure_hides_progress_and_reports_backup_error(chromium)
     expect(dialog.get_by_role("status")).to_have_text("The backup operation failed.")
     expect(dialog.locator(".backup-progress")).to_be_hidden()
     expect(submit).to_be_enabled()
+    assert not unexpected
+
+
+@pytest.mark.parametrize(
+    "outcome", ["saved", "cancelled", "write_failure", "close_failure"]
+)
+def test_backup_export_closes_only_after_confirmed_save(chromium, outcome):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.evaluate(
+        """outcome => {
+          window.savedBytes = [];
+          window.showSaveFilePicker = async options => {
+            window.backupPickerName = options.suggestedName;
+            if (outcome === "cancelled") {
+              throw new DOMException("cancelled", "AbortError");
+            }
+            return {createWritable: async () => new WritableStream({
+              write(chunk) {
+                if (outcome === "write_failure") {
+                  throw new Error("synthetic disk failure");
+                }
+                window.savedBytes.push(...chunk);
+              },
+              close() {
+                if (outcome === "close_failure") {
+                  throw new Error("synthetic close failure");
+                }
+                return new Promise(resolve => { window.finishSaving = resolve; });
+              },
+            })};
+          };
+        }""",
+        outcome,
+    )
+    page.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.get_by_text("Backup and restore", exact=True).click()
+    page.get_by_role("button", name="Download backup").click()
+    dialog = page.locator(".backup-dialog")
+    dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    submit = dialog.get_by_role("button", name="Download backup")
+    submit.click()
+    if outcome == "cancelled":
+        expect(submit).to_be_enabled()
+        expect(dialog).to_be_visible()
+        assert page.evaluate("window.backupRequests") == []
+    elif outcome in ("write_failure", "close_failure"):
+        expect(dialog.get_by_role("status")).to_have_text(
+            "The backup operation failed."
+        )
+        expect(submit).to_be_enabled()
+        expect(dialog).to_be_visible()
+    else:
+        page.wait_for_function("typeof window.finishSaving === 'function'")
+        expect(dialog).to_be_visible()
+        expect(submit).to_be_disabled()
+        assert page.evaluate(
+            "new TextDecoder().decode(new Uint8Array(window.savedBytes))"
+        ) == ("synthetic encrypted backup")
+        page.evaluate("window.finishSaving()")
+        expect(dialog).to_be_hidden()
+    assert page.evaluate("window.backupPickerName") == "trackatlas-backup.db"
+    assert not unexpected
+
+
+@pytest.mark.parametrize("unknown_length", [True, False])
+def test_backup_export_handles_unknown_or_incorrect_length(chromium, unknown_length):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.add_init_script("window.showSaveFilePicker = undefined;")
+    length = "unknownBackupLength" if unknown_length else "badBackupLength"
+    page.goto(f"{ORIGIN}/?locked&delayBackup&{length}")
+    page.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.get_by_text("Backup and restore", exact=True).click()
+    page.get_by_role("button", name="Download backup").click()
+    dialog = page.locator(".backup-dialog")
+    dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    dialog.get_by_role("button", name="Download backup").click()
+    page.wait_for_function("typeof window.finishBackupExport === 'function'")
+    page.evaluate("window.finishBackupExport()")
+    expect(dialog.get_by_role("status")).to_have_text("Downloading backup")
+    if unknown_length:
+        assert dialog.locator(".backup-progress").get_attribute("value") is None
+        with page.expect_download():
+            page.evaluate("window.finishBackupBody()")
+        expect(dialog.get_by_role("status")).to_have_text(
+            "Backup download started. Check the browser to confirm it was saved."
+        )
+    else:
+        page.evaluate("window.finishBackupBody()")
+        expect(dialog.get_by_role("status")).to_have_text(
+            "The backup operation failed."
+        )
+    expect(dialog).to_be_visible()
     assert not unexpected
 
 
@@ -6289,10 +6403,10 @@ def test_map_framing_settings_and_zoom_request_details(chromium):
     )
     expect(page.locator(".settings-section:not([open]) > summary")).to_have_text(
         [
-            "Backup and restore",
             "Map settings",
             "Activity details",
             "Local road matching",
+            "Backup and restore",
         ]
     )
     map_settings = page.locator(".settings-section").filter(has_text="Map settings")
