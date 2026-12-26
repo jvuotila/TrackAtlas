@@ -103,7 +103,18 @@ Product identity: TrackAtlas; domain `trackatlas`; target `0.1.0-alpha.1`. Engli
 
 ### F07 — Settings, backup and security
 - Security status, manual lock/unlock, default idle lock (15 minutes, configurable to 5, 15 or 30 minutes, 1 day, 1 week, 30 days, or no idle lock), error states and explicit tile privacy settings. General settings allow each owner to select English, Finnish, Estonian, Swedish, Norwegian Bokmål, Danish, German, French, Spanish, Polish, Greek, Italian, or the Home Assistant system language, falling back to English if unsupported. They also allow the authenticated owner to change the unlocked vault's passphrase after verifying the current passphrase and confirming the new one. Idle defined as owner interaction with private panel/API, not background polling or keep-alives. Lock all sessions on timeout, restart, unload or manual lock. Revoking the configured owner's authorization also denies access and triggers locking when detected. No automatic persisted unlock in alpha.
-- Document tested encrypted backup/restore procedure and recovery limitations; lost passphrase means data cannot be recovered in alpha. Take a closed-vault backup before changing the passphrase; existing backups retain their original passphrase. Explicit original GPX export is intentionally plaintext outside the vault. No password reset that silently replaces data; recovery key workflow remains deferred.
+- Document encrypted backup/restore and recovery limitations. An owner may
+  configure a recovery key while unlocked and use it to reset the passphrase
+  or restore later recovery-enabled backups. The experimental workflow is for
+  disposable synthetic data until its security and HAOS release gates pass.
+  Without a recovery key or usable backup, a lost passphrase prevents recovery.
+  An authenticated owner can explicitly set aside their locked encrypted vault
+  and start over; retain the old vault separately and require confirmation.
+  Owners may restore their own archive with its original passphrase or
+  explicitly delete a selected archive while unlocked. Take a closed-vault
+  backup before changing the passphrase; existing backups retain their original
+  passphrase. Explicit original GPX export is intentionally plaintext outside
+  the vault. Never silently replace data during password reset.
 - An authenticated, authorized destination user may restore an encrypted vault from another Home Assistant installation with the vault passphrase, even when the user ID differs. The original HA account is not required. Never silently merge or replace an existing vault; require explicit replacement confirmation and recommend a separate backup of the destination first. Preserve encryption and follow the restore safety requirements in SECURITY_ARCHITECTURE.md. The portable workflow is implemented for synthetic testing; HAOS-to-HAOS validation remains open.
 - Portable backups must not have a fixed application-level total-size limit. Use bounded-memory transfer and validation, handle available storage and interrupted operations explicitly, and preserve the encrypted-storage requirements. Browser download resource use and supported-platform validation remain open for the experimental implementation.
 - Restore supported older backup schemas through an encrypted migration before replacing anything. Reject unsupported or newer schemas without changing the existing vault or the original backup.
@@ -155,4 +166,4 @@ Product identity: TrackAtlas; domain `trackatlas`; target `0.1.0-alpha.1`. Engli
 
 ## Explicitly out of scope for alpha
 
-Unvisited roads, road coverage statistics, explorer tiles, route planning and GPX planned-route export, waypoint notes/photos, maintenance reminders, FIT/TCX/KML, watched folders, Garmin/Strava/Traccar/OwnTracks, external ingest API/webhooks, sharing/multi-user vaults, auto-unlock, recovery keys, native HA map overlay, dashboard cards and sensitive HA stats/events. These must not block core MVP. See [ROADMAP.md](ROADMAP.md).
+Unvisited roads, road coverage statistics, explorer tiles, route planning and GPX planned-route export, waypoint notes/photos, maintenance reminders, FIT/TCX/KML, watched folders, Garmin/Strava/Traccar/OwnTracks, external ingest API/webhooks, sharing/multi-user vaults, auto-unlock, native HA map overlay, dashboard cards and sensitive HA stats/events. These must not block core MVP. Recovery keys remain experimental and must pass their security and HAOS release gates. See [ROADMAP.md](ROADMAP.md).

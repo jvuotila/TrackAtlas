@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from ctypes import c_char_p, c_double, c_int, c_int64, c_void_p
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, Protocol
 
 from sqlcipher3 import _sqlite3
 from sqlcipher3 import dbapi2 as sqlcipher
@@ -97,6 +97,9 @@ class EncryptedBackupStage:
         self._buffer = bytearray()
         self.size = 0
         self._chunks = 0
+        self._finished = False
+        self._cached_index = -1
+        self._cached_chunk = b""
         try:
             path = Path(self._temporary.name) / "staging.db"
             descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -126,6 +129,8 @@ class EncryptedBackupStage:
 
     def write(self, data: bytes) -> None:
         """Append bytes; plaintext upload contents remain inside SQLCipher."""
+        if self._finished:
+            raise ValueError("Staging is already finalized")
         self._buffer.extend(data)
         self.size += len(data)
         while len(self._buffer) >= CHUNK_SIZE:
@@ -156,6 +161,33 @@ class EncryptedBackupStage:
             raise OSError("Encrypted backup staging commit failed") from error
         if not self.size:
             raise InvalidBackup
+        self._finished = True
+
+    def read_at(self, offset: int, length: int) -> bytes:
+        """Read a bounded range from a finalized, encrypted staging file."""
+        if offset < 0 or length < 0:
+            raise ValueError("Invalid staging range")
+        if not self._finished or self._database is None:
+            raise ValueError("Staging is not ready for reading")
+        remaining = min(length, max(0, self.size - offset))
+        result = bytearray()
+        while remaining:
+            index, within = divmod(offset, CHUNK_SIZE)
+            if self._cached_index != index:
+                row = self._database.execute(
+                    "SELECT data FROM chunks WHERE id = ?", (index,)
+                ).fetchone()
+                if row is None:
+                    raise OSError("Encrypted backup staging chunk is missing")
+                self._cached_index = index
+                self._cached_chunk = row[0]
+            count = min(remaining, len(self._cached_chunk) - within)
+            if count <= 0:
+                raise OSError("Encrypted backup staging chunk is incomplete")
+            result.extend(self._cached_chunk[within : within + count])
+            offset += count
+            remaining -= count
+        return bytes(result)
 
     def close(self) -> None:
         """Discard the ephemeral key and remove the encrypted staging files."""
@@ -164,6 +196,9 @@ class EncryptedBackupStage:
                 self._database.close()
                 self._database = None
         finally:
+            self._cached_chunk = b""
+            self._cached_index = -1
+            self._finished = False
             self._temporary.cleanup()
 
     def copy_validated(
@@ -178,14 +213,49 @@ class EncryptedBackupStage:
             source.copy_validated(destination, passphrase, progress)
 
 
+class _StagedReader(Protocol):
+    size: int
+
+    def read_at(self, offset: int, length: int) -> bytes: ...
+
+
+class StagedBackupSlice:
+    """A bounded view of a finalized encrypted backup stage."""
+
+    def __init__(self, stage: EncryptedBackupStage, offset: int, size: int) -> None:
+        if offset < 0 or size <= 0 or offset + size > stage.size:
+            raise InvalidBackup
+        self._stage = stage
+        self._offset = offset
+        self.size = size
+
+    def read_at(self, offset: int, length: int) -> bytes:
+        if offset < 0 or length < 0:
+            raise ValueError("Invalid staging range")
+        return self._stage.read_at(
+            self._offset + min(offset, self.size),
+            min(length, max(0, self.size - offset)),
+        )
+
+    def copy_validated(
+        self,
+        destination: Path,
+        credential: str,
+        progress: Callable[[str, int, int], None] | None = None,
+        *,
+        key_slot: bool = False,
+    ) -> None:
+        """Authenticate this slice before writing a fresh encrypted database."""
+        with _StagedVfs(self) as source:
+            source.copy_validated(destination, credential, progress, key_slot=key_slot)
+
+
 class _StagedVfs:
     """Read an encrypted staging database through SQLite's public VFS interface."""
 
-    def __init__(self, stage: EncryptedBackupStage) -> None:
+    def __init__(self, stage: _StagedReader) -> None:
         self.stage = stage
         self._callbacks: list[object] = []
-        self._cached_index = -1
-        self._cached_chunk = b""
         self._read_error: BaseException | None = None
         self._close_failed = False
         self._name = f"trackatlas-{secrets.token_hex(16)}".encode("ascii")
@@ -388,33 +458,9 @@ class _StagedVfs:
             if amount < 0 or offset < 0:
                 return _IOERR_READ
             ctypes.memset(output, 0, amount)
-            if offset >= self.stage.size:
-                return _IOERR_SHORT_READ
-            available = min(amount, self.stage.size - offset)
-            remaining = available
-            while remaining:
-                index, within = divmod(offset, CHUNK_SIZE)
-                if self._cached_index != index:
-                    assert self.stage._database is not None
-                    row = self.stage._database.execute(
-                        "SELECT data FROM chunks WHERE id = ?", (index,)
-                    ).fetchone()
-                    if row is None:
-                        return _IOERR_READ
-                    self._cached_chunk = row[0]
-                    self._cached_index = index
-                chunk = self._cached_chunk
-                count = min(remaining, len(chunk) - within)
-                if count <= 0:
-                    return _IOERR_READ
-                ctypes.memmove(
-                    output + available - remaining,
-                    chunk[within : within + count],
-                    count,
-                )
-                offset += count
-                remaining -= count
-            return _OK if available == amount else _IOERR_SHORT_READ
+            data = self.stage.read_at(offset, amount)
+            ctypes.memmove(output, data, len(data))
+            return _OK if len(data) == amount else _IOERR_SHORT_READ
         except Exception as error:
             self._read_error = error
             return _IOERR_READ
@@ -511,6 +557,8 @@ class _StagedVfs:
         destination: Path,
         passphrase: str,
         progress: Callable[[str, int, int], None] | None = None,
+        *,
+        key_slot: bool = False,
     ) -> None:
         """Authenticate every page before copying into a fresh encrypted database."""
         with self._connection(
@@ -532,7 +580,11 @@ class _StagedVfs:
             self._query(
                 source,
                 b"SELECT count(*) FROM sqlite_schema "
-                b"WHERE type = 'table' AND name = 'vault'",
+                + (
+                    b"WHERE type = 'table' AND name = 'key_slot'"
+                    if key_slot
+                    else b"WHERE type = 'table' AND name = 'vault'"
+                ),
                 [(b"1",)],
             )
             self._query(

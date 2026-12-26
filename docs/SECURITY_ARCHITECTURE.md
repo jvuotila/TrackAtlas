@@ -32,13 +32,46 @@ Use authenticated HA transport; remote access requires a securely configured HA 
 - No persisted passphrase, raw key, decryptable key wrapper with a locally persisted unlocking secret, or automatic unlocking in alpha. Do not let HA config flow data, tracing, error reporting or ordinary config entry storage capture secrets. Do not put credentials in URLs or include them in logs.
 - Unlock only after authenticated owner authorization and successful cryptographic verification. Bound and throttle failed attempts without making recovery impossible or leaking sensitive details. An invalid password, missing dependency, corrupt file or unsupported version must not result in plaintext fallback or vault recreation.
 - Changing a passphrase requires an unlocked vault, the current passphrase and
-  confirmation of the new one. Serialize the SQLCipher rekey against vault
+  confirmation of the new one. Serialize the SQLCipher rekey or slot replacement against vault
   operations and verify a new independent connection before reporting success.
   If rekey or verification fails, lock the vault and report an uncertain result;
   never automatically retry. Existing backups remain encrypted with their
   original passphrase. Take a closed-vault backup before changing it.
 - Default idle lock 15 minutes; allowed settings are 5, 15 or 30 minutes, 1 day, 1 week, 30 days, or no idle lock. Count deliberate owner interactions with private operations, not status polling or background refresh. Explicit lock and restart/unload locking remain mandatory regardless of idle setting.
-- Keep usable keys and decrypted data only as long as needed. Clear application references and close connections on lock; Python/JS cannot promise forensic memory erasure. No password reset, recovery key or auto-unlock in alpha. An explicit portable-backup restore may rebind the restored copy to an authorized destination owner under section 6; it does not permit sharing or transfer of a live vault. Loss of the passphrase means the data cannot be recovered through TrackAtlas.
+- Keep usable keys and decrypted data only as long as needed. Clear application
+  references and close connections on lock; Python/JS cannot promise forensic
+  memory erasure. Never automatically unlock a vault. An explicitly configured
+  recovery key may reset its passphrase after owner authorization and key
+  verification. This experimental workflow is for disposable synthetic data
+  only until independent security review and supported HAOS validation are
+  complete; it is not approved for release or private data. An explicit
+  portable-backup restore may rebind the restored copy to an authorized
+  destination owner under section 6; it does not permit sharing or transfer of
+  a live vault. Without a configured recovery key or a usable backup, loss of
+  the passphrase prevents recovery.
+- A recovery key grants full vault access and must not be logged, persist in
+  plaintext, or appear in status responses. Setup requires an unlocked vault,
+  the current passphrase and explicit confirmation that the displayed key was
+  saved; cancel, timeout, lock and account changes clear the pending display.
+  Inform the owner that migration retains an encrypted archive accessible
+  with the old passphrase and that older backups retain their credentials.
+  Reset must validate the key before replacing the passphrase slot and must
+  fail closed on uncertain publication.
+- An authenticated active owner may explicitly set aside their own locked vault
+  without its passphrase and start a new one. Explain that this does not recover
+  the old data or passphrase, and require a separate confirmation. Atomically
+  retain the complete old encrypted vault, including its owner binding, outside
+  the active vault path. Do not silently overwrite it, affect other users'
+  vaults, or activate previous external-service consent in the new vault.
+  Serialize the operation against other vault operations and fail closed on an
+  uncertain result. Access to the owner's HA account is sufficient to set the
+  vault aside, so that account must be protected against unauthorized use.
+- Permit an authenticated owner to list and restore only their own retained
+  archives. Verify the archive's original passphrase and encrypted owner on a
+  separate encrypted candidate before replacement. Preserve the archive and
+  current vault, require explicit confirmation, and clear external-service
+  consent. An unlocked owner may explicitly delete a selected archive; do not
+  delete other users' data, claim physical erasure or alter independent backups.
 
 ## 4. Authorization and locked-state behavior
 
@@ -179,6 +212,6 @@ on Proxmox. A subsequent Supervisor backup taken with both synthetic per-user
 vaults unlocked restored both vaults in a locked state, with their original
 passphrases and settings intact. Backup consistency during activity writes
 and HA OS archive contents remain unverified. At the M02 milestone, real
-activity data, GPX import and owner transfer were not supported. Loss of the
-passphrase has no recovery path in TrackAtlas. See [DECISIONS.md](DECISIONS.md) and [PROGRESS.md](PROGRESS.md)
+activity data, GPX import and owner transfer were not supported. At that
+milestone, loss of the passphrase had no recovery path in TrackAtlas. See [DECISIONS.md](DECISIONS.md) and [PROGRESS.md](PROGRESS.md)
 for the remaining gates.

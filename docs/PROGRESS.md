@@ -1,5 +1,106 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-26 / Experimental recovery-key implementation
+
+- Connected recovery-key setup, passphrase reset and versioned single-file
+  backup/restore to the vault API. An unlocked owner can create a key in
+  General settings; the locked screen and backup restore dialog accept it.
+  New vaults use the same settings action rather than an automatic setup
+  prompt. Recovery-enabled backups are incompatible with older TrackAtlas
+  versions; legacy backups and retained archives keep their original
+  credentials. The pre-migration archive remains accessible using its old
+  passphrase. Direct archive restore with a recovery key and key rotation
+  are not implemented.
+- Setup displays the key temporarily, requires confirmation and the current
+  passphrase, and clears the display on cancellation, expiry, locking or
+  account change. English and Finnish have dedicated strings; other locales
+  currently use English for recovery text. Browser tests use a controlled HA
+  harness rather than the real server.
+- Recovery, vault, schema and package suites passed 166 tests with one opt-in
+  large-backup test skipped. The browser suite passed 299 tests before the
+  final recovery error-handling changes; afterward 19 focused browser and API
+  checks passed, including owner isolation and synthetic secret checks.
+  `npm run check`, `npm run build`, `npm test` (11 tests), Ruff, mypy and
+  `git diff --check` passed.
+- This is an experimental prototype for disposable synthetic data only.
+  Independent security review, interruption and key-leakage coverage,
+  HAOS integration and physical-device validation remain open. No new
+  dependencies were added. Do not treat successful local tests as a release
+  or private-data security approval.
+
+### Earlier session — 2026-12-26 / Recovery-key design
+
+- The maintainer chose a single-file format for future recovery-key-enabled
+  backups, accepting that older TrackAtlas versions cannot read that format.
+  Existing backups must remain restorable with their original passphrases.
+- Recorded a candidate recovery-key and migration design in
+  DECISIONS.md. The present SQLCipher vault is encrypted directly with the
+  passphrase, so implementation affects vault migration, passphrase changes,
+  archives, and portable backup/restore rather than only the settings screen.
+  A disposable local SQLCipher 4.20.0 probe verified encrypted synthetic
+  database copying, separate credential slots, incorrect-credential
+  rejection and passphrase-slot rekeying. It is not integrated production
+  code or an independent security review.
+- Initially added a SQLCipher-encrypted passphrase slot and synthetic tests
+  independently of the active vault. The later integration and its outstanding
+  security and platform validation are recorded above.
+- Added preparation of a separate encrypted recovery-enabled candidate, with
+  an authenticated vault/slot binding, and passphrase-slot replacement using
+  either the passphrase or a randomly generated direct recovery key. Local
+  synthetic tests cover original-vault preservation, incorrect credentials,
+  mismatched bindings and replacement failures. These
+  functions initially did not publish the candidate or expose a user-facing
+  operation; subsequent integration is described above.
+  The key-slot, activity schema, vault and package suites passed 151 tests,
+  with the opt-in large backup test skipped. Ruff and mypy passed.
+- Added bounded random-access reads of finalized encrypted backup staging as a
+  foundation for parsing a future single-file backup without plaintext disk
+  staging. The existing SQLite VFS now uses the same range reader. The activity
+  schema, vault and package suites passed 137 tests with the opt-in large
+  backup test skipped; Ruff, formatting, mypy and `git diff --check` passed.
+  The new backup format was added subsequently as described above.
+
+### Session — 2026-12-26 / Archived vault management
+
+- Added owner-scoped archive listing and restoration on the vault screen and in
+  backup settings. Restoration requires the archive's original passphrase,
+  verifies an encrypted copy and retains both the selected archive and any
+  replaced vault. An unlocked owner can explicitly delete a selected archive;
+  other backups are unaffected and physical erasure is not guaranteed.
+- Synthetic backend tests cover different owners, incorrect passphrases,
+  deletion, unexpected archive contents, cancellation and uncertain
+  publication. Browser tests cover confirmation and mobile/desktop layouts.
+  Archives containing unexpected files or SQLite journal/WAL sidecars are
+  rejected without modifying the archive or active vault. HAOS and
+  physical-device validation are still required.
+- `.venv/bin/pytest -q tests/test_vault.py tests/test_package.py` passed
+  90 tests with the opt-in large backup test skipped; the browser suite
+  passed 292 tests. Frontend type checking, build and 11 JavaScript tests,
+  Ruff checks and formatting, mypy, and `git diff --check` passed.
+- The maintainer subsequently requested a recovery key for existing and newly
+  created vaults. The experimental implementation and remaining release
+  blockers are recorded above.
+
+### Session — 2026-12-26 / Start over after passphrase loss
+
+- Added an explicit locked-screen action for the authenticated owner to set
+  aside an encrypted vault and create a new one. A confirmation explains that
+  the old data is not transferred, the old passphrase is still required, and
+  the archive consumes disk space. The operation retains the vault and owner
+  binding; it does not provide password reset or a recovery key.
+- Authorization, locked-state and transport checks, preservation of another
+  user's vault, legacy vaults, cancellation, and uncertain publication are
+  covered by synthetic tests. The vault suite passed 80 tests; the opt-in large
+  backup test was skipped. Browser and package suites passed 287 tests.
+  Frontend type check and build, JavaScript tests, Ruff, mypy and
+  `git diff --check` passed.
+- The maintainer reported that a second user saw their own vault rather than
+  the first user's, and a non-backup upload was rejected while the original
+  vault remained usable after reload. These are partial device observations,
+  not direct API or full data-integrity verification.
+- This new action and manual recovery of its retained archive have not been
+  verified on HAOS or physical devices. A05 remains open.
+
 ### Session — 2026-12-26 / Original GPX download in map details
 
 - The maintainer downloaded one route from the original and restored vaults

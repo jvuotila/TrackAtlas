@@ -115,6 +115,189 @@ def test_panel_updates_when_home_assistant_language_changes(chromium):
     assert not unexpected
 
 
+@pytest.mark.parametrize("width", [320, 1440])
+def test_recovery_key_setup_and_reset_are_explicit_and_clear_secrets(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    setup = page.locator(".recovery-setup")
+    setup.click()
+    dialog = page.locator(".recovery-dialog")
+    key = dialog.locator(".recovery-key-value")
+    expect(key).to_have_text("a" * 64)
+    assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
+    assert page.evaluate(
+        """() => !JSON.stringify(localStorage).includes("a".repeat(64)) &&
+          !JSON.stringify(sessionStorage).includes("a".repeat(64))"""
+    )
+    dialog.get_by_label("Current passphrase").fill("incorrect")
+    dialog.get_by_role("button", name="Enable recovery key").click()
+    assert not page.evaluate(
+        "window.vaultRequests.some(item => item.action === 'finish_recovery_setup')"
+    )
+    dialog.get_by_label("I have saved the recovery key securely.").check()
+    dialog.get_by_role("button", name="Enable recovery key").click()
+    expect(dialog.locator('[role="alert"]')).to_contain_text("Check the passphrase")
+    expect(key).to_have_text("a" * 64)
+    dialog.get_by_label("Current passphrase").fill("synthetic current")
+    dialog.get_by_role("button", name="Enable recovery key").click()
+    expect(page.get_by_role("heading", name="Your vault is locked")).to_be_visible()
+    expect(page.get_by_role("status")).to_have_text(
+        "Recovery key enabled. Unlock the vault with your passphrase."
+    )
+    expect(key).to_be_empty()
+    page.locator(".vault-recovery-reset").click()
+    reset = page.locator(".recovery-reset-dialog")
+    reset.get_by_label("Recovery key").fill("a" * 64)
+    reset.get_by_label("New passphrase", exact=True).fill("synthetic new passphrase")
+    reset.get_by_label("Confirm new passphrase").fill("synthetic new passphrase")
+    reset.get_by_role("button", name="Reset passphrase with recovery key").click()
+    expect(reset).not_to_be_visible()
+    expect(reset.get_by_label("Recovery key")).to_have_value("")
+    assert page.evaluate(
+        "window.vaultRequests.some(item => item.action === 'reset_passphrase')"
+    )
+    page.get_by_label("Vault passphrase").fill("synthetic new passphrase")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    expect(setup).to_be_hidden()
+    assert not unexpected
+
+
+def test_recovery_setup_cancellation_and_account_switch_clear_key(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    setup = page.locator(".recovery-setup")
+    setup.click()
+    dialog = page.locator(".recovery-dialog")
+    key = dialog.locator(".recovery-key-value")
+    expect(key).to_have_text("a" * 64)
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(key).to_be_empty()
+    assert page.evaluate(
+        "window.vaultRequests.some(item => item.action === 'cancel_recovery_setup')"
+    )
+    setup.click()
+    expect(key).to_have_text("a" * 64)
+    page.evaluate("window.setPanelUser('another-synthetic-user')")
+    expect(key).to_be_empty()
+    expect(dialog).not_to_be_visible()
+    assert not unexpected
+
+
+def test_recovery_setup_expiry_removes_key_and_requires_restart(chromium):
+    page = chromium.new_page()
+    page.clock.install()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.locator(".recovery-setup").click()
+    dialog = page.locator(".recovery-dialog")
+    expect(dialog.locator(".recovery-key-value")).to_have_text("a" * 64)
+    page.clock.fast_forward(300_001)
+    expect(dialog.locator(".recovery-key-value")).to_be_empty()
+    expect(dialog.locator('[role="alert"]')).to_contain_text("Setup expired")
+    expect(dialog.get_by_role("button", name="Enable recovery key")).to_be_disabled()
+    dialog.get_by_role("button", name="Cancel").click()
+    page.locator(".recovery-setup").click()
+    expect(dialog.get_by_role("button", name="Enable recovery key")).to_be_enabled()
+    assert not unexpected
+
+
+def test_server_rejected_expired_recovery_key_is_removed(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&expireRecoveryFinish")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.locator(".recovery-setup").click()
+    dialog = page.locator(".recovery-dialog")
+    dialog.get_by_label("I have saved the recovery key securely.").check()
+    dialog.get_by_label("Current passphrase").fill("synthetic current")
+    dialog.get_by_role("button", name="Enable recovery key").click()
+    expect(dialog.locator(".recovery-key-value")).to_be_empty()
+    expect(dialog.locator('[role="alert"]')).to_contain_text("Setup expired")
+    expect(dialog.get_by_role("button", name="Enable recovery key")).to_be_disabled()
+    assert not unexpected
+
+
+@pytest.mark.parametrize("leave_settings", ["account", "close"])
+def test_late_recovery_key_does_not_appear_after_leaving_settings(
+    chromium, leave_settings
+):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&delayRecoveryStart")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.locator(".recovery-setup").click()
+    page.wait_for_function("typeof window.finishRecoveryStart === 'function'")
+    if leave_settings == "account":
+        page.evaluate("window.setPanelUser('another-synthetic-user')")
+    else:
+        page.locator(".drawer-close").click()
+    page.evaluate("window.finishRecoveryStart()")
+    expect(page.locator(".recovery-key-value")).to_be_empty()
+    expect(page.locator(".recovery-dialog")).not_to_be_visible()
+    page.wait_for_function(
+        "window.vaultRequests.some(item => item.action === 'cancel_recovery_setup')"
+    )
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1024])
+def test_backup_can_be_restored_with_recovery_key(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(ORIGIN)
+    page.locator(".vault-restore").click()
+    dialog = page.locator(".backup-dialog")
+    dialog.get_by_label("Encrypted backup file").set_input_files(
+        {
+            "name": "synthetic.db",
+            "mimeType": "application/octet-stream",
+            "buffer": b"synthetic backup",
+        }
+    )
+    dialog.get_by_label("Restore with a recovery key").check()
+    dialog.get_by_label("Recovery key", exact=True).fill("a" * 64)
+    dialog.get_by_label("New passphrase", exact=True).fill("synthetic new passphrase")
+    dialog.get_by_label("Confirm new passphrase").fill("different passphrase")
+    dialog.get_by_role("button", name="Restore backup").click()
+    expect(dialog.get_by_role("status")).to_have_text(
+        "The new passphrases do not match."
+    )
+    assert not page.evaluate("window.backupRequests")
+    dialog.get_by_label("Confirm new passphrase").fill("synthetic new passphrase")
+    dialog.get_by_role("button", name="Restore backup").click()
+    expect(page.get_by_role("heading", name="Your vault is locked")).to_be_visible()
+    assert page.evaluate("window.backupRequests") == [
+        {
+            "action": "restore",
+            "replace": False,
+            "localHttp": False,
+            "hasPassphrase": True,
+            "fileName": "synthetic.db",
+            "recovery": True,
+            "hasNewPassphrase": True,
+            "confirmationMatches": True,
+        }
+    ]
+    expect(dialog.locator('input[name="passphrase"]')).to_have_value("")
+    assert not unexpected
+
+
 @pytest.mark.parametrize("width", [320, 1024])
 def test_new_vault_can_restore_backup_from_gate(chromium, width):
     page = chromium.new_page(viewport={"width": width, "height": 800})
@@ -148,6 +331,155 @@ def test_new_vault_can_restore_backup_from_gate(chromium, width):
             "fileName": "synthetic.db",
         }
     ]
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1024])
+def test_locked_vault_abandon_requires_confirmation(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&language=fi-FI")
+    page.get_by_role("button", name="Aloita alusta uudella holvilla").click()
+    dialog = page.locator(".abandon-dialog")
+    expect(dialog).to_be_visible()
+    expect(dialog).to_contain_text("Vanha holvi vaatii edelleen alkuperäisen")
+    assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
+    dialog.get_by_role("button", name="Peruuta").click()
+    assert not page.evaluate(
+        "window.vaultRequests.some(item => item.action === 'abandon')"
+    )
+    page.get_by_role("button", name="Aloita alusta uudella holvilla").click()
+    dialog.get_by_role("button", name="Aloita alusta uudella holvilla").click()
+    expect(dialog).to_be_visible()
+    assert not page.evaluate(
+        "window.vaultRequests.some(item => item.action === 'abandon')"
+    )
+    dialog.get_by_role("checkbox").check()
+    dialog.get_by_role("button", name="Aloita alusta uudella holvilla").click()
+    expect(page.get_by_role("heading", name="Luo salattu holvi")).to_be_visible()
+    assert (
+        page.evaluate(
+            "window.vaultRequests.filter(item => item.action === 'abandon').length"
+        )
+        == 1
+    )
+    assert not unexpected
+
+
+def test_abandon_uncertain_result_does_not_offer_immediate_retry(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&uncertainAbandon")
+    page.get_by_role("button", name="Start over with a new vault").click()
+    dialog = page.locator(".abandon-dialog")
+    dialog.get_by_role("checkbox").check()
+    dialog.get_by_role("button", name="Start over with a new vault").click()
+    expect(page.get_by_role("alert")).to_contain_text(
+        "The result could not be confirmed"
+    )
+    expect(page.locator(".vault-abandon")).to_be_hidden()
+    assert not unexpected
+
+
+def test_abandon_confirmation_closes_when_account_changes(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_role("button", name="Start over with a new vault").click()
+    dialog = page.locator(".abandon-dialog")
+    dialog.get_by_role("checkbox").check()
+    page.evaluate("window.setPanelUser('another-user')")
+    expect(dialog).to_be_hidden()
+    assert not page.evaluate(
+        "window.vaultRequests.some(item => item.action === 'abandon')"
+    )
+    assert not unexpected
+
+
+def test_abandon_reports_vault_open_in_another_session(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&abandonOpen")
+    page.get_by_role("button", name="Start over with a new vault").click()
+    dialog = page.locator(".abandon-dialog")
+    dialog.get_by_role("checkbox").check()
+    dialog.get_by_role("button", name="Start over with a new vault").click()
+    expect(page.get_by_role("alert")).to_have_text(
+        "The vault is open in another session. Lock it before starting over."
+    )
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1024])
+@pytest.mark.parametrize("state", ["locked", "uninitialized"])
+def test_archived_vault_can_be_restored_from_gate(chromium, width, state):
+    page = chromium.new_page(viewport={"width": width, "height": 800})
+    unexpected = serve_panel(page)
+    locked = "&locked" if state == "locked" else ""
+    page.goto(f"{ORIGIN}/?archives{locked}")
+    page.locator(".vault-archives").click()
+    dialog = page.locator(".archives-dialog")
+    expect(dialog).to_be_visible()
+    expect(dialog.locator(".archive-delete-form")).to_be_hidden()
+    assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
+    dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    dialog.locator(".archive-restore").click()
+    assert not page.evaluate("window.archiveRequests")
+    dialog.get_by_role("checkbox").check()
+    dialog.locator(".archive-restore").click()
+    expect(page.get_by_role("heading", name="Your vault is locked")).to_be_visible()
+    assert page.evaluate("window.archiveRequests") == [
+        {
+            "action": "restore_archive",
+            "id": "u-" + "a" * 32,
+            "replace": state == "locked",
+            "hasPassphrase": True,
+        }
+    ]
+    assert not unexpected
+
+
+def test_archive_deletion_is_available_only_when_archives_exist(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&archives")
+    page.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.get_by_text("Backup and restore", exact=True).click()
+    manage = page.locator(".settings-archives")
+    expect(manage).to_be_visible()
+    manage.click()
+    dialog = page.locator(".archives-dialog")
+    remove = dialog.locator(".archive-delete-form")
+    expect(remove).to_be_visible()
+    remove.get_by_role("button", name="Delete archive").click()
+    assert not page.evaluate("window.archiveRequests")
+    remove.get_by_role("checkbox").check()
+    remove.get_by_role("button", name="Delete archive").click()
+    expect(dialog).to_be_hidden()
+    expect(manage).to_be_hidden()
+    assert page.evaluate("window.archiveRequests") == [
+        {"action": "delete_archive", "id": "u-" + "a" * 32, "confirm": True}
+    ]
+    assert not unexpected
+
+
+def test_locked_vault_clears_archive_dialog_after_delete_rejection(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&archives&lockDuringArchiveDelete")
+    page.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.get_by_text("Backup and restore", exact=True).click()
+    page.locator(".settings-archives").click()
+    dialog = page.locator(".archives-dialog")
+    remove = dialog.locator(".archive-delete-form")
+    remove.get_by_role("checkbox").check()
+    remove.get_by_role("button", name="Delete archive").click()
+    expect(dialog).to_be_hidden()
+    expect(page.get_by_role("heading", name="Your vault is locked")).to_be_visible()
     assert not unexpected
 
 

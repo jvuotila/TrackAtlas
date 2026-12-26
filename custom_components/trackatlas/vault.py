@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import secrets
 from collections.abc import Awaitable, Callable
 from datetime import UTC, tzinfo
 from enum import StrEnum
@@ -56,6 +57,19 @@ from .classifications import (
 from .gpx import GPXError, GPXLimitError
 from .poster import PosterActivity, poster_activity
 from .poster_styles import delete_style, list_styles, save_style
+from .recovery_backup import (
+    create_recovery_backup,
+    is_recovery_backup,
+    restore_recovery_backup,
+)
+from .recovery_slots import (
+    open_compatible_vault,
+    prepare_recovery_vault,
+    recovery_enabled,
+    replace_passphrase_slot,
+    verify_compatible_passphrase,
+    verify_recovery_key,
+)
 from .reports import HighlightMetric, ReportKind, ReportMode, UsageReport, usage_report
 from .road_matching import (
     ROAD_MATCH_PORT,
@@ -75,21 +89,24 @@ from .storage import (
     GPXFile,
     GPXFilePage,
     ImportResult,
+    VaultArchive,
+    archive_vault,
     change_vault_passphrase,
     create_temporary_encrypted_backup,
     create_vault,
     delete_activity,
+    delete_vault_archive,
     ensure_gpx_metrics,
     import_gpx,
     list_gpx_files,
+    list_vault_archives,
     load_vault_owner,
-    open_vault,
+    prepare_archived_vault,
     publish_restore_candidate,
     read_activity_metadata,
     read_original_gpx,
     restore_candidate_from_stage,
     save_activity_metadata,
-    verify_vault_passphrase,
 )
 
 IDLE_MINUTES = (0, 5, 15, 30, 1440, 10080, 43200)
@@ -175,6 +192,7 @@ class VaultStatus(TypedDict):
     heatmap_style: NotRequired[HeatmapStyle]
     top_speed_display_limit_kmh: NotRequired[int]
     top_speed_display_limit_enabled: NotRequired[bool]
+    recovery_configured: bool
 
 
 class Vault:
@@ -196,6 +214,9 @@ class Vault:
         self.available = True
         self._active = True
         self._database: Connection | None = None
+        self._recovery_enabled = False
+        self._pending_recovery: tuple[str, str] | None = None
+        self._pending_recovery_timeout: asyncio.TimerHandle | None = None
         self._mutex = asyncio.Lock()
         self._cancel_idle: Callable[[], None] | None = None
         self._generation = 0
@@ -211,6 +232,10 @@ class Vault:
             self.owner = await self.hass.async_add_executor_job(
                 load_vault_owner, self.directory, self.user_id
             )
+            if self.owner is not None:
+                self._recovery_enabled = await self.hass.async_add_executor_job(
+                    recovery_enabled, self.directory
+                )
             if self.user_id is not None and self.owner not in (None, self.user_id):
                 self.available = False
         except STORAGE_ERRORS:
@@ -271,6 +296,7 @@ class Vault:
             "local_http_enabled": self._local_http_enabled(),
             "osm_allowed": self._options().get("allow_osm") is True,
             "language": "auto",
+            "recovery_configured": self._recovery_enabled,
         }
         options = self._options()
         language = options.get("language")
@@ -395,7 +421,13 @@ class Vault:
                 raise VaultError("try_later", 429)
             try:
                 self._database = await self.hass.async_add_executor_job(
-                    open_vault, self.directory, self.owner, passphrase
+                    partial(
+                        open_compatible_vault,
+                        self.directory,
+                        self.owner,
+                        passphrase,
+                        enabled=self._recovery_enabled,
+                    )
                 )
             except STORAGE_ERRORS:
                 self._retry_after = clock.time() + RETRY_SECONDS
@@ -417,6 +449,366 @@ class Vault:
             await self._close()
             return self._status()
 
+    def _clear_pending_recovery(self) -> None:
+        self._pending_recovery = None
+        if self._pending_recovery_timeout is not None:
+            self._pending_recovery_timeout.cancel()
+            self._pending_recovery_timeout = None
+
+    async def async_start_recovery_setup(
+        self, user_id: str, transport: Transport
+    ) -> dict[str, str]:
+        """Show a short-lived recovery key before any vault is changed."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None or self.owner is None:
+                raise VaultError("vault_locked", 409)
+            if self._recovery_enabled:
+                raise VaultError("recovery_already_configured", 409)
+            self._clear_pending_recovery()
+            identifier, key = secrets.token_hex(16), secrets.token_hex(32)
+            self._pending_recovery = (identifier, key)
+            self._pending_recovery_timeout = asyncio.get_running_loop().call_later(
+                300, self._clear_pending_recovery
+            )
+            self._schedule_idle()
+            return {"id": identifier, "recovery_key": key}
+
+    async def async_cancel_recovery_setup(
+        self, user_id: str, transport: Transport, identifier: str
+    ) -> None:
+        """Discard the matching pending recovery key without changing the vault."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._pending_recovery and self._pending_recovery[0] == identifier:
+                self._clear_pending_recovery()
+
+    async def async_finish_recovery_setup(
+        self, user_id: str, transport: Transport, identifier: str, passphrase: str
+    ) -> VaultStatus:
+        """Publish a verified candidate only after the owner saved the key."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None or self.owner is None:
+                raise VaultError("vault_locked", 409)
+            if self._recovery_enabled:
+                raise VaultError("recovery_already_configured", 409)
+            if (
+                self._pending_recovery is None
+                or self._pending_recovery[0] != identifier
+            ):
+                raise VaultError("recovery_setup_expired", 409)
+            clock = asyncio.get_running_loop()
+            if clock.time() < self._retry_after:
+                raise VaultError("try_later", 429)
+            key = self._pending_recovery[1]
+            try:
+                preparation = asyncio.ensure_future(
+                    self.hass.async_add_executor_job(
+                        prepare_recovery_vault,
+                        self._database,
+                        self.directory,
+                        self.owner,
+                        passphrase,
+                        key,
+                    )
+                )
+                try:
+                    prepared = await asyncio.shield(preparation)
+                except asyncio.CancelledError:
+                    prepared = await asyncio.shield(preparation)
+                    await self.hass.async_add_executor_job(prepared.temporary.cleanup)
+                    raise
+            except RESTORE_INPUT_ERRORS:
+                self._retry_after = clock.time() + RETRY_SECONDS
+                raise VaultError("unlock_failed", 403) from None
+            except OSError:
+                raise VaultError("restore_failed", 503) from None
+            try:
+                await self._authorize(user_id)
+                await self._close()
+                publication = asyncio.ensure_future(
+                    self.hass.async_add_executor_job(
+                        partial(
+                            publish_restore_candidate,
+                            Path(prepared.temporary.name),
+                            self.directory,
+                            user_id,
+                            replace=True,
+                        )
+                    )
+                )
+                try:
+                    await asyncio.shield(publication)
+                except asyncio.CancelledError:
+                    try:
+                        await asyncio.shield(publication)
+                    finally:
+                        self.available = False
+                    raise
+                except STORAGE_ERRORS:
+                    self.available = False
+                    raise VaultError("restore_uncertain", 503) from None
+                self._recovery_enabled = True
+                self._retry_after = 0
+                try:
+                    await self._authorize(user_id)
+                except VaultError:
+                    self.available = False
+                    raise VaultError("restore_uncertain", 503) from None
+                return self._status()
+            finally:
+                try:
+                    await self.hass.async_add_executor_job(prepared.temporary.cleanup)
+                except OSError:
+                    self.available = False
+                    raise VaultError("restore_uncertain", 503) from None
+
+    async def async_reset_passphrase(
+        self, user_id: str, transport: Transport, recovery_key: str, new: str
+    ) -> VaultStatus:
+        """Replace a passphrase slot after authenticating the recovery key."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self.owner is None or not self._recovery_enabled:
+                raise VaultError("recovery_unavailable", 409)
+            clock = asyncio.get_running_loop()
+            if clock.time() < self._retry_after:
+                raise VaultError("try_later", 429)
+            try:
+                verification = asyncio.ensure_future(
+                    self.hass.async_add_executor_job(
+                        verify_recovery_key, self.directory, self.owner, recovery_key
+                    )
+                )
+                try:
+                    await asyncio.shield(verification)
+                except asyncio.CancelledError:
+                    await asyncio.shield(verification)
+                    raise
+            except STORAGE_ERRORS:
+                self._retry_after = clock.time() + RETRY_SECONDS
+                raise VaultError("unlock_failed", 403) from None
+            await self._authorize(user_id)
+            operation = asyncio.ensure_future(
+                self.hass.async_add_executor_job(
+                    partial(
+                        replace_passphrase_slot,
+                        self.directory,
+                        self.owner,
+                        recovery_key,
+                        new,
+                        recovery=True,
+                    )
+                )
+            )
+            try:
+                await asyncio.shield(operation)
+            except asyncio.CancelledError:
+                try:
+                    await asyncio.shield(operation)
+                finally:
+                    await self._close()
+                raise
+            except STORAGE_ERRORS:
+                await self._close()
+                raise VaultError("passphrase_change_uncertain", 503) from None
+            await self._close()
+            await self._authorize(user_id)
+            self._retry_after = 0
+            return self._status()
+
+    async def async_abandon(self, user_id: str, transport: Transport) -> VaultStatus:
+        """Archive the authenticated owner's locked vault for an explicit restart."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self.owner is None:
+                raise VaultError("not_initialized", 409)
+            if self._database is not None:
+                raise VaultError("vault_not_locked", 409)
+            await self._close()
+            options = self._options()
+            for name in ("allow_osm", "use_road_matches", "allow_local_http"):
+                options.pop(name, None)
+            self._store_options(options)
+            alternate = (
+                Path(self.hass.config.path(".storage", "trackatlas_vaults", user_id))
+                if self.user_id is None
+                else None
+            )
+            publication = asyncio.ensure_future(
+                self.hass.async_add_executor_job(
+                    partial(archive_vault, self.directory, user_id, alternate=alternate)
+                )
+            )
+            try:
+                await asyncio.shield(publication)
+            except asyncio.CancelledError:
+                try:
+                    await asyncio.shield(publication)
+                finally:
+                    self.available = False
+                raise
+            except STORAGE_ERRORS:
+                self.available = False
+                raise VaultError("abandon_uncertain", 503) from None
+            self.owner = None
+            self._recovery_enabled = False
+            self._retry_after = 0
+            try:
+                await self._authorize(user_id)
+            except VaultError:
+                self.available = False
+                raise VaultError("abandon_uncertain", 503) from None
+            return self._status()
+
+    def _archive_transport(self, transport: Transport, local_http: bool) -> None:
+        if local_http and (
+            self.owner is not None or transport is not Transport.LOCAL_HTTP
+        ):
+            raise VaultError("invalid_request", 400)
+        self._require_transport(transport, setup_opt_in=local_http)
+
+    async def async_list_archives(
+        self, user_id: str, transport: Transport, *, local_http: bool
+    ) -> list[VaultArchive]:
+        """List only this owner's recovery archives."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._archive_transport(transport, local_http)
+            try:
+                return await self.hass.async_add_executor_job(
+                    list_vault_archives,
+                    Path(self.hass.config.path(".storage")),
+                    user_id,
+                )
+            except STORAGE_ERRORS:
+                raise VaultError("archive_failed", 503) from None
+
+    async def async_delete_archive(
+        self, user_id: str, transport: Transport, archive_id: str
+    ) -> None:
+        """Delete a selected archive only for its unlocked owner."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None or self.owner is None:
+                raise VaultError("vault_locked", 409)
+            operation = asyncio.ensure_future(
+                self.hass.async_add_executor_job(
+                    delete_vault_archive,
+                    Path(self.hass.config.path(".storage")),
+                    user_id,
+                    archive_id,
+                )
+            )
+            try:
+                await asyncio.shield(operation)
+            except asyncio.CancelledError:
+                await asyncio.shield(operation)
+                raise
+            except STORAGE_ERRORS:
+                raise VaultError("archive_delete_uncertain", 503) from None
+            await self._authorize(user_id)
+            self._schedule_idle()
+
+    async def async_restore_archive(
+        self,
+        user_id: str,
+        passphrase: str,
+        transport: Transport,
+        archive_id: str,
+        *,
+        replace: bool,
+        local_http: bool,
+    ) -> VaultStatus:
+        """Authenticate an archived vault copy before replacing the active vault."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._archive_transport(transport, local_http)
+            if self.owner is not None and not replace:
+                raise VaultError("already_initialized", 409)
+            clock = asyncio.get_running_loop()
+            if clock.time() < self._retry_after:
+                raise VaultError("try_later", 429)
+            try:
+                await self.hass.async_add_executor_job(
+                    partial(self.directory.parent.mkdir, parents=True, exist_ok=True)
+                )
+                preparation = asyncio.ensure_future(
+                    self.hass.async_add_executor_job(
+                        prepare_archived_vault,
+                        Path(self.hass.config.path(".storage")),
+                        self.directory,
+                        user_id,
+                        archive_id,
+                        passphrase,
+                    )
+                )
+                try:
+                    temporary = await asyncio.shield(preparation)
+                except asyncio.CancelledError:
+                    temporary = await asyncio.shield(preparation)
+                    await self.hass.async_add_executor_job(temporary.cleanup)
+                    raise
+            except RESTORE_INPUT_ERRORS:
+                self._retry_after = clock.time() + RETRY_SECONDS
+                raise VaultError("restore_invalid", 400) from None
+            except OSError:
+                raise VaultError("restore_failed", 503) from None
+            except BackupBackendUnavailable:
+                raise VaultError("restore_unavailable", 503) from None
+            try:
+                archive_recovery = await self.hass.async_add_executor_job(
+                    recovery_enabled, Path(temporary.name)
+                )
+                await self._authorize(user_id)
+                await self._close()
+                options = self._options()
+                options.pop("allow_osm", None)
+                options.pop("use_road_matches", None)
+                self._store_options(options)
+                publication = asyncio.ensure_future(
+                    self.hass.async_add_executor_job(
+                        partial(
+                            publish_restore_candidate,
+                            Path(temporary.name),
+                            self.directory,
+                            user_id,
+                            replace=replace,
+                        )
+                    )
+                )
+                try:
+                    await asyncio.shield(publication)
+                except asyncio.CancelledError:
+                    try:
+                        await asyncio.shield(publication)
+                    finally:
+                        self.available = False
+                    raise
+                except STORAGE_ERRORS:
+                    self.available = False
+                    raise VaultError("restore_uncertain", 503) from None
+                self.owner = user_id
+                self._recovery_enabled = archive_recovery
+                if local_http:
+                    self._store_transport(True)
+                self._retry_after = 0
+                try:
+                    await self._authorize(user_id)
+                except VaultError:
+                    self.available = False
+                    raise VaultError("restore_uncertain", 503) from None
+                return self._status()
+            finally:
+                await self.hass.async_add_executor_job(temporary.cleanup)
+
     async def async_change_passphrase(
         self, user_id: str, current: str, new: str, transport: Transport
     ) -> VaultStatus:
@@ -431,14 +823,29 @@ class Vault:
                 raise VaultError("try_later", 429)
             try:
                 await self.hass.async_add_executor_job(
-                    verify_vault_passphrase, self.directory, self.owner, current
+                    partial(
+                        verify_compatible_passphrase,
+                        self.directory,
+                        self.owner,
+                        current,
+                        enabled=self._recovery_enabled,
+                    )
                 )
             except STORAGE_ERRORS:
                 self._retry_after = clock.time() + RETRY_SECONDS
                 raise VaultError("unlock_failed", 403) from None
             await self._authorize(user_id)
-            operation = asyncio.ensure_future(
-                self.hass.async_add_executor_job(
+            change = (
+                partial(
+                    replace_passphrase_slot,
+                    self.directory,
+                    self.owner,
+                    current,
+                    new,
+                    recovery=False,
+                )
+                if self._recovery_enabled
+                else partial(
                     change_vault_passphrase,
                     self._database,
                     self.directory,
@@ -446,6 +853,7 @@ class Vault:
                     new,
                 )
             )
+            operation = asyncio.ensure_future(self.hass.async_add_executor_job(change))
             try:
                 await asyncio.shield(operation)
             except asyncio.CancelledError:
@@ -481,7 +889,13 @@ class Vault:
                 raise VaultError("try_later", 429)
             verification = asyncio.ensure_future(
                 self.hass.async_add_executor_job(
-                    verify_vault_passphrase, self.directory, self.owner, passphrase
+                    partial(
+                        verify_compatible_passphrase,
+                        self.directory,
+                        self.owner,
+                        passphrase,
+                        enabled=self._recovery_enabled,
+                    )
                 )
             )
             try:
@@ -496,9 +910,14 @@ class Vault:
                 self._retry_after = clock.time() + RETRY_SECONDS
                 raise VaultError("unlock_failed", 403) from None
             await self._authorize(user_id)
+            backup = (
+                create_recovery_backup
+                if self._recovery_enabled
+                else create_temporary_encrypted_backup
+            )
             operation = asyncio.ensure_future(
                 self.hass.async_add_executor_job(
-                    create_temporary_encrypted_backup,
+                    backup,
                     self._database,
                     self.directory,
                     self.owner,
@@ -520,7 +939,9 @@ class Vault:
             try:
                 await self._authorize(user_id)
                 await send(
-                    Path(temporary.name) / DATABASE, lambda: self._authorize(user_id)
+                    Path(temporary.name)
+                    / ("backup" if self._recovery_enabled else DATABASE),
+                    lambda: self._authorize(user_id),
                 )
                 self._retry_after = 0
                 self._schedule_idle()
@@ -540,6 +961,8 @@ class Vault:
         replace: bool,
         local_http: bool = False,
         progress: Callable[[str, int, int], None] | None = None,
+        recovery: bool = False,
+        new_passphrase: str | None = None,
     ) -> VaultStatus:
         """Validate an upload and publish its encrypted vault for this owner."""
         async with self._mutex:
@@ -585,8 +1008,30 @@ class Vault:
                         raise
                     if progress is not None:
                         progress("restore_checking", 0, 2)
-                    context = restore_candidate_from_stage(
-                        stage, self.directory.parent, user_id, passphrase, progress
+                    detection = asyncio.ensure_future(
+                        self.hass.async_add_executor_job(is_recovery_backup, stage)
+                    )
+                    try:
+                        recovery_format = await asyncio.shield(detection)
+                    except asyncio.CancelledError:
+                        await asyncio.shield(detection)
+                        raise
+                    if recovery and not recovery_format:
+                        raise VaultError("restore_invalid", 400)
+                    context = (
+                        restore_recovery_backup(
+                            stage,
+                            self.directory.parent,
+                            user_id,
+                            passphrase,
+                            recovery=recovery,
+                            new_passphrase=new_passphrase,
+                            progress=progress,
+                        )
+                        if recovery_format
+                        else restore_candidate_from_stage(
+                            stage, self.directory.parent, user_id, passphrase, progress
+                        )
                     )
                     preparation = asyncio.ensure_future(
                         self.hass.async_add_executor_job(context.__enter__)
@@ -666,6 +1111,7 @@ class Vault:
                     raise VaultError("restore_uncertain", 503) from None
                 try:
                     self.owner = user_id
+                    self._recovery_enabled = recovery_format
                     if local_http:
                         self._store_transport(True)
                     self._retry_after = 0
@@ -1491,6 +1937,7 @@ class Vault:
             self._cancel_idle = async_call_later(self.hass, minutes * 60, expire)
 
     async def _close(self) -> None:
+        self._clear_pending_recovery()
         self._map_view = None
         self._map_cache.clear()
         if self._road_task and self._road_task is not asyncio.current_task():

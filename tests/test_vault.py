@@ -194,6 +194,489 @@ async def test_vault_accepts_eight_character_passphrase(entry, hass_client):
     await get_state(owner, "unlocked")
 
 
+async def test_abandon_locked_vault_preserves_encrypted_data_and_other_user(
+    hass,
+    entry,
+    hass_client,
+    hass_client_no_auth,
+    hass_read_only_access_token,
+    hass_admin_user,
+    vault_path,
+):
+    storage = import_module("custom_components.trackatlas.storage")
+    owner = await hass_client()
+    other = await hass_client(hass_read_only_access_token)
+    anonymous = await hass_client_no_auth()
+    assert (await initialize(owner)).status == 200
+    assert (await initialize(other)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    assert (
+        await owner.post(URL, json={"action": "set_osm_consent", "allow_osm": True})
+    ).status == 200
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+
+    def write_marker():
+        with vault._database:
+            vault._database.execute("CREATE TABLE synthetic_data (content TEXT)")
+            vault._database.execute("INSERT INTO synthetic_data VALUES (?)", (MARKER,))
+
+    await hass.async_add_executor_job(write_marker)
+    request = {"action": "abandon", "confirm": True}
+    assert (await anonymous.post(URL, json=request)).status == 401
+    assert (await owner.post(URL, json=request)).status == 409
+    assert (await owner.post(URL, json={"action": "lock"})).status == 200
+    assert (await owner.post(URL, json={"action": "abandon"})).status == 400
+    assert (await owner.post(URL, json=request | {"confirm": False})).status == 400
+    assert (await owner.post(URL, json=request)).status == 200
+    await get_state(owner, "uninitialized")
+    assert (await (await owner.get(URL)).json())["osm_allowed"] is False
+    await get_state(other, "locked")
+    assert not vault_path.exists()
+    archives = list(vault_path.parent.glob(".trackatlas-recovery-*"))
+    assert len(archives) == 1
+    assert MARKER.encode() not in (archives[0] / "vault.db").read_bytes()
+
+    def read_archive():
+        with closing(
+            storage.open_vault(archives[0], hass_admin_user.id, PASSPHRASE)
+        ) as db:
+            return db.execute("SELECT content FROM synthetic_data").fetchone()
+
+    assert await hass.async_add_executor_job(read_archive) == (MARKER,)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await get_state(owner, "uninitialized")
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    assert (await other.post(URL, json=unlock_body())).status == 200
+    assert await hass.async_add_executor_job(read_archive) == (MARKER,)
+
+
+async def test_abandon_rejects_wrong_owner_transport_and_uncertain_failure(
+    hass,
+    entry,
+    hass_client,
+    hass_admin_user,
+    hass_read_only_user,
+    connection_policy,
+    monkeypatch,
+    vault_path,
+):
+    vault_module = import_module("custom_components.trackatlas.vault")
+    owner = await hass_client()
+    connection_policy("secure")
+    assert (await initialize(owner)).status == 200
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+    with pytest.raises(vault_module.VaultError) as error:
+        await vault.async_abandon(hass_read_only_user.id, vault_module.Transport.SECURE)
+    assert error.value.code == "forbidden"
+    connection_policy("other_http")
+    response = await owner.post(URL, json={"action": "abandon", "confirm": True})
+    assert response.status == 400
+    assert (await response.json())["error"] == "secure_transport"
+    assert vault_path.exists()
+    connection_policy("secure")
+
+    def archive_then_fail(*args, **kwargs):
+        vault_module_original(*args, **kwargs)
+        raise OSError("synthetic failure after publication")
+
+    vault_module_original = vault_module.archive_vault
+    monkeypatch.setattr(vault_module, "archive_vault", archive_then_fail)
+    response = await owner.post(URL, json={"action": "abandon", "confirm": True})
+    assert response.status == 503
+    assert (await response.json())["error"] == "abandon_uncertain"
+    assert (await owner.get(URL)).status == 503
+    assert len(list(vault_path.parent.glob(".trackatlas-recovery-*"))) == 1
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await get_state(owner, "uninitialized")
+
+
+async def test_abandon_legacy_vault_does_not_replace_another_vault(
+    hass,
+    entry,
+    hass_client,
+    hass_admin_user,
+    vault_path,
+):
+    storage = import_module("custom_components.trackatlas.storage")
+    legacy = Path(hass.config.path(".storage", "trackatlas_vault"))
+    await hass.async_add_executor_job(
+        storage.create_vault, legacy, hass_admin_user.id, PASSPHRASE
+    )
+    await hass.async_add_executor_job(
+        storage.create_vault, vault_path, hass_admin_user.id, PASSPHRASE
+    )
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    owner = await hass_client()
+    response = await owner.post(URL, json={"action": "abandon", "confirm": True})
+    assert (await response.json())["error"] == "abandon_uncertain"
+    assert legacy.exists() and vault_path.exists()
+    assert not list(legacy.parent.glob(".trackatlas-recovery-*"))
+
+
+async def test_abandon_legacy_vault_and_start_over_after_reload(
+    hass,
+    entry,
+    hass_client,
+    hass_admin_user,
+    vault_path,
+):
+    storage = import_module("custom_components.trackatlas.storage")
+    legacy = Path(hass.config.path(".storage", "trackatlas_vault"))
+    await hass.async_add_executor_job(
+        storage.create_vault, legacy, hass_admin_user.id, PASSPHRASE
+    )
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    owner = await hass_client()
+    assert (
+        await owner.post(URL, json={"action": "abandon", "confirm": True})
+    ).status == 200
+    assert not legacy.exists()
+    assert len(list(legacy.parent.glob(".trackatlas-recovery-*"))) == 1
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await get_state(owner, "uninitialized")
+    assert (await initialize(owner)).status == 200
+    assert vault_path.exists()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await get_state(owner, "locked")
+
+
+async def test_cancelled_abandon_waits_for_archive_and_fails_closed(
+    hass,
+    entry,
+    hass_client,
+    hass_admin_user,
+    monkeypatch,
+    vault_path,
+):
+    vault_module = import_module("custom_components.trackatlas.vault")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+    started, release = Event(), Event()
+    original = vault_module.archive_vault
+
+    def paused_archive(*args, **kwargs):
+        started.set()
+        if not release.wait(5):
+            raise TimeoutError("synthetic archive did not resume")
+        original(*args, **kwargs)
+
+    monkeypatch.setattr(vault_module, "archive_vault", paused_archive)
+    task = asyncio.create_task(
+        vault.async_abandon(hass_admin_user.id, vault_module.Transport.SECURE)
+    )
+    try:
+        assert await hass.async_add_executor_job(started.wait, 5)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert not task.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not vault_path.exists()
+        assert len(list(vault_path.parent.glob(".trackatlas-recovery-*"))) == 1
+        assert (await owner.get(URL)).status == 503
+    finally:
+        release.set()
+
+
+async def test_archive_list_restore_and_delete_are_owner_scoped(
+    hass,
+    entry,
+    hass_client,
+    hass_read_only_access_token,
+    hass_admin_user,
+    vault_path,
+):
+    owner = await hass_client()
+    other = await hass_client(hass_read_only_access_token)
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+
+    def write_marker():
+        with vault._database:
+            vault._database.execute("CREATE TABLE synthetic_archive (content TEXT)")
+            vault._database.execute(
+                "INSERT INTO synthetic_archive VALUES (?)", (MARKER,)
+            )
+
+    await hass.async_add_executor_job(write_marker)
+    assert (await owner.post(URL, json={"action": "lock"})).status == 200
+    assert (
+        await owner.post(URL, json={"action": "abandon", "confirm": True})
+    ).status == 200
+    listing = {"action": "list_archives", "allow_local_http": False}
+    archives = (await (await owner.post(URL, json=listing)).json())["archives"]
+    assert len(archives) == 1
+    archive_id = archives[0]["id"]
+    assert (await (await other.post(URL, json=listing)).json())["archives"] == []
+    assert (await initialize(other)).status == 200
+    assert (await other.post(URL, json=unlock_body())).status == 200
+    assert (await initialize(owner)).status == 200
+    restore = {
+        "action": "restore_archive",
+        "id": archive_id,
+        "passphrase": "wrong synthetic passphrase",
+        "replace": True,
+        "allow_local_http": False,
+    }
+    response = await other.post(URL, json=restore | {"passphrase": PASSPHRASE})
+    assert (await response.json())["error"] == "restore_invalid"
+    await get_state(other, "unlocked")
+    delete = {"action": "delete_archive", "id": archive_id, "confirm": True}
+    assert (await other.post(URL, json=delete)).status == 503
+    response = await owner.post(URL, json=restore)
+    assert (await response.json())["error"] == "restore_invalid"
+    await get_state(owner, "locked")
+    vault._retry_after = 0
+    response = await owner.post(URL, json=restore | {"passphrase": PASSPHRASE})
+    assert response.status == 200
+    await get_state(owner, "locked")
+    archives_after = (await (await owner.post(URL, json=listing)).json())["archives"]
+    assert len(archives_after) == 2
+    assert archive_id in {archive["id"] for archive in archives_after}
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+
+    def read_marker():
+        return vault._database.execute(
+            "SELECT content FROM synthetic_archive"
+        ).fetchone()
+
+    assert await hass.async_add_executor_job(read_marker) == (MARKER,)
+    assert (await owner.post(URL, json=delete | {"confirm": False})).status == 400
+    assert (await owner.post(URL, json=delete | {"id": "../vault"})).status == 503
+    assert (await owner.post(URL, json=delete)).status == 200
+    assert vault_path.exists()
+    remaining = (await (await owner.post(URL, json=listing)).json())["archives"]
+    assert len(remaining) == 1 and remaining[0]["id"] != archive_id
+
+
+async def test_archive_restores_without_an_existing_vault(
+    hass, entry, hass_client, hass_admin_user, vault_path
+):
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (
+        await owner.post(URL, json={"action": "abandon", "confirm": True})
+    ).status == 200
+    listing = {"action": "list_archives", "allow_local_http": False}
+    archive_id = (await (await owner.post(URL, json=listing)).json())["archives"][0][
+        "id"
+    ]
+    response = await owner.post(
+        URL,
+        json={
+            "action": "restore_archive",
+            "id": archive_id,
+            "passphrase": PASSPHRASE,
+            "replace": False,
+            "allow_local_http": False,
+        },
+    )
+    assert response.status == 200
+    assert (await response.json())["state"] == "locked"
+    assert vault_path.exists()
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    archives = (await (await owner.post(URL, json=listing)).json())["archives"]
+    assert len(archives) == 1
+
+
+async def test_cancelled_archive_preparation_leaves_active_vault_unchanged(
+    hass, entry, hass_client, hass_admin_user, monkeypatch, vault_path
+):
+    vault_module = import_module("custom_components.trackatlas.vault")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (
+        await owner.post(URL, json={"action": "abandon", "confirm": True})
+    ).status == 200
+    listing = {"action": "list_archives", "allow_local_http": False}
+    archive_id = (await (await owner.post(URL, json=listing)).json())["archives"][0][
+        "id"
+    ]
+    assert (await initialize(owner)).status == 200
+    before = (vault_path / "vault.db").read_bytes()
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+    started, release = Event(), Event()
+    original = vault_module.prepare_archived_vault
+
+    def paused_prepare(*args, **kwargs):
+        started.set()
+        if not release.wait(5):
+            raise TimeoutError("synthetic archive preparation did not resume")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(vault_module, "prepare_archived_vault", paused_prepare)
+    task = asyncio.create_task(
+        vault.async_restore_archive(
+            hass_admin_user.id,
+            PASSPHRASE,
+            vault_module.Transport.SECURE,
+            archive_id,
+            replace=True,
+            local_http=False,
+        )
+    )
+    try:
+        assert await hass.async_add_executor_job(started.wait, 5)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert not task.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert (vault_path / "vault.db").read_bytes() == before
+        archives = (await (await owner.post(URL, json=listing)).json())["archives"]
+        assert len(archives) == 1
+        assert not list(vault_path.parent.glob(".trackatlas-restore-*"))
+    finally:
+        release.set()
+
+
+@pytest.mark.parametrize("extra_file", ["unexpected", "vault.db-wal"])
+async def test_archive_restore_rejects_unexpected_files_and_preserves_both_vaults(
+    hass, entry, hass_client, vault_path, extra_file
+):
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (
+        await owner.post(URL, json={"action": "abandon", "confirm": True})
+    ).status == 200
+    listing = {"action": "list_archives", "allow_local_http": False}
+    archive_id = (await (await owner.post(URL, json=listing)).json())["archives"][0][
+        "id"
+    ]
+    archive = next(vault_path.parent.glob(".trackatlas-recovery-*"))
+    (archive / extra_file).write_text("synthetic", encoding="utf-8")
+    assert (await initialize(owner)).status == 200
+    before = (vault_path / "vault.db").read_bytes()
+    response = await owner.post(
+        URL,
+        json={
+            "action": "restore_archive",
+            "id": archive_id,
+            "passphrase": PASSPHRASE,
+            "replace": True,
+            "allow_local_http": False,
+        },
+    )
+    assert (await response.json())["error"] == "restore_invalid"
+    assert (vault_path / "vault.db").read_bytes() == before
+    assert (archive / extra_file).read_text(encoding="utf-8") == "synthetic"
+    assert not list(vault_path.parent.glob(".trackatlas-restore-*"))
+
+
+async def test_archive_restore_reports_unavailable_backend(
+    entry, hass_client, vault_path, monkeypatch
+):
+    staged_backup = import_module("custom_components.trackatlas.staged_backup")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (
+        await owner.post(URL, json={"action": "abandon", "confirm": True})
+    ).status == 200
+    listing = {"action": "list_archives", "allow_local_http": False}
+    archive_id = (await (await owner.post(URL, json=listing)).json())["archives"][0][
+        "id"
+    ]
+    assert (await initialize(owner)).status == 200
+    before = (vault_path / "vault.db").read_bytes()
+
+    def unavailable(*args):
+        raise OSError("synthetic missing SQLCipher interface")
+
+    monkeypatch.setattr(staged_backup.ctypes, "CDLL", unavailable)
+    response = await owner.post(
+        URL,
+        json={
+            "action": "restore_archive",
+            "id": archive_id,
+            "passphrase": PASSPHRASE,
+            "replace": True,
+            "allow_local_http": False,
+        },
+    )
+    assert response.status == 503
+    assert (await response.json())["error"] == "restore_unavailable"
+    assert (vault_path / "vault.db").read_bytes() == before
+    assert not list(vault_path.parent.glob(".trackatlas-restore-*"))
+
+
+async def test_archive_restore_rejects_plaintext_without_leaving_staging(
+    entry, hass_client, vault_path
+):
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (
+        await owner.post(URL, json={"action": "abandon", "confirm": True})
+    ).status == 200
+    listing = {"action": "list_archives", "allow_local_http": False}
+    archive_id = (await (await owner.post(URL, json=listing)).json())["archives"][0][
+        "id"
+    ]
+    archive = next(vault_path.parent.glob(".trackatlas-recovery-*"))
+    plaintext = b"synthetic untrusted archive content"
+    (archive / "vault.db").write_bytes(plaintext)
+    assert (await initialize(owner)).status == 200
+    before = (vault_path / "vault.db").read_bytes()
+    response = await owner.post(
+        URL,
+        json={
+            "action": "restore_archive",
+            "id": archive_id,
+            "passphrase": PASSPHRASE,
+            "replace": True,
+            "allow_local_http": False,
+        },
+    )
+    assert (await response.json())["error"] == "restore_invalid"
+    assert (archive / "vault.db").read_bytes() == plaintext
+    assert (vault_path / "vault.db").read_bytes() == before
+    assert not list(vault_path.parent.glob(".trackatlas-upload-*"))
+    assert not list(vault_path.parent.glob(".trackatlas-restore-*"))
+
+
+async def test_archive_restore_publication_failure_is_reported_as_uncertain(
+    hass, entry, hass_client, monkeypatch, vault_path
+):
+    vault_module = import_module("custom_components.trackatlas.vault")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (
+        await owner.post(URL, json={"action": "abandon", "confirm": True})
+    ).status == 200
+    listing = {"action": "list_archives", "allow_local_http": False}
+    archive_id = (await (await owner.post(URL, json=listing)).json())["archives"][0][
+        "id"
+    ]
+    assert (await initialize(owner)).status == 200
+    publish = vault_module.publish_restore_candidate
+
+    def publish_then_fail(*args, **kwargs):
+        publish(*args, **kwargs)
+        raise OSError("synthetic uncertain publication")
+
+    monkeypatch.setattr(vault_module, "publish_restore_candidate", publish_then_fail)
+    response = await owner.post(
+        URL,
+        json={
+            "action": "restore_archive",
+            "id": archive_id,
+            "passphrase": PASSPHRASE,
+            "replace": True,
+            "allow_local_http": False,
+        },
+    )
+    assert (await response.json())["error"] == "restore_uncertain"
+    assert (await owner.get(URL)).status == 503
+    assert len(list(vault_path.parent.glob(".trackatlas-recovery-*"))) == 2
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+
+
 def test_encrypted_backup_contains_committed_vault_without_plaintext(tmp_path):
     storage = import_module("custom_components.trackatlas.storage")
     owner = "syntheticowner"
@@ -561,6 +1044,215 @@ def backup_upload(
         "backup", content, filename="backup.db", content_type="application/octet-stream"
     )
     return form
+
+
+async def test_recovery_setup_reset_and_archive_restore(
+    hass, entry, hass_client, hass_admin_user, vault_path, caplog
+):
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    started = await owner.post(URL, json={"action": "start_recovery_setup"})
+    assert started.status == 200
+    pending = await started.json()
+    key, identifier = pending["recovery_key"], pending["id"]
+    assert len(key) == 64
+    for path in vault_path.iterdir():
+        assert key.encode() not in path.read_bytes()
+    finish = {
+        "action": "finish_recovery_setup",
+        "id": identifier,
+        "passphrase": PASSPHRASE,
+        "confirm": True,
+    }
+    assert (await owner.post(URL, json=finish | {"confirm": False})).status == 400
+    response = await owner.post(URL, json=finish)
+    assert response.status == 200
+    assert (await response.json())["recovery_configured"] is True
+    await get_state(owner, "locked")
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    assert (
+        await owner.post(URL, json={"action": "start_recovery_setup"})
+    ).status == 409
+    assert (await owner.post(URL, json={"action": "lock"})).status == 200
+    replacement = "synthetic replacement passphrase"
+    reset = {
+        "action": "reset_passphrase",
+        "recovery_key": key,
+        "new": replacement,
+        "confirm": replacement,
+    }
+    assert (
+        await owner.post(URL, json=reset | {"recovery_key": "0" * 64})
+    ).status == 403
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+    vault._retry_after = 0
+    assert (await owner.post(URL, json=reset)).status == 200
+    assert (await owner.post(URL, json=unlock_body(replacement))).status == 200
+    listing = {"action": "list_archives", "allow_local_http": False}
+    before = (await (await owner.post(URL, json=listing)).json())["archives"]
+    assert (await owner.post(URL, json={"action": "lock"})).status == 200
+    assert (
+        await owner.post(URL, json={"action": "abandon", "confirm": True})
+    ).status == 200
+    after = (await (await owner.post(URL, json=listing)).json())["archives"]
+    new_ids = {archive["id"] for archive in after} - {
+        archive["id"] for archive in before
+    }
+    assert len(new_ids) == 1
+    restored = await owner.post(
+        URL,
+        json={
+            "action": "restore_archive",
+            "id": new_ids.pop(),
+            "passphrase": replacement,
+            "replace": False,
+            "allow_local_http": False,
+        },
+    )
+    assert restored.status == 200
+    assert (await restored.json())["recovery_configured"] is True
+    assert (await owner.post(URL, json=unlock_body(replacement))).status == 200
+    assert key not in caplog.text
+    assert replacement not in caplog.text
+    for path in vault_path.parent.rglob("*"):
+        if path.is_file():
+            contents = path.read_bytes()
+            assert key.encode() not in contents
+            assert replacement.encode() not in contents
+
+
+async def test_recovery_setup_requires_unlock_and_rejects_stale_requests(
+    hass, entry, hass_client, hass_admin_user
+):
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (
+        await owner.post(URL, json={"action": "start_recovery_setup"})
+    ).status == 409
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    first = await (
+        await owner.post(URL, json={"action": "start_recovery_setup"})
+    ).json()
+    second = await (
+        await owner.post(URL, json={"action": "start_recovery_setup"})
+    ).json()
+    finish = {
+        "action": "finish_recovery_setup",
+        "id": first["id"],
+        "passphrase": PASSPHRASE,
+        "confirm": True,
+    }
+    assert (await owner.post(URL, json=finish)).status == 409
+    assert (
+        await owner.post(
+            URL, json={"action": "cancel_recovery_setup", "id": second["id"]}
+        )
+    ).status == 200
+    assert (await owner.post(URL, json=finish | {"id": second["id"]})).status == 409
+    await get_state(owner, "unlocked")
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+    assert vault._pending_recovery is None
+
+
+async def test_recovery_operations_are_scoped_to_the_authenticated_owner(
+    entry, hass_client, hass_client_no_auth, hass_read_only_access_token
+):
+    owner = await hass_client()
+    other = await hass_client(hass_read_only_access_token)
+    anonymous = await hass_client_no_auth()
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    start = {"action": "start_recovery_setup"}
+    assert (await anonymous.post(URL, json=start)).status == 401
+    assert (await other.post(URL, json=start)).status == 409
+    pending = await (await owner.post(URL, json=start)).json()
+    finish = {
+        "action": "finish_recovery_setup",
+        "id": pending["id"],
+        "passphrase": PASSPHRASE,
+        "confirm": True,
+    }
+    assert (await other.post(URL, json=finish)).status == 409
+    assert (
+        await other.post(
+            URL, json={"action": "cancel_recovery_setup", "id": pending["id"]}
+        )
+    ).status == 200
+    assert (await owner.post(URL, json=finish)).status == 200
+    replacement = "synthetic replacement passphrase"
+    reset = {
+        "action": "reset_passphrase",
+        "recovery_key": pending["recovery_key"],
+        "new": replacement,
+        "confirm": replacement,
+    }
+    assert (await other.post(URL, json=reset)).status == 409
+    assert (await owner.post(URL, json=reset)).status == 200
+    assert (await owner.post(URL, json=unlock_body(replacement))).status == 200
+
+
+@pytest.mark.parametrize("use_recovery", [False, True])
+async def test_recovery_backup_restores_and_exports_through_vault_api(
+    hass, entry, hass_client, hass_admin_user, use_recovery
+):
+    recovery_slots = import_module("custom_components.trackatlas.recovery_slots")
+    recovery_backup = import_module("custom_components.trackatlas.recovery_backup")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+
+    def create_backup():
+        prepared = recovery_slots.prepare_recovery_vault(
+            vault._database, vault.directory, hass_admin_user.id, PASSPHRASE
+        )
+        try:
+            candidate = Path(prepared.temporary.name)
+            with closing(
+                recovery_slots.open_recovery_vault(
+                    candidate, hass_admin_user.id, PASSPHRASE, recovery=False
+                )
+            ) as database:
+                backup = recovery_backup.create_recovery_backup(
+                    database, candidate, hass_admin_user.id, PASSPHRASE
+                )
+            try:
+                return (
+                    Path(backup.name) / "backup"
+                ).read_bytes(), prepared.recovery_key
+            finally:
+                backup.cleanup()
+        finally:
+            prepared.temporary.cleanup()
+
+    contents, recovery_key = await hass.async_add_executor_job(create_backup)
+    new_passphrase = "synthetic recovered passphrase"
+    response = await owner.post(
+        BACKUP_RESTORE_URL,
+        data=backup_upload(
+            contents,
+            passphrase=recovery_key if use_recovery else PASSPHRASE,
+            replace=True,
+            metadata_extra=(
+                {
+                    "recovery": True,
+                    "new_passphrase": new_passphrase,
+                    "confirm": new_passphrase,
+                }
+                if use_recovery
+                else None
+            ),
+        ),
+    )
+    assert response.status == 200
+    assert (await response.json())["recovery_configured"] is True
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    password = new_passphrase if use_recovery else PASSPHRASE
+    assert (await owner.post(URL, json=unlock_body(password))).status == 200
+    export = await owner.post(BACKUP_EXPORT_URL, json={"passphrase": password})
+    assert export.status == 200
+    assert (await export.read()).startswith(recovery_backup.MAGIC)
 
 
 @pytest.mark.parametrize(

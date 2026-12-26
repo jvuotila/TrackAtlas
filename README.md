@@ -202,14 +202,53 @@ file picker may be unavailable on local HTTP or in embedded Home Assistant.
 If an exposed picker is denied, the export reports an error instead of
 claiming a save. The server needs enough free disk
 space for encrypted temporary copies, the restored vault and any retained
-previous vault. A lost passphrase cannot be recovered, and changing a vault's
-passphrase does not change older backups. External map/road-service consent is
+previous vault. Without a configured recovery key or usable backup, a lost
+passphrase cannot be recovered. Changing a vault's passphrase does not change
+older backups. External map/road-service consent is
 cleared during restore and may also be cleared if replacement fails.
 
-Replacement retains the previous encrypted vault under
+**Experimental recovery key:** Use only a disposable vault with synthetic data.
+Independent security review and HAOS validation are incomplete. In an unlocked
+vault, open **General settings → Create recovery key**, save the displayed key
+securely, confirm that it was saved and enter the current passphrase. The
+vault then locks. The action is hidden once a key is configured; it is not
+automatically offered when creating a vault.
+
+The key grants full access to the vault and must be kept separate from backups.
+It can reset the passphrase from the locked screen, or restore a backup made
+after key setup using **Restore with a recovery key** and a new passphrase.
+Existing backups still require their original passphrase. Recovery-enabled
+backups use a new single-file format that older TrackAtlas versions cannot
+read. Setup retains an encrypted pre-migration archive which still opens with
+the old passphrase and consumes disk space. Direct archive restoration requires
+the archive's passphrase; it does not yet accept the recovery key. Recovery
+keys cannot currently be rotated. If an operation reports an uncertain result,
+preserve the key, backups and vault files and inspect the state before retrying.
+
+An authenticated owner who has forgotten the passphrase can choose **Start
+over with a new vault** on the locked screen and explicitly confirm. The old
+encrypted vault is moved aside, not decrypted or merged, and still requires its
+original passphrase. It consumes disk space and is not automatically restored
+or deleted. Preserve an independent backup if available. This operation does
+not recover the passphrase; protect your HA account because its owner can set
+aside the vault without the vault passphrase.
+
+**Archived vaults** is available on the locked/setup screen and under **Backup
+and restore** when an owner has archives. Select an archive and enter its
+original passphrase to restore it. Restoring replaces the current vault without
+merging and retains it separately; keep an independent backup first. The
+selected archive remains unchanged. An unlocked owner can explicitly delete
+an archive under **Backup and restore**. Deleting it does not delete other
+backups or guarantee physical erasure from the storage device.
+An archive containing unexpected files or SQLite journal/WAL sidecars is
+rejected rather than restored incompletely. Preserve all its files for
+investigation; do not remove the sidecars to force a restore.
+
+Replacement and starting over retain the previous encrypted vault under
 `.storage/trackatlas_vaults/.trackatlas-recovery-<id>` (or
 `.storage/.trackatlas-recovery-<id>` for a legacy vault). These archives are
-not deleted automatically and consume storage. A hard interruption can also
+not deleted automatically and consume storage. If deletion is interrupted, some
+files may remain and require administrator investigation. A hard interruption can also
 leave encrypted `.trackatlas-export-*`, `.trackatlas-upload-*` or
 `.trackatlas-restore-*` directories. If restore reports an uncertain result or
 the connection is lost, **do not retry blindly**: preserve the backup and
