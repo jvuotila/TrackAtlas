@@ -105,6 +105,8 @@ All core functions must be available on both mobile and desktop: setup/unlock, G
 - A route opened directly from the map provides the same activity editor as
   the activity list, in a responsive detail panel comparable in width to the
   list's detail column. Closing the panel or locking clears the editor.
+  Both detail views show nonempty activity notes between the rating and
+  original filename, preserving line breaks; omit the notes field when empty.
   The heatmap uses one color for a single activity and advances one color per
   overlap until it reaches the last color. Choose 2–12 total color steps,
   including the start and end colors. The map legend shows the total count

@@ -157,7 +157,7 @@ export const PANEL_LAYOUT_STYLES = `
 }
 .workspace :is(input[type="checkbox"], input[type="radio"]) { accent-color: var(--ta-primary); }
 .workspace :is(button, input, select, textarea, summary):focus-visible { outline: 2px solid var(--ta-primary); outline-offset: 2px; }
-.workspace .activity-list-controls { padding: 12px 0; }
+.workspace .activity-list-controls { padding: 12px 4px; }
 .workspace .activity-list > li > details { border-radius: 12px; }
 .workspace .activity-list > li > details > summary { background: var(--ta-inset); padding-block: 14px; border-radius: 11px; }
 .workspace .activity-month > summary { min-height: 48px; }

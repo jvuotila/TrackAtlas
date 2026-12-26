@@ -1,5 +1,40 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-26 / Search and editor investigation
+
+- Activity name search now matches composed and decomposed Unicode characters
+  consistently, retaining case-insensitive and accent-sensitive matching.
+  The search focus outline has space within the scrollable controls.
+- Synthetic browser checks show that opening the editor after a local search
+  does not request or filter the map. Opening an activity does request its
+  focused route and a subsequent viewport update; a delayed viewport response
+  can arrive after the editor opens. Both map and metadata operations share the
+  vault mutex, but the cause of the reported HAOS delay has not been measured
+  and no editor performance fix is claimed.
+- `.venv/bin/pytest -q tests/test_panel_browser.py` passed all 269 browser
+  tests. Frontend type checking, build, 11 JavaScript tests, Ruff checks for
+  the browser tests and `git diff --check` passed. The changes have not been
+  verified on HAOS or physical devices.
+
+### Session — 2026-12-26 / Restored notes and progress feedback
+
+- The maintainer reported that activity notes survived another backup restore.
+  The uploaded backup was approximately 663.7 MB and a backup created after
+  restore was approximately 665.2 MB. These file sizes do not demonstrate
+  equality or inequality of the underlying activity data; original GPX bytes
+  have not yet been compared.
+- The maintainer observed a long 0% and a 50% step during backup checking,
+  with 100% passing too quickly to see. This phase reports two completed
+  checks, not continuous progress within either integrity check. No
+  time-based or inferred percentage was added.
+- Activity details now load the selected activity's notes through the existing
+  authenticated metadata endpoint and show nonempty notes above the original
+  filename, including in map details. Empty notes are omitted.
+- `.venv/bin/pytest -q tests/test_panel_browser.py` passed all 263 browser
+  tests. Frontend type checking, build, 11 JavaScript tests, Ruff checks for
+  the changed tests and `git diff --check` passed. The new notes display has
+  not yet been verified on HAOS or physical devices.
+
 ### Session — 2026-12-26 / Restore progress on HAOS
 
 - After installing main commit `193a6b0` and restarting Home Assistant, the
