@@ -649,6 +649,7 @@ class TrackAtlasPanel extends HTMLElement {
           border-radius: 12px; background: var(--primary-color, ButtonFace);
           color: var(--text-primary-color, ButtonText); font-weight: 650;
         }
+        #vault-entry:not([hidden]) + .vault-restore { margin-block-start: 12px; }
         .vault-brand, .vault-help { display: none; }
         main:has(.vault-card[data-locked]) {
           background: color-mix(in srgb, var(--primary-background-color, Canvas) 72%, #b4c5a5);
@@ -2111,11 +2112,11 @@ class TrackAtlasPanel extends HTMLElement {
           <form id="backup-form" autocomplete="off">
             <h2 id="backup-title"></h2>
             <p class="backup-description"></p>
-            <label><span class="backup-passphrase-label"></span>
-              <input name="passphrase" type="password" required autocomplete="off">
-            </label>
             <label class="backup-file-label"><span></span>
               <input name="backup" type="file" accept=".db,application/octet-stream">
+            </label>
+            <label><span class="backup-passphrase-label"></span>
+              <input name="passphrase" type="password" required autocomplete="off">
             </label>
             <p role="status" aria-live="polite"></p>
             <div class="backup-progress-wrap" hidden>
