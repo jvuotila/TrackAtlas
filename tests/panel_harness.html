@@ -740,6 +740,21 @@
         if (path === "/api/trackatlas/backup/export") {
           const body = JSON.parse(options.body);
           window.backupRequests.push({action: "export", hasPassphrase: !!body.passphrase});
+          if (params.has("delayBackup")) {
+            window.finishBackupExport = () => resolve(new Response(new ReadableStream({
+              start(controller) {
+                window.finishBackupBody = () => {
+                  controller.enqueue(new TextEncoder().encode("synthetic encrypted backup"));
+                  controller.close();
+                };
+              },
+            }), {headers: {"Content-Type": "application/octet-stream"}}));
+            return;
+          }
+          if (params.has("failBackup")) {
+            resolve(Response.json({error: "export_failed"}, {status: 503}));
+            return;
+          }
           resolve(new Response("synthetic encrypted backup", {
             headers: {"Content-Type": "application/octet-stream"},
           }));
@@ -761,10 +776,18 @@
             reject(new Error("synthetic connection failure"));
             return;
           }
-          state = "locked";
-          localHttpEnabled ||= metadata.allow_local_http;
-          osmAllowed = false;
-          resolve(Response.json({state}));
+          const finishRestore = () => {
+            if (params.has("invalidBackupRestore")) {
+              resolve(Response.json({error: "restore_invalid"}, {status: 400}));
+              return;
+            }
+            state = "locked";
+            localHttpEnabled ||= metadata.allow_local_http;
+            osmAllowed = false;
+            resolve(Response.json({state}));
+          };
+          if (params.has("delayBackupRestore")) window.finishBackupRestore = finishRestore;
+          else finishRestore();
           return;
         }
         if (path === "/api/trackatlas/export") {

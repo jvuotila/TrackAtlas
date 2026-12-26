@@ -171,11 +171,13 @@ Install the same test version on both installations before testing.
 
 1. Unlock the source vault. Under integration settings, open **Backup and
    restore**, choose **Export backup**, and enter the source vault passphrase.
-   Keep the downloaded encrypted file and its passphrase separately.
+   An indeterminate progress bar is shown while the backup is prepared and
+   downloaded. Keep the downloaded encrypted file and its passphrase separately.
 2. Sign in to the destination Home Assistant account and install TrackAtlas.
    Choose **Restore backup** on the vault screen, or use the settings section.
    Select the file and enter the passphrase used when it was exported. The
    destination account can have a different HA user ID.
+   The same progress bar is displayed while restoration is in progress.
 3. If a vault already exists, first save a separate backup of it and explicitly
    confirm replacement. Restore does not merge vaults. Once restored, unlock
    the vault with the backup's passphrase.
