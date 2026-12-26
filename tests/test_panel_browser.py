@@ -122,6 +122,12 @@ def test_new_vault_can_restore_backup_from_gate(chromium, width):
     page.goto(f"{ORIGIN}/?language=fi-FI")
     page.get_by_role("button", name="Palauta varmuuskopio").click()
     dialog = page.locator(".backup-dialog")
+    file_input = dialog.get_by_label("Salattu varmuuskopiotiedosto")
+    passphrase = dialog.get_by_label("Holvin tunnuslause")
+    assert file_input.bounding_box()["y"] < passphrase.bounding_box()["y"]
+    expect(file_input).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(passphrase).to_be_focused()
     dialog.get_by_label("Holvin tunnuslause").fill("synthetic passphrase")
     dialog.get_by_label("Salattu varmuuskopiotiedosto").set_input_files(
         {
@@ -167,6 +173,27 @@ def test_restore_accepts_file_reported_larger_than_previous_limit(chromium):
     dialog.get_by_role("button", name="Palauta varmuuskopio").click()
     expect(page.get_by_role("heading", name="Holvisi on lukittu")).to_be_visible()
     assert len(page.evaluate("window.backupRequests")) == 1
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1024])
+@pytest.mark.parametrize("state", ["locked", "new"])
+def test_vault_restore_button_has_space_after_entry_form(chromium, width, state):
+    page = chromium.new_page(viewport={"width": width, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked" if state == "locked" else ORIGIN)
+    entry = page.locator("#vault-entry")
+    restore = page.locator(".vault-restore")
+    expect(entry).to_be_visible()
+    expect(restore).to_be_visible()
+    assert (
+        restore.bounding_box()["y"]
+        - (entry.bounding_box()["y"] + entry.bounding_box()["height"])
+        >= 12
+    )
+    assert page.locator(".vault-card").evaluate(
+        "element => element.scrollWidth <= element.clientWidth"
+    )
     assert not unexpected
 
 
