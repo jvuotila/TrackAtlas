@@ -1,5 +1,89 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-26 / HAOS restore follow-up
+
+- On a disposable HAOS test installation, the maintainer confirmed synthetic
+  data and an independent recovery backup. With TrackAtlas `234c50a`, a
+  restore using a wrong passphrase reported that the backup was invalid,
+  unsupported or had the wrong passphrase. After reloading, the unlocked
+  vault still displayed 170 activities and the same aggregate metrics.
+  This does not establish byte-for-byte preservation of all data.
+- While attempting to test cancellation, the maintainer reported that no
+  replacement confirmation appeared after pressing the restore button.
+  A restore with the correct passphrase proceeded instead. The restored
+  vault appeared locked; the maintainer reported that it opened successfully
+  and that its content looked correct, with 170 activities. Cancellation
+  remains unverified. The deployed frontend calls `window.confirm` before
+  submitting a replacement, but why no confirmation was observed in the
+  shared browser is unknown. A separate harmless `window.confirm` probe in
+  that browser failed with `plugin:dialog|confirm not allowed by ACL`; this
+  does not establish how the restore confirmation was handled. Investigate
+  in an ordinary browser before further replacement tests.
+- The new restore progress implementation was not installed on this device,
+  and its HAOS behavior remains unverified. A05 remains open.
+
+### Session — 2026-12-26 / Restore progress and consent layout
+
+- Restore reports received bytes, completed input checks, copied database
+  pages and completed candidate-preparation steps through a transient,
+  owner-scoped progress endpoint. Percentages apply to each phase, not the
+  complete restore; upload finalization and publication remain indeterminate.
+  Checks and preparation counts are not estimates of elapsed time. The
+  endpoint respects the existing transport policy and explicit local-HTTP
+  setup consent. No restore upload size cap or plaintext staging was added.
+- Backup downloads use `YYYY-MM-DD_trackatlas_backup.db`; the browser uses its
+  local date and the API's suggested filename uses Home Assistant's local
+  date. The OSM consent prompt now keeps a gap above the resizable map summary
+  and uses a theme-aware pale red tint.
+- In local tests, `.venv/bin/pytest -xq` passed 549 tests with the opt-in large
+  case skipped; a separate 320 MiB synthetic HTTP transfer passed with actual
+  intermediate restore-copy progress. `.venv/bin/ruff check .`,
+  `.venv/bin/ruff format --check .`, `.venv/bin/mypy`, `npm run check`,
+  `npm run build`, `npm test` (11 tests) and `git diff --check` passed.
+  The new progress behavior and layout have not been verified on HAOS or
+  physical devices; translations require linguistic review and an independent
+  security review remains outstanding.
+
+### Session — 2026-12-26 / M09 portable restore validation
+
+- Extended the cross-user HTTP restore test to check restored synthetic
+  metadata, the locked state before unlock, the new owner binding, rejection
+  of an anonymous user and an unrelated administrator, and replacement of
+  destination-only metadata rather than a merge. The full vault and migration
+  suites passed again: `115 passed, 1 skipped`; the skipped opt-in large
+  transfer was not rerun in this session. Ruff and formatting checks passed.
+- The maintainer reported: "Voin vahvistaa että holvin palauttaminen
+  varmuuskopiosta toimii." They subsequently confirmed a transfer between two
+  HAOS installations using TrackAtlas commit `234c50a`, Core 2026.12.3 on the
+  source and 2026.12.2 on the destination, and Supervisor 2026.12.4 on both.
+  The accounts had the same name but belonged to different installations;
+  their underlying user IDs were not reported. The maintainer checked the
+  locked state, activities and metadata after restore. A wrong passphrase
+  failed to unlock the vault, and changing the passphrase with a wrong current
+  passphrase displayed an error. They reported the backup file size had not
+  changed, without stating its size. Data type, a byte-for-byte GPX comparison,
+  and replacement of an existing vault were not reported. This smoke test
+  does not complete the cross-installation acceptance procedure.
+- The maintainer subsequently reported that a restore attempt with a wrong
+  passphrase was rejected with the message "Varmuuskopio on virheellinen, sitä
+  ei tueta tai tunnuslause on väärä." The test environment and whether an
+  existing destination vault was preserved were not reported for this attempt.
+- The maintainer later reported that restoring with the correct passphrase
+  replaced an existing vault without errors and that the vault worked normally
+  afterward. The restore took a long time; no elapsed time or additional
+  content comparison was reported.
+- Extended the synthetic authenticated HTTP test to compare the original GPX
+  bytes after restoration to another simulated user. Added HTTP tests verifying
+  that corrupt and truncated backups are rejected without replacing the
+  existing vault or losing its synthetic GPX. Wrong-passphrase, plaintext and
+  schema rejection cases were also run.
+- On the local development environment, the focused HTTP selection passed
+  7 tests; the staged-input, supported-migration and recovery selection passed
+  17 tests. The complete vault and migration suites then passed 115 tests with
+  one opt-in large test skipped, and 28 backup/restore browser tests passed.
+  These results are not HAOS or independent security-review results. Acceptance
+  A05 remains open pending the remaining documented scenarios.
+
 ### Session — 2026-12-26 / Backup phase progress
 
 - Export reports snapshot page-copy progress and completed verification checks
@@ -17,9 +101,9 @@
   failures. A 320 MiB synthetic HTTP export and restore passed with progress
   enabled. The full Python suite passed 531 tests with one opt-in large test
   skipped; the same large test passed separately. Ruff, formatting, mypy,
-  frontend type checking and build, and all 11 JavaScript tests passed. Real
-  HAOS transfer, language review and independent security review remain
-  outstanding.
+  frontend type checking and build, and all 11 JavaScript tests passed. A
+  full HAOS acceptance procedure, language review and independent security
+  review remain outstanding. See the later restore report above.
 
 ### Session — 2026-12-26 / Backup interface
 
@@ -106,10 +190,10 @@
   Ruff, formatting, mypy, `git diff --check`, `npm run check`,
   `npm run build` and `npm test` (11 tests) passed. Browser checks use
   Chromium emulation, not real HAOS devices.
-- The maintainer plans to test transfer between two different HAOS instances.
-  No such test or independent security review has been completed. Use only
-  synthetic data until security and privacy acceptance gates are met. The
-  project-instruction conflict concerning per-user vaults remains unresolved.
+- At this point no cross-HAOS test or independent security review had been
+  recorded. See the later restore report above. Use only synthetic data until
+  security and privacy acceptance gates are met. The project-instruction
+  conflict concerning per-user vaults remains unresolved.
 
 ### Session — 2026-12-26 / M09 synthetic map performance
 

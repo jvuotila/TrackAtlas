@@ -69,7 +69,11 @@ recovery reference. See [SQLite's backup consistency notes](https://www.sqlite.o
 
 ## Portable backup between HAOS installations
 
-This test has not yet been performed. Use two disposable HAOS installations,
+The maintainer reported a successful cross-HAOS restore and checked the locked
+state, activities and metadata. A separate wrong-passphrase restore was
+rejected. The user IDs, byte-for-byte source comparison and other scenarios
+below were not reported; see [PROGRESS.md](PROGRESS.md).
+The full procedure remains unverified. Use two disposable HAOS installations,
 the same TrackAtlas test version on both, different HA user IDs, and synthetic
 activities only. Keep an independent recovery backup of each installation.
 
@@ -84,8 +88,11 @@ activities only. Keep an independent recovery backup of each installation.
    original GPX and compare it byte-for-byte with the synthetic input.
 3. If testing replacement, first download and retain an independent destination
    backup. Confirm that cancelling replacement changes nothing, then explicitly
-   replace it and check the restored contents. Verify that map/road-service
-   consent is disabled and the previous encrypted vault is retained.
+   replace it and check the restored contents. Check the separate restore
+   progress phases; percentages for checks and preparation count completed
+   steps, while upload finalization and publication are indeterminate. Verify
+   that map/road-service consent is disabled and the previous encrypted vault
+   is retained.
 4. With a separate disposable destination, try a wrong passphrase and an
    unsupported newer backup; verify that neither replaces the existing vault.
    Wait for the retry delay after an invalid backup or passphrase.

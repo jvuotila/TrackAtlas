@@ -737,7 +737,8 @@
           resolve(Response.json({changed}));
           return;
         }
-        if (path === "/api/trackatlas/backup/export/progress") {
+        if (path === "/api/trackatlas/backup/export/progress" ||
+            path === "/api/trackatlas/backup/restore/progress") {
           resolve(Response.json(window.backupProgress ?? {phase: "starting", completed: 0, total: 0}));
           return;
         }

@@ -539,6 +539,7 @@ class Vault:
         *,
         replace: bool,
         local_http: bool = False,
+        progress: Callable[[str, int, int], None] | None = None,
     ) -> VaultStatus:
         """Validate an upload and publish its encrypted vault for this owner."""
         async with self._mutex:
@@ -572,6 +573,8 @@ class Vault:
                 try:
                     await read(stage)
                     await self._authorize(user_id)
+                    if progress is not None:
+                        progress("restore_staging", 0, 0)
                     finish = asyncio.ensure_future(
                         self.hass.async_add_executor_job(stage.finish)
                     )
@@ -580,8 +583,10 @@ class Vault:
                     except asyncio.CancelledError:
                         await asyncio.shield(finish)
                         raise
+                    if progress is not None:
+                        progress("restore_checking", 0, 2)
                     context = restore_candidate_from_stage(
-                        stage, self.directory.parent, user_id, passphrase
+                        stage, self.directory.parent, user_id, passphrase, progress
                     )
                     preparation = asyncio.ensure_future(
                         self.hass.async_add_executor_job(context.__enter__)
@@ -629,6 +634,8 @@ class Vault:
             except BackupBackendUnavailable:
                 raise VaultError("restore_unavailable", 503) from None
             try:
+                if progress is not None:
+                    progress("restore_publishing", 0, 0)
                 await self._authorize(user_id)
                 await self._close()
                 options = self._options()

@@ -10,6 +10,15 @@ Target: `0.1.0-alpha.1`. This checklist tracks release evidence; it does not rep
 - [ ] A04 — Manual unlock after restart, explicit and idle lock, in-flight request handling, cache/UI clearing and no persisted usable key verified.
 - [ ] A05 — Encrypted backup/restore and applicable migration/recovery cases tested; portable restore across different user IDs preserves authorization and data, rejects wrong passphrases and unsafe uploads, and protects existing vaults on replacement failure; passphrase loss and runtime threat limitations documented.
 
+  Partial evidence: the maintainer reported a successful cross-HAOS restore
+  and checked the lock state, activities and metadata. The maintainer also
+  reported rejection of a restore with a wrong passphrase and a successful
+  replacement using the correct passphrase. Synthetic HTTP tests cover
+  cross-user original-byte and metadata preservation, locked-state and
+  unrelated-user access checks, replacement behavior and rejection of damaged
+  backups. See [PROGRESS.md](PROGRESS.md); the complete acceptance procedure
+  remains open.
+
 ## Functional behavior
 
 - [ ] A06 — Single and batch GPX import preserve original bytes/segments, reject unsafe inputs, enforce limits and report per-file results and duplicates.
