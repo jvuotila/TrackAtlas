@@ -23,6 +23,66 @@ def storage(hass, enable_custom_integrations):
     return import_module("custom_components.trackatlas.storage")
 
 
+@pytest.mark.parametrize(
+    "damage", ["wrong_key", "corrupt", "truncated", "plaintext", "suffix"]
+)
+def test_staged_backup_rejects_invalid_input(storage, tmp_path, damage):
+    staged_backup = import_module("custom_components.trackatlas.staged_backup")
+    backup_input = import_module("custom_components.trackatlas.backup_input")
+    directory = tmp_path / "source"
+    storage.create_vault(directory, OWNER, PASSPHRASE)
+    content = bytearray((directory / "vault.db").read_bytes())
+    if damage == "corrupt":
+        content[-100] ^= 0x55
+    elif damage == "truncated":
+        del content[-1:]
+    elif damage == "plaintext":
+        content = bytearray(b"synthetic plaintext upload")
+    elif damage == "suffix":
+        content.extend(b"synthetic plaintext suffix")
+    password = "wrong passphrase" if damage == "wrong_key" else PASSPHRASE
+    stage = staged_backup.EncryptedBackupStage(tmp_path)
+    try:
+        stage.write(content)
+        stage.finish()
+        with pytest.raises(backup_input.InvalidBackup):
+            stage.copy_validated(tmp_path / "candidate.db", password)
+    finally:
+        stage.close()
+    assert not list(tmp_path.glob(".trackatlas-upload-*"))
+
+
+def test_staged_upload_and_journal_do_not_contain_plaintext(storage, tmp_path):
+    staged_backup = import_module("custom_components.trackatlas.staged_backup")
+    marker = b"TRACKATLAS_SYNTHETIC_UNTRUSTED_UPLOAD"
+    stage = staged_backup.EncryptedBackupStage(tmp_path)
+    try:
+        stage.write(marker * 40000)
+        files = list(Path(stage._temporary.name).iterdir())
+        assert any(path.name.endswith("-journal") for path in files)
+        for path in files:
+            assert marker not in path.read_bytes()
+    finally:
+        stage.close()
+    assert not list(tmp_path.glob(".trackatlas-upload-*"))
+
+
+def test_staged_backup_reports_missing_chunk(storage, tmp_path):
+    staged_backup = import_module("custom_components.trackatlas.staged_backup")
+    directory = tmp_path / "source"
+    storage.create_vault(directory, OWNER, PASSPHRASE)
+    stage = staged_backup.EncryptedBackupStage(tmp_path)
+    try:
+        stage.write((directory / "vault.db").read_bytes())
+        stage.finish()
+        stage._database.execute("DELETE FROM chunks WHERE id = 0")
+        stage._database.commit()
+        with pytest.raises((OSError, ValueError)):
+            stage.copy_validated(tmp_path / "candidate.db", PASSPHRASE)
+    finally:
+        stage.close()
+
+
 @contextmanager
 def keyed_connection(directory):
     """Use the preceding on-disk format without running the current migration."""
@@ -30,6 +90,21 @@ def keyed_connection(directory):
         db.set_key(PASSPHRASE)
         db.execute("PRAGMA cipher_compatibility = 4")
         yield db
+
+
+@contextmanager
+def staged_candidate(storage, content, parent, owner, passphrase):
+    staged_backup = import_module("custom_components.trackatlas.staged_backup")
+    stage = staged_backup.EncryptedBackupStage(parent)
+    try:
+        stage.write(content)
+        stage.finish()
+        with storage.restore_candidate_from_stage(
+            stage, parent, owner, passphrase
+        ) as candidate:
+            yield candidate
+    finally:
+        stage.close()
 
 
 @pytest.fixture
@@ -126,6 +201,282 @@ def test_unsupported_version_leaves_encrypted_database_intact(
     with pytest.raises(storage.VaultFormatError):
         storage.open_vault(legacy_vault, OWNER, PASSPHRASE)
     assert database.read_bytes() == original
+
+
+@pytest.mark.parametrize("version", range(1, 10))
+def test_restore_candidate_migrates_each_supported_version_and_rebinds_owner(
+    storage, legacy_vault, tmp_path, version
+):
+    migrations = (
+        storage.create_activity_schema,
+        storage.create_gpx_fingerprint_schema,
+        storage.create_road_matching_schema,
+        storage.create_road_attempt_schema,
+        storage.create_map_cache_schema,
+        storage.create_elevation_cache_schema,
+        storage.create_poster_style_schema,
+        storage.create_road_screen_cache_schema,
+    )
+    with keyed_connection(legacy_vault) as database, database:
+        for migrate in migrations[: version - 1]:
+            migrate(database)
+        if version >= 2:
+            database.execute(
+                "INSERT INTO activity (id, name) VALUES ('old', 'Synthetic activity')"
+            )
+            database.execute(
+                "INSERT INTO activity_source VALUES (?, ?, ?, ?, ?)",
+                ("old", "gpx", "synthetic.gpx", SOURCE, sha256(SOURCE).digest()),
+            )
+    source = legacy_vault / "vault.db"
+    original = source.read_bytes()
+    with staged_candidate(
+        storage, original, tmp_path, "destinationowner", PASSPHRASE
+    ) as candidate:
+        assert storage.read_owner(candidate) == "destinationowner"
+        assert SOURCE not in (candidate / "vault.db").read_bytes()
+        with closing(
+            storage.open_vault(candidate, "destinationowner", PASSPHRASE)
+        ) as db:
+            assert db.execute("PRAGMA user_version").fetchone() == (9,)
+            if version >= 2:
+                assert db.execute("SELECT content FROM activity_source").fetchone() == (
+                    SOURCE,
+                )
+        with pytest.raises(storage.VaultFormatError):
+            storage.open_vault(candidate, OWNER, PASSPHRASE)
+    assert not candidate.exists()
+    assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "failure",
+    ["wrong_key", "old", "new", "migration", "trigger", "corrupt"],
+)
+def test_restore_candidate_failure_preserves_backup_and_existing_vault(
+    storage, legacy_vault, tmp_path, failure
+):
+    with keyed_connection(legacy_vault) as database, database:
+        if failure in ("old", "new"):
+            version = 0 if failure == "old" else 10
+            database.execute(f"PRAGMA user_version = {version}")
+        if failure == "migration":
+            database.execute("CREATE TABLE activity_segment (sentinel TEXT)")
+        if failure == "trigger":
+            database.execute(
+                "CREATE TRIGGER unexpected BEFORE UPDATE ON vault BEGIN "
+                "SELECT RAISE(ABORT, 'unexpected'); END"
+            )
+    source = legacy_vault / "vault.db"
+    if failure == "corrupt":
+        source.write_bytes(bytes(4096) + source.read_bytes()[4096:])
+    original = source.read_bytes()
+    destination = tmp_path / "existing"
+    storage.create_vault(destination, "destinationowner", PASSPHRASE)
+    existing = (destination / "vault.db").read_bytes()
+    passphrase = "wrong synthetic passphrase" if failure == "wrong_key" else PASSPHRASE
+    with pytest.raises((ValueError, storage.VaultFormatError, sqlcipher.DatabaseError)):
+        with staged_candidate(
+            storage, original, tmp_path, "destinationowner", passphrase
+        ):
+            pytest.fail("invalid backup was accepted")
+    assert source.read_bytes() == original
+    assert (destination / "vault.db").read_bytes() == existing
+    assert list(tmp_path.glob(".trackatlas-restore-*")) == []
+
+
+def test_restore_candidate_keeps_migration_journal_encrypted(
+    storage, legacy_vault, tmp_path, monkeypatch
+):
+    with keyed_connection(legacy_vault) as database, database:
+        storage.create_activity_schema(database)
+        database.execute(
+            "INSERT INTO activity (id, name) VALUES ('old', 'synthetic secret name')"
+        )
+        database.execute(
+            "INSERT INTO activity_source VALUES (?, ?, ?, ?, ?)",
+            ("old", "gpx", "synthetic.gpx", SOURCE, sha256(SOURCE).digest()),
+        )
+    migrate = storage.create_gpx_fingerprint_schema
+    examined = []
+
+    def inspect_migration(database):
+        migrate(database)
+        database.execute("UPDATE activity SET name = 'changed' WHERE id = 'old'")
+        candidate = next(tmp_path.glob(".trackatlas-restore-*"))
+        files = [path for path in candidate.iterdir() if path.is_file()]
+        assert any(path.name == "vault.db-journal" for path in files)
+        for path in files:
+            data = path.read_bytes()
+            assert SOURCE not in data
+            assert b"synthetic secret name" not in data
+        examined.extend(files)
+
+    monkeypatch.setattr(storage, "create_gpx_fingerprint_schema", inspect_migration)
+    source = legacy_vault / "vault.db"
+    with staged_candidate(
+        storage, source.read_bytes(), tmp_path, "destinationowner", PASSPHRASE
+    ):
+        assert examined
+
+
+def test_restore_candidate_is_cleaned_up_if_caller_fails(
+    storage, legacy_vault, tmp_path
+):
+    source = legacy_vault / "vault.db"
+    original = source.read_bytes()
+    with pytest.raises(RuntimeError, match="synthetic failure"):
+        with staged_candidate(
+            storage, original, tmp_path, "destinationowner", PASSPHRASE
+        ) as candidate:
+            assert candidate.exists()
+            raise RuntimeError("synthetic failure")
+    assert not candidate.exists()
+    assert source.read_bytes() == original
+
+
+def test_restore_upload_publishes_rebound_vault_and_retains_replaced_vault(
+    storage, legacy_vault, tmp_path
+):
+    source = (legacy_vault / "vault.db").read_bytes()
+    destination = tmp_path / "destination"
+    storage.create_vault(destination, "destinationowner", PASSPHRASE)
+    original = (destination / "vault.db").read_bytes()
+    with staged_candidate(
+        storage, source, tmp_path, "destinationowner", PASSPHRASE
+    ) as candidate:
+        storage.publish_restore_candidate(
+            candidate, destination, "destinationowner", replace=True
+        )
+    with closing(storage.open_vault(destination, "destinationowner", PASSPHRASE)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (9,)
+    archives = list(tmp_path.glob(".trackatlas-recovery-*"))
+    assert len(archives) == 1
+    assert (archives[0] / "vault.db").read_bytes() == original
+    assert (legacy_vault / "vault.db").read_bytes() == source
+    assert not list(tmp_path.glob(".trackatlas-upload-*"))
+    assert not list(tmp_path.glob(".trackatlas-restore-*"))
+
+
+@pytest.mark.parametrize("stage", [1, 2])
+def test_restore_publication_failure_recovers_previous_vault(
+    storage, legacy_vault, tmp_path, monkeypatch, stage
+):
+    destination = tmp_path / "destination"
+    storage.create_vault(destination, "destinationowner", PASSPHRASE)
+    original = (destination / "vault.db").read_bytes()
+    source = bytearray((legacy_vault / "vault.db").read_bytes())
+    with staged_candidate(
+        storage, source, tmp_path, "destinationowner", PASSPHRASE
+    ) as candidate:
+        sync_directory = storage._sync_directory
+        calls = 0
+
+        def fail_once(path):
+            nonlocal calls
+            calls += 1
+            if calls == stage:
+                raise OSError("synthetic synchronization failure")
+            sync_directory(path)
+
+        monkeypatch.setattr(storage, "_sync_directory", fail_once)
+        with pytest.raises(OSError):
+            storage.publish_restore_candidate(
+                candidate, destination, "destinationowner", replace=True
+            )
+    assert (destination / "vault.db").read_bytes() == original
+    assert not (tmp_path / ".destination.restore-previous").exists()
+
+
+def test_restart_recovery_restores_previous_vault_and_preserves_candidate(
+    storage, legacy_vault, tmp_path
+):
+    destination = tmp_path / "destination"
+    storage.create_vault(destination, "destinationowner", PASSPHRASE)
+    original = (destination / "vault.db").read_bytes()
+    source = bytearray((legacy_vault / "vault.db").read_bytes())
+    with staged_candidate(
+        storage, source, tmp_path, "destinationowner", PASSPHRASE
+    ) as candidate:
+        destination.rename(tmp_path / ".destination.restore-previous")
+        candidate.rename(destination)
+        storage.recover_interrupted_restore(destination, "destinationowner")
+    assert (destination / "vault.db").read_bytes() == original
+    archives = list(tmp_path.glob(".trackatlas-recovery-*"))
+    assert len(archives) == 1
+    with closing(storage.open_vault(archives[0], "destinationowner", PASSPHRASE)) as db:
+        assert db.execute("PRAGMA user_version").fetchone() == (9,)
+
+
+@pytest.mark.parametrize("stage", [1, 2, 3])
+def test_process_interruption_preserves_vaults_during_replacement(
+    storage, legacy_vault, tmp_path, stage
+):
+    destination = tmp_path / "destination"
+    storage.create_vault(destination, "destinationowner", PASSPHRASE)
+    with closing(storage.open_vault(destination, "destinationowner", PASSPHRASE)) as db:
+        with db:
+            db.execute(
+                "INSERT INTO activity (id, name) VALUES (?, ?)",
+                ("old", "synthetic private name"),
+            )
+    original = (destination / "vault.db").read_bytes()
+    source = legacy_vault / "vault.db"
+    backup = source.read_bytes()
+    script = """
+import os
+import sys
+from pathlib import Path
+from custom_components.trackatlas import storage
+from custom_components.trackatlas.staged_backup import EncryptedBackupStage
+source, parent, destination = map(Path, sys.argv[1:4])
+stage = int(sys.argv[4])
+upload = EncryptedBackupStage(parent)
+upload.write(source.read_bytes())
+upload.finish()
+with storage.restore_candidate_from_stage(
+    upload, parent, "destinationowner", "synthetic M03 vault passphrase"
+) as candidate:
+    sync_directory = storage._sync_directory
+    calls = 0
+    def interrupt(path):
+        global calls
+        sync_directory(path)
+        calls += 1
+        if calls == stage:
+            os._exit(91)
+    storage._sync_directory = interrupt
+    storage.publish_restore_candidate(
+        candidate, destination, "destinationowner", replace=True
+    )
+"""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            script,
+            str(source),
+            str(tmp_path),
+            str(destination),
+            str(stage),
+        ],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        timeout=30,
+    )
+    assert result.returncode == 91, result.stderr.decode(errors="replace")
+    storage.recover_interrupted_restore(destination, "destinationowner")
+    if stage < 3:
+        assert (destination / "vault.db").read_bytes() == original
+    else:
+        archives = list(tmp_path.glob(".trackatlas-recovery-*"))
+        assert len(archives) == 1
+        assert (archives[0] / "vault.db").read_bytes() == original
+    assert source.read_bytes() == backup
+    for path in tmp_path.glob(".trackatlas-*/*"):
+        if path.is_file():
+            assert b"synthetic private name" not in path.read_bytes()
 
 
 def test_corrupt_encrypted_database_is_not_recreated(storage, tmp_path):

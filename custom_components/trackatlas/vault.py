@@ -8,13 +8,22 @@ from datetime import UTC, tzinfo
 from enum import StrEnum
 from functools import partial
 from pathlib import Path
-from sqlite3 import Connection
+from sqlite3 import (
+    SQLITE_CANTOPEN,
+    SQLITE_FULL,
+    SQLITE_IOERR,
+    SQLITE_NOMEM,
+    SQLITE_PERM,
+    SQLITE_READONLY,
+    Connection,
+)
 from typing import Any, NotRequired, TypedDict, TypeGuard
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
+from sqlcipher3 import dbapi2 as sqlcipher
 
 from .activity_metrics import GPXPreview, preview_gpx
 from .activity_query import (
@@ -31,6 +40,7 @@ from .activity_query import (
     library_map,
     list_activities,
 )
+from .backup_input import BackupBackendUnavailable
 from .classifications import (
     BulkClassificationEdit,
     Classification,
@@ -56,22 +66,28 @@ from .road_matching import (
     road_source,
     save_road_matches,
 )
+from .staged_backup import EncryptedBackupStage
 from .storage import (
+    DATABASE,
+    RESTORE_INPUT_ERRORS,
     STORAGE_ERRORS,
     ActivityMetadata,
     GPXFile,
     GPXFilePage,
     ImportResult,
     change_vault_passphrase,
+    create_temporary_encrypted_backup,
     create_vault,
     delete_activity,
     ensure_gpx_metrics,
     import_gpx,
     list_gpx_files,
+    load_vault_owner,
     open_vault,
+    publish_restore_candidate,
     read_activity_metadata,
     read_original_gpx,
-    read_owner,
+    restore_candidate_from_stage,
     save_activity_metadata,
     verify_vault_passphrase,
 )
@@ -193,7 +209,7 @@ class Vault:
         """Load the public owner binding. A damaged vault remains unavailable."""
         try:
             self.owner = await self.hass.async_add_executor_job(
-                read_owner, self.directory
+                load_vault_owner, self.directory, self.user_id
             )
             if self.user_id is not None and self.owner not in (None, self.user_id):
                 self.available = False
@@ -445,6 +461,218 @@ class Vault:
             self._retry_after = 0
             self._schedule_idle()
             return self._status()
+
+    async def async_export_backup(
+        self,
+        user_id: str,
+        passphrase: str,
+        transport: Transport,
+        send: Callable[[Path, Callable[[], Awaitable[None]]], Awaitable[None]],
+    ) -> None:
+        """Create and transfer an encrypted snapshot while the vault is serialized."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None or self.owner is None:
+                raise VaultError("vault_locked", 409)
+            clock = asyncio.get_running_loop()
+            if clock.time() < self._retry_after:
+                raise VaultError("try_later", 429)
+            verification = asyncio.ensure_future(
+                self.hass.async_add_executor_job(
+                    verify_vault_passphrase, self.directory, self.owner, passphrase
+                )
+            )
+            try:
+                await asyncio.shield(verification)
+            except asyncio.CancelledError:
+                try:
+                    await asyncio.shield(verification)
+                finally:
+                    await self._close()
+                raise
+            except STORAGE_ERRORS:
+                self._retry_after = clock.time() + RETRY_SECONDS
+                raise VaultError("unlock_failed", 403) from None
+            await self._authorize(user_id)
+            operation = asyncio.ensure_future(
+                self.hass.async_add_executor_job(
+                    create_temporary_encrypted_backup,
+                    self._database,
+                    self.directory,
+                    self.owner,
+                    passphrase,
+                )
+            )
+            try:
+                temporary = await asyncio.shield(operation)
+            except asyncio.CancelledError:
+                try:
+                    temporary = await asyncio.shield(operation)
+                    await self.hass.async_add_executor_job(temporary.cleanup)
+                finally:
+                    await self._close()
+                raise
+            except STORAGE_ERRORS:
+                raise VaultError("export_failed", 503) from None
+            try:
+                await self._authorize(user_id)
+                await send(
+                    Path(temporary.name) / DATABASE, lambda: self._authorize(user_id)
+                )
+                self._retry_after = 0
+                self._schedule_idle()
+            except asyncio.CancelledError:
+                await self._close()
+                raise
+            finally:
+                await self.hass.async_add_executor_job(temporary.cleanup)
+
+    async def async_restore_backup(
+        self,
+        user_id: str,
+        passphrase: str,
+        transport: Transport,
+        read: Callable[[EncryptedBackupStage], Awaitable[None]],
+        *,
+        replace: bool,
+        local_http: bool = False,
+    ) -> VaultStatus:
+        """Validate an upload and publish its encrypted vault for this owner."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            if local_http and (
+                self.owner is not None or transport is not Transport.LOCAL_HTTP
+            ):
+                raise VaultError("invalid_request", 400)
+            self._require_transport(transport, setup_opt_in=local_http)
+            if self.owner is not None and not replace:
+                raise VaultError("already_initialized", 409)
+            clock = asyncio.get_running_loop()
+            if clock.time() < self._retry_after:
+                raise VaultError("try_later", 429)
+            try:
+                await self.hass.async_add_executor_job(
+                    partial(self.directory.parent.mkdir, parents=True, exist_ok=True)
+                )
+                creation = asyncio.ensure_future(
+                    self.hass.async_add_executor_job(
+                        EncryptedBackupStage, self.directory.parent
+                    )
+                )
+                try:
+                    stage = await asyncio.shield(creation)
+                except asyncio.CancelledError:
+                    stage = await asyncio.shield(creation)
+                    await self.hass.async_add_executor_job(stage.close)
+                    raise
+                candidate = None
+                try:
+                    await read(stage)
+                    await self._authorize(user_id)
+                    finish = asyncio.ensure_future(
+                        self.hass.async_add_executor_job(stage.finish)
+                    )
+                    try:
+                        await asyncio.shield(finish)
+                    except asyncio.CancelledError:
+                        await asyncio.shield(finish)
+                        raise
+                    context = restore_candidate_from_stage(
+                        stage, self.directory.parent, user_id, passphrase
+                    )
+                    preparation = asyncio.ensure_future(
+                        self.hass.async_add_executor_job(context.__enter__)
+                    )
+                    try:
+                        candidate = await asyncio.shield(preparation)
+                    except asyncio.CancelledError:
+                        try:
+                            await asyncio.shield(preparation)
+                            await self.hass.async_add_executor_job(
+                                context.__exit__, None, None, None
+                            )
+                        finally:
+                            await self._close()
+                        raise
+                finally:
+                    try:
+                        await self.hass.async_add_executor_job(stage.close)
+                    except BaseException:
+                        if candidate is not None:
+                            await self.hass.async_add_executor_job(
+                                context.__exit__, None, None, None
+                            )
+                        raise
+            except sqlcipher.DatabaseError as error:
+                code = getattr(error, "sqlite_errorcode", None)
+                if isinstance(code, int) and code & 0xFF in (
+                    SQLITE_CANTOPEN,
+                    SQLITE_FULL,
+                    SQLITE_IOERR,
+                    SQLITE_NOMEM,
+                    SQLITE_PERM,
+                    SQLITE_READONLY,
+                ):
+                    raise VaultError("restore_failed", 503) from None
+                self._retry_after = clock.time() + RETRY_SECONDS
+                raise VaultError("restore_invalid", 400) from None
+            except RESTORE_INPUT_ERRORS:
+                self._retry_after = clock.time() + RETRY_SECONDS
+                raise VaultError("restore_invalid", 400) from None
+            except TimeoutError:
+                raise
+            except OSError:
+                raise VaultError("restore_failed", 503) from None
+            except BackupBackendUnavailable:
+                raise VaultError("restore_unavailable", 503) from None
+            try:
+                await self._authorize(user_id)
+                await self._close()
+                options = self._options()
+                options.pop("allow_osm", None)
+                options.pop("use_road_matches", None)
+                self._store_options(options)
+                publication = asyncio.ensure_future(
+                    self.hass.async_add_executor_job(
+                        partial(
+                            publish_restore_candidate,
+                            candidate,
+                            self.directory,
+                            user_id,
+                            replace=replace,
+                        )
+                    )
+                )
+                try:
+                    await asyncio.shield(publication)
+                except asyncio.CancelledError:
+                    try:
+                        await asyncio.shield(publication)
+                    finally:
+                        self.available = False
+                    raise
+                except STORAGE_ERRORS:
+                    self.available = False
+                    raise VaultError("restore_uncertain", 503) from None
+                try:
+                    self.owner = user_id
+                    if local_http:
+                        self._store_transport(True)
+                    self._retry_after = 0
+                    await self._authorize(user_id)
+                    return self._status()
+                except (VaultError, *STORAGE_ERRORS):
+                    self.available = False
+                    raise VaultError("restore_uncertain", 503) from None
+            finally:
+                try:
+                    await self.hass.async_add_executor_job(
+                        context.__exit__, None, None, None
+                    )
+                except OSError:
+                    self.available = False
+                    raise VaultError("restore_uncertain", 503) from None
 
     async def async_set_idle(
         self, user_id: str, minutes: int, transport: Transport

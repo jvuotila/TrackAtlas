@@ -1,5 +1,138 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-26 / Large portable backups
+
+- The experimental implementation now streams uploads into an encrypted
+  SQLCipher staging database and reads them through a custom read-only SQLite
+  VFS. The active export, restore and frontend paths no longer impose the
+  128 MiB cap. Download still uses a browser Blob; client resource consumption
+  and real-device limits remain unverified. Encrypted staging, the candidate,
+  the original vault and a retained recovery copy require free disk space.
+- An opt-in local HTTP integration test exported and restored 320 MiB and
+  1 GiB of synthetic source payload between different simulated HA users.
+  On macOS ARM64 these passed in 11.99 and 36.99 seconds; peak RSS for the
+  entire pytest processes was 284,950,528 and 267,796,480 bytes respectively.
+  These are not HAOS or browser memory measurements.
+  Staged validation tests cover wrong keys, damaged and truncated input,
+  plaintext input, appended bytes, missing chunks and encrypted staging
+  journals. Disk-full simulations and restore cancellation are also tested.
+- The required VFS symbols were found in the CPython 3.14 musllinux aarch64
+  and x86-64 `sqlcipher3` 0.6.5 wheels. Exported symbols alone do not prove
+  ABI behavior or successful execution on HAOS. Real HAOS transfer,
+  independent security review, browser memory,
+  slow-transfer and device-resource validation remain open. The older test ZIP
+  still contains the 128 MiB cap and must not be used for a large vault.
+- Before removing the obsolete in-memory restore path, the complete local suite
+  passed 519 tests with the opt-in large test skipped. After removal, 65 focused
+  backup, restore and browser tests passed (one large test skipped), and the
+  320 MiB HTTP test passed again. Ruff, formatting, mypy, frontend type checking
+  and build, and all 11 JavaScript tests passed.
+- The maintainer reported 315.5 MB of original GPX files in a four-year vault
+  and requested no fixed application-level backup size limit.
+- On the local macOS ARM64 development machine, a disposable SQLCipher staging
+  experiment wrote and read 320 MiB and 1 GiB of synthetic untrusted bytes in
+  1 MiB chunks. Peak process RSS was 50,872,320 and 53,329,920 bytes; encrypted
+  database sizes were 342,761,472 and 1,096,830,976 bytes. Synthetic markers
+  were absent from the database and an observed rollback journal, and a wrong
+  key was rejected. These are isolated staging checks, not HAOS results.
+- A separate disposable native SQLite VFS proof of concept read SQLCipher
+  backups from such encrypted staging and copied them into encrypted candidate
+  databases. With 320 MiB and 1 GiB of synthetic payload, peak RSS was
+  74,547,200 and 69,386,240 bytes and total local runtime 6.92 and 21.20
+  seconds respectively. The experiment verified read-only access, contents,
+  SQLCipher integrity, encrypted output and wrong-passphrase rejection; a
+  separate 2 MiB run rejected damaged, truncated and plaintext inputs. Another
+  synthetic probe copied a schema-v1 backup, used the existing migration to
+  v9 and rebound the owner. It did not exercise the HA endpoint, frontend or
+  interrupted restore.
+- The separate native proof of concept was not integrated; the application
+  uses a new Python VFS implementation, which remains experimental.
+
+### Session — 2026-12-26 / Portable encrypted vault
+
+- Implemented encrypted export and cross-user restore in integration settings,
+  with a restore option before vault initialization. The destination user must
+  be authenticated and authorized; the backup passphrase is required. Restore
+  ends locked, migrates supported schema versions 1–9 in an encrypted candidate,
+  rejects newer schemas and requires explicit confirmation to replace a vault.
+- In this earlier implementation uploads were limited to 128 MiB and checked
+  in memory before writing to disk. Replacement retains the previous encrypted
+  vault and startup recovers interrupted renames. Publication failures can have
+  uncertain outcomes; the UI warns against blind retries. External-service
+  consent is cleared. Encrypted recovery archives and crash-abandoned temporary
+  directories are not automatically deleted; see README for their location.
+- Synthetic tests on macOS ARM64 exercise cross-user transfer, validation,
+  migration, interruption, encrypted artifacts and responsive browser flows.
+  Published `sqlcipher3` 0.6.5 CPython 3.14 musllinux and manylinux wheels for
+  ARM64 and x86-64 export the required C symbols; executing the workflow on
+  HAOS and verifying memory use and actual wheel behavior remain outstanding.
+- Validation: `.venv/bin/pytest -xq` passed 506 tests. One subsequently added
+  export-size test passed separately; the final `.venv/bin/pytest -q
+  tests/test_vault.py tests/test_activity_schema.py` passed 103 tests.
+  Ruff, formatting, mypy, `git diff --check`, `npm run check`,
+  `npm run build` and `npm test` (11 tests) passed. Browser checks use
+  Chromium emulation, not real HAOS devices.
+- The maintainer plans to test transfer between two different HAOS instances.
+  No such test or independent security review has been completed. Use only
+  synthetic data until security and privacy acceptance gates are met. The
+  project-instruction conflict concerning per-user vaults remains unresolved.
+
+### Session — 2026-12-26 / M09 synthetic map performance
+
+- On Apple M4 Max, 36 GiB RAM, macOS 27.3.1, Python 3.14.2 and SQLCipher
+  4.20.0, ran `/usr/bin/time -l .venv/bin/python -m
+  experiments.map_pipeline_benchmark --tracks 50 --points 8000 --repeats 4`,
+  then repeated it separately with `--fallback` and `--legacy-overview`.
+  Each run imported 50 generated tracks of 8,000 points into a temporary
+  encrypted vault; road matching was off.
+- Normal / R*Tree-disabled / cleared-overview runs respectively returned 50
+  overview routes and 13 buffered-viewport routes. First overview times were
+  4.28 / 3.84 / 976.10 ms, buffered-viewport medians 47.05 / 45.02 / 45.18 ms,
+  and cold speed-bounds times 1,880.86 / 1,834.22 / 1,882.99 ms. Median
+  import times per file were 65.42 / 64.14 / 64.17 ms; the benchmark does not
+  measure the full browser batch-import workflow.
+- Overall process elapsed times were 6.54 / 6.39 / 7.39 s, with maximum
+  resident sizes 165,412,864 / 163,397,632 / 166,084,608 bytes. These include
+  fixture generation and all operations, not just map rendering. Clearing
+  overviews simulates a cold cache, not an actual migration.
+- These are single local runs, not HA OS, network, browser, concurrent-user or
+  road-matching measurements. No agreed performance budget was applied.
+  A15 remains open pending representative end-to-end batch measurements,
+  supported-device resource measurements and agreed bounds.
+
+### Session — 2026-12-26 / M09 validation baseline
+
+- The maintainer confirmed that the equipment last-use date appears in edit
+  mode. This does not independently verify every date calculation.
+- The maintainer confirmed that GPX download works and uses the original
+  filename rather than the edited activity name. This observation does not
+  independently verify byte-for-byte equality of the downloaded content.
+- The maintainer also reported successful import, editing, map display,
+  locking after restart, restoration and vault passphrase change. The exact
+  tested versions, data and restoration procedure were not specified in
+  this report; it does not by itself close the broader acceptance gates.
+- On macOS ARM64, Python 3.14.2 and Node 26.15.1, the code tree at
+  `01be0d60772b198695f00f01bf160ebb9e94fb8e` (identical to merged main
+  `19632daab34bba0d74cb29908386a6558e72c639`) passed:
+  - `.venv/bin/pytest --cov=custom_components.trackatlas --cov-branch --cov-report=term -q`:
+    451 passed, 92% combined coverage; coverage is not acceptance evidence by itself.
+  - `.venv/bin/ruff check .`, `.venv/bin/ruff format --check .`,
+    `.venv/bin/mypy`, `npm run check`, `npm test` (11 tests) and
+    `npm run build`.
+  - `.venv/bin/python experiments/sqlcipher_probe.py`: SQLCipher 4.20.0
+    synthetic DELETE-journal and WAL probes passed. An initial invocation
+    reported a missing `sqlcipher3` module, and `uv` was unavailable; the
+    later invocation succeeded. This does not verify every temporary path or
+    a deployed Home Assistant installation.
+- The project instructions require one vault and one configured active admin
+  owner, while ADR-017 and the security architecture describe per-user
+  vaults. The maintainer confirmed that vaults should be per-user. The
+  conflict remains unresolved; do not declare the authorization and
+  ownership requirements accepted or silently change existing data.
+- M09 remains in progress. Acceptance items remain open, including integrated
+  privacy and recovery evidence, supported HA environments, performance,
+  accessibility, real devices and explicit release approval.
+
 ### Session — Equipment last-use date
 
 - Equipment editing shows the latest effective activity date across all linked
@@ -1006,7 +1139,7 @@
 
 **Target:** `v0.1.0-alpha.1`
 **Last updated:** 2026-12-24
-**Current milestone:** M08 existing statistics review, synthetic data only.
+**Current milestone:** M09 integrated validation, synthetic data only.
 
 This file is the handover between development sessions. Read the relevant
 requirements and decision records before starting work.
@@ -1021,7 +1154,7 @@ requirements and decision records before starting work.
 | M06 | Responsive frontend, activity workflows and localization | Activity workspace merged ([PR #22](https://github.com/jvuotila/TrackAtlas/pull/22)); maintainer observed the updated Finnish lock card and activity list in HA OS. Full workflow verification pending. |
 | M07 | Maps, heatmaps and shared filter state | Routes and heatmap received a partial HA smoke check. Remaining filter, dark-theme and phone/touch checks are deferred; full workflow verification remains open. |
 | M08 | Statistics and equipment/category summaries | The remaining equipment last-use date has been implemented; integrated release validation remains in M09. |
-| M09 | Integrated security, lifecycle, recovery, mobile and release validation | Not started |
+| M09 | Integrated security, lifecycle, recovery, mobile and release validation | In progress: automated baseline recorded; acceptance and ownership-model conflict remain open. |
 
 ### Session — 2026-12-16 / M01
 

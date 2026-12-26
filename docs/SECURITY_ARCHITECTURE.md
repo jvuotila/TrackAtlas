@@ -38,7 +38,7 @@ Use authenticated HA transport; remote access requires a securely configured HA 
   never automatically retry. Existing backups remain encrypted with their
   original passphrase. Take a closed-vault backup before changing it.
 - Default idle lock 15 minutes; allowed settings are 5, 15 or 30 minutes, 1 day, 1 week, 30 days, or no idle lock. Count deliberate owner interactions with private operations, not status polling or background refresh. Explicit lock and restart/unload locking remain mandatory regardless of idle setting.
-- Keep usable keys and decrypted data only as long as needed. Clear application references and close connections on lock; Python/JS cannot promise forensic memory erasure. No password reset, recovery key, auto-unlock or owner-transfer UI in alpha. Loss of the passphrase means the data cannot be recovered through TrackAtlas.
+- Keep usable keys and decrypted data only as long as needed. Clear application references and close connections on lock; Python/JS cannot promise forensic memory erasure. No password reset, recovery key or auto-unlock in alpha. An explicit portable-backup restore may rebind the restored copy to an authorized destination owner under section 6; it does not permit sharing or transfer of a live vault. Loss of the passphrase means the data cannot be recovered through TrackAtlas.
 
 ## 4. Authorization and locked-state behavior
 
@@ -65,6 +65,30 @@ Conceptual runtime states: uninitialized, locked, unlocking, unlocked, locking a
 ## 6. Backup, migration, deletion and export
 
 - Define a consistent encrypted backup method using supported storage facilities. Verify that HA backup inclusion and restore behavior preserve encryption and do not include a usable unlocking key. Document passphrase retention separately from backups. Do not claim recovery until tested on the actual backend.
+- A portable encrypted backup may be restored to an authenticated, authorized
+  destination owner on another HA installation, including when HA user IDs
+  differ. The backup passphrase is required; access to the original HA account
+  is not. Verify the backup and passphrase before binding the restored copy to
+  the destination owner. The backup must not contain a persisted usable key.
+- The exported backup file must encrypt all sensitive content, including
+  original tracks, metadata and derived data. No plaintext fallback or
+  plaintext backup artifacts are permitted during export, transfer or restore.
+  Verify the actual backup artifact and temporary files with synthetic markers;
+  test wrong-passphrase rejection against the implemented storage backend.
+- Treat restore uploads as untrusted; bound memory and concurrent work without
+  imposing a fixed total file-size limit, and validate without plaintext disk
+  staging. Keep source and destination data encrypted throughout.
+  Never silently merge with or replace an existing vault. Require explicit
+  replacement confirmation and recommend a separate closed-vault backup first.
+  Design and test interruption and failure recovery before enabling
+  replacement; a failed restore must not silently discard the existing vault.
+  Do not activate external-service consent from the imported backup.
+- Check the backup schema version before publishing a restore. Migrate
+  supported older schemas only in an encrypted candidate, verify the result,
+  and preserve both the uploaded backup and any existing destination on
+  failure or interruption. Reject newer or unsupported versions without
+  modifying either. Test each supported migration and failed migrations as
+  part of portable restore, including backups from before an upgrade.
 - Version the schema and test upgrades, interruption, wrong passphrase, corruption and restoration. Preserve original bytes and metadata. No plaintext migration exports, implicit reset, or destructive recovery fallback.
 - Confirm deletion and remove activity source, normalized and derived records, links and cached results transactionally where possible. Explain old backups and limits of physical/forensic deletion. Integration unload/removal must not silently erase the vault; removal policy must be explicit.
 - Original GPX export is an explicit owner action, with clear warning that the downloaded file is plaintext and may contain private history. Stream without persistent server staging, require unlocked state, and prevent private response caching. The user's external copies are outside the vault's protection.
@@ -154,6 +178,7 @@ worked and retained its saved setting after a synthetic HA OS Supervisor restore
 on Proxmox. A subsequent Supervisor backup taken with both synthetic per-user
 vaults unlocked restored both vaults in a locked state, with their original
 passphrases and settings intact. Backup consistency during activity writes
-and HA OS archive contents remain unverified. No real activity data, GPX import, or owner transfer is supported. Loss of the passphrase has no recovery path in
-TrackAtlas. See [DECISIONS.md](DECISIONS.md) and [PROGRESS.md](PROGRESS.md)
+and HA OS archive contents remain unverified. At the M02 milestone, real
+activity data, GPX import and owner transfer were not supported. Loss of the
+passphrase has no recovery path in TrackAtlas. See [DECISIONS.md](DECISIONS.md) and [PROGRESS.md](PROGRESS.md)
 for the remaining gates.

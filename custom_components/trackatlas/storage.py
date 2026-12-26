@@ -1,8 +1,8 @@
 """SQLCipher vault bootstrap and on-disk owner binding."""
 
 import os
-from collections.abc import Generator
-from contextlib import closing
+from collections.abc import Generator, Iterator
+from contextlib import closing, contextmanager
 from datetime import tzinfo
 from enum import StrEnum
 from hashlib import sha256
@@ -27,6 +27,7 @@ from .activity_schema import (
     create_road_matching_schema,
     create_road_screen_cache_schema,
 )
+from .backup_input import InvalidBackup
 from .classifications import activity_links, attach_year_tag, replace_activity_links
 from .gpx import MAX_GPX_BYTES, Point, parse_gpx, recorded_date
 from .gpx_fingerprint import FINGERPRINT_VERSION, IndexedPoint, fingerprint_gpx
@@ -39,6 +40,7 @@ from .map_geometry import (
 )
 from .map_index import insert_segment_bounds, install_spatial_index
 from .speed_analysis import reliable_display_paths
+from .staged_backup import EncryptedBackupStage
 
 DATABASE = "vault.db"
 OWNER = "owner"
@@ -203,6 +205,168 @@ def verify_vault_passphrase(directory: Path, owner: str, passphrase: str) -> Non
         pass
 
 
+def write_encrypted_backup(
+    database: Connection,
+    directory: Path,
+    owner: str,
+    passphrase: str,
+    destination: Path,
+) -> None:
+    """Write a new encrypted snapshot while the caller serializes vault access."""
+    if database.in_transaction:
+        raise VaultFormatError
+    verify_vault_passphrase(directory, owner, passphrase)
+    descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    os.close(descriptor)
+    try:
+        with closing(_connect(destination, passphrase, "rw")) as backup:
+            database.backup(backup)
+        with closing(_connect(destination, passphrase, "rw")) as backup:
+            if (
+                backup.execute("SELECT owner FROM vault").fetchmany(2) != [(owner,)]
+                or backup.execute("PRAGMA cipher_integrity_check").fetchall() != []
+                or backup.execute("PRAGMA quick_check").fetchall() != [("ok",)]
+            ):
+                raise VaultFormatError
+        with destination.open("rb") as backup_file:
+            os.fsync(backup_file.fileno())
+    except BaseException:
+        destination.unlink()
+        raise
+
+
+def create_temporary_encrypted_backup(
+    database: Connection, directory: Path, owner: str, passphrase: str
+) -> TemporaryDirectory[str]:
+    """Create an encrypted snapshot in a private temporary directory."""
+    temporary = TemporaryDirectory(prefix=".trackatlas-export-", dir=directory.parent)
+    try:
+        write_encrypted_backup(
+            database, directory, owner, passphrase, Path(temporary.name) / DATABASE
+        )
+    except BaseException:
+        temporary.cleanup()
+        raise
+    return temporary
+
+
+def _finish_restore_candidate(candidate: Path, owner: str, passphrase: str) -> None:
+    """Migrate, rebind and verify a private encrypted restore candidate."""
+    database_path = candidate / DATABASE
+    with closing(_connect(database_path, passphrase, "rw")) as database:
+        if database.execute(
+            "PRAGMA cipher_integrity_check"
+        ).fetchall() != [] or database.execute("PRAGMA quick_check").fetchall() != [
+            ("ok",)
+        ]:
+            raise VaultFormatError
+        if (
+            database.execute(
+                "SELECT 1 FROM sqlite_schema "
+                "WHERE type = 'trigger' AND tbl_name = 'vault' LIMIT 1"
+            ).fetchone()
+            is not None
+        ):
+            raise VaultFormatError
+        owners = database.execute("SELECT owner FROM vault").fetchmany(2)
+        if (
+            len(owners) != 1
+            or not isinstance(owners[0][0], str)
+            or not owners[0][0]
+            or len(owners[0][0]) > 128
+            or not owners[0][0].isascii()
+            or not owners[0][0].isalnum()
+        ):
+            raise VaultFormatError
+        original_owner = owners[0][0]
+
+    owner_path = candidate / OWNER
+    owner_path.write_text(original_owner, encoding="ascii")
+    with closing(open_vault(candidate, original_owner, passphrase)) as database:
+        with database:
+            database.execute("UPDATE vault SET owner = ?", (owner,))
+
+    with owner_path.open("w", encoding="ascii") as owner_file:
+        owner_file.write(owner)
+        owner_file.flush()
+        os.fsync(owner_file.fileno())
+    with closing(open_vault(candidate, owner, passphrase)) as database:
+        if (
+            database.execute("PRAGMA cipher_integrity_check").fetchall() != []
+            or database.execute("PRAGMA quick_check").fetchall() != [("ok",)]
+            or database.execute("PRAGMA foreign_key_check").fetchone() is not None
+        ):
+            raise VaultFormatError
+    with database_path.open("rb") as database_file:
+        os.fsync(database_file.fileno())
+    _sync_directory(candidate)
+
+
+@contextmanager
+def restore_candidate_from_stage(
+    stage: EncryptedBackupStage, parent: Path, owner: str, passphrase: str
+) -> Iterator[Path]:
+    """Validate a staged upload and prepare its encrypted restore candidate."""
+    if not owner or len(owner) > 128 or not owner.isascii() or not owner.isalnum():
+        raise VaultFormatError
+    with TemporaryDirectory(prefix=".trackatlas-restore-", dir=parent) as temp:
+        candidate = Path(temp)
+        stage.copy_validated(candidate / DATABASE, passphrase)
+        _finish_restore_candidate(candidate, owner, passphrase)
+        yield candidate
+
+
+def recover_interrupted_restore(directory: Path, expected_owner: str | None) -> None:
+    """Roll back an interrupted replacement, retaining any published candidate."""
+    previous = directory.parent / f".{directory.name}.restore-previous"
+    if not os.path.lexists(previous):
+        return
+    owner = read_owner(previous)
+    if owner is None or (expected_owner is not None and owner != expected_owner):
+        raise VaultFormatError
+    if os.path.lexists(directory):
+        if read_owner(directory) != owner:
+            raise VaultFormatError
+        orphan = directory.parent / f".trackatlas-recovery-{uuid4().hex}"
+        directory.rename(orphan)
+        _sync_directory(directory.parent)
+    previous.rename(directory)
+    _sync_directory(directory.parent)
+
+
+def load_vault_owner(directory: Path, expected_owner: str | None) -> str | None:
+    """Recover an interrupted restore before reading the public owner binding."""
+    recover_interrupted_restore(directory, expected_owner)
+    return read_owner(directory)
+
+
+def publish_restore_candidate(
+    candidate: Path, directory: Path, owner: str, *, replace: bool
+) -> None:
+    """Publish a verified candidate, retaining any previous vault for recovery."""
+    if candidate.parent != directory.parent or read_owner(candidate) != owner:
+        raise VaultFormatError
+    previous = directory.parent / f".{directory.name}.restore-previous"
+    if os.path.lexists(previous):
+        raise VaultFormatError
+    existing_owner = read_owner(directory)
+    if existing_owner is not None and (not replace or existing_owner != owner):
+        raise VaultFormatError
+    try:
+        if existing_owner is not None:
+            directory.rename(previous)
+            _sync_directory(directory.parent)
+        candidate.rename(directory)
+        _sync_directory(directory.parent)
+        if existing_owner is not None:
+            archive = directory.parent / f".trackatlas-recovery-{uuid4().hex}"
+            previous.rename(archive)
+            _sync_directory(directory.parent)
+    except OSError:
+        recover_interrupted_restore(directory, owner)
+        raise
+
+
 def change_vault_passphrase(
     database: Connection, directory: Path, owner: str, passphrase: str
 ) -> None:
@@ -212,7 +376,13 @@ def change_vault_passphrase(
     verify_vault_passphrase(directory, owner, passphrase)
 
 
-STORAGE_ERRORS = (OSError, UnicodeError, sqlcipher.DatabaseError, VaultFormatError)
+RESTORE_INPUT_ERRORS = (
+    UnicodeError,
+    sqlcipher.DatabaseError,
+    VaultFormatError,
+    InvalidBackup,
+)
+STORAGE_ERRORS = (OSError, *RESTORE_INPUT_ERRORS)
 
 
 class ImportResult(StrEnum):
