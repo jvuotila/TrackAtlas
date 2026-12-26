@@ -468,6 +468,7 @@ class Vault:
         passphrase: str,
         transport: Transport,
         send: Callable[[Path, Callable[[], Awaitable[None]]], Awaitable[None]],
+        progress: Callable[[str, int, int], None] | None = None,
     ) -> None:
         """Create and transfer an encrypted snapshot while the vault is serialized."""
         async with self._mutex:
@@ -502,6 +503,7 @@ class Vault:
                     self.directory,
                     self.owner,
                     passphrase,
+                    progress,
                 )
             )
             try:

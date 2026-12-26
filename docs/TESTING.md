@@ -74,7 +74,10 @@ the same TrackAtlas test version on both, different HA user IDs, and synthetic
 activities only. Keep an independent recovery backup of each installation.
 
 1. Import a synthetic GPX and set synthetic metadata on the source. Download
-   an encrypted backup using the source vault's passphrase.
+   an encrypted backup using the source vault's passphrase. Check the separate
+   creation, completed-check and download phases. Where the browser offers a
+   save picker, confirm the dialog closes only after saving; otherwise verify
+   the download in the browser and close the dialog manually.
 2. Sign in as the destination user and restore the file from the uninitialized
    vault screen. Confirm the restored vault starts locked, opens with the
    backup passphrase, and contains the activity and metadata. Download the
@@ -109,8 +112,9 @@ operations, disk exhaustion and restart at each publication phase. Verify
 wrong passphrases, truncation, corruption, arbitrary plaintext uploads and
 supported old-schema migrations without damaging an existing vault. Inspect
 database, journal, temporary and recovery artifacts for synthetic plaintext
-markers. Check browser download behavior and memory use; the current frontend
-uses a Blob rather than streaming directly to a user-selected file. Do not
+markers. Check browser download behavior and memory use both with a
+streaming file picker and with the Blob fallback, including local HTTP and
+embedded Home Assistant contexts. Do not
 equate an isolated staging or VFS experiment with an end-to-end portable backup
 test.
 

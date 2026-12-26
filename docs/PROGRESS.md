@@ -1,5 +1,26 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-26 / Backup phase progress
+
+- Export reports snapshot page-copy progress and completed verification checks
+  through an authenticated, transient owner-scoped endpoint. The browser
+  displays each phase separately, and download progress when its size is known.
+  Verification counts three completed checks, not progress within a check.
+  Restore remains indeterminate.
+- Supported file pickers stream the response to the selected file and close the
+  dialog only after the writable stream closes. A cancelled picker does not
+  start export; denied pickers report an error. Without a picker the Blob
+  download starts and the dialog remains open because saving cannot be
+  confirmed. Browser or embedded-HA support and memory use remain unverified.
+- Focused export authorization and browser tests passed, including checking
+  phases, owner isolation, insecure transport, fallback and simulated save
+  failures. A 320 MiB synthetic HTTP export and restore passed with progress
+  enabled. The full Python suite passed 531 tests with one opt-in large test
+  skipped; the same large test passed separately. Ruff, formatting, mypy,
+  frontend type checking and build, and all 11 JavaScript tests passed. Real
+  HAOS transfer, language review and independent security review remain
+  outstanding.
+
 ### Session — 2026-12-26 / Backup interface
 
 - Moved backup and restore to the end of integration settings. The encrypted

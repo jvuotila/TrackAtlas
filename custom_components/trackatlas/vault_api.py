@@ -7,6 +7,7 @@ from datetime import date
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
 from pathlib import Path
 from re import fullmatch
+from threading import Lock
 from typing import cast
 from urllib.parse import unquote
 
@@ -1648,6 +1649,23 @@ class GPXExportView(HomeAssistantView):
         return stream
 
 
+class _BackupExportProgress:
+    """Keep transient, owner-scoped progress shared with the executor thread."""
+
+    def __init__(self, owner: str) -> None:
+        self.owner = owner
+        self._lock = Lock()
+        self._state: tuple[str, int, int] = ("starting", 0, 0)
+
+    def update(self, phase: str, completed: int, total: int) -> None:
+        with self._lock:
+            self._state = (phase, completed, total)
+
+    def read(self) -> tuple[str, int, int]:
+        with self._lock:
+            return self._state
+
+
 class VaultBackupExportView(HomeAssistantView):
     """Stream an explicitly requested encrypted vault snapshot."""
 
@@ -1657,26 +1675,45 @@ class VaultBackupExportView(HomeAssistantView):
 
     def __init__(self) -> None:
         self._active_exports = 0
+        self._progress: dict[str, _BackupExportProgress] = {}
 
     async def post(self, request: web.Request) -> web.StreamResponse:
         data = await _read_json(request, MAX_REQUEST_BYTES)
         if (
             data is None
-            or data.keys() != {"passphrase"}
+            or data.keys() not in ({"passphrase"}, {"passphrase", "progress_id"})
             or not _valid_passphrase(data["passphrase"])
+            or (
+                "progress_id" in data
+                and (
+                    not isinstance(data["progress_id"], str)
+                    or not fullmatch(r"[0-9a-f]{32}", data["progress_id"])
+                )
+            )
         ):
             return _response({"error": "invalid_request"}, 400)
         if self._active_exports >= 2:
             return _response({"error": "export_busy"}, 429)
+        progress_id = data.get("progress_id")
+        assert progress_id is None or isinstance(progress_id, str)
+        if progress_id is not None and progress_id in self._progress:
+            return _response({"error": "export_busy"}, 429)
+        progress = _BackupExportProgress(request[KEY_HASS_USER].id)
+        if progress_id is not None:
+            self._progress[progress_id] = progress
         self._active_exports += 1
         assert isinstance(data["passphrase"], str)
         task = request.app[KEY_HASS].async_create_task(
-            self._export(request, data["passphrase"])
+            self._export(request, data["passphrase"], progress_id, progress)
         )
         return await asyncio.shield(task)
 
     async def _export(
-        self, request: web.Request, passphrase: str
+        self,
+        request: web.Request,
+        passphrase: str,
+        progress_id: str | None,
+        progress: _BackupExportProgress,
     ) -> web.StreamResponse:
         stream = web.StreamResponse(
             headers={
@@ -1731,6 +1768,7 @@ class VaultBackupExportView(HomeAssistantView):
                 passphrase,
                 _classify_transport(request),
                 send,
+                progress.update if progress_id is not None else None,
             )
         except VaultError as error:
             if stream.prepared:
@@ -1744,8 +1782,52 @@ class VaultBackupExportView(HomeAssistantView):
             if request.transport is not None:
                 request.transport.close()
         finally:
+            if progress_id is not None:
+                self._progress.pop(progress_id, None)
             self._active_exports -= 1
         return stream
+
+
+class VaultBackupExportProgressView(HomeAssistantView):
+    """Report only the authenticated owner's in-memory export progress."""
+
+    url = "/api/trackatlas/backup/export/progress"
+    name = "api:trackatlas:backup:export:progress"
+    requires_auth = True
+
+    def __init__(self, export: VaultBackupExportView) -> None:
+        self._export = export
+
+    async def post(self, request: web.Request) -> web.Response:
+        data = await _read_json(request, MAX_REQUEST_BYTES)
+        if (
+            data is None
+            or data.keys() != {"progress_id"}
+            or not isinstance(data["progress_id"], str)
+            or not fullmatch(r"[0-9a-f]{32}", data["progress_id"])
+        ):
+            return _response({"error": "invalid_request"}, 400)
+        progress = self._export._progress.get(data["progress_id"])
+        user_id = request[KEY_HASS_USER].id
+        if progress is None or progress.owner != user_id:
+            return _response({"error": "not_found"}, 404)
+        try:
+            vault = await _vault(request)
+            vault._require_transport(_classify_transport(request))
+            if not await vault._is_eligible_user(user_id):
+                raise VaultError("forbidden", 403)
+            if not vault._active:
+                raise VaultError("not_loaded", 503)
+            if (vault.user_id or vault.owner) not in (None, user_id):
+                raise VaultError("forbidden", 403)
+            if not vault.available:
+                raise VaultError("vault_unavailable", 503)
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
+        if self._export._progress.get(data["progress_id"]) is not progress:
+            return _response({"error": "not_found"}, 404)
+        phase, completed, total = progress.read()
+        return _response({"phase": phase, "completed": completed, "total": total})
 
 
 class VaultBackupRestoreView(HomeAssistantView):

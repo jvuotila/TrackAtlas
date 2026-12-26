@@ -171,20 +171,29 @@ Install the same test version on both installations before testing.
 
 1. Unlock the source vault. Under integration settings, open **Backup and
    restore**, choose **Export backup**, and enter the source vault passphrase.
-   An indeterminate progress bar is shown while the backup is prepared and
-   downloaded. Keep the downloaded encrypted file and its passphrase separately.
+   The progress bar shows snapshot creation, completed verification checks and
+   download as separate phases; each percentage applies only to its phase.
+   Verification advances by completed checks, not continuously within each
+   check. Where supported, choose a destination before creation and the dialog
+   closes after the browser confirms the file was saved. Otherwise the normal
+   download starts and the dialog stays open; check the browser to confirm the
+   save. Keep the encrypted file and its passphrase separately.
 2. Sign in to the destination Home Assistant account and install TrackAtlas.
    Choose **Restore backup** on the vault screen, or use the settings section.
    Select the file and enter the passphrase used when it was exported. The
    destination account can have a different HA user ID.
-   The same progress bar is displayed while restoration is in progress.
+   An indeterminate progress bar is displayed while restoration is in progress.
 3. If a vault already exists, first save a separate backup of it and explicitly
    confirm replacement. Restore does not merge vaults. Once restored, unlock
    the vault with the backup's passphrase.
 
 The experimental implementation has no fixed application-level backup size
-limit. Export currently downloads through a browser Blob, so available browser
-memory or storage can limit the file size. The server needs enough free disk
+limit. Supported browsers can stream directly to a selected file; the fallback
+uses a browser Blob and may need memory proportional to the backup size.
+Browser support, permissions, memory and storage can limit downloads; a
+file picker may be unavailable on local HTTP or in embedded Home Assistant.
+If an exposed picker is denied, the export reports an error instead of
+claiming a save. The server needs enough free disk
 space for encrypted temporary copies, the restored vault and any retained
 previous vault. A lost passphrase cannot be recovered, and changing a vault's
 passphrase does not change older backups. External map/road-service consent is
