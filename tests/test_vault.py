@@ -1,15 +1,19 @@
 """TrackAtlas vault checks through Home Assistant's authenticated HTTP server."""
 
 import asyncio
+import errno
 import json
+import os
 import sqlite3
 from contextlib import closing
 from datetime import timedelta
+from hashlib import sha256
 from importlib import import_module
 from pathlib import Path
 from threading import Event
 
 import pytest
+from aiohttp import FormData
 from homeassistant.auth import GROUP_ID_ADMIN
 from homeassistant.backup_restore import RESTORE_BACKUP_FILE, restore_backup
 from homeassistant.components.backup.manager import CoreBackupReaderWriter
@@ -25,6 +29,8 @@ from sqlcipher3 import dbapi2 as sqlcipher
 pytestmark = pytest.mark.usefixtures("enable_custom_integrations")
 
 URL = "/api/trackatlas/vault"
+BACKUP_EXPORT_URL = "/api/trackatlas/backup/export"
+BACKUP_RESTORE_URL = "/api/trackatlas/backup/restore"
 PASSPHRASE = "synthetic-only café vault test ' passphrase"
 MARKER = "TRACKATLAS_SYNTHETIC_VAULT_DATA"
 
@@ -186,6 +192,791 @@ async def test_vault_accepts_eight_character_passphrase(entry, hass_client):
     assert (await initialize(owner, passphrase=minimum, confirm=minimum)).status == 200
     assert (await owner.post(URL, json=unlock_body(minimum))).status == 200
     await get_state(owner, "unlocked")
+
+
+def test_encrypted_backup_contains_committed_vault_without_plaintext(tmp_path):
+    storage = import_module("custom_components.trackatlas.storage")
+    owner = "syntheticowner"
+    directory = tmp_path / "source"
+    backup_path = tmp_path / "backup.db"
+    source_gpx = (Path(__file__).parent / "fixtures" / "synthetic.gpx").read_bytes()
+    storage.create_vault(directory, owner, PASSPHRASE)
+    with closing(storage.open_vault(directory, owner, PASSPHRASE)) as database:
+        assert (
+            storage.import_gpx(database, "synthetic.gpx", source_gpx)
+            == storage.ImportResult.IMPORTED
+        )
+        with database:
+            database.execute("CREATE TABLE synthetic_data (content TEXT)")
+            database.execute("INSERT INTO synthetic_data VALUES (?)", (MARKER,))
+        storage.write_encrypted_backup(
+            database, directory, owner, PASSPHRASE, backup_path
+        )
+        with database:
+            database.execute("DELETE FROM synthetic_data")
+
+    assert MARKER.encode() not in backup_path.read_bytes()
+    assert b"TRACKATLAS_SYNTHETIC_GPX_TRACK" not in backup_path.read_bytes()
+    assert PASSPHRASE.encode() not in backup_path.read_bytes()
+    assert backup_path.stat().st_mode & 0o777 == 0o600
+    with closing(sqlite3.connect(backup_path)) as plaintext:
+        with pytest.raises(sqlite3.DatabaseError):
+            plaintext.execute("SELECT content FROM synthetic_data").fetchone()
+    with closing(sqlcipher.connect(backup_path)) as wrong:
+        wrong.set_key("incorrect synthetic passphrase")
+        with pytest.raises(sqlcipher.DatabaseError):
+            wrong.execute("SELECT content FROM synthetic_data").fetchone()
+    with closing(sqlcipher.connect(backup_path)) as restored:
+        restored.set_key(PASSPHRASE)
+        assert restored.execute("SELECT content FROM synthetic_data").fetchone() == (
+            MARKER,
+        )
+        assert restored.execute("SELECT owner FROM vault").fetchone() == (owner,)
+        assert restored.execute("SELECT content FROM activity_source").fetchone() == (
+            source_gpx,
+        )
+
+
+def test_encrypted_backup_preserves_existing_files_and_cleans_up_on_error(
+    tmp_path, monkeypatch
+):
+    storage = import_module("custom_components.trackatlas.storage")
+    owner = "syntheticowner"
+    directory = tmp_path / "source"
+    backup_path = tmp_path / "backup.db"
+    storage.create_vault(directory, owner, PASSPHRASE)
+    with closing(storage.open_vault(directory, owner, PASSPHRASE)) as database:
+        with pytest.raises(storage.STORAGE_ERRORS):
+            storage.write_encrypted_backup(
+                database,
+                directory,
+                owner,
+                "incorrect synthetic passphrase",
+                backup_path,
+            )
+        assert not backup_path.exists()
+        backup_path.write_bytes(b"existing backup")
+        with pytest.raises(FileExistsError):
+            storage.write_encrypted_backup(
+                database, directory, owner, PASSPHRASE, backup_path
+            )
+        assert backup_path.read_bytes() == b"existing backup"
+        database.execute("BEGIN")
+        with pytest.raises(storage.VaultFormatError):
+            storage.write_encrypted_backup(
+                database, directory, owner, PASSPHRASE, tmp_path / "transaction.db"
+            )
+        database.rollback()
+        failed = tmp_path / "failed.db"
+
+        def fail_connection(*args):
+            raise sqlcipher.DatabaseError("synthetic snapshot failure")
+
+        monkeypatch.setattr(storage, "verify_vault_passphrase", lambda *args: None)
+        monkeypatch.setattr(storage, "_connect", fail_connection)
+        with pytest.raises(sqlcipher.DatabaseError):
+            storage.write_encrypted_backup(
+                database, directory, owner, PASSPHRASE, failed
+            )
+        assert not failed.exists()
+
+
+async def test_backup_export_requires_owner_and_streams_encrypted_snapshot(
+    hass,
+    entry,
+    hass_client,
+    hass_client_no_auth,
+    hass_read_only_access_token,
+    hass_admin_user,
+    vault_path,
+    tmp_path,
+    caplog,
+):
+    owner = await hass_client()
+    anonymous = await hass_client_no_auth()
+    other = await hass_client(hass_read_only_access_token)
+    body = {"passphrase": PASSPHRASE}
+    assert (await anonymous.post(BACKUP_EXPORT_URL, json=body)).status == 401
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(BACKUP_EXPORT_URL, json=body)).status == 409
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    assert (await other.post(BACKUP_EXPORT_URL, json=body)).status == 409
+    response = await owner.post(BACKUP_EXPORT_URL, json=body | {"extra": True})
+    assert response.status == 400
+
+    source = (Path(__file__).parent / "fixtures" / "synthetic.gpx").read_bytes()
+    response = await owner.post(
+        "/api/trackatlas/import",
+        data=source,
+        headers={
+            "Content-Type": "application/octet-stream",
+            "X-TrackAtlas-Filename": "synthetic.gpx",
+        },
+    )
+    assert response.status == 201
+    response = await owner.post(BACKUP_EXPORT_URL, json=body)
+    assert response.status == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert response.headers["Content-Disposition"] == (
+        'attachment; filename="trackatlas-backup.db"'
+    )
+    content = await response.read()
+    assert b"TRACKATLAS_SYNTHETIC_GPX_TRACK" not in content
+    assert PASSPHRASE.encode() not in content
+    backup = tmp_path / "download.db"
+    backup.write_bytes(content)
+    with closing(sqlcipher.connect(backup)) as database:
+        database.set_key(PASSPHRASE)
+        assert database.execute("SELECT owner FROM vault").fetchone() == (
+            hass_admin_user.id,
+        )
+        assert database.execute("SELECT content FROM activity_source").fetchone() == (
+            source,
+        )
+    await hass.async_block_till_done()
+    assert list(vault_path.parent.glob(".trackatlas-export-*")) == []
+    assert PASSPHRASE not in caplog.text
+    wrong = {"passphrase": "wrong synthetic passphrase"}
+    assert (await owner.post(BACKUP_EXPORT_URL, json=wrong)).status == 403
+    assert (await owner.post(BACKUP_EXPORT_URL, json=body)).status == 429
+
+
+async def test_cancelled_backup_export_finishes_before_vault_is_closed(
+    entry, hass_client, hass_admin_user, vault_path, monkeypatch
+):
+    vault_module = import_module("custom_components.trackatlas.vault")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+    original_backup = vault_module.create_temporary_encrypted_backup
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+
+    def paused_backup(*args):
+        loop.call_soon_threadsafe(started.set)
+        if not release.wait(10):
+            raise TimeoutError("synthetic backup did not resume")
+        return original_backup(*args)
+
+    async def send(_path, _authorize):
+        pytest.fail("cancelled backup must not be sent")
+
+    monkeypatch.setattr(
+        vault_module, "create_temporary_encrypted_backup", paused_backup
+    )
+    backup = asyncio.create_task(
+        vault.async_export_backup(
+            hass_admin_user.id, PASSPHRASE, vault_module.Transport.SECURE, send
+        )
+    )
+    try:
+        await asyncio.wait_for(started.wait(), 10)
+        backup.cancel()
+        lock = asyncio.create_task(
+            vault.async_lock(hass_admin_user.id, vault_module.Transport.SECURE)
+        )
+        await asyncio.sleep(0)
+        assert not lock.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await backup
+        await lock
+    finally:
+        release.set()
+    assert list(vault_path.parent.glob(".trackatlas-export-*")) == []
+    await get_state(owner, "locked")
+
+
+async def test_backup_export_sends_complete_encrypted_snapshot(entry, hass_client):
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    response = await owner.post(BACKUP_EXPORT_URL, json={"passphrase": PASSPHRASE})
+    assert response.status == 200
+    assert len(await response.read()) > 128
+
+
+async def test_backup_export_requires_allowed_transport(
+    entry, hass_client, connection_policy
+):
+    owner = await hass_client()
+    connection_policy("secure")
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    for transport in ("local_http", "other_http"):
+        connection_policy(transport)
+        response = await owner.post(BACKUP_EXPORT_URL, json={"passphrase": PASSPHRASE})
+        assert response.status == 400
+        assert await response.json() == {"error": "secure_transport"}
+
+
+async def test_backup_export_reports_failure_and_removes_temporary_files(
+    entry, hass_client, vault_path, monkeypatch
+):
+    storage = import_module("custom_components.trackatlas.storage")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+
+    def fail_backup(*args):
+        raise sqlcipher.DatabaseError("synthetic snapshot failure")
+
+    monkeypatch.setattr(storage, "write_encrypted_backup", fail_backup)
+    response = await owner.post(BACKUP_EXPORT_URL, json={"passphrase": PASSPHRASE})
+    assert response.status == 503
+    assert await response.json() == {"error": "export_failed"}
+    assert list(vault_path.parent.glob(".trackatlas-export-*")) == []
+    await get_state(owner, "unlocked")
+
+
+async def test_backup_export_checks_owner_during_transfer(
+    entry, hass_client, hass_admin_user, vault_path, monkeypatch
+):
+    vault_module = import_module("custom_components.trackatlas.vault")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+
+    async def no_longer_eligible(_user_id):
+        return False
+
+    async def send(_path, authorize):
+        monkeypatch.setattr(vault, "_is_eligible_user", no_longer_eligible)
+        await authorize()
+
+    with pytest.raises(vault_module.VaultError) as error:
+        await vault.async_export_backup(
+            hass_admin_user.id, PASSPHRASE, vault_module.Transport.SECURE, send
+        )
+    assert error.value.code == "forbidden"
+    assert list(vault_path.parent.glob(".trackatlas-export-*")) == []
+    assert vault._database is None
+
+
+def backup_upload(content, *, passphrase=PASSPHRASE, replace=False, local_http=False):
+    form = FormData()
+    form.add_field(
+        "metadata",
+        json.dumps(
+            {
+                "passphrase": passphrase,
+                "replace": replace,
+                "allow_local_http": local_http,
+            }
+        ),
+    )
+    form.add_field(
+        "backup", content, filename="backup.db", content_type="application/octet-stream"
+    )
+    return form
+
+
+@pytest.mark.skipif(
+    os.environ.get("TRACKATLAS_LARGE_BACKUP_TEST") != "1",
+    reason="Large synthetic backup test is explicitly enabled",
+)
+async def test_large_portable_backup_through_http(
+    hass,
+    entry,
+    hass_client,
+    hass_admin_user,
+    hass_read_only_access_token,
+    hass_read_only_user,
+    tmp_path,
+):
+    source = await hass_client()
+    destination = await hass_client(hass_read_only_access_token)
+    assert (await initialize(source)).status == 200
+    assert (await source.post(URL, json=unlock_body())).status == 200
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+    storage = import_module("custom_components.trackatlas.storage")
+    chunk_size = 1024 * 1024
+    count = int(os.environ.get("TRACKATLAS_LARGE_BACKUP_MIB", "320"))
+
+    def populate():
+        with closing(
+            storage.open_vault(vault.directory, hass_admin_user.id, PASSPHRASE)
+        ) as db:
+            with db:
+                for index in range(count):
+                    activity_id = f"synthetic-{index}"
+                    content = bytes([index % 256]) * chunk_size + index.to_bytes(
+                        2, "big"
+                    )
+                    db.execute(
+                        "INSERT INTO activity (id, name) VALUES (?, ?)",
+                        (activity_id, activity_id),
+                    )
+                    db.execute(
+                        "INSERT INTO activity_source VALUES (?, ?, ?, ?, ?)",
+                        (
+                            activity_id,
+                            "gpx",
+                            "synthetic.gpx",
+                            content,
+                            sha256(content).digest(),
+                        ),
+                    )
+
+    await hass.async_add_executor_job(populate)
+    export = await source.post(BACKUP_EXPORT_URL, json={"passphrase": PASSPHRASE})
+    assert export.status == 200
+    backup_path = tmp_path / "synthetic-encrypted-backup.db"
+    with backup_path.open("wb") as file:
+        async for chunk in export.content.iter_chunked(1024 * 1024):
+            file.write(chunk)
+    assert backup_path.stat().st_size > count * chunk_size
+    with backup_path.open("rb") as file:
+        response = await destination.post(BACKUP_RESTORE_URL, data=backup_upload(file))
+    assert response.status == 200
+    assert (await response.json())["state"] == "locked"
+    assert (await destination.post(URL, json=unlock_body())).status == 200
+    restored = await entry.runtime_data.async_vault(hass_read_only_user.id)
+
+    def verify():
+        with closing(
+            storage.open_vault(restored.directory, hass_read_only_user.id, PASSPHRASE)
+        ) as db:
+            return db.execute(
+                "SELECT count(*), sum(length(content)) FROM activity_source"
+            ).fetchone()
+
+    assert await hass.async_add_executor_job(verify) == (
+        count,
+        count * (chunk_size + 2),
+    )
+
+
+async def test_portable_backup_restores_to_another_user_and_requires_confirmation(
+    entry,
+    hass_client,
+    hass_client_no_auth,
+    hass_read_only_access_token,
+    hass_read_only_user,
+    hass_admin_user,
+):
+    owner = await hass_client()
+    destination = await hass_client(hass_read_only_access_token)
+    anonymous = await hass_client_no_auth()
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    source = (Path(__file__).parent / "fixtures" / "synthetic.gpx").read_bytes()
+    response = await owner.post(
+        "/api/trackatlas/import",
+        data=source,
+        headers={
+            "Content-Type": "application/octet-stream",
+            "X-TrackAtlas-Filename": "synthetic.gpx",
+        },
+    )
+    assert response.status == 201
+    response = await owner.post(BACKUP_EXPORT_URL, json={"passphrase": PASSPHRASE})
+    backup = await response.read()
+    response = await anonymous.post(BACKUP_RESTORE_URL, data=backup_upload(backup))
+    assert response.status == 401
+    response = await destination.post(BACKUP_RESTORE_URL, data=backup_upload(backup))
+    assert response.status == 200
+    assert (await response.json())["state"] == "locked"
+    assert (await destination.post(URL, json=unlock_body())).status == 200
+    destination_vault = await entry.runtime_data.async_vault(hass_read_only_user.id)
+    assert destination_vault.owner != hass_admin_user.id
+    response = await destination.get("/api/trackatlas/files")
+    assert response.status == 200
+    assert (await response.json())["files"][0]["filename"] == "synthetic.gpx"
+    response = await destination.post(
+        URL, json={"action": "set_osm_consent", "allow_osm": True}
+    )
+    assert response.status == 200
+    assert (await response.json())["osm_allowed"] is True
+    response = await destination.post(BACKUP_RESTORE_URL, data=backup_upload(backup))
+    assert response.status == 409
+    response = await destination.post(
+        BACKUP_RESTORE_URL, data=backup_upload(backup, replace=True)
+    )
+    assert response.status == 200
+    result = await response.json()
+    assert result["state"] == "locked"
+    assert result["osm_allowed"] is False
+    assert (await destination.post(URL, json=unlock_body())).status == 200
+    archives = list(destination_vault.directory.parent.glob(".trackatlas-recovery-*"))
+    assert len(archives) == 1
+    assert (
+        b"TRACKATLAS_SYNTHETIC_GPX_TRACK" not in (archives[0] / "vault.db").read_bytes()
+    )
+    assert backup
+
+
+async def test_portable_restore_local_http_requires_explicit_setup_consent(
+    entry, hass_client, hass_read_only_access_token, connection_policy
+):
+    source = await hass_client()
+    destination = await hass_client(hass_read_only_access_token)
+    connection_policy("secure")
+    assert (await initialize(source)).status == 200
+    assert (await source.post(URL, json=unlock_body())).status == 200
+    response = await source.post(BACKUP_EXPORT_URL, json={"passphrase": PASSPHRASE})
+    backup = await response.read()
+    connection_policy("local_http")
+    response = await destination.post(BACKUP_RESTORE_URL, data=backup_upload(backup))
+    assert response.status == 400
+    assert (await response.json())["error"] == "secure_transport"
+    response = await destination.post(
+        BACKUP_RESTORE_URL, data=backup_upload(backup, local_http=True)
+    )
+    assert response.status == 200
+    assert (await response.json())["local_http_enabled"] is True
+    assert (await destination.post(URL, json=unlock_body())).status == 200
+
+
+async def test_portable_restore_rejects_wrong_password_and_plaintext(
+    entry, hass_client, vault_path
+):
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    response = await owner.post(BACKUP_EXPORT_URL, json={"passphrase": PASSPHRASE})
+    backup = await response.read()
+    original = (vault_path / "vault.db").read_bytes()
+    response = await owner.post(
+        BACKUP_RESTORE_URL,
+        data=backup_upload(
+            backup, passphrase="wrong synthetic passphrase", replace=True
+        ),
+    )
+    assert response.status == 400
+    assert (await response.json())["error"] == "restore_invalid"
+    assert (vault_path / "vault.db").read_bytes() == original
+    assert list(vault_path.parent.glob(".trackatlas-upload-*")) == []
+
+
+@pytest.mark.parametrize("version", [1, 10])
+async def test_portable_restore_checks_backup_schema_before_publication(
+    entry, hass_client, hass_admin_user, vault_path, tmp_path, version
+):
+    source = tmp_path / "legacy.db"
+    with closing(sqlcipher.connect(source)) as database, database:
+        database.set_key(PASSPHRASE)
+        database.execute("CREATE TABLE vault (owner TEXT NOT NULL)")
+        database.execute("INSERT INTO vault VALUES ('oldsyntheticowner')")
+        database.execute(f"PRAGMA user_version = {version}")
+    backup = source.read_bytes()
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    before = (vault_path / "vault.db").read_bytes()
+    response = await owner.post(
+        BACKUP_RESTORE_URL, data=backup_upload(backup, replace=True)
+    )
+    if version == 10:
+        assert response.status == 400
+        assert (vault_path / "vault.db").read_bytes() == before
+        assert not list(vault_path.parent.glob(".trackatlas-recovery-*"))
+    else:
+        assert response.status == 200
+        assert (await response.json())["state"] == "locked"
+        assert (await owner.post(URL, json=unlock_body())).status == 200
+        vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+        with closing(
+            import_module("custom_components.trackatlas.storage").open_vault(
+                vault.directory, hass_admin_user.id, PASSPHRASE
+            )
+        ) as database:
+            assert database.execute("PRAGMA user_version").fetchone() == (9,)
+    assert source.read_bytes() == backup
+
+
+async def test_portable_restore_plaintext_never_creates_disk_staging(
+    entry, hass_client, vault_path
+):
+    owner = await hass_client()
+    plaintext = b"synthetic untrusted private content"
+    response = await owner.post(BACKUP_RESTORE_URL, data=backup_upload(plaintext))
+    assert response.status == 400
+    assert (await response.json())["error"] == "restore_invalid"
+    assert not vault_path.exists()
+    assert not list(vault_path.parent.glob(".trackatlas-upload-*"))
+    assert not list(vault_path.parent.glob(".trackatlas-restore-*"))
+
+
+async def test_portable_restore_reports_unavailable_backend(
+    entry, hass_client, vault_path, monkeypatch
+):
+    staged_backup = import_module("custom_components.trackatlas.staged_backup")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    content = (vault_path / "vault.db").read_bytes()
+
+    def unavailable(*args):
+        raise OSError("synthetic missing SQLCipher interface")
+
+    monkeypatch.setattr(staged_backup.ctypes, "CDLL", unavailable)
+    response = await owner.post(
+        BACKUP_RESTORE_URL, data=backup_upload(content, replace=True)
+    )
+    assert response.status == 503
+    assert (await response.json())["error"] == "restore_unavailable"
+    assert (vault_path / "vault.db").read_bytes() == content
+
+
+async def test_restore_upload_timeout_does_not_replace_vault(
+    entry, hass_client, vault_path, monkeypatch
+):
+    api = import_module("custom_components.trackatlas.vault_api")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    content = (vault_path / "vault.db").read_bytes()
+    real_timeout = asyncio.timeout
+    real_read = api.BodyPartReader.read_chunk
+
+    def short_upload_timeout(seconds):
+        return real_timeout(0.001 if seconds == 60 else seconds)
+
+    async def slow_backup_read(part, *args, **kwargs):
+        if part.name == "backup":
+            await asyncio.sleep(0.05)
+        return await real_read(part, *args, **kwargs)
+
+    monkeypatch.setattr(api.asyncio, "timeout", short_upload_timeout)
+    monkeypatch.setattr(api.BodyPartReader, "read_chunk", slow_backup_read)
+    response = await owner.post(
+        BACKUP_RESTORE_URL, data=backup_upload(content, replace=True)
+    )
+    assert response.status == 400
+    assert (await response.json())["error"] == "import_interrupted"
+    assert (vault_path / "vault.db").read_bytes() == content
+    assert not list(vault_path.parent.glob(".trackatlas-recovery-*"))
+
+
+async def test_restore_publication_timeout_reports_uncertain_and_keeps_old_vault(
+    entry, hass_client, vault_path, monkeypatch
+):
+    vault_module = import_module("custom_components.trackatlas.vault")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    original = (vault_path / "vault.db").read_bytes()
+    publish = vault_module.publish_restore_candidate
+
+    def publish_then_fail(*args, **kwargs):
+        publish(*args, **kwargs)
+        raise TimeoutError("synthetic post-publication error")
+
+    monkeypatch.setattr(vault_module, "publish_restore_candidate", publish_then_fail)
+    response = await owner.post(
+        BACKUP_RESTORE_URL, data=backup_upload(original, replace=True)
+    )
+    assert response.status == 503
+    assert (await response.json())["error"] == "restore_uncertain"
+    archives = list(vault_path.parent.glob(".trackatlas-recovery-*"))
+    assert len(archives) == 1
+    assert (archives[0] / "vault.db").read_bytes() == original
+
+
+async def test_restore_rejects_extra_parts(entry, hass_client, vault_path):
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    original = (vault_path / "vault.db").read_bytes()
+    extra = backup_upload(original, replace=True)
+    extra.add_field("unexpected", "value")
+    response = await owner.post(BACKUP_RESTORE_URL, data=extra)
+    assert response.status == 400
+    assert (await response.json())["error"] == "invalid_request"
+    assert (vault_path / "vault.db").read_bytes() == original
+    assert not list(vault_path.parent.glob(".trackatlas-recovery-*"))
+
+
+@pytest.mark.parametrize("operation", ["write", "copy_validated"])
+async def test_restore_storage_failure_preserves_existing_vault(
+    entry, hass_client, vault_path, monkeypatch, operation
+):
+    staged_backup = import_module("custom_components.trackatlas.staged_backup")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    original = (vault_path / "vault.db").read_bytes()
+
+    def disk_full(*args):
+        raise OSError(errno.ENOSPC, "synthetic disk full")
+
+    monkeypatch.setattr(staged_backup.EncryptedBackupStage, operation, disk_full)
+    response = await owner.post(
+        BACKUP_RESTORE_URL, data=backup_upload(original, replace=True)
+    )
+    assert response.status == 503
+    assert (await response.json())["error"] == "restore_failed"
+    assert (vault_path / "vault.db").read_bytes() == original
+    assert not list(vault_path.parent.glob(".trackatlas-upload-*"))
+    assert not list(vault_path.parent.glob(".trackatlas-restore-*"))
+    assert not list(vault_path.parent.glob(".trackatlas-recovery-*"))
+
+
+async def test_restore_stage_cleanup_failure_removes_candidate(
+    entry, hass_client, vault_path, monkeypatch
+):
+    staged_backup = import_module("custom_components.trackatlas.staged_backup")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    original = (vault_path / "vault.db").read_bytes()
+    close = staged_backup.EncryptedBackupStage.close
+
+    def fail_after_cleanup(stage):
+        close(stage)
+        raise OSError("synthetic cleanup failure")
+
+    monkeypatch.setattr(staged_backup.EncryptedBackupStage, "close", fail_after_cleanup)
+    response = await owner.post(
+        BACKUP_RESTORE_URL, data=backup_upload(original, replace=True)
+    )
+    assert response.status == 503
+    assert (await response.json())["error"] == "restore_failed"
+    assert (vault_path / "vault.db").read_bytes() == original
+    assert not list(vault_path.parent.glob(".trackatlas-restore-*"))
+    assert not list(vault_path.parent.glob(".trackatlas-recovery-*"))
+
+
+async def test_restore_sqlcipher_disk_full_is_not_reported_as_invalid_backup(
+    entry, hass_client, vault_path, monkeypatch
+):
+    staged_backup = import_module("custom_components.trackatlas.staged_backup")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    original = (vault_path / "vault.db").read_bytes()
+
+    def disk_full(*args):
+        error = sqlcipher.OperationalError("synthetic disk full")
+        error.sqlite_errorcode = sqlite3.SQLITE_FULL
+        raise error
+
+    monkeypatch.setattr(staged_backup.EncryptedBackupStage, "copy_validated", disk_full)
+    response = await owner.post(
+        BACKUP_RESTORE_URL, data=backup_upload(original, replace=True)
+    )
+    assert response.status == 503
+    assert (await response.json())["error"] == "restore_failed"
+    assert (vault_path / "vault.db").read_bytes() == original
+    assert not list(vault_path.parent.glob(".trackatlas-restore-*"))
+
+
+async def test_cancelled_publication_finishes_and_requires_recovery(
+    entry, hass_client, hass_admin_user, vault_path, monkeypatch
+):
+    vault_module = import_module("custom_components.trackatlas.vault")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    original = (vault_path / "vault.db").read_bytes()
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+    publish = vault_module.publish_restore_candidate
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+
+    def paused_publish(*args, **kwargs):
+        loop.call_soon_threadsafe(started.set)
+        if not release.wait(10):
+            raise TimeoutError("synthetic publication did not resume")
+        publish(*args, **kwargs)
+
+    async def read(stage):
+        await entry.runtime_data.hass.async_add_executor_job(stage.write, original)
+
+    monkeypatch.setattr(vault_module, "publish_restore_candidate", paused_publish)
+    restore = asyncio.create_task(
+        vault.async_restore_backup(
+            hass_admin_user.id,
+            PASSPHRASE,
+            vault_module.Transport.SECURE,
+            read,
+            replace=True,
+        )
+    )
+    try:
+        await asyncio.wait_for(started.wait(), 10)
+        restore.cancel()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await restore
+    finally:
+        release.set()
+    assert not vault.available
+    archives = list(vault_path.parent.glob(".trackatlas-recovery-*"))
+    assert len(archives) == 1
+    assert (archives[0] / "vault.db").read_bytes() == original
+
+
+async def test_cancelled_restore_finishes_preparation_without_replacement(
+    entry, hass_client, hass_admin_user, vault_path, monkeypatch
+):
+    vault_module = import_module("custom_components.trackatlas.vault")
+    staged_backup = import_module("custom_components.trackatlas.staged_backup")
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    response = await owner.post(BACKUP_EXPORT_URL, json={"passphrase": PASSPHRASE})
+    content = await response.read()
+    original = (vault_path / "vault.db").read_bytes()
+    vault = await entry.runtime_data.async_vault(hass_admin_user.id)
+    verify = staged_backup.EncryptedBackupStage.copy_validated
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+
+    def paused_verify(*args):
+        loop.call_soon_threadsafe(started.set)
+        if not release.wait(10):
+            raise TimeoutError("synthetic validation did not resume")
+        verify(*args)
+
+    async def read(stage):
+        await entry.runtime_data.hass.async_add_executor_job(stage.write, content)
+
+    monkeypatch.setattr(
+        staged_backup.EncryptedBackupStage, "copy_validated", paused_verify
+    )
+    restore = asyncio.create_task(
+        vault.async_restore_backup(
+            hass_admin_user.id,
+            PASSPHRASE,
+            vault_module.Transport.SECURE,
+            read,
+            replace=True,
+        )
+    )
+    try:
+        await asyncio.wait_for(started.wait(), 10)
+        restore.cancel()
+        lock = asyncio.create_task(
+            vault.async_lock(hass_admin_user.id, vault_module.Transport.SECURE)
+        )
+        await asyncio.sleep(0)
+        assert not lock.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await restore
+        await lock
+    finally:
+        release.set()
+    assert (vault_path / "vault.db").read_bytes() == original
+    assert not list(vault_path.parent.glob(".trackatlas-upload-*"))
+    assert not list(vault_path.parent.glob(".trackatlas-restore-*"))
+    await get_state(owner, "locked")
+
+
+async def test_vault_reload_recovers_interrupted_restore(
+    entry, hass_client, vault_path
+):
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    original = (vault_path / "vault.db").read_bytes()
+    previous = vault_path.parent / f".{vault_path.name}.restore-previous"
+    vault_path.rename(previous)
+    await entry.runtime_data.async_shutdown()
+    vault_module = import_module("custom_components.trackatlas.vault")
+    runtime = vault_module.VaultRuntime(entry.runtime_data.hass, entry)
+    await runtime.async_load()
+    entry.runtime_data = runtime
+    await get_state(owner, "locked")
+    assert (vault_path / "vault.db").read_bytes() == original
+    assert not previous.exists()
 
 
 async def test_change_passphrase_preserves_encrypted_data_and_old_backup(

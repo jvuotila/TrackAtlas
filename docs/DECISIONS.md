@@ -2,15 +2,56 @@
 
 This log records decisions and evidence, not implementation progress. Read [SPECIFICATION.md](SPECIFICATION.md), [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Product requirements below summarize the agreed direction; technical proposals are not approved or verified merely by appearing here.
 
-### Portable vault backup and restore — requested, not implemented
+### Portable backups without a fixed size limit — design in progress
+
+- The maintainer requires no fixed application-level backup size limit.
+  Bound memory independently of total size, serialize conflicting operations,
+  and report storage exhaustion, interrupted transfers and uncertain results
+  explicitly. A slow but progressing transfer must not fail solely because
+  its total duration exceeds the current five-minute timeout.
+- Candidate under investigation: stream untrusted bytes into an ephemeral
+  SQLCipher-encrypted staging database, then access that staged input through
+  a read-only SQLite virtual filesystem. SQLCipher verifies the original
+  database and creates an encrypted candidate using its backup API. The
+  ephemeral staging key is held only in memory. This retains the existing
+  backup format and does not require trusting the uploaded bytes as ciphertext.
+- A disposable native VFS proof of concept passed synthetic local read,
+  encrypted-copy, wrong-passphrase, corruption, truncation and plaintext-input
+  rejection checks. A separate probe migrated a synthetic v1 vault to v9 and
+  rebound its owner. The prototype is not production
+  code: callback safety, cleanup, concurrency, crash recovery, disk exhaustion,
+  SQLCipher version compatibility, HAOS deployment and independent review
+  remain open. No VFS implementation or extra dependency has been selected.
+- The browser download must also avoid requiring memory proportional to the
+  backup where platform APIs permit; compatible behavior on browsers without
+  streaming-to-file support remains an open implementation decision.
+
+### Portable vault backup and restore — synthetic testing
 
 - The maintainer approved restoring an encrypted backup to the authenticated
   user of a different Home Assistant installation, even when user IDs differ.
   If a destination vault already exists, replacement requires explicit
   confirmation and a recommendation to back up the existing vault first.
 - Restore must not silently merge data or activate external-service consent.
-  The design still needs a verified way to validate untrusted uploads without
-  plaintext staging and to recover safely from interrupted replacement.
+  Authenticate bounded uploads in memory using SQLCipher's public C API
+  before any upload bytes reach disk, and fail closed if that API is absent.
+  Migrate in a private encrypted candidate; retain the encrypted previous
+  vault after explicit replacement. Recover interrupted directory renames
+  on the next load; report an uncertain result when publication may have
+  occurred. Crashes can leave encrypted temporary directories.
+- The maintainer confirmed that the original HA account need not be available:
+  the backup passphrase authenticates the vault, while the destination user
+  must still be authenticated and authorized. The restored copy is bound to
+  that destination owner; this does not change the source vault.
+- Restore supported older schemas by migrating and verifying an encrypted
+  candidate before publication. Leave the uploaded backup unchanged and reject
+  unsupported newer schemas. Before publication the existing destination
+  remains unchanged; after publication begins, preserve its encrypted copy
+  and report an uncertain result if the final outcome cannot be confirmed.
+- SPECIFICATION.md and SECURITY_ARCHITECTURE.md now permit this explicit
+  portable-backup exception. Other security, authorization and data-retention
+  requirements remain in force. Local synthetic tests are not a substitute
+  for cross-instance HAOS testing or an independent security review.
 
 ### Vault passphrase change — 2026-12-23
 

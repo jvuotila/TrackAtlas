@@ -116,6 +116,181 @@ def test_panel_updates_when_home_assistant_language_changes(chromium):
 
 
 @pytest.mark.parametrize("width", [320, 1024])
+def test_new_vault_can_restore_backup_from_gate(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?language=fi-FI")
+    page.get_by_role("button", name="Palauta varmuuskopio").click()
+    dialog = page.locator(".backup-dialog")
+    dialog.get_by_label("Holvin tunnuslause").fill("synthetic passphrase")
+    dialog.get_by_label("Salattu varmuuskopiotiedosto").set_input_files(
+        {
+            "name": "synthetic.db",
+            "mimeType": "application/octet-stream",
+            "buffer": b"synthetic backup",
+        }
+    )
+    assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
+    dialog.get_by_role("button", name="Palauta varmuuskopio").click()
+    expect(page.get_by_role("heading", name="Holvisi on lukittu")).to_be_visible()
+    assert page.evaluate("window.backupRequests") == [
+        {
+            "action": "restore",
+            "replace": False,
+            "localHttp": False,
+            "hasPassphrase": True,
+            "fileName": "synthetic.db",
+        }
+    ]
+    assert not unexpected
+
+
+def test_restore_accepts_file_reported_larger_than_previous_limit(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?language=fi-FI")
+    page.get_by_role("button", name="Palauta varmuuskopio").click()
+    dialog = page.locator(".backup-dialog")
+    dialog.get_by_label("Holvin tunnuslause").fill("synthetic passphrase")
+    dialog.get_by_label("Salattu varmuuskopiotiedosto").set_input_files(
+        {
+            "name": "synthetic.db",
+            "mimeType": "application/octet-stream",
+            "buffer": b"synthetic backup",
+        }
+    )
+    page.evaluate(
+        """Object.defineProperty(File.prototype, 'size', {
+            get() { return 320 * 1024 * 1024; }
+        })"""
+    )
+    dialog.get_by_role("button", name="Palauta varmuuskopio").click()
+    expect(page.get_by_role("heading", name="Holvisi on lukittu")).to_be_visible()
+    assert len(page.evaluate("window.backupRequests")) == 1
+    assert not unexpected
+
+
+def test_new_vault_restore_requires_local_http_consent(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto("http://trackatlas.test/?transport=local_http")
+    restore = page.locator(".vault-restore")
+    expect(restore).to_be_hidden()
+    page.get_by_role(
+        "checkbox", name="I understand the risk. Allow vault access over local HTTP"
+    ).check()
+    restore.click()
+    dialog = page.locator(".backup-dialog")
+    dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    dialog.get_by_label("Encrypted backup file").set_input_files(
+        {
+            "name": "synthetic.db",
+            "mimeType": "application/octet-stream",
+            "buffer": b"synthetic backup",
+        }
+    )
+    dialog.get_by_role("button", name="Restore backup").click()
+    expect(
+        page.locator("#vault-entry").get_by_label("Vault passphrase")
+    ).to_be_visible()
+    assert page.evaluate("window.backupRequests[0].localHttp") is True
+    assert not unexpected
+
+
+@pytest.mark.parametrize("failure", ["uncertainBackup", "lostBackupResponse"])
+def test_restore_uncertain_result_prevents_immediate_retry(chromium, failure):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?{failure}")
+    page.locator(".vault-restore").click()
+    dialog = page.locator(".backup-dialog")
+    dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    dialog.get_by_label("Encrypted backup file").set_input_files(
+        {
+            "name": "synthetic.db",
+            "mimeType": "application/octet-stream",
+            "buffer": b"synthetic backup",
+        }
+    )
+    submit = dialog.get_by_role("button", name="Restore backup")
+    submit.click()
+    expect(
+        dialog.get_by_text("Restore could not be confirmed", exact=False)
+    ).to_be_visible()
+    expect(submit).to_be_disabled()
+    assert len(page.evaluate("window.backupRequests")) == 1
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1024])
+def test_backup_settings_export_and_confirm_replacement(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.get_by_text("Backup and restore", exact=True).click()
+    page.get_by_role("button", name="Download backup").click()
+    dialog = page.locator(".backup-dialog")
+    dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    with page.expect_download() as downloading:
+        dialog.get_by_role("button", name="Download backup").click()
+    assert downloading.value.suggested_filename == "trackatlas-backup.db"
+    expect(dialog.get_by_role("status")).to_have_text("Encrypted backup downloaded.")
+    dialog.get_by_role("button", name="Cancel").click()
+    page.get_by_role("button", name="Restore backup").click()
+    dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    dialog.get_by_label("Encrypted backup file").set_input_files(
+        {
+            "name": "synthetic.db",
+            "mimeType": "application/octet-stream",
+            "buffer": b"synthetic backup",
+        }
+    )
+    confirmations = []
+    page.on(
+        "dialog", lambda prompt: (confirmations.append(prompt.message), prompt.accept())
+    )
+    dialog.get_by_role("button", name="Restore backup").click()
+    gate = page.locator("#vault-entry")
+    expect(gate.get_by_label("Vault passphrase")).to_be_visible()
+    assert "Back it up separately first" in confirmations[0]
+    assert page.evaluate("window.backupRequests") == [
+        {"action": "export", "hasPassphrase": True},
+        {
+            "action": "restore",
+            "replace": True,
+            "localHttp": False,
+            "hasPassphrase": True,
+            "fileName": "synthetic.db",
+        },
+    ]
+    assert not unexpected
+
+
+def test_restore_confirmation_cancelled_does_not_send_backup(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_role("button", name="Restore backup").click()
+    dialog = page.locator(".backup-dialog")
+    dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    dialog.get_by_label("Encrypted backup file").set_input_files(
+        {
+            "name": "synthetic.db",
+            "mimeType": "application/octet-stream",
+            "buffer": b"synthetic backup",
+        }
+    )
+    page.on("dialog", lambda prompt: prompt.dismiss())
+    dialog.get_by_role("button", name="Restore backup").click()
+    expect(dialog).to_be_visible()
+    assert page.evaluate("window.backupRequests") == []
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1024])
 def test_language_setting_uses_system_default_and_persists(chromium, width):
     page = chromium.new_page(viewport={"width": width, "height": 800})
     unexpected = serve_panel(page)
@@ -4905,7 +5080,9 @@ def test_map_summary_reports_when_all_measurements_are_missing(chromium, languag
     page = chromium.new_page()
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&delayFiles&language={language}")
-    page.locator('input[type="password"]').fill("synthetic missing summary")
+    page.locator('#vault-entry input[type="password"]').fill(
+        "synthetic missing summary"
+    )
     page.get_by_role(
         "button",
         name="Avaa holvin lukitus" if language == "fi-FI" else "Unlock vault",
@@ -6009,6 +6186,7 @@ def test_map_framing_settings_and_zoom_request_details(chromium):
     )
     expect(page.locator(".settings-section:not([open]) > summary")).to_have_text(
         [
+            "Backup and restore",
             "Map settings",
             "Activity details",
             "Local road matching",
@@ -6545,7 +6723,7 @@ def test_month_totals_include_all_api_pages_without_paging(chromium, width, lang
     page = chromium.new_page(viewport={"width": width, "height": 900})
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&monthTotals&deletePaging&language={language}")
-    page.locator('input[type="password"]').fill("synthetic monthly totals")
+    page.locator('#vault-entry input[type="password"]').fill("synthetic monthly totals")
     page.get_by_role(
         "button",
         name="Avaa holvin lukitus" if language == "fi-FI" else "Unlock vault",

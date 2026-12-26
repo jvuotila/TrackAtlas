@@ -57,6 +57,7 @@
     let osmAllowed = params.has("osmAllowed");
     const transport = params.get("transport") ?? "secure";
     window.vaultRequests = [];
+    window.backupRequests = [];
     window.importYearOptions = [];
     window.mapRequests = 0;
     window.listRequests = 0;
@@ -734,6 +735,36 @@
             changed.push(file.id);
           }
           resolve(Response.json({changed}));
+          return;
+        }
+        if (path === "/api/trackatlas/backup/export") {
+          const body = JSON.parse(options.body);
+          window.backupRequests.push({action: "export", hasPassphrase: !!body.passphrase});
+          resolve(new Response("synthetic encrypted backup", {
+            headers: {"Content-Type": "application/octet-stream"},
+          }));
+          return;
+        }
+        if (path === "/api/trackatlas/backup/restore") {
+          const metadata = JSON.parse(options.body.get("metadata"));
+          const file = options.body.get("backup");
+          window.backupRequests.push({
+            action: "restore", replace: metadata.replace,
+            localHttp: metadata.allow_local_http, hasPassphrase: !!metadata.passphrase,
+            fileName: file.name,
+          });
+          if (params.has("uncertainBackup")) {
+            resolve(Response.json({error: "synthetic_failure"}, {status: 503}));
+            return;
+          }
+          if (params.has("lostBackupResponse")) {
+            reject(new Error("synthetic connection failure"));
+            return;
+          }
+          state = "locked";
+          localHttpEnabled ||= metadata.allow_local_http;
+          osmAllowed = false;
+          resolve(Response.json({state}));
           return;
         }
         if (path === "/api/trackatlas/export") {

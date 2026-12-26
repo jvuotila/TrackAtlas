@@ -491,6 +491,10 @@ class TrackAtlasPanel extends HTMLElement {
   #settingsForm;
   #settingsControls;
   #changePassphraseForm;
+  #backupDialog;
+  #backupForm;
+  /** @type {AbortController | undefined} */
+  #backupAbort;
   #importArea;
   #importHeading;
   #importControls;
@@ -1289,6 +1293,12 @@ class TrackAtlasPanel extends HTMLElement {
         }
         .settings-section[open] > summary::after { transform: rotate(225deg); }
         .settings-content { padding: 0 14px 14px; }
+        .backup-dialog { width: min(30rem, calc(100vw - 32px)); max-height: 90vh; overflow: auto;
+          color: var(--primary-text-color); background: var(--card-background-color, Canvas);
+          border: 1px solid var(--divider-color); border-radius: 15px; }
+        .backup-dialog::backdrop { background: rgb(0 0 0 / 60%); }
+        .backup-dialog label { display: grid; gap: 6px; margin-block: 12px; }
+        .backup-dialog input { max-width: 100%; }
         .map-settings > :not(:first-child) {
           margin-block-start: 14px; padding-block-start: 14px; border-block-start: 1px solid var(--workspace-border);
         }
@@ -1715,6 +1725,7 @@ class TrackAtlasPanel extends HTMLElement {
           <div class="vault-gate">
             <div class="gate-policy"><fieldset id="transport" hidden></fieldset></div>
             <form id="vault-entry" hidden><fieldset></fieldset></form>
+            <button type="button" class="vault-restore" hidden></button>
           </div>
         </section>
         <section class="map-surface" hidden>
@@ -1989,6 +2000,16 @@ class TrackAtlasPanel extends HTMLElement {
             <form id="classification-editor" autocomplete="off" hidden></form>
           </section>
           <section class="work-area settings-panel" aria-labelledby="settings-heading" hidden>
+            <details class="settings-section" name="integration-settings">
+              <summary>${uploadIcon}<span data-settings-title="backupSettings"></span></summary>
+              <div class="settings-content">
+                <p class="backup-description"></p>
+                <div class="detail-actions">
+                  <button type="button" class="backup-export"></button>
+                  <button type="button" class="backup-restore"></button>
+                </div>
+              </div>
+            </details>
             <details class="settings-section" name="integration-settings" data-default-open open>
               <summary>
                 ${gearIcon}
@@ -2084,10 +2105,47 @@ class TrackAtlasPanel extends HTMLElement {
             </details>
           </section>
         </div>
+        <dialog class="backup-dialog" aria-labelledby="backup-title">
+          <form id="backup-form" autocomplete="off">
+            <h2 id="backup-title"></h2>
+            <p class="backup-description"></p>
+            <label><span class="backup-passphrase-label"></span>
+              <input name="passphrase" type="password" required autocomplete="off">
+            </label>
+            <label class="backup-file-label"><span></span>
+              <input name="backup" type="file" accept=".db,application/octet-stream">
+            </label>
+            <p role="status" aria-live="polite"></p>
+            <div class="detail-actions">
+              <button type="button" class="backup-cancel"></button>
+              <button type="submit" class="activity-primary"></button>
+            </div>
+          </form>
+        </dialog>
       </main>`;
     this.#message = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="status"]'));
     this.#errorMessage = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="alert"]'));
     this.#form = /** @type {HTMLFormElement} */ (root.querySelector("#vault-entry"));
+    this.#backupDialog = /** @type {HTMLDialogElement} */ (root.querySelector(".backup-dialog"));
+    this.#backupForm = /** @type {HTMLFormElement} */ (root.querySelector("#backup-form"));
+    root.querySelector(".backup-export")?.addEventListener("click", () => this.#openBackup("export"));
+    root.querySelector(".backup-restore")?.addEventListener("click", () => this.#openBackup("restore"));
+    root.querySelector(".vault-restore")?.addEventListener("click", () => this.#openBackup("restore"));
+    this.#backupForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this.#runBackup();
+    });
+    this.#backupDialog.querySelector(".backup-cancel")?.addEventListener("click", () => {
+      if (!this.#backupAbort) this.#backupDialog.close();
+    });
+    this.#backupDialog.addEventListener("cancel", (event) => {
+      if (this.#backupAbort) event.preventDefault();
+    });
+    this.#backupDialog.addEventListener("close", () => {
+      this.#backupForm.reset();
+      const label = this.#backupForm.querySelector(".backup-passphrase-label");
+      if (label) label.textContent = "";
+    });
     this.#controls = /** @type {HTMLFieldSetElement} */ (this.#form.querySelector("fieldset"));
     this.#policy = /** @type {HTMLFieldSetElement} */ (root.querySelector("#transport"));
     this.#importList = /** @type {HTMLUListElement} */ (root.querySelector("#import-results"));
@@ -2582,6 +2640,9 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #resetSession() {
+    this.#backupAbort?.abort();
+    this.#backupAbort = undefined;
+    if (this.#backupDialog.open) this.#backupDialog.close();
     this.#clearReport();
     this.#clearMap();
     this.#mapMode = "routes";
@@ -2631,6 +2692,9 @@ class TrackAtlasPanel extends HTMLElement {
     this.#pending = true;
     if (body) {
       if (body.action === "lock" || body.action === "set_local_http") {
+        this.#backupAbort?.abort();
+        this.#backupAbort = undefined;
+        if (this.#backupDialog.open) this.#backupDialog.close();
         this.#closingVault = true;
         this.#clearMap();
         this.#mapMode = "routes";
@@ -3929,6 +3993,119 @@ class TrackAtlasPanel extends HTMLElement {
       if (!controller.signal.aborted) {
         this.#fileActionAbort = undefined;
         this.#render(false);
+      }
+    }
+  }
+
+  /** @param {"export" | "restore"} action */
+  #openBackup(action) {
+    if (this.#backupAbort || !this.#transportPermitted() ||
+        (action === "export" && this.#state !== "unlocked") ||
+        !["uninitialized", "locked", "unlocked"].includes(this.#state)) return;
+    const text = messages[this.#language()];
+    const title = /** @type {HTMLElement} */ (this.#backupDialog.querySelector("#backup-title"));
+    const description = /** @type {HTMLElement} */ (this.#backupDialog.querySelector(".backup-description"));
+    const fileLabel = /** @type {HTMLElement} */ (this.#backupForm.querySelector(".backup-file-label"));
+    const file = /** @type {HTMLInputElement} */ (this.#backupForm.elements.namedItem("backup"));
+    const status = /** @type {HTMLElement} */ (this.#backupForm.querySelector('[role="status"]'));
+    const submit = /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector('[type="submit"]'));
+    this.#backupForm.reset();
+    this.#backupForm.dataset.action = action;
+    title.textContent = action === "export" ? text.backupExport : text.backupRestore;
+    description.textContent = text.backupDescription;
+    /** @type {HTMLElement} */ (this.#backupForm.querySelector(".backup-passphrase-label")).textContent = text.passphrase;
+    /** @type {HTMLElement} */ (fileLabel.querySelector("span")).textContent = text.backupFile;
+    /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector(".backup-cancel")).textContent =
+      languages[this.#language()].poster.cancel;
+    fileLabel.hidden = action !== "restore";
+    file.required = action === "restore";
+    submit.disabled = false;
+    submit.textContent = action === "export" ? text.backupExport : text.backupRestore;
+    status.textContent = "";
+    this.#backupDialog.showModal();
+  }
+
+  async #runBackup() {
+    const hass = this.#hass;
+    const action = this.#backupForm.dataset.action;
+    if (!hass || !this.isConnected || this.#backupAbort || !this.#transportPermitted() ||
+        (action !== "export" && action !== "restore")) return;
+    const text = messages[this.#language()];
+    const password = /** @type {HTMLInputElement} */ (this.#backupForm.elements.namedItem("passphrase"));
+    const fileInput = /** @type {HTMLInputElement} */ (this.#backupForm.elements.namedItem("backup"));
+    const status = /** @type {HTMLElement} */ (this.#backupForm.querySelector('[role="status"]'));
+    const submit = /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector('[type="submit"]'));
+    const cancel = /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector(".backup-cancel"));
+    const file = fileInput.files?.[0];
+    if (action === "restore" && !file) {
+      status.textContent = text.backupFailed;
+      return;
+    }
+    const replace = action === "restore" && this.#state !== "uninitialized";
+    if (replace && !window.confirm(text.backupReplaceConfirm)) return;
+    const passphrase = password.value;
+    password.value = "";
+    const controller = new AbortController();
+    this.#backupAbort = controller;
+    clearTimeout(this.#timer);
+    submit.disabled = true;
+    cancel.disabled = true;
+    status.textContent = text.backupRunning;
+    let uncertain = false;
+    try {
+      /** @type {RequestInit} */
+      const request = {method: "POST", cache: "no-store", signal: controller.signal};
+      if (action === "export") {
+        request.headers = {"Content-Type": "application/json"};
+        request.body = JSON.stringify({passphrase});
+      } else {
+        const form = new FormData();
+        form.append("metadata", JSON.stringify({
+          passphrase, replace,
+          allow_local_http: this.#state === "uninitialized" && this.#setupLocalHttp,
+        }));
+        if (!file) return;
+        form.append("backup", file);
+        request.body = form;
+      }
+      const response = await hass.fetchWithAuth(`/api/trackatlas/backup/${action}`, request);
+      if (controller.signal.aborted) return;
+      if (!response.ok) {
+        const result = await response.json();
+        const code = typeof result?.error === "string" ? result.error : "";
+        uncertain = action === "restore" && (code === "restore_uncertain" ||
+          (response.status >= 500 &&
+            !["restore_unavailable", "restore_failed", "vault_unavailable", "not_loaded"].includes(code)));
+        status.textContent = uncertain ? text.restore_uncertain : Object.hasOwn(text, code)
+          ? text[/** @type {keyof typeof text} */ (code)] : text.backupFailed;
+      } else if (action === "export") {
+        const blob = await response.blob();
+        if (controller.signal.aborted) return;
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "trackatlas-backup.db";
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        status.textContent = text.backupExported;
+      } else {
+        this.#backupAbort = undefined;
+        this.#backupDialog.close();
+        this.#resetSession();
+        await this.#load();
+        return;
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        uncertain = action === "restore";
+        status.textContent = uncertain ? text.restore_uncertain : text.backupFailed;
+      }
+    } finally {
+      if (this.#backupAbort === controller) {
+        this.#backupAbort = undefined;
+        submit.disabled = uncertain;
+        cancel.disabled = false;
+        if (this.#state === "unlocked") this.#timer = window.setTimeout(() => void this.#load(), 30000);
       }
     }
   }
@@ -6759,6 +6936,16 @@ class TrackAtlasPanel extends HTMLElement {
     this.#renderFiles(text, language);
     this.#message.lang = language;
     const unlocked = this.#state === "unlocked" && !this.#closingVault && this.#transportPermitted();
+    const gateRestore = /** @type {HTMLButtonElement} */ (this.shadowRoot?.querySelector(".vault-restore"));
+    gateRestore.textContent = text.backupRestore;
+    gateRestore.hidden = !["locked", "uninitialized"].includes(this.#state) || !this.#transportPermitted();
+    gateRestore.disabled = this.#pending;
+    const backupExport = /** @type {HTMLButtonElement} */ (this.#settingsArea.querySelector(".backup-export"));
+    const backupRestore = /** @type {HTMLButtonElement} */ (this.#settingsArea.querySelector(".backup-restore"));
+    backupExport.textContent = text.backupExport;
+    backupRestore.textContent = text.backupRestore;
+    const backupDescription = this.#settingsArea.querySelector(".backup-description");
+    if (backupDescription) backupDescription.textContent = text.backupDescription;
     const showVaultCard = this.#state === "locked" || this.#state === "uninitialized";
     const vaultCard = this.#vaultHeading.parentElement;
     if (showVaultCard) vaultCard?.setAttribute("aria-labelledby", this.#vaultHeading.id);

@@ -2,13 +2,15 @@
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable
 from datetime import date
 from ipaddress import IPv4Address, IPv6Address, ip_address, ip_network
+from pathlib import Path
 from re import fullmatch
 from typing import cast
 from urllib.parse import unquote
 
-from aiohttp import web
+from aiohttp import BodyPartReader, web
 from homeassistant.components.http.const import KEY_HASS_USER
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
@@ -32,6 +34,7 @@ from .gpx import MAX_GPX_BYTES
 from .poster_styles import MAX_NAME_LENGTH, valid_settings
 from .reports import HighlightMetric, ReportKind, ReportMode
 from .road_matching import ROAD_PROFILES
+from .staged_backup import EncryptedBackupStage
 from .storage import MAX_SOURCE_ROWID, ActivityMetadata, ImportResult
 from .vault import (
     IDLE_MINUTES,
@@ -1643,3 +1646,210 @@ class GPXExportView(HomeAssistantView):
         finally:
             self._active_exports -= 1
         return stream
+
+
+class VaultBackupExportView(HomeAssistantView):
+    """Stream an explicitly requested encrypted vault snapshot."""
+
+    url = "/api/trackatlas/backup/export"
+    name = "api:trackatlas:backup:export"
+    requires_auth = True
+
+    def __init__(self) -> None:
+        self._active_exports = 0
+
+    async def post(self, request: web.Request) -> web.StreamResponse:
+        data = await _read_json(request, MAX_REQUEST_BYTES)
+        if (
+            data is None
+            or data.keys() != {"passphrase"}
+            or not _valid_passphrase(data["passphrase"])
+        ):
+            return _response({"error": "invalid_request"}, 400)
+        if self._active_exports >= 2:
+            return _response({"error": "export_busy"}, 429)
+        self._active_exports += 1
+        assert isinstance(data["passphrase"], str)
+        task = request.app[KEY_HASS].async_create_task(
+            self._export(request, data["passphrase"])
+        )
+        return await asyncio.shield(task)
+
+    async def _export(
+        self, request: web.Request, passphrase: str
+    ) -> web.StreamResponse:
+        stream = web.StreamResponse(
+            headers={
+                "Cache-Control": "no-store",
+                "Content-Type": "application/octet-stream",
+                "Content-Disposition": 'attachment; filename="trackatlas-backup.db"',
+                "X-Content-Type-Options": "nosniff",
+            }
+        )
+
+        async def send(path: Path, authorize: Callable[[], Awaitable[None]]) -> None:
+            hass = request.app[KEY_HASS]
+            opening = asyncio.ensure_future(
+                hass.async_add_executor_job(path.open, "rb")
+            )
+            try:
+                file = await asyncio.shield(opening)
+            except asyncio.CancelledError:
+                file = await asyncio.shield(opening)
+                await hass.async_add_executor_job(file.close)
+                raise
+            try:
+                size = await hass.async_add_executor_job(path.stat)
+                stream.content_length = size.st_size
+                await authorize()
+                async with asyncio.timeout(60):
+                    await stream.prepare(request)
+                while True:
+                    reading = asyncio.ensure_future(
+                        hass.async_add_executor_job(file.read, 65536)
+                    )
+                    try:
+                        chunk = await asyncio.shield(reading)
+                    except asyncio.CancelledError:
+                        await asyncio.shield(reading)
+                        raise
+                    if not chunk:
+                        break
+                    await authorize()
+                    async with asyncio.timeout(60):
+                        await stream.write(chunk)
+                await authorize()
+                async with asyncio.timeout(60):
+                    await stream.write_eof()
+            finally:
+                await hass.async_add_executor_job(file.close)
+
+        try:
+            vault = await _vault(request)
+            await vault.async_export_backup(
+                request[KEY_HASS_USER].id,
+                passphrase,
+                _classify_transport(request),
+                send,
+            )
+        except VaultError as error:
+            if stream.prepared:
+                if request.transport is not None:
+                    request.transport.close()
+                return stream
+            return _response({"error": error.code}, error.status)
+        except OSError, TimeoutError:
+            if not stream.prepared:
+                return _response({"error": "export_failed"}, 503)
+            if request.transport is not None:
+                request.transport.close()
+        finally:
+            self._active_exports -= 1
+        return stream
+
+
+class VaultBackupRestoreView(HomeAssistantView):
+    """Receive a bounded backup without writing unvalidated bytes to disk."""
+
+    url = "/api/trackatlas/backup/restore"
+    name = "api:trackatlas:backup:restore"
+    requires_auth = True
+
+    def __init__(self) -> None:
+        self._active_uploads = 0
+
+    async def post(self, request: web.Request) -> web.Response:
+        length = request.content_length
+        if (
+            (length is not None and length <= 0)
+            or request.content_type != "multipart/form-data"
+            or "Content-Encoding" in request.headers
+        ):
+            return _response({"error": "invalid_request"}, 400)
+        if self._active_uploads:
+            return _response({"error": "import_busy"}, 429)
+        self._active_uploads += 1
+        task = request.app[KEY_HASS].async_create_task(self._restore(request))
+        return await asyncio.shield(task)
+
+    async def _restore(self, request: web.Request) -> web.Response:
+        upload_complete = False
+        try:
+            async with asyncio.timeout(10):
+                reader = await request.multipart()
+                metadata_part = await reader.next()
+                if (
+                    not isinstance(metadata_part, BodyPartReader)
+                    or metadata_part.name != "metadata"
+                ):
+                    raise VaultError("invalid_request", 400)
+                metadata_bytes = bytearray()
+                while chunk := await metadata_part.read_chunk():
+                    metadata_bytes.extend(chunk)
+                    if len(metadata_bytes) > MAX_REQUEST_BYTES:
+                        raise VaultError("invalid_request", 400)
+                try:
+                    metadata = json.loads(metadata_bytes)
+                except ValueError, UnicodeError, RecursionError:
+                    raise VaultError("invalid_request", 400) from None
+                if (
+                    not isinstance(metadata, dict)
+                    or metadata.keys()
+                    not in (
+                        {"passphrase", "replace"},
+                        {"passphrase", "replace", "allow_local_http"},
+                    )
+                    or not _valid_passphrase(metadata["passphrase"])
+                    or type(metadata["replace"]) is not bool
+                    or type(metadata.get("allow_local_http", False)) is not bool
+                ):
+                    raise VaultError("invalid_request", 400)
+                passphrase = metadata["passphrase"]
+                assert isinstance(passphrase, str)
+                backup_part = await reader.next()
+                if (
+                    not isinstance(backup_part, BodyPartReader)
+                    or backup_part.name != "backup"
+                ):
+                    raise VaultError("invalid_request", 400)
+
+            async def read(stage: EncryptedBackupStage) -> None:
+                nonlocal upload_complete
+                while True:
+                    async with asyncio.timeout(60):
+                        chunk = await backup_part.read_chunk(size=65536)
+                    if not chunk:
+                        break
+                    writing = asyncio.ensure_future(
+                        request.app[KEY_HASS].async_add_executor_job(stage.write, chunk)
+                    )
+                    try:
+                        await asyncio.shield(writing)
+                    except asyncio.CancelledError:
+                        await asyncio.shield(writing)
+                        raise
+                async with asyncio.timeout(60):
+                    extra_part = await reader.next()
+                if not stage.size or extra_part is not None:
+                    raise VaultError("invalid_request", 400)
+                upload_complete = True
+
+            vault = await _vault(request)
+            status = await vault.async_restore_backup(
+                request[KEY_HASS_USER].id,
+                passphrase,
+                _classify_transport(request),
+                read,
+                replace=metadata["replace"],
+                local_http=metadata.get("allow_local_http", False),
+            )
+            return _response(status)
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
+        except ValueError, asyncio.IncompleteReadError, ConnectionError, TimeoutError:
+            if upload_complete:
+                vault.available = False
+                return _response({"error": "restore_uncertain"}, 503)
+            return _response({"error": "import_interrupted"}, 400)
+        finally:
+            self._active_uploads -= 1

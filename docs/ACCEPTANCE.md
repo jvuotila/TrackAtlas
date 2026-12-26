@@ -8,7 +8,7 @@ Target: `0.1.0-alpha.1`. This checklist tracks release evidence; it does not rep
 - [ ] A02 — Actual encrypted backend verified with wrong-key rejection, encrypted DB/journal/temp artifacts, atomic writes and no plaintext fallback.
 - [ ] A03 — Owner-only authorization on every private operation; anonymous, non-owner and inactive-owner requests denied, including direct API calls.
 - [ ] A04 — Manual unlock after restart, explicit and idle lock, in-flight request handling, cache/UI clearing and no persisted usable key verified.
-- [ ] A05 — Encrypted backup/restore and applicable migration/recovery cases tested; passphrase loss and runtime threat limitations documented.
+- [ ] A05 — Encrypted backup/restore and applicable migration/recovery cases tested; portable restore across different user IDs preserves authorization and data, rejects wrong passphrases and unsafe uploads, and protects existing vaults on replacement failure; passphrase loss and runtime threat limitations documented.
 
 ## Functional behavior
 

@@ -163,6 +163,42 @@ See [SECURITY.md](SECURITY.md) for security expectations and reporting instructi
 
 ---
 
+## Portable vault backup and restore
+
+This workflow is available for **synthetic testing only**. Transfer between
+different HAOS installations and supported devices has not yet been verified.
+Install the same test version on both installations before testing.
+
+1. Unlock the source vault. Under integration settings, open **Backup and
+   restore**, choose **Export backup**, and enter the source vault passphrase.
+   Keep the downloaded encrypted file and its passphrase separately.
+2. Sign in to the destination Home Assistant account and install TrackAtlas.
+   Choose **Restore backup** on the vault screen, or use the settings section.
+   Select the file and enter the passphrase used when it was exported. The
+   destination account can have a different HA user ID.
+3. If a vault already exists, first save a separate backup of it and explicitly
+   confirm replacement. Restore does not merge vaults. Once restored, unlock
+   the vault with the backup's passphrase.
+
+The experimental implementation has no fixed application-level backup size
+limit. Export currently downloads through a browser Blob, so available browser
+memory or storage can limit the file size. The server needs enough free disk
+space for encrypted temporary copies, the restored vault and any retained
+previous vault. A lost passphrase cannot be recovered, and changing a vault's
+passphrase does not change older backups. External map/road-service consent is
+cleared during restore and may also be cleared if replacement fails.
+
+Replacement retains the previous encrypted vault under
+`.storage/trackatlas_vaults/.trackatlas-recovery-<id>` (or
+`.storage/.trackatlas-recovery-<id>` for a legacy vault). These archives are
+not deleted automatically and consume storage. A hard interruption can also
+leave encrypted `.trackatlas-export-*`, `.trackatlas-upload-*` or
+`.trackatlas-restore-*` directories. If restore reports an uncertain result or
+the connection is lost, **do not retry blindly**: preserve the backup and
+these directories and inspect the vault state before deciding how to proceed.
+
+---
+
 ## Mobile and Responsive Design
 
 TrackAtlas is intended to work well on:
@@ -209,13 +245,48 @@ These documents define the intended behavior, architecture, quality requirements
 
 ---
 
-## Installation
+## Install
 
-For development testing, copy the `custom_components/trackatlas` directory
-into the `custom_components` folder of an isolated Home Assistant config.
-Restart Home Assistant. As an administrator, go to **Settings → Devices &
-services → Add integration → TrackAtlas**, confirm the setup, and open
-**TrackAtlas** in the sidebar. The standard setup requires no YAML configuration.
+TrackAtlas is experimental; use an isolated Home Assistant installation and
+synthetic activity data. No release has been published, and installation through
+Marketplace has not yet been verified.
+
+### Home Assistant Marketplace
+
+1. As an administrator, open **Settings → Marketplace** and accept the
+   first-use notice if prompted.
+2. Use the button below, connect GitHub and confirm the custom repository if
+   prompted, then install TrackAtlas.
+
+   [![Open TrackAtlas in Home Assistant Marketplace](https://img.shields.io/badge/Open%20in-Home%20Assistant%20Marketplace-18BCF2?logo=homeassistant&logoColor=white)](https://my.home-assistant.io/redirect/hacs_repository/?owner=jvuotila&repository=https%3A%2F%2Fgithub.com%2Fjvuotila%2FTrackAtlas&category=integration)
+
+3. Restart Home Assistant.
+4. Open **Settings → Devices & services → Add integration**, select
+   **TrackAtlas**, and confirm setup.
+5. Open **TrackAtlas** in the sidebar and follow [vault setup](#vault-setup).
+
+If the button does not work, choose **Settings → Marketplace → Add from
+link** and enter `https://github.com/jvuotila/TrackAtlas`. If prompted, select
+**Integration** as the type. Open the repository, install it, and continue
+from step 3. Adding a custom repository requires a GitHub connection.
+Marketplace installs the published repository, not uncommitted test changes.
+For updates, use **Settings → Updates** and restart Home Assistant.
+
+### Manual installation
+
+1. Download the repository or the specific test package you intend to use.
+2. Copy `custom_components/trackatlas` into the Home Assistant configuration
+   directory's `custom_components` folder.
+3. Restart Home Assistant and add **TrackAtlas** under **Settings → Devices &
+   services → Add integration**.
+4. Open **TrackAtlas** in the sidebar and follow [vault setup](#vault-setup).
+
+No YAML configuration is required. The repository uses the HACS custom
+integration layout; Home Assistant Core 2026.4.0 is the development baseline and
+HACS minimum. See the [validation record](docs/PROGRESS.md) before choosing a
+deployment.
+
+### Vault setup
 
 Each active Home Assistant user can open the TrackAtlas panel and set up
 their own vault. Choose a test passphrase, confirm it, and select
@@ -231,11 +302,6 @@ binding and vault persist if the integration is removed. Copying or
 retaining a passphrase is the owner's responsibility; TrackAtlas has no
 password reset. For development testing, import synthetic GPX files through
 the panel.
-
-The repository uses the HACS custom integration layout. Home Assistant Core
-2026.4.0 is the development baseline and HACS minimum. See the
-[validation record](docs/PROGRESS.md) for what has actually been tested before
-choosing a deployment. No release has been published.
 
 ### Map detail
 

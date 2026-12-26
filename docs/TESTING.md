@@ -67,6 +67,53 @@ This verifies that capture point. A changing database and journal can
 produce an inconsistent file copy, so keep the closed-vault backup as the
 recovery reference. See [SQLite's backup consistency notes](https://www.sqlite.org/howtocorrupt.html#_backup_or_restore_while_a_transaction_is_active).
 
+## Portable backup between HAOS installations
+
+This test has not yet been performed. Use two disposable HAOS installations,
+the same TrackAtlas test version on both, different HA user IDs, and synthetic
+activities only. Keep an independent recovery backup of each installation.
+
+1. Import a synthetic GPX and set synthetic metadata on the source. Download
+   an encrypted backup using the source vault's passphrase.
+2. Sign in as the destination user and restore the file from the uninitialized
+   vault screen. Confirm the restored vault starts locked, opens with the
+   backup passphrase, and contains the activity and metadata. Download the
+   original GPX and compare it byte-for-byte with the synthetic input.
+3. If testing replacement, first download and retain an independent destination
+   backup. Confirm that cancelling replacement changes nothing, then explicitly
+   replace it and check the restored contents. Verify that map/road-service
+   consent is disabled and the previous encrypted vault is retained.
+4. With a separate disposable destination, try a wrong passphrase and an
+   unsupported newer backup; verify that neither replaces the existing vault.
+   Wait for the retry delay after an invalid backup or passphrase.
+   If a genuine older supported backup is available, restore it and verify its
+   content after migration. Keep the uploaded backup unchanged.
+5. Record Core, Supervisor, OS, TrackAtlas and device architecture versions,
+   backup size, results and any failures. Browser downloads may require
+   substantial memory or storage; this test alone does not establish a safe
+   resource limit for all devices.
+
+### Larger portable backups
+
+The experimental implementation has no fixed application-level size limit.
+The opt-in HTTP integration test
+`TRACKATLAS_LARGE_BACKUP_TEST=1 .venv/bin/pytest -q tests/test_vault.py::test_large_portable_backup_through_http`
+exercises a 320 MiB synthetic payload. For broader validation, also test 1 GiB
+by adding `TRACKATLAS_LARGE_BACKUP_MIB=1024`; measure peak memory, disk usage
+and elapsed time for export and restore separately. Repeat on supported HAOS
+architectures and representative low-memory devices; local measurements do not
+set a device-independent budget.
+
+Exercise slow but progressing transfers, disconnects, cancellation, concurrent
+operations, disk exhaustion and restart at each publication phase. Verify
+wrong passphrases, truncation, corruption, arbitrary plaintext uploads and
+supported old-schema migrations without damaging an existing vault. Inspect
+database, journal, temporary and recovery artifacts for synthetic plaintext
+markers. Check browser download behavior and memory use; the current frontend
+uses a Blob rather than streaming directly to a user-selected file. Do not
+equate an isolated staging or VFS experiment with an end-to-end portable backup
+test.
+
 ## Responsive and accessibility checks
 
 Use the viewport and interaction matrix in `UI_GUIDELINES.md`. Automated browser tests must cover core journeys on a narrow phone and desktop at minimum; include tablet and wide desktop layout checks. Test touch emulation and keyboard use; supplement with actual Android/iOS device and HA Companion App checks before claiming support. Browser emulation is not a substitute for real-device verification. Test light/dark themes, Finnish/English, long labels and system/browser text scaling. Check horizontal document overflow, hidden/overlapping controls, scroll traps, map resize and modal action visibility. Automated accessibility scans plus manual keyboard/focus review; do not claim formal conformance from automated checks alone.
