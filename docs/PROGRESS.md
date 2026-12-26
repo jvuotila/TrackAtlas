@@ -1,5 +1,22 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-26 / Restore progress on HAOS
+
+- After installing main commit `193a6b0` and restarting Home Assistant, the
+  maintainer tested the replacement confirmation in a regular browser using a
+  deliberately wrong passphrase. They reported that the confirmation appeared
+  and they cancelled it. After reloading the shared browser, the unlocked
+  test vault still showed 170 activities; this is not a byte-for-byte check.
+- The maintainer then reported that a restore with the correct passphrase
+  succeeded, its content looked correct, and the progress percentages were
+  informative. Backup size, duration, individual phases and byte-for-byte
+  GPX comparison were not reported. This verifies a device smoke test, not
+  every phase or the complete A05 procedure.
+- The test device served frontend code containing the new restore progress and
+  OSM layout. In the shared browser the OSM prompt had a pale red background
+  and a visible gap above the map summary. Other devices, themes and viewport
+  sizes remain unverified on HAOS.
+
 ### Session — 2026-12-26 / HAOS restore follow-up
 
 - On a disposable HAOS test installation, the maintainer confirmed synthetic
