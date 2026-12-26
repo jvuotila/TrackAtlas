@@ -104,7 +104,8 @@ All core functions must be available on both mobile and desktop: setup/unlock, G
   as selecting a swatch or releasing a slider.
 - A route opened directly from the map provides the same activity editor as
   the activity list, in a responsive detail panel comparable in width to the
-  list's detail column. Closing the panel or locking clears the editor.
+  list's detail column. Its original GPX download uses the same plaintext
+  confirmation as the list. Closing the panel or locking clears the editor.
   Both detail views show nonempty activity notes between the rating and
   original filename, preserving line breaks; omit the notes field when empty.
   The heatmap uses one color for a single activity and advances one color per

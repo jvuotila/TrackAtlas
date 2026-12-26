@@ -63,6 +63,7 @@
     window.listRequests = 0;
     window.reportRequests = [];
     window.posterRequests = [];
+    window.exportRequests = [];
     window.mapFocusRequests = [];
     window.speedBoundsRequests = 0;
     window.mapDetails = [];
@@ -832,9 +833,14 @@
         }
         if (path === "/api/trackatlas/export") {
           const id = JSON.parse(options.body).id;
+          window.exportRequests.push(id);
           const source = Array.from(importedSources).find(([, file]) => file.id === id);
           if (state !== "unlocked" || !source) {
             resolve(Response.json({error: "vault_locked"}, {status: 409}));
+            return;
+          }
+          if (params.has("failExport")) {
+            resolve(Response.json({error: "export_failed"}, {status: 503}));
             return;
           }
           resolve(new Response(source[0], {headers: {"Content-Type": "application/octet-stream"}}));

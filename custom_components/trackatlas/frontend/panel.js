@@ -1458,6 +1458,7 @@ class TrackAtlasPanel extends HTMLElement {
           border-color: var(--primary-color, Highlight); color: var(--text-primary-color, HighlightText);
         }
         #activity-editor, #classification-editor, #bulk-editor, #delete-editor, #filter-editor { margin-block: 16px; }
+        #activity-editor { padding-inline: 4px; }
         .association-options { max-block-size: 15rem; overflow: auto; }
         .activity-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
         .activity-primary {
@@ -1883,6 +1884,7 @@ class TrackAtlasPanel extends HTMLElement {
           <div class="detail-actions">
             <button type="button" class="map-track-edit activity-primary"></button>
             <button type="button" class="map-track-poster activity-primary poster-button"><span></span></button>
+            <button type="button" class="map-track-export"></button>
           </div>
         </section>
         <div class="workspace" id="activity-drawer" hidden>
@@ -2391,6 +2393,13 @@ class TrackAtlasPanel extends HTMLElement {
     mapTrackPoster.addEventListener("click", () => {
       const file = this.#reportTrack ?? this.#findActivity(this.#map.selection);
       if (file && this.#metadataForm.hidden) this.#openPoster([file], mapTrackPoster);
+    });
+    const mapTrackExport = /** @type {HTMLButtonElement} */ (root.querySelector(".map-track-export"));
+    mapTrackExport.addEventListener("click", () => {
+      const file = this.#reportTrack ?? this.#findActivity(this.#map.selection);
+      if (file && this.#metadataForm.hidden && window.confirm(messages[this.#language()].confirmExport)) {
+        void this.#runFileAction(file, "export");
+      }
     });
     root.addEventListener("pointerdown", (event) => {
       const path = event.composedPath();
@@ -5871,6 +5880,10 @@ class TrackAtlasPanel extends HTMLElement {
     /** @type {HTMLElement} */ (mapPoster.querySelector("span")).textContent = text.createPoster;
     mapPoster.hidden = mapEditorOpen || !selected;
     mapPoster.disabled = Boolean(this.#metadataAbort || this.#posterAbort);
+    const mapExport = /** @type {HTMLButtonElement} */ (this.#mapTrackDetail.querySelector(".map-track-export"));
+    mapExport.textContent = text.exportOriginal;
+    mapExport.hidden = mapEditorOpen || !selected;
+    mapExport.disabled = Boolean(this.#metadataAbort || this.#fileActionAbort);
     this.#mapTrackFacts.hidden = mapEditorOpen;
     const mapStatus = /** @type {HTMLElement} */ (this.#mapTrackDetail.querySelector(".map-track-status"));
     mapStatus.textContent = selected && this.#fileActionStatus ? text[this.#fileActionStatus] : "";
