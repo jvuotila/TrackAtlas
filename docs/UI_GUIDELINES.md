@@ -55,6 +55,19 @@ The approved window layout, its design tokens and the decisions that must not be
 
 - Use a centered, sage-toned lock screen with the connection policy above the
   passphrase. Keep the unlock action full-width and the private map hidden.
+- On the locked screen, place recovery-key reset, archived vaults, backup
+  restoration and starting over inside a keyboard-accessible, initially
+  collapsed recovery options section. Keep backup restoration and available
+  archived vaults directly visible during first-time vault setup; retain the
+  existing confirmations for replacement and starting over.
+- In backup and archived-vault dialogs place Cancel on the left and the
+  primary action on the right. The archive dialog also has an accessible
+  close button and places restoration before the separately presented
+  archive deletion. Both archive confirmations keep their checkbox beside
+  their text.
+- While enabling a recovery key, show an indeterminate progress indication.
+  The one-time key can be copied without displaying its value in notifications;
+  remind users that the system clipboard can retain it.
 - Recommend HTTPS. For eligible direct private-LAN HTTP, show the full
   transport warning when the vault owner first chooses to enable local HTTP,
   before accepting a vault passphrase over that connection. Explain that
