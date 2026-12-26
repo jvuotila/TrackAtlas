@@ -1047,9 +1047,9 @@ Superseded for Tracks mode by ADR-055.
 - Share the same speed cards in the map popup and the activity drawer. The
   bounded read returns only the derived speeds and changes no activity data.
 - The per-vault top-speed display limit defaults to 120 km/h and is enabled
-  by default. Replace the entire card for higher values with the bundled
-  `ajolasipossu.svg` button. Activation flips around the center of the grid cell
-  to reveal the metric. Activating the revealed card flips back to the pig.
+  by default. For higher values, the normal card displays the configured limit.
+  Activating the card flips around the center of the grid cell to reveal the
+  actual speed. Activating the revealed card flips back to the limit.
   Reduced-motion mode switches faces immediately. Closing or changing the
   activity resets the reveal. Disabling the preference shows all top speeds
   and retains the configured limit. Moving average stays visible in either mode.

@@ -24,7 +24,6 @@ const NEUTRAL_IMPORT_OUTCOMES = new Set([
 ]);
 const SPEED_FILTER_STEP_KMH = 5;
 const DEFAULT_TOP_SPEED_DISPLAY_LIMIT = 120;
-const topSpeedRevealImage = new URL("./ajolasipossu.svg", import.meta.url).href;
 const routeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
   <circle cx="6" cy="6" r="2"/><circle cx="18" cy="18" r="2"/>
   <path d="M8 6h8a3.5 3.5 0 0 1 0 7h-8a2.5 2.5 0 0 0 0 5h8"/>
@@ -1349,13 +1348,15 @@ class TrackAtlasPanel extends HTMLElement {
         .recovery-dialog label.recovery-confirmation:not([hidden]) { display: flex; align-items: flex-start; }
         .recovery-confirmation input { flex: none; margin: 3px 0 0; }
         .recovery-setup { margin-block-start: 16px; }
+        .backup-dialog label.backup-use-recovery:not([hidden]) { display: flex; align-items: flex-start; gap: 10px; }
+        .backup-use-recovery input { flex: none; margin: 3px 0 0; }
         .archives-dialog label.archive-confirm:not([hidden]) { display: flex; align-items: flex-start; }
         .archive-confirm input { flex: none; margin: 3px 0 0; }
         .archives-header { display: flex; align-items: center; gap: 12px; }
         .archives-header h2 { flex: 1; min-inline-size: 0; margin: 0; overflow-wrap: anywhere; }
         .archive-delete-form:not([hidden]) { margin-block: 20px; border-block-start: 1px solid var(--divider-color); }
         .archives-actions { margin-block-start: 16px; }
-        .archives-actions, .backup-dialog .detail-actions { justify-content: space-between; }
+        .backup-dialog .detail-actions { justify-content: space-between; }
         .backup-progress, .recovery-progress { width: 100%; accent-color: var(--primary-color); }
         .backup-progress-wrap:not([hidden]) { margin-block-end: 16px; }
         .map-settings > :not(:first-child) {
@@ -1484,6 +1485,7 @@ class TrackAtlasPanel extends HTMLElement {
         #saved-files-heading:focus-visible { outline: none; }
         #transport { margin: 0 0 16px; }
         #transport p { margin: 0; }
+        #transport label.consent { gap: 10px; }
         .gpx-selection-error { margin: 0; color: var(--error-color, #b3261e); }
         .settings-switch {
           display: flex; align-items: center; justify-content: space-between;
@@ -1736,15 +1738,9 @@ class TrackAtlasPanel extends HTMLElement {
         .elevation-line { fill: none; stroke: #1b8a2a; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.5; }
         .detail-metrics [data-speed="top"] { min-block-size: 1lh; }
         .detail-metrics > .top-speed-interactive { position: relative; }
-        .detail-metrics > .top-speed-concealed { background: transparent; }
-        .top-speed-concealed > :not(.top-speed-toggle) { visibility: hidden; }
         .detail-metrics .top-speed-toggle {
           position: absolute; inset: 0; display: grid; place-items: center;
           padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer;
-        }
-        .top-speed-toggle img {
-          display: block; inline-size: min(100%, 5.5rem); block-size: 100%;
-          max-block-size: 5.5rem; object-fit: contain;
         }
         .detail-badges { display: flex; gap: 6px; flex-wrap: wrap; }
         .detail-badges > span {
@@ -2279,7 +2275,6 @@ class TrackAtlasPanel extends HTMLElement {
             <label class="archive-confirm"><input type="checkbox" required><span></span></label>
           </form>
           <div class="detail-actions archives-actions">
-            <button type="button" class="archives-close"></button>
             <button type="submit" form="archive-restore-form" class="archive-restore activity-primary"></button>
           </div>
           <form class="archive-delete-form">
@@ -2354,11 +2349,9 @@ class TrackAtlasPanel extends HTMLElement {
     const archivesDialog = /** @type {HTMLDialogElement} */ (root.querySelector(".archives-dialog"));
     const archiveRestore = /** @type {HTMLFormElement} */ (root.querySelector(".archive-restore-form"));
     const archiveDelete = /** @type {HTMLFormElement} */ (root.querySelector(".archive-delete-form"));
-    for (const button of root.querySelectorAll(".archives-close, .archives-dismiss")) {
-      button.addEventListener("click", () => {
-        if (!this.#archiveDeleting) archivesDialog.close();
-      });
-    }
+    root.querySelector(".archives-dismiss")?.addEventListener("click", () => {
+      if (!this.#archiveDeleting) archivesDialog.close();
+    });
     archivesDialog.addEventListener("cancel", (event) => {
       if (this.#archiveDeleting) event.preventDefault();
     });
@@ -2806,7 +2799,7 @@ class TrackAtlasPanel extends HTMLElement {
       if (!(event instanceof KeyboardEvent) || event.key !== "Escape") return;
       if (event.composedPath().some((item) => item instanceof HTMLDialogElement &&
           (item.classList.contains("poster-dialog") || item.classList.contains("recovery-dialog") ||
-           item.classList.contains("recovery-reset-dialog")))) return;
+           item.classList.contains("recovery-reset-dialog") || item.classList.contains("archives-dialog")))) return;
       if (this.#closeMapFilter(true) || this.#closeMapTrack(true) || this.#closeDrawer(true)) {
         event.preventDefault();
       }
@@ -4383,7 +4376,6 @@ class TrackAtlasPanel extends HTMLElement {
     /** @type {HTMLElement} */ (remove.querySelector(".archive-confirm span")).textContent = text.archiveConfirmDelete;
     /** @type {HTMLButtonElement} */ (remove.querySelector("button")).textContent = text.archiveDelete;
     /** @type {HTMLButtonElement} */ (remove.querySelector("button")).disabled = false;
-    /** @type {HTMLButtonElement} */ (dialog.querySelector(".archives-close")).textContent = text.cancelMetadata;
     const dismiss = /** @type {HTMLButtonElement} */ (dialog.querySelector(".archives-dismiss"));
     dismiss.setAttribute("aria-label", languages[this.#language()].poster.close);
     dismiss.title = languages[this.#language()].poster.close;
@@ -7257,21 +7249,13 @@ class TrackAtlasPanel extends HTMLElement {
     const concealed = interactive && !detail.revealed;
     tile.querySelector(".top-speed-toggle")?.remove();
     tile.classList.toggle("top-speed-interactive", Boolean(interactive));
-    tile.classList.toggle("top-speed-concealed", Boolean(concealed));
-    target.textContent = concealed ? "" : formatActivitySpeed(speed, text, language);
+    target.textContent = formatActivitySpeed(concealed ? this.#topSpeedLimit : speed, text, language);
     if (!interactive) return;
     const toggle = document.createElement("button");
     toggle.className = "top-speed-toggle";
     toggle.type = "button";
     toggle.setAttribute("aria-label", concealed ? text.revealTopSpeed : text.concealTopSpeed);
-    if (concealed) {
-      const pig = document.createElement("img");
-      pig.src = topSpeedRevealImage;
-      pig.alt = "";
-      toggle.append(pig);
-    } else {
-      toggle.setAttribute("aria-description", target.textContent);
-    }
+    toggle.setAttribute("aria-description", target.textContent);
     toggle.addEventListener("click", async () => {
       if (tile.hasAttribute("data-top-speed-flipping")) return;
       const host = tile.closest(".map-track-facts") ?? this.#detailContent;
