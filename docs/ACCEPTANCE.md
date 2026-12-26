@@ -13,7 +13,10 @@ Target: `0.1.0-alpha.1`. This checklist tracks release evidence; it does not rep
   Partial evidence: the maintainer reported a successful cross-HAOS restore
   and checked the lock state, activities and metadata. The maintainer also
   reported rejection of a restore with a wrong passphrase and a successful
-  replacement using the correct passphrase. Synthetic HTTP tests cover
+  replacement using the correct passphrase. With the new restore progress
+  implementation on HAOS, they also reported cancelling the replacement
+  confirmation and a successful restore with informative percentages.
+  Synthetic HTTP tests cover
   cross-user original-byte and metadata preservation, locked-state and
   unrelated-user access checks, replacement behavior and rejection of damaged
   backups. See [PROGRESS.md](PROGRESS.md); the complete acceptance procedure
