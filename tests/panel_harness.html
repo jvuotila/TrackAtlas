@@ -55,7 +55,7 @@
     let state = params.has("locked") ? "locked" : "uninitialized";
     let recoveryConfigured = params.has("recoveryConfigured");
     let recoveryPending = false;
-    let localHttpEnabled = false;
+    let localHttpEnabled = params.has("localHttpEnabled");
     let osmAllowed = params.has("osmAllowed");
     const transport = params.get("transport") ?? "secure";
     window.vaultRequests = [];
@@ -970,10 +970,14 @@
             resolve(Response.json({error: "unlock_failed"}, {status: 403}));
             return;
           }
-          recoveryPending = false;
-          recoveryConfigured = true;
-          state = "locked";
-          resolve(Response.json({state, recovery_configured: recoveryConfigured}));
+          const finishSetup = () => {
+            recoveryPending = false;
+            recoveryConfigured = true;
+            state = "locked";
+            resolve(Response.json({state, recovery_configured: recoveryConfigured}));
+          };
+          if (params.has("delayRecoveryFinish")) window.finishRecoverySetup = finishSetup;
+          else finishSetup();
           return;
         }
         if (body.action === "reset_passphrase" && body.recovery_key !== "a".repeat(64)) {

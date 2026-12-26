@@ -1,5 +1,25 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-26 / Locked-screen recovery options
+
+- Moved backup restoration, starting over, recovery-key reset and archived
+  vaults into an initially collapsed, keyboard-accessible section on the
+  locked screen. Backup restoration and available archives remain directly
+  visible during first-time setup. Existing confirmation and authorization
+  behavior is unchanged.
+- Added an accessible copy button and indeterminate progress indication for
+  recovery-key setup. Fixed archive confirmation layout, added a close button,
+  and aligned backup and archive dialog actions. The clipboard may retain a
+  copied key after the panel clears its own state.
+- The browser and package suites passed 316 tests before the final archive
+  action reorder and progress-expiry adjustment; 20 focused browser checks
+  passed afterward. `npm run check`, `npm run build`, `npm test` (11 tests),
+  Ruff lint/format and `git diff --check` passed. A separate local-HTTP browser
+  check exercised copying a synthetic key without a mocked clipboard.
+- The changes remain local and have not been verified on HAOS or physical
+  devices. The recovery feature remains experimental and requires independent
+  security review before use with private data.
+
 ### Session — 2026-12-26 / Experimental recovery-key implementation
 
 - Connected recovery-key setup, passphrase reset and versioned single-file

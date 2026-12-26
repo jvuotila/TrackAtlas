@@ -149,6 +149,7 @@ def test_recovery_key_setup_and_reset_are_explicit_and_clear_secrets(chromium, w
         "Recovery key enabled. Unlock the vault with your passphrase."
     )
     expect(key).to_be_empty()
+    page.get_by_text("Recovery and other options", exact=True).click()
     page.locator(".vault-recovery-reset").click()
     reset = page.locator(".recovery-reset-dialog")
     reset.get_by_label("Recovery key").fill("a" * 64)
@@ -164,6 +165,83 @@ def test_recovery_key_setup_and_reset_are_explicit_and_clear_secrets(chromium, w
     page.get_by_role("button", name="Unlock vault").click()
     page.get_by_role("button", name="Integration settings", exact=True).click()
     expect(setup).to_be_hidden()
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1024])
+@pytest.mark.parametrize("outcome", ["copied", "denied", "legacy", "legacy_failed"])
+def test_recovery_key_copy_and_confirmation_layout(chromium, width, outcome):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    if outcome in ("legacy", "legacy_failed"):
+        result = "true" if outcome == "legacy" else "false"
+        page.add_init_script(
+            """Object.defineProperty(navigator, "clipboard", {value: undefined});
+            document.execCommand = command => {
+              const dialog = document.querySelector("trackatlas-panel")
+                .shadowRoot.querySelector(".recovery-dialog");
+              window.copiedRecoveryKey = dialog.querySelector("textarea").value;
+              return command === "copy" && RESULT;
+            };""".replace("RESULT", result)
+        )
+        origin = "http://trackatlas.test"
+    else:
+        page.add_init_script(
+            """Object.defineProperty(navigator, "clipboard", {value: {
+              writeText: async value => {
+                if (DENIED) throw new DOMException("Denied", "NotAllowedError");
+                window.copiedRecoveryKey = value;
+              }
+            }});""".replace("DENIED", "true" if outcome == "denied" else "false")
+        )
+        origin = ORIGIN
+    transport = (
+        "&transport=local_http&localHttpEnabled" if outcome.startswith("legacy") else ""
+    )
+    page.goto(f"{origin}/?locked{transport}")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.locator(".recovery-setup").click()
+    dialog = page.locator(".recovery-dialog")
+    checkbox = dialog.get_by_label("I have saved the recovery key securely.")
+    text = dialog.locator(".recovery-confirmation span")
+    assert checkbox.bounding_box()["x"] < text.bounding_box()["x"]
+    assert abs(checkbox.bounding_box()["y"] - text.bounding_box()["y"]) <= 6
+    assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
+    copy = dialog.get_by_role("button", name="Copy recovery key")
+    assert not copy.inner_text().strip()
+    assert copy.bounding_box()["width"] >= 44
+    copy.focus()
+    copy.press("Enter")
+    status = dialog.locator(".recovery-copy-status")
+    if outcome in ("denied", "legacy_failed"):
+        expect(status).to_have_text("Could not copy. Select and copy the key manually.")
+    else:
+        expect(status).to_have_text("Key copied. Clear the clipboard after saving it.")
+        assert page.evaluate("window.copiedRecoveryKey") == "a" * 64
+    assert dialog.locator("textarea").count() == 0
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog.locator(".recovery-copy")).to_be_disabled()
+    expect(status).to_be_hidden()
+    assert not unexpected
+
+
+def test_recovery_key_copy_works_on_local_http(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto("http://trackatlas.test/?locked&transport=local_http&localHttpEnabled")
+    assert page.evaluate("!window.isSecureContext && !navigator.clipboard")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.locator(".recovery-setup").click()
+    dialog = page.locator(".recovery-dialog")
+    dialog.get_by_role("button", name="Copy recovery key").click()
+    expect(dialog.locator(".recovery-copy-status")).to_have_text(
+        "Key copied. Clear the clipboard after saving it."
+    )
+    expect(dialog.locator("textarea")).to_have_count(0)
     assert not unexpected
 
 
@@ -192,6 +270,38 @@ def test_recovery_setup_cancellation_and_account_switch_clear_key(chromium):
     assert not unexpected
 
 
+def test_recovery_setup_shows_indeterminate_progress_until_finished(chromium):
+    page = chromium.new_page()
+    page.clock.install()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&delayRecoveryFinish")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.locator(".recovery-setup").click()
+    dialog = page.locator(".recovery-dialog")
+    dialog.get_by_label("I have saved the recovery key securely.").check()
+    dialog.get_by_label("Current passphrase").fill("synthetic current")
+    dialog.get_by_role("button", name="Enable recovery key").click()
+    progress = dialog.locator(".recovery-progress")
+    expect(progress).to_be_visible()
+    assert progress.get_attribute("value") is None
+    expect(dialog.locator(".recovery-progress-status")).to_contain_text(
+        "preparing the encrypted vault"
+    )
+    expect(dialog.get_by_role("button", name="Cancel")).to_be_disabled()
+    expect(dialog.get_by_role("button", name="Enable recovery key")).to_be_disabled()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_visible()
+    page.clock.fast_forward(300_001)
+    expect(progress).to_be_visible()
+    expect(dialog.locator(".recovery-status")).to_be_hidden()
+    page.evaluate("window.finishRecoverySetup()")
+    expect(dialog).to_be_hidden()
+    expect(page.get_by_role("heading", name="Your vault is locked")).to_be_visible()
+    assert not unexpected
+
+
 def test_recovery_setup_expiry_removes_key_and_requires_restart(chromium):
     page = chromium.new_page()
     page.clock.install()
@@ -207,6 +317,7 @@ def test_recovery_setup_expiry_removes_key_and_requires_restart(chromium):
     expect(dialog.locator(".recovery-key-value")).to_be_empty()
     expect(dialog.locator('[role="alert"]')).to_contain_text("Setup expired")
     expect(dialog.get_by_role("button", name="Enable recovery key")).to_be_disabled()
+    expect(dialog.get_by_role("button", name="Copy recovery key")).to_be_disabled()
     dialog.get_by_role("button", name="Cancel").click()
     page.locator(".recovery-setup").click()
     expect(dialog.get_by_role("button", name="Enable recovery key")).to_be_enabled()
@@ -228,6 +339,7 @@ def test_server_rejected_expired_recovery_key_is_removed(chromium):
     expect(dialog.locator(".recovery-key-value")).to_be_empty()
     expect(dialog.locator('[role="alert"]')).to_contain_text("Setup expired")
     expect(dialog.get_by_role("button", name="Enable recovery key")).to_be_disabled()
+    expect(dialog.get_by_role("button", name="Copy recovery key")).to_be_disabled()
     assert not unexpected
 
 
@@ -334,11 +446,52 @@ def test_new_vault_can_restore_backup_from_gate(chromium, width):
     assert not unexpected
 
 
+@pytest.mark.parametrize(
+    ("width", "language", "label"),
+    [
+        (320, "fi-FI", "Palautus ja muut vaihtoehdot"),
+        (1440, "en", "Recovery and other options"),
+    ],
+)
+def test_locked_vault_recovery_options_are_collapsed_and_keyboard_accessible(
+    chromium, width, language, label
+):
+    page = chromium.new_page(viewport={"width": width, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&archives&recoveryConfigured&language={language}")
+    options = page.locator(".vault-recovery-options")
+    summary = options.locator("summary")
+    expect(summary).to_have_text(label)
+    expect(page.locator(".vault-restore")).to_be_hidden()
+    expect(page.locator(".vault-abandon")).to_be_hidden()
+    expect(page.locator(".vault-recovery-reset")).to_be_hidden()
+    expect(page.locator(".vault-archives")).to_be_hidden()
+    summary.focus()
+    summary.press("Enter")
+    expect(page.locator(".vault-restore")).to_be_visible()
+    expect(page.locator(".vault-abandon")).to_be_visible()
+    expect(page.locator(".vault-recovery-reset")).to_be_visible()
+    expect(page.locator(".vault-archives")).to_be_visible()
+    assert page.locator(".vault-card").evaluate(
+        "element => element.scrollWidth <= element.clientWidth"
+    )
+    page.locator(".vault-restore").click()
+    dialog = page.locator(".backup-dialog")
+    expect(dialog).to_be_visible()
+    dialog.locator(".backup-cancel").click()
+    expect(page.locator(".vault-restore")).to_be_visible()
+    summary.focus()
+    summary.press("Space")
+    expect(page.locator(".vault-restore")).to_be_hidden()
+    assert not unexpected
+
+
 @pytest.mark.parametrize("width", [320, 1024])
 def test_locked_vault_abandon_requires_confirmation(chromium, width):
     page = chromium.new_page(viewport={"width": width, "height": 800})
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&language=fi-FI")
+    page.get_by_text("Palautus ja muut vaihtoehdot", exact=True).click()
     page.get_by_role("button", name="Aloita alusta uudella holvilla").click()
     dialog = page.locator(".abandon-dialog")
     expect(dialog).to_be_visible()
@@ -357,6 +510,8 @@ def test_locked_vault_abandon_requires_confirmation(chromium, width):
     dialog.get_by_role("checkbox").check()
     dialog.get_by_role("button", name="Aloita alusta uudella holvilla").click()
     expect(page.get_by_role("heading", name="Luo salattu holvi")).to_be_visible()
+    expect(page.get_by_role("button", name="Palauta varmuuskopio")).to_be_visible()
+    expect(page.locator(".vault-recovery-options")).to_be_hidden()
     assert (
         page.evaluate(
             "window.vaultRequests.filter(item => item.action === 'abandon').length"
@@ -370,6 +525,7 @@ def test_abandon_uncertain_result_does_not_offer_immediate_retry(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&uncertainAbandon")
+    page.get_by_text("Recovery and other options", exact=True).click()
     page.get_by_role("button", name="Start over with a new vault").click()
     dialog = page.locator(".abandon-dialog")
     dialog.get_by_role("checkbox").check()
@@ -385,6 +541,7 @@ def test_abandon_confirmation_closes_when_account_changes(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked")
+    page.get_by_text("Recovery and other options", exact=True).click()
     page.get_by_role("button", name="Start over with a new vault").click()
     dialog = page.locator(".abandon-dialog")
     dialog.get_by_role("checkbox").check()
@@ -400,6 +557,7 @@ def test_abandon_reports_vault_open_in_another_session(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&abandonOpen")
+    page.get_by_text("Recovery and other options", exact=True).click()
     page.get_by_role("button", name="Start over with a new vault").click()
     dialog = page.locator(".abandon-dialog")
     dialog.get_by_role("checkbox").check()
@@ -417,11 +575,21 @@ def test_archived_vault_can_be_restored_from_gate(chromium, width, state):
     unexpected = serve_panel(page)
     locked = "&locked" if state == "locked" else ""
     page.goto(f"{ORIGIN}/?archives{locked}")
+    if state == "locked":
+        page.get_by_text("Recovery and other options", exact=True).click()
     page.locator(".vault-archives").click()
     dialog = page.locator(".archives-dialog")
     expect(dialog).to_be_visible()
     expect(dialog.locator(".archive-delete-form")).to_be_hidden()
     assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
+    checkbox = dialog.locator(".archive-restore-form .archive-confirm input")
+    confirmation = dialog.locator(".archive-restore-form .archive-confirm span")
+    assert checkbox.bounding_box()["x"] < confirmation.bounding_box()["x"]
+    assert abs(checkbox.bounding_box()["y"] - confirmation.bounding_box()["y"]) <= 6
+    cancel = dialog.locator(".archives-close")
+    restore = dialog.locator(".archive-restore")
+    assert cancel.bounding_box()["x"] < restore.bounding_box()["x"]
+    assert abs(cancel.bounding_box()["y"] - restore.bounding_box()["y"]) <= 2
     dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
     dialog.locator(".archive-restore").click()
     assert not page.evaluate("window.archiveRequests")
@@ -439,8 +607,9 @@ def test_archived_vault_can_be_restored_from_gate(chromium, width, state):
     assert not unexpected
 
 
-def test_archive_deletion_is_available_only_when_archives_exist(chromium):
-    page = chromium.new_page()
+@pytest.mark.parametrize("width", [320, 1024])
+def test_archive_deletion_is_available_only_when_archives_exist(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 800})
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&archives")
     page.get_by_label("Vault passphrase").fill("synthetic passphrase")
@@ -453,6 +622,28 @@ def test_archive_deletion_is_available_only_when_archives_exist(chromium):
     dialog = page.locator(".archives-dialog")
     remove = dialog.locator(".archive-delete-form")
     expect(remove).to_be_visible()
+    dismiss = dialog.get_by_role("button", name="Close", exact=True)
+    title = dialog.locator("#archives-title").bounding_box()
+    close_box = dismiss.bounding_box()
+    assert close_box["x"] > title["x"] + title["width"]
+    assert close_box["width"] >= 44 and close_box["height"] >= 44
+    remove.get_by_role("checkbox").check()
+    dismiss.click()
+    expect(dialog).to_be_hidden()
+    manage.click()
+    expect(remove.get_by_role("checkbox")).not_to_be_checked()
+    for form in (dialog.locator(".archive-restore-form"), remove):
+        checkbox = form.locator(".archive-confirm input").bounding_box()
+        text = form.locator(".archive-confirm span").bounding_box()
+        assert checkbox["x"] < text["x"]
+        assert abs(checkbox["y"] - text["y"]) <= 6
+    cancel = dialog.locator(".archives-close").bounding_box()
+    restore = dialog.locator(".archive-restore").bounding_box()
+    delete = remove.bounding_box()
+    assert cancel["x"] < restore["x"]
+    assert abs(cancel["y"] - restore["y"]) <= 2
+    assert restore["y"] + restore["height"] < delete["y"]
+    assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
     remove.get_by_role("button", name="Delete archive").click()
     assert not page.evaluate("window.archiveRequests")
     remove.get_by_role("checkbox").check()
@@ -461,6 +652,33 @@ def test_archive_deletion_is_available_only_when_archives_exist(chromium):
     expect(manage).to_be_hidden()
     assert page.evaluate("window.archiveRequests") == [
         {"action": "delete_archive", "id": "u-" + "a" * 32, "confirm": True}
+    ]
+    assert not unexpected
+
+
+def test_archive_restore_from_settings_uses_restore_confirmation(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&archives")
+    page.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.get_by_text("Backup and restore", exact=True).click()
+    page.locator(".settings-archives").click()
+    dialog = page.locator(".archives-dialog")
+    dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    dialog.locator(".archive-restore").click()
+    assert not page.evaluate("window.archiveRequests")
+    dialog.locator(".archive-restore-form").get_by_role("checkbox").check()
+    dialog.locator(".archive-restore").click()
+    expect(page.get_by_role("heading", name="Your vault is locked")).to_be_visible()
+    assert page.evaluate("window.archiveRequests") == [
+        {
+            "action": "restore_archive",
+            "id": "u-" + "a" * 32,
+            "replace": True,
+            "hasPassphrase": True,
+        }
     ]
     assert not unexpected
 
@@ -517,6 +735,8 @@ def test_vault_restore_button_has_space_after_entry_form(chromium, width, state)
     entry = page.locator("#vault-entry")
     restore = page.locator(".vault-restore")
     expect(entry).to_be_visible()
+    if state == "locked":
+        page.get_by_text("Recovery and other options", exact=True).click()
     expect(restore).to_be_visible()
     assert (
         restore.bounding_box()["y"]
@@ -666,6 +886,14 @@ def test_backup_export_shows_progress_until_download_is_ready(chromium, width):
     expect(progress).to_have_attribute("value", "25")
     expect(dialog.locator(".backup-percent")).to_have_text("25%")
     expect(dialog.locator(".backup-progress-wrap")).to_have_css("margin-bottom", "16px")
+    actions = dialog.locator(".detail-actions").bounding_box()
+    submit_box = submit.bounding_box()
+    cancel_box = dialog.locator(".backup-cancel").bounding_box()
+    assert (
+        abs(submit_box["x"] + submit_box["width"] - actions["x"] - actions["width"])
+        <= 1
+    )
+    assert abs(submit_box["y"] - cancel_box["y"]) <= 2
     page.evaluate("window.backupProgress = {phase: 'checking', completed: 1, total: 3}")
     expect(dialog.get_by_role("status")).to_have_text(
         "Checking backup (checks completed)"
@@ -874,6 +1102,7 @@ def test_backup_restore_shows_progress_until_response(chromium, width, invalid):
         expect(
             page.locator("#vault-entry").get_by_label("Vault passphrase")
         ).to_be_visible()
+        page.get_by_text("Recovery and other options", exact=True).click()
         page.get_by_role("button", name="Restore backup").click()
         expect(dialog.locator(".backup-progress")).to_be_hidden()
     assert not unexpected
@@ -883,6 +1112,7 @@ def test_restore_confirmation_cancelled_does_not_send_backup(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked")
+    page.get_by_text("Recovery and other options", exact=True).click()
     page.get_by_role("button", name="Restore backup").click()
     dialog = page.locator(".backup-dialog")
     dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
