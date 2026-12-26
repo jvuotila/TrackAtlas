@@ -2,6 +2,92 @@
 
 This log records decisions and evidence, not implementation progress. Read [SPECIFICATION.md](SPECIFICATION.md), [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) and [ARCHITECTURE.md](ARCHITECTURE.md). Product requirements below summarize the agreed direction; technical proposals are not approved or verified merely by appearing here.
 
+### Recovery key and portable backups — experimental implementation
+
+- The maintainer requested a recovery key for existing and new vaults, with
+  support in future backups. Generation belongs under General settings for an
+  unlocked vault and is hidden when a key is already configured. New vaults
+  also use this settings action; setup does not yet prompt for a key. The maintainer
+  chose one portable backup file, accepting that older TrackAtlas versions will
+  not read the new format. Existing backups must remain restorable with their
+  original passphrase; generating a key cannot change those files.
+- A legacy SQLCipher database is keyed directly with the passphrase.
+  A recovery credential therefore cannot simply be stored inside that same
+  database. The current candidate design uses a randomly generated vault
+  encryption secret as the recovery key. A small SQLCipher database protects
+  a copy of that secret with the user's passphrase. The recovery key can open
+  the main database directly, without storing it unencrypted on the host. A
+  disposable local probe also evaluated a separate recovery slot; the direct
+  key design avoids retaining an unauthenticated second slot when restoring a
+  backup. These observations are feasibility evidence, not a security review
+  or an independently reviewed format. SQLCipher's integrity check may return error rows
+  for a wrong key rather than raising an exception.
+- For an existing vault, build and verify a separately encrypted candidate
+  using the new secret before any publication. Preserve the old vault on
+  failure, serialize against other operations, and handle interruption and
+  uncertain publication without silently retrying. Passphrase changes must
+  update the passphrase slot safely without requiring or invalidating the
+  recovery key. Existing archived vaults retain their original format and
+  credentials.
+- A versioned single-file backup must carry the matching encrypted database and
+  passphrase slot as one consistent snapshot. Restore must retain support for legacy
+  backups, treat all input as untrusted, enforce bounded memory and avoid
+  plaintext staging. The owner may authenticate a new-format backup with
+  either credential before restoring it to an authorized destination. Restore
+  with the recovery key must require a new passphrase; it must not persist an
+  unauthenticated uploaded passphrase slot. A
+  recovery key opens the vault or backup and must be kept separately and
+  protected like the passphrase; loss or theft has corresponding consequences.
+  Passphrase changes and key rotation cannot retroactively revoke credentials
+  for copies already exported.
+- Key setup must not be reported as complete merely because a secret was
+  generated: browser disconnection, reload, cancellation and failure after
+  publication must not leave the user believing they saved a key they never
+  received. Specify a confirmation protocol, protect against stale concurrent
+  requests and never persist the displayed recovery key or return it again
+  from status endpoints. Bind slot metadata to the intended vault and format;
+  reject substitution, malformed or unsupported metadata, and inconsistent
+  slot/database pairs. Archives and interrupted-restore recovery must preserve
+  the required encrypted slot file together with the database.
+- The experimental implementation exposes setup, passphrase reset and
+  recovery-enabled backup restore for disposable synthetic testing. It retains
+  an encrypted pre-migration archive, which remains accessible with the old
+  passphrase. Direct archive restoration still requires that archive's
+  passphrase. There is no recovery-key rotation or automatic setup prompt.
+  English and Finnish have dedicated recovery text; other locales currently
+  fall back to English for these new strings.
+- Required before release or use with private data: a reviewed format and key lifecycle,
+  failure-atomic migration and passphrase reset, supported-library and HAOS
+  compatibility, backup/restore and archive integration, owner/transport and
+  lock enforcement, secret-free logs and staging, and tests for interruption,
+  tampering, old and new formats, wrong credentials and cross-installation
+  restore. These gates have not yet been met; the prototype is not a security
+  assurance.
+
+### Explicit locked-vault abandonment — 2026-12-26
+
+- The maintainer requested a way to start over without a forgotten passphrase.
+  An active authenticated owner may confirm setting aside their locked vault.
+  This does not reset a passphrase or decrypt any data. Retain the complete
+  encrypted directory and owner binding as a separate recovery archive; new
+  vault setup is a separate action. The archive consumes disk space and is not
+  automatically restored or deleted.
+- Serialize with vault operations, clear external-service and local HTTP
+  consent, and fail closed when archiving cannot be confirmed. Prevent a
+  legacy vault from being set aside if another active per-user vault could
+  otherwise unexpectedly become visible. HA account access is sufficient to
+  initiate the operation, so a compromised account can disrupt access.
+- The maintainer subsequently requested restoring and explicitly deleting
+  archives. An owner can select their own archive and authenticate its original
+  passphrase. Restore verifies a separate encrypted copy, retains the source
+  archive and any replaced vault, and does not merge data. Deletion is available
+  only to the unlocked owner after confirmation; it does not promise physical
+  erasure or affect independent backups. Encrypted staging prevents raw
+  unverified archive bytes reaching temporary files in plaintext. Reject
+  archives with journal/WAL sidecars rather than silently omitting data.
+- This operation does not change existing backups. Archive recovery and
+  deletion require HAOS device validation.
+
 ### Portable backups without a fixed size limit — design in progress
 
 - The maintainer requires no fixed application-level backup size limit.

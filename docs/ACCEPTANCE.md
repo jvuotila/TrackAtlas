@@ -19,6 +19,10 @@ Target: `0.1.0-alpha.1`. This checklist tracks release evidence; it does not rep
   One route downloaded from the original and restored vaults had matching
   SHA-256 checksums, according to the maintainer; the original imported source
   file was not part of that comparison.
+  The maintainer reported that a second user saw their own vault rather than
+  the first user's vault, and that a non-backup file was rejected while the
+  existing vault remained usable after reload. These are UI observations, not
+  direct API authorization checks or proof of byte-for-byte preservation.
   Synthetic HTTP tests cover
   cross-user original-byte and metadata preservation, locked-state and
   unrelated-user access checks, replacement behavior and rejection of damaged

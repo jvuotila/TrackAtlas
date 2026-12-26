@@ -357,6 +357,11 @@ class TrackAtlasPanel extends HTMLElement {
   #localHttpEnabled = false;
   #setupLocalHttp = false;
   #request = 0;
+  #archiveRequest = 0;
+  /** @type {{id: string, modified: number}[]} */
+  #archives = [];
+  #archiveError = "";
+  #archiveDeleting = false;
   #pending = false;
   #closingVault = false;
   /** @type {{name: string, outcome: keyof typeof messages.en, preview?: GPXPreview}[]} */
@@ -491,6 +496,15 @@ class TrackAtlasPanel extends HTMLElement {
   #settingsForm;
   #settingsControls;
   #changePassphraseForm;
+  #recoveryConfigured = false;
+  /** @type {string | undefined} */
+  #recoverySetupId;
+  #recoveryRequest = 0;
+  #recoveryBusy = false;
+  /** @type {"" | "recoveryEnabled" | "recoveryResetSuccess"} */
+  #recoveryNotice = "";
+  #recoveryExpired = false;
+  #recoveryTimer = 0;
   #backupDialog;
   #backupForm;
   /** @type {AbortController | undefined} */
@@ -652,6 +666,7 @@ class TrackAtlasPanel extends HTMLElement {
           color: var(--text-primary-color, ButtonText); font-weight: 650;
         }
         #vault-entry:not([hidden]) + .vault-restore { margin-block-start: 12px; }
+        .vault-abandon, .vault-archives, .vault-recovery-reset { display: block; margin-block-start: 12px; }
         .vault-brand, .vault-help { display: none; }
         main:has(.vault-card[data-locked]) {
           background: color-mix(in srgb, var(--primary-background-color, Canvas) 72%, #b4c5a5);
@@ -1303,12 +1318,15 @@ class TrackAtlasPanel extends HTMLElement {
         }
         .settings-section[open] > summary::after { transform: rotate(225deg); }
         .settings-content { padding: 0 14px 14px; }
-        .backup-dialog { width: min(30rem, calc(100vw - 32px)); max-height: 90vh; overflow: auto;
+        :is(.backup-dialog, .abandon-dialog, .archives-dialog, .recovery-dialog, .recovery-reset-dialog) { width: min(30rem, calc(100vw - 32px)); max-height: 90vh; overflow: auto;
           color: var(--primary-text-color); background: var(--card-background-color, Canvas);
           border: 1px solid var(--divider-color); border-radius: 15px; }
-        .backup-dialog::backdrop { background: rgb(0 0 0 / 60%); }
-        .backup-dialog label:not([hidden]) { display: grid; gap: 6px; margin-block: 12px; }
-        .backup-dialog input { max-width: 100%; }
+        :is(.backup-dialog, .abandon-dialog, .archives-dialog, .recovery-dialog, .recovery-reset-dialog)::backdrop { background: rgb(0 0 0 / 60%); }
+        :is(.backup-dialog, .abandon-dialog, .archives-dialog, .recovery-dialog, .recovery-reset-dialog) label:not([hidden]) { display: grid; gap: 6px; margin-block: 12px; }
+        :is(.backup-dialog, .abandon-dialog, .archives-dialog, .recovery-dialog, .recovery-reset-dialog) :is(input, select) { max-width: 100%; }
+        .recovery-key-value { display: block; overflow-wrap: anywhere; user-select: all; }
+        .recovery-setup { margin-block-start: 16px; }
+        .archives-dialog .archive-confirm { display: flex; align-items: flex-start; }
         .backup-progress { width: 100%; accent-color: var(--primary-color); }
         .backup-progress-wrap:not([hidden]) { margin-block-end: 16px; }
         .map-settings > :not(:first-child) {
@@ -1739,6 +1757,10 @@ class TrackAtlasPanel extends HTMLElement {
             <div class="gate-policy"><fieldset id="transport" hidden></fieldset></div>
             <form id="vault-entry" hidden><fieldset></fieldset></form>
             <button type="button" class="vault-restore" hidden></button>
+            <button type="button" class="vault-recovery-reset" hidden></button>
+            <button type="button" class="vault-abandon" hidden></button>
+            <button type="button" class="vault-archives" hidden></button>
+            <p class="archive-error" role="alert" hidden></p>
           </div>
         </section>
         <section class="map-surface" hidden>
@@ -2029,6 +2051,7 @@ class TrackAtlasPanel extends HTMLElement {
                   <p role="status" aria-atomic="true" hidden></p>
                   <button type="submit" value="change_passphrase"></button>
                 </form>
+                <button type="button" class="recovery-setup" hidden></button>
               </div>
             </details>
             <details class="settings-section" name="integration-settings">
@@ -2116,7 +2139,9 @@ class TrackAtlasPanel extends HTMLElement {
                 <div class="detail-actions">
                   <button type="button" class="backup-export"></button>
                   <button type="button" class="backup-restore"></button>
+                  <button type="button" class="settings-archives" hidden></button>
                 </div>
+                <p class="archive-error" role="alert" hidden></p>
               </div>
             </details>
           </section>
@@ -2131,6 +2156,13 @@ class TrackAtlasPanel extends HTMLElement {
             <label><span class="backup-passphrase-label"></span>
               <input name="passphrase" type="password" required autocomplete="off">
             </label>
+            <label class="backup-use-recovery" hidden><input name="recovery" type="checkbox"><span></span></label>
+            <label class="backup-new-passphrase" hidden><span></span>
+              <input name="new_passphrase" type="password" autocomplete="new-password">
+            </label>
+            <label class="backup-confirm-passphrase" hidden><span></span>
+              <input name="confirm" type="password" autocomplete="new-password">
+            </label>
             <p role="status" aria-live="polite"></p>
             <div class="backup-progress-wrap" hidden>
               <progress class="backup-progress"></progress>
@@ -2142,6 +2174,70 @@ class TrackAtlasPanel extends HTMLElement {
             </div>
           </form>
         </dialog>
+        <dialog class="recovery-dialog" aria-labelledby="recovery-title">
+          <form id="recovery-form" autocomplete="off">
+            <h2 id="recovery-title"></h2>
+            <p class="recovery-help"></p>
+            <code class="recovery-key-value"></code>
+            <label class="recovery-confirmation"><input type="checkbox" name="confirm" required><span></span></label>
+            <label><span class="recovery-current-label"></span>
+              <input name="passphrase" type="password" required autocomplete="current-password">
+            </label>
+            <p class="recovery-status" role="alert" hidden></p>
+            <div class="detail-actions">
+              <button type="button" class="recovery-cancel"></button>
+              <button type="submit" class="activity-primary"></button>
+            </div>
+          </form>
+        </dialog>
+        <dialog class="recovery-reset-dialog" aria-labelledby="recovery-reset-title">
+          <form id="recovery-reset-form" autocomplete="off">
+            <h2 id="recovery-reset-title"></h2>
+            <label><span class="recovery-reset-key-label"></span>
+              <input name="recovery_key" type="password" pattern="[0-9a-f]{64}" required autocomplete="off">
+            </label>
+            <label><span class="recovery-reset-new-label"></span>
+              <input name="new" type="password" required autocomplete="new-password">
+            </label>
+            <label><span class="recovery-reset-confirm-label"></span>
+              <input name="confirm" type="password" required autocomplete="new-password">
+            </label>
+            <div class="detail-actions">
+              <button type="button" class="recovery-reset-cancel"></button>
+              <button type="submit" class="activity-primary"></button>
+            </div>
+          </form>
+        </dialog>
+        <dialog class="abandon-dialog" aria-labelledby="abandon-title">
+          <form id="abandon-form">
+            <h2 id="abandon-title"></h2>
+            <p class="abandon-description"></p>
+            <label><input type="checkbox" name="confirm" required><span></span></label>
+            <div class="detail-actions">
+              <button type="button" class="abandon-cancel"></button>
+              <button type="submit"></button>
+            </div>
+          </form>
+        </dialog>
+        <dialog class="archives-dialog" aria-labelledby="archives-title">
+          <h2 id="archives-title"></h2>
+          <p class="archives-description"></p>
+          <label><span class="archives-label"></span><select class="archives-select"></select></label>
+          <form class="archive-restore-form">
+            <label><span class="archives-passphrase"></span>
+              <input name="passphrase" type="password" required autocomplete="off">
+            </label>
+            <label class="archive-confirm"><input type="checkbox" required><span></span></label>
+            <button type="submit" class="archive-restore"></button>
+          </form>
+          <form class="archive-delete-form">
+            <p class="archive-delete-warning"></p>
+            <label class="archive-confirm"><input type="checkbox" required><span></span></label>
+            <button type="submit" class="archive-delete"></button>
+          </form>
+          <p class="archives-status" role="alert" hidden></p>
+          <button type="button" class="archives-close"></button>
+        </dialog>
       </main>`;
     this.#message = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="status"]'));
     this.#errorMessage = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="alert"]'));
@@ -2151,6 +2247,120 @@ class TrackAtlasPanel extends HTMLElement {
     root.querySelector(".backup-export")?.addEventListener("click", () => this.#openBackup("export"));
     root.querySelector(".backup-restore")?.addEventListener("click", () => this.#openBackup("restore"));
     root.querySelector(".vault-restore")?.addEventListener("click", () => this.#openBackup("restore"));
+    root.querySelector(".recovery-setup")?.addEventListener("click", () => void this.#startRecoverySetup());
+    const recoveryDialog = /** @type {HTMLDialogElement} */ (root.querySelector(".recovery-dialog"));
+    const recoveryForm = /** @type {HTMLFormElement} */ (root.querySelector("#recovery-form"));
+    root.querySelector(".recovery-cancel")?.addEventListener("click", () => {
+      if (!this.#recoveryBusy) void this.#clearRecoverySetup();
+    });
+    recoveryDialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      if (!this.#recoveryBusy) void this.#clearRecoverySetup();
+    });
+    recoveryForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this.#finishRecoverySetup();
+    });
+    const recoveryResetDialog = /** @type {HTMLDialogElement} */ (root.querySelector(".recovery-reset-dialog"));
+    const recoveryResetForm = /** @type {HTMLFormElement} */ (root.querySelector("#recovery-reset-form"));
+    root.querySelector(".vault-recovery-reset")?.addEventListener("click", () => {
+      if (this.#pending || this.#state !== "locked" || !this.#recoveryConfigured || !this.#transportPermitted()) return;
+      const text = messages[this.#language()];
+      recoveryResetForm.reset();
+      recoveryResetDialog.lang = this.#language();
+      /** @type {HTMLElement} */ (root.querySelector("#recovery-reset-title")).textContent = text.recoveryResetTitle;
+      /** @type {HTMLElement} */ (root.querySelector(".recovery-reset-key-label")).textContent = text.recoveryKeyLabel;
+      /** @type {HTMLElement} */ (root.querySelector(".recovery-reset-new-label")).textContent = text.newPassphrase;
+      /** @type {HTMLElement} */ (root.querySelector(".recovery-reset-confirm-label")).textContent = text.confirmNewPassphrase;
+      /** @type {HTMLButtonElement} */ (root.querySelector(".recovery-reset-cancel")).textContent = text.cancelMetadata;
+      /** @type {HTMLButtonElement} */ (recoveryResetForm.querySelector('button[type="submit"]')).textContent = text.recoveryResetTitle;
+      recoveryResetDialog.showModal();
+    });
+    root.querySelector(".recovery-reset-cancel")?.addEventListener("click", () => recoveryResetDialog.close());
+    recoveryResetDialog.addEventListener("close", () => recoveryResetForm.reset());
+    recoveryResetForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (this.#pending || this.#state !== "locked" || !recoveryResetForm.reportValidity()) return;
+      const fields = new FormData(recoveryResetForm);
+      const recoveryKey = String(fields.get("recovery_key") ?? "");
+      const password = String(fields.get("new") ?? "");
+      const confirm = String(fields.get("confirm") ?? "");
+      if (password !== confirm) {
+        this.#error = "passphrase_mismatch";
+        recoveryResetDialog.close();
+        this.#render(false);
+        return;
+      }
+      recoveryResetForm.reset();
+      recoveryResetDialog.close();
+      void this.#load({action: "reset_passphrase", recovery_key: recoveryKey, new: password, confirm});
+    });
+    this.#backupForm.querySelector('input[name="recovery"]')?.addEventListener("change", () => this.#renderBackupRecoveryFields());
+    for (const button of root.querySelectorAll(".vault-archives, .settings-archives")) {
+      button.addEventListener("click", () => this.#openArchives());
+    }
+    const archivesDialog = /** @type {HTMLDialogElement} */ (root.querySelector(".archives-dialog"));
+    const archiveRestore = /** @type {HTMLFormElement} */ (root.querySelector(".archive-restore-form"));
+    const archiveDelete = /** @type {HTMLFormElement} */ (root.querySelector(".archive-delete-form"));
+    root.querySelector(".archives-close")?.addEventListener("click", () => {
+      if (!this.#archiveDeleting) archivesDialog.close();
+    });
+    archivesDialog.addEventListener("cancel", (event) => {
+      if (this.#archiveDeleting) event.preventDefault();
+    });
+    archivesDialog.addEventListener("close", () => {
+      archiveRestore.reset();
+      archiveDelete.reset();
+    });
+    root.querySelector(".archives-select")?.addEventListener("change", () => {
+      archiveRestore.reset();
+      archiveDelete.reset();
+      /** @type {HTMLElement} */ (archivesDialog.querySelector(".archives-status")).hidden = true;
+    });
+    archiveRestore.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (this.#pending || this.#archiveDeleting || !archiveRestore.reportValidity()) return;
+      const select = /** @type {HTMLSelectElement} */ (root.querySelector(".archives-select"));
+      if (!this.#archives.some((archive) => archive.id === select.value)) return;
+      const passphrase = String(new FormData(archiveRestore).get("passphrase") ?? "");
+      const id = select.value;
+      archivesDialog.close();
+      void this.#load({
+        action: "restore_archive", id, passphrase,
+        replace: this.#state !== "uninitialized",
+        allow_local_http: this.#state === "uninitialized" && this.#setupLocalHttp,
+      });
+    });
+    archiveDelete.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (this.#pending || this.#archiveDeleting || !archiveDelete.reportValidity()) return;
+      const select = /** @type {HTMLSelectElement} */ (root.querySelector(".archives-select"));
+      if (this.#archives.some((archive) => archive.id === select.value)) {
+        void this.#deleteArchive(select.value);
+      }
+    });
+    const abandonDialog = /** @type {HTMLDialogElement} */ (root.querySelector(".abandon-dialog"));
+    const abandonForm = /** @type {HTMLFormElement} */ (root.querySelector("#abandon-form"));
+    root.querySelector(".vault-abandon")?.addEventListener("click", () => {
+      if (this.#pending || this.#state !== "locked" || !this.#transportPermitted()) return;
+      const text = messages[this.#language()];
+      abandonForm.reset();
+      abandonDialog.lang = this.#language();
+      /** @type {HTMLElement} */ (abandonDialog.querySelector("#abandon-title")).textContent = text.abandonTitle;
+      /** @type {HTMLElement} */ (abandonDialog.querySelector(".abandon-description")).textContent = text.abandonDescription;
+      /** @type {HTMLElement} */ (abandonDialog.querySelector("label span")).textContent = text.abandonConfirm;
+      /** @type {HTMLButtonElement} */ (abandonDialog.querySelector(".abandon-cancel")).textContent = text.cancelMetadata;
+      /** @type {HTMLButtonElement} */ (abandonDialog.querySelector('button[type="submit"]')).textContent = text.abandonTitle;
+      abandonDialog.showModal();
+      /** @type {HTMLButtonElement} */ (abandonDialog.querySelector(".abandon-cancel")).focus();
+    });
+    root.querySelector(".abandon-cancel")?.addEventListener("click", () => abandonDialog.close());
+    abandonForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!abandonForm.reportValidity() || this.#pending || this.#state !== "locked") return;
+      abandonDialog.close();
+      void this.#load({action: "abandon", confirm: true});
+    });
     this.#backupForm.addEventListener("submit", (event) => {
       event.preventDefault();
       void this.#runBackup();
@@ -2541,7 +2751,8 @@ class TrackAtlasPanel extends HTMLElement {
     root.addEventListener("keydown", (event) => {
       if (!(event instanceof KeyboardEvent) || event.key !== "Escape") return;
       if (event.composedPath().some((item) => item instanceof HTMLDialogElement &&
-          item.classList.contains("poster-dialog"))) return;
+          (item.classList.contains("poster-dialog") || item.classList.contains("recovery-dialog") ||
+           item.classList.contains("recovery-reset-dialog")))) return;
       if (this.#closeMapFilter(true) || this.#closeMapTrack(true) || this.#closeDrawer(true)) {
         event.preventDefault();
       }
@@ -2667,9 +2878,25 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #resetSession() {
+    void this.#clearRecoverySetup();
+    const resetDialog = this.shadowRoot?.querySelector(".recovery-reset-dialog");
+    if (resetDialog instanceof HTMLDialogElement) {
+      resetDialog.querySelector("form")?.reset();
+      if (resetDialog.open) resetDialog.close();
+    }
+    this.#recoveryConfigured = false;
+    this.#recoveryNotice = "";
     this.#backupAbort?.abort();
     this.#backupAbort = undefined;
     if (this.#backupDialog.open) this.#backupDialog.close();
+    const archivesDialog = this.shadowRoot?.querySelector(".archives-dialog");
+    if (archivesDialog instanceof HTMLDialogElement && archivesDialog.open) archivesDialog.close();
+    this.#archiveRequest++;
+    this.#archives = [];
+    this.#archiveError = "";
+    this.#archiveDeleting = false;
+    const abandonDialog = this.shadowRoot?.querySelector(".abandon-dialog");
+    if (abandonDialog instanceof HTMLDialogElement && abandonDialog.open) abandonDialog.close();
     this.#clearReport();
     this.#clearMap();
     this.#mapMode = "routes";
@@ -2718,7 +2945,8 @@ class TrackAtlasPanel extends HTMLElement {
     const previousFit = this.#fitTracks;
     this.#pending = true;
     if (body) {
-      if (body.action === "lock" || body.action === "set_local_http") {
+      if (body.action === "lock" || body.action === "set_local_http" || body.action === "restore_archive") {
+        void this.#clearRecoverySetup();
         this.#backupAbort?.abort();
         this.#backupAbort = undefined;
         if (this.#backupDialog.open) this.#backupDialog.close();
@@ -2743,6 +2971,7 @@ class TrackAtlasPanel extends HTMLElement {
       if (consent) consent.disabled = true;
     }
     this.#error = "";
+    if (body?.action === "reset_passphrase") this.#recoveryNotice = "";
     this.#errorMessage.hidden = true;
     try {
       const response = await hass.fetchWithAuth("/api/trackatlas/vault", {
@@ -2757,6 +2986,9 @@ class TrackAtlasPanel extends HTMLElement {
       if (request !== this.#request) return;
       if (response.ok && ["uninitialized", "locked", "unlocked"].includes(result.state)) {
         this.#state = result.state;
+        this.#recoveryConfigured = result.recovery_configured === true;
+        if (result.state !== "locked") this.#recoveryNotice = "";
+        else if (body?.action === "reset_passphrase") this.#recoveryNotice = "recoveryResetSuccess";
         this.#languagePreference = typeof result.language === "string" && isLanguageCode(result.language)
           ? result.language : "auto";
         this.#coordinateFormat = new Intl.NumberFormat(this.#language(), {maximumFractionDigits: 5, useGrouping: false});
@@ -2785,15 +3017,18 @@ class TrackAtlasPanel extends HTMLElement {
         }
         if (result.state !== "uninitialized") this.#setupLocalHttp = false;
       } else {
-        this.#error = result.error || "unavailable";
-        if (!body || ["vault_locked", "passphrase_change_uncertain", "not_loaded", "forbidden", "vault_unavailable"].includes(this.#error)) {
+        this.#error = result.error === "unlock_failed" && body?.action === "reset_passphrase"
+          ? "recoveryBadKey" : result.error || "unavailable";
+        if (!body || ["vault_locked", "passphrase_change_uncertain", "abandon_uncertain", "restore_uncertain", "not_loaded", "forbidden", "vault_unavailable"].includes(this.#error)) {
           this.#state = ["vault_locked", "passphrase_change_uncertain"].includes(this.#error) ? "locked" : "unavailable";
         }
       }
     } catch {
       if (request !== this.#request) return;
       this.#state = "unavailable";
-      if (body?.action === "change_passphrase") this.#error = "passphrase_change_uncertain";
+      if (body?.action === "change_passphrase" || body?.action === "reset_passphrase") this.#error = "passphrase_change_uncertain";
+      if (body?.action === "abandon") this.#error = "abandon_uncertain";
+      if (body?.action === "restore_archive") this.#error = "restore_uncertain";
     } finally {
       if (request === this.#request) {
         this.#pending = false;
@@ -2839,12 +3074,12 @@ class TrackAtlasPanel extends HTMLElement {
           if (control instanceof HTMLElement) control.focus();
         }
         if (this.#state === "unlocked") {
-          if (this.#refreshFilesPending || previousState !== "unlocked" ||
+          if (this.#refreshFilesPending || previousState !== "unlocked" || body?.action === "restore_archive" ||
               body?.action === "lock" || body?.action === "set_local_http" ||
               previousTransport !== this.#transport ||
               previousLocalHttp !== this.#localHttpEnabled) {
             this.#refreshFilesPending = false;
-            const restore = previousState !== "unlocked";
+            const restore = previousState !== "unlocked" || body?.action === "restore_archive";
             void this.#loadFiles("", !restore);
             if (restore) void this.#loadLibraryMap("restore");
           } else if (previousRoad !== this.#roadEnabled || (previousRoadActive && !this.#roadRemoteActive) ||
@@ -2871,6 +3106,7 @@ class TrackAtlasPanel extends HTMLElement {
           this.#queuedFraming = undefined;
           this.#queuedSettings.clear();
         }
+        void this.#refreshArchives();
       }
     }
   }
@@ -4024,6 +4260,309 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
+  async #refreshArchives() {
+    if (this.#archiveDeleting) return;
+    const request = ++this.#archiveRequest;
+    const hass = this.#hass;
+    if (!hass || !this.isConnected || !this.#transportPermitted() ||
+        !["locked", "uninitialized", "unlocked"].includes(this.#state)) {
+      this.#archives = [];
+      this.#archiveError = "";
+      return;
+    }
+    try {
+      const response = await hass.fetchWithAuth("/api/trackatlas/vault", {
+        method: "POST", cache: "no-store",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          action: "list_archives",
+          allow_local_http: this.#state === "uninitialized" && this.#setupLocalHttp,
+        }),
+      });
+      const result = await response.json();
+      if (request !== this.#archiveRequest) return;
+      if ([401, 403].includes(response.status) ||
+          ["not_loaded", "forbidden", "vault_unavailable"].includes(result?.error)) {
+        this.#resetSession();
+        void this.#load();
+        return;
+      }
+      if (!response.ok || !Array.isArray(result.archives) ||
+          !result.archives.every((/** @type {unknown} */ archive) =>
+            archive !== null && typeof archive === "object" &&
+            "id" in archive && typeof archive.id === "string" &&
+            /^[ul]-[0-9a-f]{32}$/.test(archive.id) &&
+            "modified" in archive && typeof archive.modified === "number" &&
+            Number.isFinite(archive.modified))) {
+        throw new Error("archive_failed");
+      }
+      this.#archives = result.archives;
+      this.#archiveError = "";
+    } catch {
+      if (request !== this.#archiveRequest) return;
+      this.#archives = [];
+      this.#archiveError = "archive_failed";
+    }
+    this.#render(false);
+  }
+
+  #openArchives() {
+    if (this.#pending || this.#archiveDeleting || !this.#archives.length ||
+        !this.#transportPermitted()) return;
+    const root = /** @type {ShadowRoot} */ (this.shadowRoot);
+    const dialog = /** @type {HTMLDialogElement} */ (root.querySelector(".archives-dialog"));
+    const restore = /** @type {HTMLFormElement} */ (dialog.querySelector(".archive-restore-form"));
+    const remove = /** @type {HTMLFormElement} */ (dialog.querySelector(".archive-delete-form"));
+    const select = /** @type {HTMLSelectElement} */ (dialog.querySelector(".archives-select"));
+    const text = messages[this.#language()];
+    dialog.lang = this.#language();
+    restore.reset();
+    remove.reset();
+    remove.hidden = this.#state !== "unlocked";
+    /** @type {HTMLElement} */ (dialog.querySelector("#archives-title")).textContent = text.archiveManage;
+    /** @type {HTMLElement} */ (dialog.querySelector(".archives-description")).textContent = text.archiveDescription;
+    /** @type {HTMLElement} */ (dialog.querySelector(".archives-label")).textContent = text.archiveManage;
+    /** @type {HTMLElement} */ (dialog.querySelector(".archives-passphrase")).textContent = text.passphrase;
+    /** @type {HTMLElement} */ (restore.querySelector(".archive-confirm span")).textContent = text.archiveConfirmRestore;
+    /** @type {HTMLElement} */ (restore.querySelector("button")).textContent = text.backupRestore;
+    /** @type {HTMLElement} */ (remove.querySelector(".archive-delete-warning")).textContent = text.archiveDeleteWarning;
+    /** @type {HTMLElement} */ (remove.querySelector(".archive-confirm span")).textContent = text.archiveConfirmDelete;
+    /** @type {HTMLButtonElement} */ (remove.querySelector("button")).textContent = text.archiveDelete;
+    /** @type {HTMLButtonElement} */ (remove.querySelector("button")).disabled = false;
+    /** @type {HTMLButtonElement} */ (dialog.querySelector(".archives-close")).textContent = text.cancelMetadata;
+    /** @type {HTMLElement} */ (dialog.querySelector(".archives-status")).hidden = true;
+    select.replaceChildren(...this.#archives.map((archive) => {
+      const option = document.createElement("option");
+      option.value = archive.id;
+      option.textContent = `${new Intl.DateTimeFormat(this.#language(), {
+        dateStyle: "medium", timeStyle: "short",
+      }).format(archive.modified)} — ${archive.id}`;
+      return option;
+    }));
+    dialog.showModal();
+    select.focus();
+  }
+
+  /** @param {string} id */
+  async #deleteArchive(id) {
+    const hass = this.#hass;
+    if (!hass || this.#state !== "unlocked" || this.#archiveDeleting) return;
+    const request = this.#archiveRequest;
+    const root = /** @type {ShadowRoot} */ (this.shadowRoot);
+    const dialog = /** @type {HTMLDialogElement} */ (root.querySelector(".archives-dialog"));
+    const status = /** @type {HTMLElement} */ (dialog.querySelector(".archives-status"));
+    const button = /** @type {HTMLButtonElement} */ (dialog.querySelector(".archive-delete"));
+    this.#archiveDeleting = true;
+    button.disabled = true;
+    status.hidden = true;
+    try {
+      const response = await hass.fetchWithAuth("/api/trackatlas/vault", {
+        method: "POST", cache: "no-store",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({action: "delete_archive", id, confirm: true}),
+      });
+      const result = await response.json();
+      if (request !== this.#archiveRequest) return;
+      if ([401, 403].includes(response.status) ||
+          ["vault_locked", "not_loaded", "forbidden", "vault_unavailable"].includes(result?.error)) {
+        this.#resetSession();
+        void this.#load();
+        return;
+      }
+      if (!response.ok) throw new Error("archive_delete_uncertain");
+      this.#archiveDeleting = false;
+      dialog.close();
+      await this.#refreshArchives();
+      return;
+    } catch {
+      if (request !== this.#archiveRequest) return;
+      status.textContent = messages[this.#language()].archive_delete_uncertain;
+      status.hidden = false;
+    } finally {
+      if (request === this.#archiveRequest) this.#archiveDeleting = false;
+    }
+  }
+
+  async #clearRecoverySetup() {
+    const root = this.shadowRoot;
+    const hass = this.#hass;
+    const identifier = this.#recoverySetupId;
+    this.#recoverySetupId = undefined;
+    this.#recoveryRequest++;
+    this.#recoveryBusy = false;
+    this.#recoveryExpired = false;
+    clearTimeout(this.#recoveryTimer);
+    const dialog = root?.querySelector(".recovery-dialog");
+    const form = root?.querySelector("#recovery-form");
+    const key = root?.querySelector(".recovery-key-value");
+    if (key) key.textContent = "";
+    if (form instanceof HTMLFormElement) form.reset();
+    if (dialog instanceof HTMLDialogElement && dialog.open) dialog.close();
+    if (identifier && hass) await this.#cancelRecoverySetup(hass, identifier);
+  }
+
+  /** @param {HomeAssistant} hass @param {string} identifier */
+  async #cancelRecoverySetup(hass, identifier) {
+    try {
+      const response = await hass.fetchWithAuth("/api/trackatlas/vault", {
+        method: "POST", cache: "no-store",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({action: "cancel_recovery_setup", id: identifier}),
+      });
+      if (!response.ok) throw new Error("Recovery setup cancellation failed");
+    } catch {
+      // The server also expires pending setup automatically.
+      console.warn("TrackAtlas: recovery setup cancellation could not be confirmed.");
+    }
+  }
+
+  async #startRecoverySetup() {
+    const hass = this.#hass;
+    if (!hass || !this.isConnected || this.#pending || this.#recoveryBusy ||
+        this.#state !== "unlocked" || !this.#drawerSide || this.#area !== "settings" ||
+        this.#recoveryConfigured || !this.#transportPermitted()) return;
+    const request = ++this.#recoveryRequest;
+    const started = performance.now();
+    this.#recoveryBusy = true;
+    this.#render(false);
+    try {
+      const response = await hass.fetchWithAuth("/api/trackatlas/vault", {
+        method: "POST", cache: "no-store",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({action: "start_recovery_setup"}),
+      });
+      const result = await response.json();
+      if (request !== this.#recoveryRequest || !this.isConnected ||
+          this.#state !== "unlocked" || !this.#drawerSide || this.#area !== "settings") {
+        if (typeof result.id === "string" && /^[0-9a-f]{32}$/.test(result.id)) {
+          await this.#cancelRecoverySetup(hass, result.id);
+        }
+        return;
+      }
+      if (!response.ok || typeof result.id !== "string" || !/^[0-9a-f]{32}$/.test(result.id) ||
+          typeof result.recovery_key !== "string" || !/^[0-9a-f]{64}$/.test(result.recovery_key)) {
+        if (typeof result.id === "string" && /^[0-9a-f]{32}$/.test(result.id)) {
+          await this.#cancelRecoverySetup(hass, result.id);
+          if (request !== this.#recoveryRequest) return;
+        }
+        this.#error = typeof result.error === "string" ? result.error : "unavailable";
+        if (["vault_locked", "forbidden", "not_loaded", "vault_unavailable"].includes(this.#error)) {
+          this.#resetSession();
+          await this.#load();
+          return;
+        }
+        this.#render(false);
+        return;
+      }
+      const root = /** @type {ShadowRoot} */ (this.shadowRoot);
+      const dialog = /** @type {HTMLDialogElement} */ (root.querySelector(".recovery-dialog"));
+      const form = /** @type {HTMLFormElement} */ (root.querySelector("#recovery-form"));
+      const text = messages[this.#language()];
+      form.reset();
+      dialog.lang = this.#language();
+      this.#recoverySetupId = result.id;
+      /** @type {HTMLElement} */ (dialog.querySelector("#recovery-title")).textContent = text.recoverySetupTitle;
+      /** @type {HTMLElement} */ (dialog.querySelector(".recovery-help")).textContent = text.recoverySetupHelp;
+      /** @type {HTMLElement} */ (dialog.querySelector(".recovery-key-value")).textContent = result.recovery_key;
+      /** @type {HTMLElement} */ (dialog.querySelector(".recovery-confirmation span")).textContent = text.recoverySaved;
+      /** @type {HTMLElement} */ (dialog.querySelector(".recovery-current-label")).textContent = text.currentPassphrase;
+      /** @type {HTMLElement} */ (dialog.querySelector(".recovery-status")).hidden = true;
+      /** @type {HTMLButtonElement} */ (dialog.querySelector(".recovery-cancel")).textContent = text.cancelMetadata;
+      const submit = /** @type {HTMLButtonElement} */ (dialog.querySelector('button[type="submit"]'));
+      submit.textContent = text.recoveryFinish;
+      submit.disabled = false;
+      dialog.showModal();
+      this.#recoveryExpired = false;
+      this.#recoveryTimer = window.setTimeout(() => {
+        if (this.#recoverySetupId !== result.id) return;
+        this.#recoveryExpired = true;
+        /** @type {HTMLElement} */ (dialog.querySelector(".recovery-key-value")).textContent = "";
+        const status = /** @type {HTMLElement} */ (dialog.querySelector(".recovery-status"));
+        status.textContent = messages[this.#language()].recovery_setup_expired;
+        status.hidden = false;
+        /** @type {HTMLButtonElement} */ (dialog.querySelector('button[type="submit"]')).disabled = true;
+      }, Math.max(0, 300000 - (performance.now() - started)));
+    } catch {
+      if (request === this.#recoveryRequest) {
+        this.#error = "unavailable";
+        this.#render(false);
+      }
+    } finally {
+      if (request === this.#recoveryRequest) {
+        this.#recoveryBusy = false;
+        this.#render(false);
+      }
+    }
+  }
+
+  async #finishRecoverySetup() {
+    const hass = this.#hass;
+    const identifier = this.#recoverySetupId;
+    const root = this.shadowRoot;
+    if (!hass || !identifier || !root || this.#pending || this.#recoveryBusy || this.#recoveryExpired ||
+        this.#state !== "unlocked" || !this.#transportPermitted()) return;
+    const dialog = /** @type {HTMLDialogElement} */ (root.querySelector(".recovery-dialog"));
+    const form = /** @type {HTMLFormElement} */ (root.querySelector("#recovery-form"));
+    if (!form.reportValidity()) return;
+    const password = /** @type {HTMLInputElement} */ (form.elements.namedItem("passphrase"));
+    const passphrase = password.value;
+    password.value = "";
+    const status = /** @type {HTMLElement} */ (dialog.querySelector(".recovery-status"));
+    const submit = /** @type {HTMLButtonElement} */ (form.querySelector('button[type="submit"]'));
+    const cancel = /** @type {HTMLButtonElement} */ (dialog.querySelector(".recovery-cancel"));
+    const request = ++this.#recoveryRequest;
+    this.#recoveryBusy = true;
+    submit.disabled = true;
+    cancel.disabled = true;
+    status.hidden = true;
+    try {
+      const response = await hass.fetchWithAuth("/api/trackatlas/vault", {
+        method: "POST", cache: "no-store",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({action: "finish_recovery_setup", id: identifier, passphrase, confirm: true}),
+      });
+      const result = await response.json();
+      if (request !== this.#recoveryRequest) return;
+      if (response.ok && result.state === "locked" && result.recovery_configured === true) {
+        this.#recoverySetupId = undefined;
+        this.#resetSession();
+        this.#recoveryNotice = "recoveryEnabled";
+        await this.#load();
+        return;
+      }
+      const code = typeof result.error === "string" ? result.error : "restore_uncertain";
+      if (["restore_uncertain", "vault_locked", "forbidden", "not_loaded", "vault_unavailable"].includes(code)) {
+        this.#recoverySetupId = undefined;
+        this.#resetSession();
+        this.#state = "unavailable";
+        this.#error = code;
+        this.#render();
+        return;
+      }
+      const text = messages[this.#language()];
+      if (code === "recovery_setup_expired" || code === "recovery_already_configured") {
+        this.#recoveryExpired = true;
+        clearTimeout(this.#recoveryTimer);
+        /** @type {HTMLElement} */ (dialog.querySelector(".recovery-key-value")).textContent = "";
+      }
+      status.textContent = code === "recovery_already_configured" ? text.recovery_already_configured
+        : this.#recoveryExpired ? text.recovery_setup_expired
+        : Object.hasOwn(text, code) ? text[/** @type {keyof typeof text} */ (code)] : text.unavailable;
+      status.hidden = false;
+    } catch {
+      if (request !== this.#recoveryRequest) return;
+      this.#recoverySetupId = undefined;
+      this.#resetSession();
+      this.#state = "unavailable";
+      this.#error = "restore_uncertain";
+      this.#render();
+    } finally {
+      submit.disabled = this.#recoveryExpired;
+      cancel.disabled = false;
+      if (request === this.#recoveryRequest) this.#recoveryBusy = false;
+    }
+  }
+
   /** @param {"export" | "restore"} action */
   #openBackup(action) {
     if (this.#backupAbort || !this.#transportPermitted() ||
@@ -4043,7 +4582,11 @@ class TrackAtlasPanel extends HTMLElement {
     this.#backupForm.dataset.action = action;
     title.textContent = action === "export" ? text.backupExport : text.backupRestore;
     description.textContent = text.backupDescription;
-    /** @type {HTMLElement} */ (this.#backupForm.querySelector(".backup-passphrase-label")).textContent = text.passphrase;
+    /** @type {HTMLElement} */ (this.#backupForm.querySelector(".backup-use-recovery span")).textContent = text.recoveryBackupOption;
+    /** @type {HTMLElement} */ (this.#backupForm.querySelector(".backup-new-passphrase span")).textContent = text.newPassphrase;
+    /** @type {HTMLElement} */ (this.#backupForm.querySelector(".backup-confirm-passphrase span")).textContent = text.confirmNewPassphrase;
+    /** @type {HTMLElement} */ (this.#backupForm.querySelector(".backup-use-recovery")).hidden = action !== "restore";
+    this.#renderBackupRecoveryFields();
     /** @type {HTMLElement} */ (fileLabel.querySelector("span")).textContent = text.backupFile;
     /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector(".backup-cancel")).textContent =
       languages[this.#language()].poster.cancel;
@@ -4059,6 +4602,25 @@ class TrackAtlasPanel extends HTMLElement {
     this.#backupDialog.showModal();
   }
 
+  #renderBackupRecoveryFields() {
+    const recovery = this.#backupForm.dataset.action === "restore" &&
+      /** @type {HTMLInputElement} */ (this.#backupForm.elements.namedItem("recovery")).checked;
+    const password = /** @type {HTMLInputElement} */ (this.#backupForm.elements.namedItem("passphrase"));
+    const text = messages[this.#language()];
+    /** @type {HTMLElement} */ (this.#backupForm.querySelector(".backup-passphrase-label")).textContent =
+      recovery ? text.recoveryKeyLabel : text.passphrase;
+    password.value = "";
+    if (recovery) password.pattern = "[0-9a-f]{64}";
+    else password.removeAttribute("pattern");
+    for (const selector of [".backup-new-passphrase", ".backup-confirm-passphrase"]) {
+      const label = /** @type {HTMLElement} */ (this.#backupForm.querySelector(selector));
+      const input = /** @type {HTMLInputElement} */ (label.querySelector("input"));
+      label.hidden = !recovery;
+      input.required = recovery;
+      input.value = "";
+    }
+  }
+
   async #runBackup() {
     const hass = this.#hass;
     const action = this.#backupForm.dataset.action;
@@ -4066,6 +4628,10 @@ class TrackAtlasPanel extends HTMLElement {
         (action !== "export" && action !== "restore")) return;
     const text = messages[this.#language()];
     const password = /** @type {HTMLInputElement} */ (this.#backupForm.elements.namedItem("passphrase"));
+    const recovery = action === "restore" &&
+      /** @type {HTMLInputElement} */ (this.#backupForm.elements.namedItem("recovery")).checked;
+    const newPassword = /** @type {HTMLInputElement} */ (this.#backupForm.elements.namedItem("new_passphrase"));
+    const confirmation = /** @type {HTMLInputElement} */ (this.#backupForm.elements.namedItem("confirm"));
     const fileInput = /** @type {HTMLInputElement} */ (this.#backupForm.elements.namedItem("backup"));
     const status = /** @type {HTMLElement} */ (this.#backupForm.querySelector('[role="status"]'));
     const progress = /** @type {HTMLProgressElement} */ (this.#backupForm.querySelector(".backup-progress"));
@@ -4078,10 +4644,18 @@ class TrackAtlasPanel extends HTMLElement {
       status.textContent = text.backupFailed;
       return;
     }
+    if (recovery && newPassword.value !== confirmation.value) {
+      status.textContent = text.passphrase_mismatch;
+      return;
+    }
     const replace = action === "restore" && this.#state !== "uninitialized";
     if (replace && !window.confirm(text.backupReplaceConfirm)) return;
     const passphrase = password.value;
+    const newPassphrase = newPassword.value;
+    const confirm = confirmation.value;
     password.value = "";
+    newPassword.value = "";
+    confirmation.value = "";
     const controller = new AbortController();
     this.#backupAbort = controller;
     clearTimeout(this.#timer);
@@ -4144,6 +4718,7 @@ class TrackAtlasPanel extends HTMLElement {
           allow_local_http: this.#state === "uninitialized" && this.#setupLocalHttp,
           progress_id: progressId,
           backup_size: Number.isSafeInteger(file.size) && file.size > 0 ? file.size : undefined,
+          ...(recovery && {recovery: true, new_passphrase: newPassphrase, confirm}),
         }));
         form.append("backup", file);
         request.body = form;
@@ -4200,8 +4775,9 @@ class TrackAtlasPanel extends HTMLElement {
         uncertain = action === "restore" && (code === "restore_uncertain" ||
           (response.status >= 500 &&
             !["restore_unavailable", "restore_failed", "vault_unavailable", "not_loaded"].includes(code)));
-        status.textContent = uncertain ? text.restore_uncertain : code === "export_failed"
-          ? text.backupFailed : Object.hasOwn(text, code)
+        status.textContent = uncertain ? text.restore_uncertain
+          : recovery && ["restore_invalid", "unlock_failed"].includes(code) ? text.recoveryBackupInvalid
+          : code === "export_failed" ? text.backupFailed : Object.hasOwn(text, code)
           ? text[/** @type {keyof typeof text} */ (code)] : text.backupFailed;
       } else if (action === "export") {
         if (!response.body) throw new Error("Missing backup response");
@@ -5772,6 +6348,9 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {boolean} restoreFocus */
   #closeDrawer(restoreFocus) {
     if (!this.#drawerSide || this.#drawerClose.disabled) return false;
+    if (this.#area === "settings" && (this.#recoverySetupId || this.#recoveryBusy)) {
+      void this.#clearRecoverySetup();
+    }
     this.#clearReport();
     this.#drawerSide = "";
     this.#changePassphraseForm.reset();
@@ -7178,6 +7757,36 @@ class TrackAtlasPanel extends HTMLElement {
     gateRestore.textContent = text.backupRestore;
     gateRestore.hidden = !["locked", "uninitialized"].includes(this.#state) || !this.#transportPermitted();
     gateRestore.disabled = this.#pending;
+    const recoveryReset = /** @type {HTMLButtonElement} */ (this.shadowRoot?.querySelector(".vault-recovery-reset"));
+    recoveryReset.textContent = text.recoveryResetTitle;
+    recoveryReset.hidden = this.#state !== "locked" || !this.#recoveryConfigured || !this.#transportPermitted();
+    recoveryReset.disabled = this.#pending;
+    const resetDialog = this.shadowRoot?.querySelector(".recovery-reset-dialog");
+    if (this.#state !== "locked" && resetDialog instanceof HTMLDialogElement && resetDialog.open) {
+      resetDialog.querySelector("form")?.reset();
+      resetDialog.close();
+    }
+    const recoverySetup = /** @type {HTMLButtonElement} */ (this.shadowRoot?.querySelector(".recovery-setup"));
+    recoverySetup.textContent = text.recoverySetupTitle;
+    recoverySetup.hidden = !unlocked || this.#recoveryConfigured;
+    recoverySetup.disabled = this.#pending || this.#recoveryBusy;
+    if (!unlocked && (this.#recoverySetupId || this.#recoveryBusy)) void this.#clearRecoverySetup();
+    const gateAbandon = /** @type {HTMLButtonElement} */ (this.shadowRoot?.querySelector(".vault-abandon"));
+    gateAbandon.textContent = text.abandonTitle;
+    gateAbandon.hidden = this.#state !== "locked" || !this.#transportPermitted();
+    gateAbandon.disabled = this.#pending;
+    for (const button of this.shadowRoot?.querySelectorAll(".vault-archives, .settings-archives") ?? []) {
+      if (!(button instanceof HTMLButtonElement)) continue;
+      button.textContent = text.archiveManage;
+      button.hidden = !this.#archives.length || !this.#transportPermitted() ||
+        (button.classList.contains("vault-archives") ? !["locked", "uninitialized"].includes(this.#state) : !unlocked);
+      button.disabled = this.#pending || this.#archiveDeleting;
+    }
+    for (const status of this.shadowRoot?.querySelectorAll(".archive-error") ?? []) {
+      if (!(status instanceof HTMLElement)) continue;
+      status.textContent = this.#archiveError ? text.archive_failed : "";
+      status.hidden = !this.#archiveError;
+    }
     const backupExport = /** @type {HTMLButtonElement} */ (this.#settingsArea.querySelector(".backup-export"));
     const backupRestore = /** @type {HTMLButtonElement} */ (this.#settingsArea.querySelector(".backup-restore"));
     backupExport.textContent = text.backupExport;
@@ -7202,7 +7811,8 @@ class TrackAtlasPanel extends HTMLElement {
     const importStatus = this.#uploadAbort
       ? (previewing ? text.previewingGPX : text.importingGPX)
       : this.#importResults.length ? (previewing ? text.previewComplete : text.importComplete) : "";
-    this.#message.textContent = (this.#drawerSide && this.#area === "import" && importStatus) || text[this.#state];
+    this.#message.textContent = (this.#drawerSide && this.#area === "import" && importStatus) ||
+      (this.#state === "locked" && this.#recoveryNotice ? text[this.#recoveryNotice] : text[this.#state]);
     this.#importMessage.textContent = importStatus;
     this.#importMessage.hidden = !importStatus;
     const importHeadings = [
@@ -7598,6 +8208,7 @@ class TrackAtlasPanel extends HTMLElement {
       checkbox.addEventListener("change", () => {
         this.#setupLocalHttp = checkbox.checked;
         this.#render();
+        void this.#refreshArchives();
         this.#policy.querySelector("input")?.focus();
       });
       this.#policy.append(consent);

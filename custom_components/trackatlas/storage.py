@@ -1,6 +1,8 @@
 """SQLCipher vault bootstrap and on-disk owner binding."""
 
 import os
+import re
+import shutil
 from collections.abc import Callable, Generator, Iterator
 from contextlib import closing, contextmanager
 from datetime import tzinfo
@@ -40,7 +42,7 @@ from .map_geometry import (
 )
 from .map_index import insert_segment_bounds, install_spatial_index
 from .speed_analysis import reliable_display_paths
-from .staged_backup import EncryptedBackupStage
+from .staged_backup import CHUNK_SIZE, EncryptedBackupStage
 
 DATABASE = "vault.db"
 OWNER = "owner"
@@ -391,6 +393,136 @@ def load_vault_owner(directory: Path, expected_owner: str | None) -> str | None:
     """Recover an interrupted restore before reading the public owner binding."""
     recover_interrupted_restore(directory, expected_owner)
     return read_owner(directory)
+
+
+def archive_vault(directory: Path, owner: str, *, alternate: Path | None) -> None:
+    """Retain a locked vault without opening it or replacing another vault."""
+    if read_owner(directory) != owner:
+        raise VaultFormatError
+    if alternate is not None and os.path.lexists(alternate):
+        raise VaultFormatError
+    previous = directory.parent / f".{directory.name}.restore-previous"
+    if os.path.lexists(previous):
+        raise VaultFormatError
+    archive = directory.parent / f".trackatlas-recovery-{uuid4().hex}"
+    if os.path.lexists(archive):
+        raise VaultFormatError
+    directory.rename(archive)
+    _sync_directory(directory.parent)
+
+
+def _archive_path(storage: Path, archive_id: str) -> Path:
+    """Resolve only a generated archive identifier under a known directory."""
+    if not re.fullmatch(r"[ul]-[0-9a-f]{32}", archive_id):
+        raise VaultFormatError
+    parent = storage / "trackatlas_vaults" if archive_id[0] == "u" else storage
+    return parent / f".trackatlas-recovery-{archive_id[2:]}"
+
+
+class VaultArchive(TypedDict):
+    """Non-sensitive archive identity and last directory modification time."""
+
+    id: str
+    modified: int
+
+
+def list_vault_archives(storage: Path, owner: str) -> list[VaultArchive]:
+    """List only archives with the authenticated owner's public binding."""
+    archives: list[VaultArchive] = []
+    for location, parent in (("u", storage / "trackatlas_vaults"), ("l", storage)):
+        if not parent.exists():
+            continue
+        for path in parent.glob(".trackatlas-recovery-*"):
+            identifier = f"{location}-{path.name.removeprefix('.trackatlas-recovery-')}"
+            if not re.fullmatch(r"[ul]-[0-9a-f]{32}", identifier):
+                continue
+            try:
+                if read_owner(path) == owner:
+                    archives.append(
+                        {
+                            "id": identifier,
+                            "modified": path.stat().st_mtime_ns // 1_000_000,
+                        }
+                    )
+            except VaultFormatError, UnicodeError:
+                continue
+    return sorted(archives, key=lambda archive: archive["modified"], reverse=True)
+
+
+def delete_vault_archive(storage: Path, owner: str, archive_id: str) -> None:
+    """Delete only the named owner's encrypted archive, without following links."""
+    path = _archive_path(storage, archive_id)
+    if read_owner(path) != owner or not shutil.rmtree.avoids_symlink_attacks:
+        raise VaultFormatError
+    shutil.rmtree(path)
+    _sync_directory(path.parent)
+
+
+def prepare_archived_vault(
+    storage: Path, destination: Path, owner: str, archive_id: str, passphrase: str
+) -> TemporaryDirectory[str]:
+    """Copy an archive intact, then authenticate and verify only its copy."""
+    archive = _archive_path(storage, archive_id)
+    if read_owner(archive) != owner:
+        raise VaultFormatError
+    temporary = TemporaryDirectory(
+        prefix=".trackatlas-restore-", dir=destination.parent
+    )
+    candidate = Path(temporary.name)
+    try:
+        from .recovery_backup import _HEADER, MAGIC, restore_recovery_backup
+        from .recovery_slots import MAX_SLOT_BYTES, PASSPHRASE_SLOT
+
+        for source in archive.iterdir():
+            if (
+                source.name not in {OWNER, DATABASE, PASSPHRASE_SLOT}
+                or source.is_symlink()
+                or not source.is_file()
+            ):
+                raise VaultFormatError
+        stage = EncryptedBackupStage(destination.parent)
+        try:
+            slot = archive / PASSPHRASE_SLOT
+            has_slot = slot.is_file()
+            if has_slot:
+                slot_size = slot.stat().st_size
+                database_size = (archive / DATABASE).stat().st_size
+                if not 0 < slot_size <= MAX_SLOT_BYTES or database_size <= 0:
+                    raise VaultFormatError
+                stage.write(_HEADER.pack(MAGIC, slot_size, database_size))
+                with slot.open("rb") as source_file:
+                    while chunk := source_file.read(CHUNK_SIZE):
+                        stage.write(chunk)
+            with (archive / DATABASE).open("rb") as source_file:
+                while chunk := source_file.read(CHUNK_SIZE):
+                    stage.write(chunk)
+            stage.finish()
+            if has_slot:
+                with restore_recovery_backup(
+                    stage,
+                    destination.parent,
+                    owner,
+                    passphrase,
+                    recovery=False,
+                    expected_source_owner=owner,
+                ) as verified:
+                    for source in verified.iterdir():
+                        source.rename(candidate / source.name)
+            else:
+                stage.copy_validated(candidate / DATABASE, passphrase)
+        finally:
+            stage.close()
+        if not has_slot:
+            (candidate / OWNER).write_text(owner, encoding="ascii")
+            with closing(open_vault(candidate, owner, passphrase)):
+                pass
+            _finish_restore_candidate(candidate, owner, passphrase)
+        else:
+            _sync_directory(candidate)
+        return temporary
+    except BaseException:
+        temporary.cleanup()
+        raise
 
 
 def publish_restore_candidate(

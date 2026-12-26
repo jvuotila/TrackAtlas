@@ -179,6 +179,126 @@ class VaultView(HomeAssistantView):
                     await vault.async_lock(user_id, transport), transport
                 )
 
+            if action == "start_recovery_setup" and data.keys() == {"action"}:
+                return _response(
+                    await vault.async_start_recovery_setup(user_id, transport)
+                )
+
+            if action == "cancel_recovery_setup" and data.keys() == {"action", "id"}:
+                identifier = data["id"]
+                if not isinstance(identifier, str) or not fullmatch(
+                    r"[0-9a-f]{32}", identifier
+                ):
+                    return _response({"error": "invalid_request"}, 400)
+                await vault.async_cancel_recovery_setup(user_id, transport, identifier)
+                return _response({"cancelled": True})
+
+            if action == "finish_recovery_setup" and data.keys() == {
+                "action",
+                "id",
+                "passphrase",
+                "confirm",
+            }:
+                identifier, passphrase = data["id"], data["passphrase"]
+                if (
+                    not isinstance(identifier, str)
+                    or not fullmatch(r"[0-9a-f]{32}", identifier)
+                    or not _valid_passphrase(passphrase)
+                    or data["confirm"] is not True
+                ):
+                    return _response({"error": "invalid_request"}, 400)
+                assert isinstance(passphrase, str)
+                return self._status(
+                    await vault.async_finish_recovery_setup(
+                        user_id, transport, identifier, passphrase
+                    ),
+                    transport,
+                )
+
+            if action == "reset_passphrase" and data.keys() == {
+                "action",
+                "recovery_key",
+                "new",
+                "confirm",
+            }:
+                recovery_key, new = data["recovery_key"], data["new"]
+                if (
+                    not isinstance(recovery_key, str)
+                    or not fullmatch(r"[0-9a-f]{64}", recovery_key)
+                    or not _valid_passphrase(new)
+                    or new != data["confirm"]
+                ):
+                    return _response({"error": "invalid_request"}, 400)
+                assert isinstance(new, str)
+                return self._status(
+                    await vault.async_reset_passphrase(
+                        user_id, transport, recovery_key, new
+                    ),
+                    transport,
+                )
+
+            if action == "abandon" and data.keys() == {"action", "confirm"}:
+                if data["confirm"] is not True:
+                    return _response({"error": "invalid_request"}, 400)
+                return self._status(
+                    await vault.async_abandon(user_id, transport), transport
+                )
+
+            if action == "list_archives" and data.keys() == {
+                "action",
+                "allow_local_http",
+            }:
+                local_http = data["allow_local_http"]
+                if type(local_http) is not bool:
+                    return _response({"error": "invalid_request"}, 400)
+                return _response(
+                    {
+                        "archives": await vault.async_list_archives(
+                            user_id, transport, local_http=local_http
+                        )
+                    }
+                )
+
+            if action == "delete_archive" and data.keys() == {
+                "action",
+                "id",
+                "confirm",
+            }:
+                archive_id = data["id"]
+                if not isinstance(archive_id, str) or data["confirm"] is not True:
+                    return _response({"error": "invalid_request"}, 400)
+                await vault.async_delete_archive(user_id, transport, archive_id)
+                return _response({"deleted": True})
+
+            if action == "restore_archive" and data.keys() == {
+                "action",
+                "id",
+                "passphrase",
+                "replace",
+                "allow_local_http",
+            }:
+                archive_id, passphrase = data["id"], data["passphrase"]
+                replace, local_http = data["replace"], data["allow_local_http"]
+                if (
+                    not isinstance(archive_id, str)
+                    or not _valid_passphrase(passphrase)
+                    or type(replace) is not bool
+                    or type(local_http) is not bool
+                ):
+                    return _response({"error": "invalid_request"}, 400)
+                assert isinstance(passphrase, str)
+                return self._status(
+                    await vault.async_restore_archive(
+                        user_id,
+                        passphrase,
+                        transport,
+                        archive_id,
+                        replace=replace,
+                        local_http=local_http,
+                    ),
+                    transport,
+                )
+
             if action == "change_passphrase" and data.keys() == {
                 "action",
                 "current",
@@ -1892,10 +2012,26 @@ class VaultBackupRestoreView(HomeAssistantView):
                         "allow_local_http",
                         "progress_id",
                         "backup_size",
+                        "recovery",
+                        "new_passphrase",
+                        "confirm",
                     }
                     or not _valid_passphrase(metadata["passphrase"])
                     or type(metadata["replace"]) is not bool
                     or type(metadata.get("allow_local_http", False)) is not bool
+                    or type(metadata.get("recovery", False)) is not bool
+                    or (
+                        metadata.get("recovery") is True
+                        and (
+                            not fullmatch(r"[0-9a-f]{64}", metadata["passphrase"])
+                            or not _valid_passphrase(metadata.get("new_passphrase"))
+                            or metadata.get("new_passphrase") != metadata.get("confirm")
+                        )
+                    )
+                    or (
+                        metadata.get("recovery", False) is False
+                        and ("new_passphrase" in metadata or "confirm" in metadata)
+                    )
                     or (
                         "progress_id" in metadata
                         and (
@@ -1914,6 +2050,8 @@ class VaultBackupRestoreView(HomeAssistantView):
                     raise VaultError("invalid_request", 400)
                 passphrase = metadata["passphrase"]
                 assert isinstance(passphrase, str)
+                new_passphrase = metadata.get("new_passphrase")
+                assert new_passphrase is None or isinstance(new_passphrase, str)
                 progress_id = metadata.get("progress_id")
                 assert progress_id is None or isinstance(progress_id, str)
                 backup_size = metadata.get("backup_size", 0)
@@ -1969,6 +2107,8 @@ class VaultBackupRestoreView(HomeAssistantView):
                 replace=metadata["replace"],
                 local_http=metadata.get("allow_local_http", False),
                 progress=progress.update if progress_id is not None else None,
+                recovery=metadata.get("recovery", False),
+                new_passphrase=new_passphrase,
             )
             return _response(status)
         except VaultError as error:

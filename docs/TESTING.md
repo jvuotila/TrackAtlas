@@ -35,6 +35,19 @@ Use pytest for Python, HA-compatible test helpers for lifecycle tests, a suitabl
 | Recovery | Restore encrypted backup with correct passphrase; reject wrong passphrase; migrate representative previous schemas once they exist; interrupted migration/transaction preserves recoverable data. No plaintext fallback. |
 | UI | Import, edit, filter, map mode switch, classification CRUD, export, delete, lock/unlock, empty/loading/error states across supported viewport sizes. Verify keyboard and touch interactions, portrait/landscape, themes and translations. |
 
+### Experimental recovery-key validation
+
+Use only disposable synthetic vaults. Exercise setup on both existing and newly
+created vaults, confirmation and cancellation, expiration, lock or account
+changes during setup, wrong credentials and uncertain publication. Verify
+that the displayed key disappears and is absent from logs, persistent browser
+storage and unencrypted disk artifacts. Test legacy and recovery-enabled
+backups with their supported credentials, wrong keys, damaged and interrupted
+uploads, owner changes, and archive retention. Test reset with the key, and
+confirm old backups and retained archives keep their original credentials.
+Browser harness tests are not HAOS end-to-end or independent security review.
+Both remain release blockers.
+
 ## HA OS Supervisor recovery during GPX import
 
 Use a disposable Proxmox VM with a synthetic TrackAtlas vault. Keep a
@@ -75,6 +88,12 @@ rejected. The user IDs, byte-for-byte source comparison and other scenarios
 below were not reported; see [PROGRESS.md](PROGRESS.md).
 The maintainer compared one downloaded GPX from each vault and reported
 matching SHA-256 checksums; this did not compare the originally imported file.
+They also reported that a second user saw only their own vault, and that a
+non-backup file was rejected with the existing vault usable after reload.
+These observations do not verify direct API authorization or every saved byte.
+Archive management has synthetic tests for owner isolation, original-passphrase
+verification, retaining the source and replaced vault, deletion confirmation,
+and cancelled preparation. HAOS device validation remains required.
 The full procedure remains unverified. Use two disposable HAOS installations,
 the same TrackAtlas test version on both, different HA user IDs, and synthetic
 activities only. Keep an independent recovery backup of each installation.

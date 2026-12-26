@@ -53,10 +53,16 @@
     const panel = document.querySelector("trackatlas-panel");
     panel.narrow = innerWidth < 768;
     let state = params.has("locked") ? "locked" : "uninitialized";
+    let recoveryConfigured = params.has("recoveryConfigured");
+    let recoveryPending = false;
     let localHttpEnabled = false;
     let osmAllowed = params.has("osmAllowed");
     const transport = params.get("transport") ?? "secure";
     window.vaultRequests = [];
+    window.archiveRequests = [];
+    let archives = params.has("archives")
+      ? [{id: "u-" + "a".repeat(32), modified: 1700000000000}]
+      : [];
     window.backupRequests = [];
     window.importYearOptions = [];
     window.mapRequests = 0;
@@ -808,6 +814,10 @@
             action: "restore", replace: metadata.replace,
             localHttp: metadata.allow_local_http, hasPassphrase: !!metadata.passphrase,
             fileName: file.name,
+            ...(metadata.recovery && {
+              recovery: true, hasNewPassphrase: !!metadata.new_passphrase,
+              confirmationMatches: metadata.confirm === metadata.new_passphrase,
+            }),
           });
           if (params.has("uncertainBackup")) {
             resolve(Response.json({error: "synthetic_failure"}, {status: 503}));
@@ -904,10 +914,72 @@
           return;
         }
         const body = JSON.parse(options.body ?? "{}");
+        if (body.action === "list_archives") {
+          resolve(Response.json({archives}));
+          return;
+        }
+        if (body.action === "delete_archive") {
+          window.archiveRequests.push({action: body.action, id: body.id, confirm: body.confirm});
+          if (params.has("lockDuringArchiveDelete")) {
+            state = "locked";
+            resolve(Response.json({error: "vault_locked"}, {status: 409}));
+            return;
+          }
+          archives = archives.filter((archive) => archive.id !== body.id);
+          resolve(Response.json({deleted: true}));
+          return;
+        }
+        if (body.action === "restore_archive") {
+          window.archiveRequests.push({
+            action: body.action, id: body.id, replace: body.replace,
+            hasPassphrase: !!body.passphrase,
+          });
+          state = "locked";
+          resolve(Response.json({
+            state, idle_minutes: idleMinutes, transport, local_http_enabled: localHttpEnabled,
+            language: panelLanguage, osm_allowed: false,
+          }));
+          return;
+        }
         window.vaultRequests.push({
           action: body.action, localHttp: body.allow_local_http,
           ...(body.action === "set_heatmap_style" && {steps: body.steps}),
         });
+        if (body.action === "start_recovery_setup") {
+          recoveryPending = true;
+          const finishStart = () => resolve(Response.json({id: "b".repeat(32), recovery_key: "a".repeat(64)}));
+          if (params.has("delayRecoveryStart")) window.finishRecoveryStart = finishStart;
+          else finishStart();
+          return;
+        }
+        if (body.action === "cancel_recovery_setup") {
+          recoveryPending = false;
+          resolve(Response.json({cancelled: true}));
+          return;
+        }
+        if (body.action === "finish_recovery_setup") {
+          if (params.has("expireRecoveryFinish")) {
+            resolve(Response.json({error: "recovery_setup_expired"}, {status: 409}));
+            return;
+          }
+          if (!recoveryPending) {
+            resolve(Response.json({error: "recovery_setup_expired"}, {status: 409}));
+            return;
+          }
+          if (body.passphrase !== "synthetic current") {
+            resolve(Response.json({error: "unlock_failed"}, {status: 403}));
+            return;
+          }
+          recoveryPending = false;
+          recoveryConfigured = true;
+          state = "locked";
+          resolve(Response.json({state, recovery_configured: recoveryConfigured}));
+          return;
+        }
+        if (body.action === "reset_passphrase" && body.recovery_key !== "a".repeat(64)) {
+          resolve(Response.json({error: "unlock_failed"}, {status: 403}));
+          return;
+        }
         const actions = {
           initialize: () => {
             state = "locked";
@@ -915,6 +987,7 @@
           },
           unlock: () => { state = "unlocked"; },
           lock: () => { state = "locked"; },
+          abandon: () => { state = "uninitialized"; localHttpEnabled = false; osmAllowed = false; },
           set_idle: () => { idleMinutes = body.minutes; },
           set_map_framing: () => { mapRadius = body.radius_km; mapFit = body.fit; },
           set_map_quality: () => { mapQuality = body.quality; },
@@ -958,9 +1031,18 @@
             reject(new Error("synthetic connection failure"));
             return;
           }
+          if (body.action === "abandon" && params.has("uncertainAbandon")) {
+            reject(new Error("synthetic connection failure"));
+            return;
+          }
+          if (body.action === "abandon" && params.has("abandonOpen")) {
+            resolve(Response.json({error: "vault_not_locked"}, {status: 409}));
+            return;
+          }
           actions[body.action]?.();
           resolve(Response.json({
             state, idle_minutes: idleMinutes, transport, local_http_enabled: localHttpEnabled,
+            recovery_configured: recoveryConfigured,
             language: panelLanguage,
             osm_allowed: osmAllowed,
             map_radius_km: mapRadius, map_fit: mapFit, map_quality: mapQuality,
@@ -981,6 +1063,9 @@
     panel.hass = hass;
     window.setPanelLanguage = (language) => {
       panel.hass = {...hass, config: {...hass.config, language}};
+    };
+    window.setPanelUser = (id) => {
+      panel.hass = {...hass, user: {id}};
     };
   </script>
 </html>

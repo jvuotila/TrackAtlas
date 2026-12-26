@@ -67,6 +67,34 @@ def test_staged_upload_and_journal_do_not_contain_plaintext(storage, tmp_path):
     assert not list(tmp_path.glob(".trackatlas-upload-*"))
 
 
+def test_staged_upload_reads_ranges_across_chunks_without_plaintext_files(
+    storage, tmp_path
+):
+    staged_backup = import_module("custom_components.trackatlas.staged_backup")
+    marker = b"synthetic-private-upload-marker"
+    content = b"a" * (staged_backup.CHUNK_SIZE - 8) + marker + b"z"
+    stage = staged_backup.EncryptedBackupStage(tmp_path)
+    try:
+        stage.write(content)
+        with pytest.raises(ValueError):
+            stage.read_at(0, 1)
+        stage.finish()
+        assert stage.read_at(staged_backup.CHUNK_SIZE - 8, len(marker)) == marker
+        assert stage.read_at(len(content) - 1, 10) == b"z"
+        assert stage.read_at(len(content) + 1, 1) == b""
+        with pytest.raises(ValueError):
+            stage.read_at(-1, 1)
+        with pytest.raises(ValueError):
+            stage.write(b"more")
+        for path in Path(stage._temporary.name).iterdir():
+            assert marker not in path.read_bytes()
+    finally:
+        stage.close()
+    with pytest.raises(ValueError):
+        stage.read_at(0, 1)
+    assert not list(tmp_path.glob(".trackatlas-upload-*"))
+
+
 def test_staged_backup_reports_missing_chunk(storage, tmp_path):
     staged_backup = import_module("custom_components.trackatlas.staged_backup")
     directory = tmp_path / "source"
