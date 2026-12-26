@@ -277,16 +277,25 @@ def create_temporary_encrypted_backup(
     return temporary
 
 
-def _finish_restore_candidate(candidate: Path, owner: str, passphrase: str) -> None:
+def _finish_restore_candidate(
+    candidate: Path,
+    owner: str,
+    passphrase: str,
+    progress: Callable[[str, int, int], None] | None = None,
+) -> None:
     """Migrate, rebind and verify a private encrypted restore candidate."""
     database_path = candidate / DATABASE
     with closing(_connect(database_path, passphrase, "rw")) as database:
-        if database.execute(
-            "PRAGMA cipher_integrity_check"
-        ).fetchall() != [] or database.execute("PRAGMA quick_check").fetchall() != [
-            ("ok",)
-        ]:
+        if progress is not None:
+            progress("restore_preparing", 0, 7)
+        if database.execute("PRAGMA cipher_integrity_check").fetchall() != []:
             raise VaultFormatError
+        if progress is not None:
+            progress("restore_preparing", 1, 7)
+        if database.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            raise VaultFormatError
+        if progress is not None:
+            progress("restore_preparing", 2, 7)
         if (
             database.execute(
                 "SELECT 1 FROM sqlite_schema "
@@ -313,33 +322,50 @@ def _finish_restore_candidate(candidate: Path, owner: str, passphrase: str) -> N
         with database:
             database.execute("UPDATE vault SET owner = ?", (owner,))
 
+    if progress is not None:
+        progress("restore_preparing", 3, 7)
     with owner_path.open("w", encoding="ascii") as owner_file:
         owner_file.write(owner)
         owner_file.flush()
         os.fsync(owner_file.fileno())
     with closing(open_vault(candidate, owner, passphrase)) as database:
-        if (
-            database.execute("PRAGMA cipher_integrity_check").fetchall() != []
-            or database.execute("PRAGMA quick_check").fetchall() != [("ok",)]
-            or database.execute("PRAGMA foreign_key_check").fetchone() is not None
-        ):
+        if database.execute("PRAGMA cipher_integrity_check").fetchall() != []:
             raise VaultFormatError
+        if progress is not None:
+            progress("restore_preparing", 4, 7)
+        if database.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            raise VaultFormatError
+        if progress is not None:
+            progress("restore_preparing", 5, 7)
+        if database.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            raise VaultFormatError
+        if progress is not None:
+            progress("restore_preparing", 6, 7)
     with database_path.open("rb") as database_file:
         os.fsync(database_file.fileno())
     _sync_directory(candidate)
+    if progress is not None:
+        progress("restore_preparing", 7, 7)
 
 
 @contextmanager
 def restore_candidate_from_stage(
-    stage: EncryptedBackupStage, parent: Path, owner: str, passphrase: str
+    stage: EncryptedBackupStage,
+    parent: Path,
+    owner: str,
+    passphrase: str,
+    progress: Callable[[str, int, int], None] | None = None,
 ) -> Iterator[Path]:
     """Validate a staged upload and prepare its encrypted restore candidate."""
     if not owner or len(owner) > 128 or not owner.isascii() or not owner.isalnum():
         raise VaultFormatError
     with TemporaryDirectory(prefix=".trackatlas-restore-", dir=parent) as temp:
         candidate = Path(temp)
-        stage.copy_validated(candidate / DATABASE, passphrase)
-        _finish_restore_candidate(candidate, owner, passphrase)
+        if progress is None:
+            stage.copy_validated(candidate / DATABASE, passphrase)
+        else:
+            stage.copy_validated(candidate / DATABASE, passphrase, progress)
+        _finish_restore_candidate(candidate, owner, passphrase, progress)
         yield candidate
 
 

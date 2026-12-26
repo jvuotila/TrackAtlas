@@ -317,8 +317,9 @@ async def test_backup_export_requires_owner_and_streams_encrypted_snapshot(
     response = await owner.post(BACKUP_EXPORT_URL, json=body)
     assert response.status == 200
     assert response.headers["Cache-Control"] == "no-store"
+    expected_date = dt_util.now().strftime("%Y-%m-%d")
     assert response.headers["Content-Disposition"] == (
-        'attachment; filename="trackatlas-backup.db"'
+        f'attachment; filename="{expected_date}_trackatlas_backup.db"'
     )
     content = await response.read()
     assert b"TRACKATLAS_SYNTHETIC_GPX_TRACK" not in content
@@ -536,7 +537,14 @@ async def test_backup_export_checks_owner_during_transfer(
     assert vault._database is None
 
 
-def backup_upload(content, *, passphrase=PASSPHRASE, replace=False, local_http=False):
+def backup_upload(
+    content,
+    *,
+    passphrase=PASSPHRASE,
+    replace=False,
+    local_http=False,
+    metadata_extra=None,
+):
     form = FormData()
     form.add_field(
         "metadata",
@@ -545,6 +553,7 @@ def backup_upload(content, *, passphrase=PASSPHRASE, replace=False, local_http=F
                 "passphrase": passphrase,
                 "replace": replace,
                 "allow_local_http": local_http,
+                **(metadata_extra or {}),
             }
         ),
     )
@@ -552,6 +561,201 @@ def backup_upload(content, *, passphrase=PASSPHRASE, replace=False, local_http=F
         "backup", content, filename="backup.db", content_type="application/octet-stream"
     )
     return form
+
+
+@pytest.mark.parametrize(
+    "phase", ["restore_checking", "restore_copying", "restore_preparing"]
+)
+async def test_restore_progress_is_owner_scoped_and_transient(
+    entry, hass_client, hass_read_only_access_token, monkeypatch, phase
+):
+    api = import_module("custom_components.trackatlas.vault_api")
+    owner = await hass_client()
+    other = await hass_client(hass_read_only_access_token)
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    export = await owner.post(BACKUP_EXPORT_URL, json={"passphrase": PASSPHRASE})
+    backup = await export.read()
+    progress_id = "d" * 32
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+    update = api._BackupProgress.update
+
+    def paused_update(progress, current_phase, completed, total):
+        update(progress, current_phase, completed, total)
+        if current_phase == phase and completed > 0 and not release.is_set():
+            loop.call_soon_threadsafe(started.set)
+            if not release.wait(10):
+                raise TimeoutError("synthetic restore did not resume")
+
+    monkeypatch.setattr(api._BackupProgress, "update", paused_update)
+    restore = asyncio.create_task(
+        owner.post(
+            BACKUP_RESTORE_URL,
+            data=backup_upload(
+                backup,
+                replace=True,
+                metadata_extra={"progress_id": progress_id, "backup_size": len(backup)},
+            ),
+        )
+    )
+    endpoint = f"{BACKUP_RESTORE_URL}/progress"
+    try:
+        await asyncio.wait_for(started.wait(), 10)
+        response = await owner.post(endpoint, json={"progress_id": progress_id})
+        assert response.status == 200
+        assert response.headers["Cache-Control"] == "no-store"
+        detail = await response.json()
+        assert detail["phase"] == phase
+        assert 0 < detail["completed"] <= detail["total"]
+        assert (
+            await other.post(endpoint, json={"progress_id": progress_id})
+        ).status == 404
+        assert (await owner.post(endpoint, json={"progress_id": "bad"})).status == 400
+        release.set()
+        response = await restore
+        assert response.status == 200
+        assert (
+            await owner.post(endpoint, json={"progress_id": progress_id})
+        ).status == (404)
+    finally:
+        release.set()
+
+
+async def test_restore_progress_rejects_mismatched_size_without_replacement(
+    entry, hass_client, vault_path
+):
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    original = (vault_path / "vault.db").read_bytes()
+    progress_id = "e" * 32
+    response = await owner.post(
+        BACKUP_RESTORE_URL,
+        data=backup_upload(
+            original,
+            replace=True,
+            metadata_extra={
+                "progress_id": progress_id,
+                "backup_size": len(original) + 1,
+            },
+        ),
+    )
+    assert response.status == 400
+    assert (await response.json())["error"] == "invalid_request"
+    assert (vault_path / "vault.db").read_bytes() == original
+    progress = await owner.post(
+        f"{BACKUP_RESTORE_URL}/progress", json={"progress_id": progress_id}
+    )
+    assert progress.status == 404
+    assert not list(vault_path.parent.glob(".trackatlas-upload-*"))
+
+
+async def test_restore_upload_progress_counts_received_bytes(
+    entry, hass_client, monkeypatch, connection_policy
+):
+    staged_backup = import_module("custom_components.trackatlas.staged_backup")
+    owner = await hass_client()
+    connection_policy("secure")
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    export = await owner.post(BACKUP_EXPORT_URL, json={"passphrase": PASSPHRASE})
+    backup = await export.read()
+    progress_id = "f" * 32
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+    write = staged_backup.EncryptedBackupStage.write
+    writes = 0
+
+    def paused_write(stage, chunk):
+        nonlocal writes
+        writes += 1
+        if writes == 2:
+            loop.call_soon_threadsafe(started.set)
+            if not release.wait(10):
+                raise TimeoutError("synthetic upload did not resume")
+        return write(stage, chunk)
+
+    monkeypatch.setattr(staged_backup.EncryptedBackupStage, "write", paused_write)
+    restore = asyncio.create_task(
+        owner.post(
+            BACKUP_RESTORE_URL,
+            data=backup_upload(
+                backup,
+                replace=True,
+                metadata_extra={"progress_id": progress_id, "backup_size": len(backup)},
+            ),
+        )
+    )
+    endpoint = f"{BACKUP_RESTORE_URL}/progress"
+    try:
+        await asyncio.wait_for(started.wait(), 10)
+        response = await owner.post(endpoint, json={"progress_id": progress_id})
+        assert response.status == 200
+        progress = await response.json()
+        assert progress["phase"] == "restore_uploading"
+        assert 0 < progress["completed"] < progress["total"] == len(backup)
+        connection_policy("other_http")
+        response = await owner.post(endpoint, json={"progress_id": progress_id})
+        assert response.status == 400
+        assert await response.json() == {"error": "secure_transport"}
+        connection_policy("secure")
+        release.set()
+        assert (await restore).status == 200
+    finally:
+        release.set()
+
+
+async def test_restore_progress_supports_explicit_local_http_setup(
+    entry, hass_client, hass_read_only_access_token, monkeypatch, connection_policy
+):
+    api = import_module("custom_components.trackatlas.vault_api")
+    source = await hass_client()
+    destination = await hass_client(hass_read_only_access_token)
+    connection_policy("secure")
+    assert (await initialize(source)).status == 200
+    assert (await source.post(URL, json=unlock_body())).status == 200
+    export = await source.post(BACKUP_EXPORT_URL, json={"passphrase": PASSPHRASE})
+    backup = await export.read()
+    progress_id = "a" * 32
+    started = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+    update = api._BackupProgress.update
+
+    def paused_update(progress, phase, completed, total):
+        update(progress, phase, completed, total)
+        if phase == "restore_checking" and completed == 1 and not release.is_set():
+            loop.call_soon_threadsafe(started.set)
+            if not release.wait(10):
+                raise TimeoutError("synthetic restore did not resume")
+
+    monkeypatch.setattr(api._BackupProgress, "update", paused_update)
+    connection_policy("local_http")
+    restore = asyncio.create_task(
+        destination.post(
+            BACKUP_RESTORE_URL,
+            data=backup_upload(
+                backup,
+                local_http=True,
+                metadata_extra={"progress_id": progress_id, "backup_size": len(backup)},
+            ),
+        )
+    )
+    endpoint = f"{BACKUP_RESTORE_URL}/progress"
+    try:
+        await asyncio.wait_for(started.wait(), 10)
+        response = await destination.post(endpoint, json={"progress_id": progress_id})
+        assert response.status == 200
+        assert (await response.json())["phase"] == "restore_checking"
+        assert (
+            await source.post(endpoint, json={"progress_id": progress_id})
+        ).status == 404
+        release.set()
+        assert (await restore).status == 200
+    finally:
+        release.set()
 
 
 @pytest.mark.skipif(
@@ -566,6 +770,7 @@ async def test_large_portable_backup_through_http(
     hass_read_only_access_token,
     hass_read_only_user,
     tmp_path,
+    monkeypatch,
 ):
     source = await hass_client()
     destination = await hass_client(hass_read_only_access_token)
@@ -612,10 +817,39 @@ async def test_large_portable_backup_through_http(
         async for chunk in export.content.iter_chunked(1024 * 1024):
             file.write(chunk)
     assert backup_path.stat().st_size > count * chunk_size
+    api = import_module("custom_components.trackatlas.vault_api")
+    update = api._BackupProgress.update
+    reported = []
+
+    def capture_progress(progress, phase, completed, total):
+        update(progress, phase, completed, total)
+        if phase in ("restore_checking", "restore_copying", "restore_preparing"):
+            reported.append((phase, completed, total))
+
+    monkeypatch.setattr(api._BackupProgress, "update", capture_progress)
     with backup_path.open("rb") as file:
-        response = await destination.post(BACKUP_RESTORE_URL, data=backup_upload(file))
+        response = await destination.post(
+            BACKUP_RESTORE_URL,
+            data=backup_upload(
+                file,
+                metadata_extra={
+                    "progress_id": "d" * 32,
+                    "backup_size": backup_path.stat().st_size,
+                },
+            ),
+        )
     assert response.status == 200
     assert (await response.json())["state"] == "locked"
+    copy_updates = [
+        (completed, total)
+        for phase, completed, total in reported
+        if phase == "restore_copying" and total > 0
+    ]
+    assert any(0 < completed < total for completed, total in copy_updates)
+    assert copy_updates[-1][0] == copy_updates[-1][1]
+    assert [
+        completed for phase, completed, _ in reported if phase == "restore_preparing"
+    ] == list(range(8))
     assert (await destination.post(URL, json=unlock_body())).status == 200
     restored = await entry.runtime_data.async_vault(hass_read_only_user.id)
 
@@ -640,6 +874,7 @@ async def test_portable_backup_restores_to_another_user_and_requires_confirmatio
     hass_read_only_access_token,
     hass_read_only_user,
     hass_admin_user,
+    alternate_admin,
 ):
     owner = await hass_client()
     destination = await hass_client(hass_read_only_access_token)
@@ -656,6 +891,31 @@ async def test_portable_backup_restores_to_another_user_and_requires_confirmatio
         },
     )
     assert response.status == 201
+    files = await (await owner.get("/api/trackatlas/files")).json()
+    activity_id = files["files"][0]["id"]
+    selection = {"id": activity_id}
+    response = await owner.post("/api/trackatlas/metadata", json=selection)
+    assert response.status == 200
+    metadata = await response.json()
+    response = await owner.put(
+        "/api/trackatlas/metadata",
+        json=selection
+        | metadata
+        | {
+            "name": "Synthetic restored activity",
+            "notes": "Synthetic restored notes",
+            "favorite": True,
+            "rating": 4,
+        },
+    )
+    assert response.status == 200
+    response = await owner.post("/api/trackatlas/metadata", json=selection)
+    assert response.status == 200
+    saved_metadata = await response.json()
+    assert saved_metadata["name"] == "Synthetic restored activity"
+    assert saved_metadata["notes"] == "Synthetic restored notes"
+    assert saved_metadata["favorite"] is True
+    assert saved_metadata["rating"] == 4
     response = await owner.post(BACKUP_EXPORT_URL, json={"passphrase": PASSPHRASE})
     backup = await response.read()
     response = await anonymous.post(BACKUP_RESTORE_URL, data=backup_upload(backup))
@@ -663,12 +923,37 @@ async def test_portable_backup_restores_to_another_user_and_requires_confirmatio
     response = await destination.post(BACKUP_RESTORE_URL, data=backup_upload(backup))
     assert response.status == 200
     assert (await response.json())["state"] == "locked"
+    response = await destination.post("/api/trackatlas/metadata", json=selection)
+    assert response.status == 409
     assert (await destination.post(URL, json=unlock_body())).status == 200
     destination_vault = await entry.runtime_data.async_vault(hass_read_only_user.id)
-    assert destination_vault.owner != hass_admin_user.id
+    assert destination_vault.owner == hass_read_only_user.id
     response = await destination.get("/api/trackatlas/files")
     assert response.status == 200
-    assert (await response.json())["files"][0]["filename"] == "synthetic.gpx"
+    restored_file = (await response.json())["files"][0]
+    assert restored_file["filename"] == "synthetic.gpx"
+    response = await destination.post(
+        "/api/trackatlas/export", json={"id": restored_file["id"]}
+    )
+    assert response.status == 200
+    assert await response.read() == source
+    response = await destination.post("/api/trackatlas/metadata", json=selection)
+    assert response.status == 200
+    assert await response.json() == saved_metadata
+    assert (await initialize(alternate_admin)).status == 200
+    assert (await alternate_admin.post(URL, json=unlock_body())).status == 200
+    assert (
+        await alternate_admin.post("/api/trackatlas/metadata", json=selection)
+    ).status == 404
+    anonymous_response = await anonymous.post(
+        "/api/trackatlas/metadata", json=selection
+    )
+    assert anonymous_response.status == 401
+    response = await destination.put(
+        "/api/trackatlas/metadata",
+        json=selection | saved_metadata | {"notes": "Synthetic destination-only notes"},
+    )
+    assert response.status == 200
     response = await destination.post(
         URL, json={"action": "set_osm_consent", "allow_osm": True}
     )
@@ -684,6 +969,9 @@ async def test_portable_backup_restores_to_another_user_and_requires_confirmatio
     assert result["state"] == "locked"
     assert result["osm_allowed"] is False
     assert (await destination.post(URL, json=unlock_body())).status == 200
+    response = await destination.post("/api/trackatlas/metadata", json=selection)
+    assert response.status == 200
+    assert await response.json() == saved_metadata
     archives = list(destination_vault.directory.parent.glob(".trackatlas-recovery-*"))
     assert len(archives) == 1
     assert (
@@ -733,6 +1021,48 @@ async def test_portable_restore_rejects_wrong_password_and_plaintext(
     assert (await response.json())["error"] == "restore_invalid"
     assert (vault_path / "vault.db").read_bytes() == original
     assert list(vault_path.parent.glob(".trackatlas-upload-*")) == []
+
+
+@pytest.mark.parametrize("damage", ["corrupt", "truncated"])
+async def test_damaged_backup_restore_preserves_existing_activity(
+    entry, hass_client, vault_path, damage
+):
+    owner = await hass_client()
+    assert (await initialize(owner)).status == 200
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    source = (Path(__file__).parent / "fixtures" / "synthetic.gpx").read_bytes()
+    response = await owner.post(
+        "/api/trackatlas/import",
+        data=source,
+        headers={
+            "Content-Type": "application/octet-stream",
+            "X-TrackAtlas-Filename": "synthetic.gpx",
+        },
+    )
+    assert response.status == 201
+    files = await (await owner.get("/api/trackatlas/files")).json()
+    activity_id = files["files"][0]["id"]
+    response = await owner.post(BACKUP_EXPORT_URL, json={"passphrase": PASSPHRASE})
+    assert response.status == 200
+    backup = bytearray(await response.read())
+    if damage == "corrupt":
+        backup[-100] ^= 0x55
+    else:
+        del backup[-1:]
+    original = (vault_path / "vault.db").read_bytes()
+
+    response = await owner.post(
+        BACKUP_RESTORE_URL, data=backup_upload(bytes(backup), replace=True)
+    )
+    assert response.status == 400
+    assert (await response.json())["error"] == "restore_invalid"
+    assert (vault_path / "vault.db").read_bytes() == original
+    assert not list(vault_path.parent.glob(".trackatlas-upload-*"))
+    assert not list(vault_path.parent.glob(".trackatlas-restore-*"))
+    assert not list(vault_path.parent.glob(".trackatlas-recovery-*"))
+    response = await owner.post("/api/trackatlas/export", json={"id": activity_id})
+    assert response.status == 200
+    assert await response.read() == source
 
 
 @pytest.mark.parametrize("version", [1, 10])

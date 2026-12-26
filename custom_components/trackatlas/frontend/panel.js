@@ -954,8 +954,15 @@ class TrackAtlasPanel extends HTMLElement {
           border: 1px solid #57646a;
         }
         .map-heat-legend small { display: block; }
+        .map-information {
+          position: absolute; inset: auto auto 12px 12px; z-index: 1;
+          display: flex; flex-direction: column; align-items: flex-start; gap: 12px;
+          width: min(420px, calc(100% - 24px)); max-height: calc(100% - 84px);
+          pointer-events: none;
+        }
+        .map-information > * { pointer-events: auto; }
         .map-summary {
-          position: absolute; inset: auto auto 12px 12px; width: min(420px, calc(100% - 78px));
+          box-sizing: border-box; flex: none; width: min(100%, calc(100cqw - 78px));
           border-radius: 16px; overflow: hidden;
         }
         .map-summary-home {
@@ -1062,12 +1069,11 @@ class TrackAtlasPanel extends HTMLElement {
           font-size: .75rem; text-align: center;
           color: var(--primary-text-color, LinkText); background: var(--card-background-color, Canvas);
         }
-        .map-surface:has(.map-attribution:not([hidden])) :is(.map-zoom, .map-summary) { bottom: 30px; }
+        .map-surface:has(.map-attribution:not([hidden])) :is(.map-zoom, .map-information) { bottom: 30px; }
         .basemap-consent {
-          position: absolute; inset: auto auto 176px 12px; z-index: 1;
-          box-sizing: border-box; width: min(300px, calc(100% - 24px)); padding: 12px;
-          max-height: max(75px, calc(100dvh - 250px)); overflow: auto;
-          background: var(--card-background-color, Canvas);
+          box-sizing: border-box; width: min(300px, 100%); padding: 12px;
+          min-height: 0; overflow: auto;
+          background: color-mix(in srgb, var(--card-background-color, Canvas) 92%, #d74646);
           border: 1px solid var(--divider-color, ButtonBorder); border-radius: 12px;
           box-shadow: var(--ha-card-box-shadow, 0 4px 16px rgb(0 0 0 / 12%));
         }
@@ -1827,28 +1833,30 @@ class TrackAtlasPanel extends HTMLElement {
             </div>
             <section id="map-filter-popover" class="map-filter-popover" tabindex="-1" hidden></section>
           </div>
-          <div class="map-summary">
-            <div class="map-summary-home">
-              <div><small></small><strong></strong></div>
-              <button type="button" class="map-summary-pin" data-map="home">
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M19 10c0 5-7 10-7 10s-7-5-7-10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/>
-                </svg>
-              </button>
+          <div class="map-information">
+            <div class="basemap-consent" hidden>
+              <p id="osm-privacy"></p>
+              <button type="button" aria-describedby="osm-privacy"></button>
             </div>
-            <dl class="map-summary-metrics" hidden>
-              <div><dt></dt><dd></dd></div>
-              <div><dt></dt><dd></dd></div>
-              <div><dt></dt><dd></dd></div>
-            </dl>
-            <div class="map-status" aria-live="polite"></div>
-            <div class="map-heat-legend" hidden>
-              <span></span><i class="ramp" aria-hidden="true"></i><span></span><small></small>
+            <div class="map-summary">
+              <div class="map-summary-home">
+                <div><small></small><strong></strong></div>
+                <button type="button" class="map-summary-pin" data-map="home">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M19 10c0 5-7 10-7 10s-7-5-7-10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/>
+                  </svg>
+                </button>
+              </div>
+              <dl class="map-summary-metrics" hidden>
+                <div><dt></dt><dd></dd></div>
+                <div><dt></dt><dd></dd></div>
+                <div><dt></dt><dd></dd></div>
+              </dl>
+              <div class="map-status" aria-live="polite"></div>
+              <div class="map-heat-legend" hidden>
+                <span></span><i class="ramp" aria-hidden="true"></i><span></span><small></small>
+              </div>
             </div>
-          </div>
-          <div class="basemap-consent" hidden>
-            <p id="osm-privacy"></p>
-            <button type="button" aria-describedby="osm-privacy"></button>
           </div>
           <a class="map-attribution" href="https://www.openstreetmap.org/copyright"
             target="_blank" rel="noopener noreferrer" hidden>© OpenStreetMap contributors</a>
@@ -4091,10 +4099,13 @@ class TrackAtlasPanel extends HTMLElement {
     try {
       /** @type {FileSystemFileHandle | undefined} */
       let saveHandle;
+      const now = new Date();
+      const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      const backupFilename = `${date}_trackatlas_backup.db`;
       const picker = /** @type {Window & {showSaveFilePicker?: (options: {suggestedName: string}) => Promise<FileSystemFileHandle>}} */ (window).showSaveFilePicker;
       if (action === "export" && picker) {
         try {
-          saveHandle = await picker.call(window, {suggestedName: "trackatlas-backup.db"});
+          saveHandle = await picker.call(window, {suggestedName: backupFilename});
         } catch (error) {
           if (error instanceof DOMException && error.name === "AbortError") return;
           throw error;
@@ -4107,51 +4118,66 @@ class TrackAtlasPanel extends HTMLElement {
       percent.textContent = "";
       /** @type {RequestInit} */
       const request = {method: "POST", cache: "no-store", signal: controller.signal};
-      let progressId = "";
+      const random = new Uint8Array(16);
+      crypto.getRandomValues(random);
+      const progressId = Array.from(random, (byte) => byte.toString(16).padStart(2, "0")).join("");
       if (action === "export") {
-        const random = new Uint8Array(16);
-        crypto.getRandomValues(random);
-        progressId = Array.from(random, (byte) => byte.toString(16).padStart(2, "0")).join("");
         request.headers = {"Content-Type": "application/json"};
         request.body = JSON.stringify({passphrase, progress_id: progressId});
       } else {
+        if (!file) return;
         const form = new FormData();
         form.append("metadata", JSON.stringify({
           passphrase, replace,
           allow_local_http: this.#state === "uninitialized" && this.#setupLocalHttp,
+          progress_id: progressId,
+          backup_size: Number.isSafeInteger(file.size) && file.size > 0 ? file.size : undefined,
         }));
-        if (!file) return;
         form.append("backup", file);
         request.body = form;
       }
       const responsePromise = hass.fetchWithAuth(`/api/trackatlas/backup/${action}`, request);
-      if (action === "export") {
-        pollActive = true;
-        const poll = async () => {
-          if (!pollActive || polling) return;
-          polling = true;
-          try {
-            const result = await hass.fetchWithAuth("/api/trackatlas/backup/export/progress", {
-              method: "POST", cache: "no-store", signal: controller.signal,
-              headers: {"Content-Type": "application/json"},
-              body: JSON.stringify({progress_id: progressId}),
-            });
-            if (!pollActive || !result.ok) return;
-            const detail = await result.json();
-            if (!pollActive) return;
-            if (detail.phase === "creating" || detail.phase === "checking") {
-              const label = detail.phase === "creating" ? text.backupCreating : text.backupChecking;
-              showProgress(label, detail.completed, detail.total);
-            }
-          } catch {
-            if (pollActive && !controller.signal.aborted) showProgress(text.backupRunning, 0, 0);
-          } finally {
-            polling = false;
+      pollActive = true;
+      const poll = async () => {
+        if (!pollActive || polling) return;
+        polling = true;
+        try {
+          const result = await hass.fetchWithAuth(`/api/trackatlas/backup/${action}/progress`, {
+            method: "POST", cache: "no-store", signal: controller.signal,
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({progress_id: progressId}),
+          });
+          if (!pollActive) return;
+          if (!result.ok) {
+            showProgress(text.backupRunning, 0, 0);
+            return;
           }
-        };
-        pollTimer = window.setInterval(() => void poll(), 500);
-        void poll();
-      }
+          const detail = await result.json();
+          if (!pollActive) return;
+          if (detail.phase === "creating" || detail.phase === "checking") {
+            const label = detail.phase === "creating" ? text.backupCreating : text.backupChecking;
+            showProgress(label, detail.completed, detail.total);
+          } else if (action === "restore") {
+            const labels = {
+              restore_uploading: text.restoreUploading,
+              restore_staging: text.restoreStaging,
+              restore_checking: text.restoreChecking,
+              restore_copying: text.restoreCopying,
+              restore_preparing: text.restorePreparing,
+              restore_publishing: text.restorePublishing,
+            };
+            if (Object.hasOwn(labels, detail.phase)) {
+              showProgress(labels[/** @type {keyof typeof labels} */ (detail.phase)], detail.completed, detail.total);
+            }
+          }
+        } catch {
+          if (pollActive && !controller.signal.aborted) showProgress(text.backupRunning, 0, 0);
+        } finally {
+          polling = false;
+        }
+      };
+      pollTimer = window.setInterval(() => void poll(), 500);
+      void poll();
       const response = await responsePromise;
       pollActive = false;
       clearInterval(pollTimer);
@@ -4200,7 +4226,7 @@ class TrackAtlasPanel extends HTMLElement {
             const url = URL.createObjectURL(blob);
             const link = document.createElement("a");
             link.href = url;
-            link.download = "trackatlas-backup.db";
+            link.download = backupFilename;
             link.click();
             window.setTimeout(() => URL.revokeObjectURL(url), 1000);
             status.textContent = text.backupDownloadStarted;

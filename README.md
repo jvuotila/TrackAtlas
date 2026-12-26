@@ -165,9 +165,11 @@ See [SECURITY.md](SECURITY.md) for security expectations and reporting instructi
 
 ## Portable vault backup and restore
 
-This workflow is available for **synthetic testing only**. Transfer between
-different HAOS installations and supported devices has not yet been verified.
-Install the same test version on both installations before testing.
+This workflow is available for **synthetic testing only**. The maintainer
+reported a successful transfer between two HAOS installations; the full
+cross-installation acceptance procedure and supported-device validation remain
+open. See [development progress](docs/PROGRESS.md). Install the same test
+version on both installations before testing.
 
 1. Unlock the source vault. Under integration settings, open **Backup and
    restore**, choose **Export backup**, and enter the source vault passphrase.
@@ -178,11 +180,16 @@ Install the same test version on both installations before testing.
    closes after the browser confirms the file was saved. Otherwise the normal
    download starts and the dialog stays open; check the browser to confirm the
    save. Keep the encrypted file and its passphrase separately.
+   The suggested filename is `YYYY-MM-DD_trackatlas_backup.db`, using the
+   browser's local date. Direct API downloads use Home Assistant's local date.
 2. Sign in to the destination Home Assistant account and install TrackAtlas.
    Choose **Restore backup** on the vault screen, or use the settings section.
    Select the file and enter the passphrase used when it was exported. The
    destination account can have a different HA user ID.
-   An indeterminate progress bar is displayed while restoration is in progress.
+   Restore shows separate progress for receiving, checking, copying and
+   preparing the vault. Each percentage applies only to its phase; check and
+   preparation percentages count completed checks or steps, not elapsed time.
+   Upload finalization and publication are indeterminate.
 3. If a vault already exists, first save a separate backup of it and explicitly
    confirm replacement. Restore does not merge vaults. Once restored, unlock
    the vault with the backup's passphrase.

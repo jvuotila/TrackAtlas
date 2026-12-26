@@ -251,7 +251,10 @@ def test_restore_uncertain_result_prevents_immediate_retry(chromium, failure):
 
 @pytest.mark.parametrize("width", [320, 1024])
 def test_backup_settings_export_and_confirm_replacement(chromium, width):
-    page = chromium.new_page(viewport={"width": width, "height": 800})
+    page = chromium.new_page(
+        viewport={"width": width, "height": 800}, timezone_id="Europe/Helsinki"
+    )
+    page.clock.set_fixed_time("2026-12-25T22:30:00Z")
     unexpected = serve_panel(page)
     page.add_init_script("window.showSaveFilePicker = undefined;")
     page.goto(f"{ORIGIN}/?locked")
@@ -268,7 +271,7 @@ def test_backup_settings_export_and_confirm_replacement(chromium, width):
     dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
     with page.expect_download() as downloading:
         dialog.get_by_role("button", name="Download backup").click()
-    assert downloading.value.suggested_filename == "trackatlas-backup.db"
+    assert downloading.value.suggested_filename == "2026-12-26_trackatlas_backup.db"
     expect(dialog.get_by_role("status")).to_have_text(
         "Backup download started. Check the browser to confirm it was saved."
     )
@@ -306,7 +309,10 @@ def test_backup_settings_export_and_confirm_replacement(chromium, width):
 
 @pytest.mark.parametrize("width", [320, 1024])
 def test_backup_export_shows_progress_until_download_is_ready(chromium, width):
-    page = chromium.new_page(viewport={"width": width, "height": 800})
+    page = chromium.new_page(
+        viewport={"width": width, "height": 800}, timezone_id="Europe/Helsinki"
+    )
+    page.clock.set_fixed_time("2026-12-25T22:30:00Z")
     unexpected = serve_panel(page)
     page.add_init_script("window.showSaveFilePicker = undefined;")
     page.goto(f"{ORIGIN}/?locked&delayBackup")
@@ -341,7 +347,7 @@ def test_backup_export_shows_progress_until_download_is_ready(chromium, width):
     expect(progress).to_have_attribute("value", "38")
     with page.expect_download() as downloading:
         page.evaluate("window.finishBackupBody()")
-    assert downloading.value.suggested_filename == "trackatlas-backup.db"
+    assert downloading.value.suggested_filename == "2026-12-26_trackatlas_backup.db"
     expect(progress).to_be_hidden()
     expect(submit).to_be_enabled()
     expect(dialog.get_by_role("status")).to_have_text(
@@ -374,7 +380,8 @@ def test_backup_export_failure_hides_progress_and_reports_backup_error(chromium)
     "outcome", ["saved", "cancelled", "write_failure", "close_failure"]
 )
 def test_backup_export_closes_only_after_confirmed_save(chromium, outcome):
-    page = chromium.new_page()
+    page = chromium.new_page(timezone_id="Europe/Helsinki")
+    page.clock.set_fixed_time("2026-12-25T22:30:00Z")
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked")
     page.evaluate(
@@ -431,7 +438,7 @@ def test_backup_export_closes_only_after_confirmed_save(chromium, outcome):
         ) == ("synthetic encrypted backup")
         page.evaluate("window.finishSaving()")
         expect(dialog).to_be_hidden()
-    assert page.evaluate("window.backupPickerName") == "trackatlas-backup.db"
+    assert page.evaluate("window.backupPickerName") == "2026-12-26_trackatlas_backup.db"
     assert not unexpected
 
 
@@ -476,11 +483,12 @@ def test_backup_restore_shows_progress_until_response(chromium, width, invalid):
     unexpected = serve_panel(page)
     suffix = "&invalidBackupRestore" if invalid else ""
     page.goto(f"{ORIGIN}/?delayBackupRestore{suffix}")
+    page.evaluate(
+        "window.backupProgress = {phase: 'restore_uploading', completed: 8, total: 16}"
+    )
     page.get_by_role("button", name="Restore backup").click()
     dialog = page.locator(".backup-dialog")
-    progress = dialog.get_by_role(
-        "progressbar", name="Please wait; do not close this page."
-    )
+    progress = dialog.locator(".backup-progress")
     expect(progress).to_be_hidden()
     dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
     dialog.get_by_label("Encrypted backup file").set_input_files(
@@ -494,6 +502,32 @@ def test_backup_restore_shows_progress_until_response(chromium, width, invalid):
     submit.click()
     expect(progress).to_be_visible()
     expect(submit).to_be_disabled()
+    expect(dialog.get_by_role("status")).to_have_text("Receiving backup")
+    expect(progress).to_have_attribute("value", "50")
+    page.evaluate(
+        "window.backupProgress = {phase: 'restore_checking', completed: 1, total: 2}"
+    )
+    expect(dialog.get_by_role("status")).to_have_text(
+        "Checking backup (checks completed)"
+    )
+    expect(progress).to_have_attribute("value", "50")
+    page.evaluate(
+        "window.backupProgress = {phase: 'restore_copying', completed: 3, total: 4}"
+    )
+    expect(dialog.get_by_role("status")).to_have_text("Copying backup")
+    expect(progress).to_have_attribute("value", "75")
+    page.evaluate(
+        "window.backupProgress = {phase: 'restore_preparing', completed: 2, total: 7}"
+    )
+    expect(dialog.get_by_role("status")).to_have_text(
+        "Preparing vault (steps completed)"
+    )
+    expect(progress).to_have_attribute("value", "28")
+    page.evaluate(
+        "window.backupProgress = {phase: 'restore_publishing', completed: 0, total: 0}"
+    )
+    expect(dialog.get_by_role("status")).to_have_text("Finalizing restore")
+    assert progress.get_attribute("value") is None
     assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
     page.wait_for_function("typeof window.finishBackupRestore === 'function'")
     page.evaluate("window.finishBackupRestore()")
@@ -5491,6 +5525,59 @@ def test_reopening_activity_list_refreshes_shared_map_filters(chromium):
         "JSON.stringify(window.lastMapActivityIds) === "
         "JSON.stringify(window.lastListActivityIds)"
     )
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 390, 1024])
+@pytest.mark.parametrize("dark", [False, True])
+def test_basemap_consent_stays_above_resizing_summary(chromium, width, dark):
+    page = chromium.new_page(viewport={"width": width, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&longSummary")
+    if dark:
+        page.locator("trackatlas-panel").evaluate(
+            """panel => {
+              panel.style.setProperty("--card-background-color", "#202020");
+              panel.style.setProperty("--primary-text-color", "#ffffff");
+            }"""
+        )
+    page.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    page.get_by_role("button", name="Unlock vault").click()
+    consent = page.locator(".basemap-consent")
+    summary = page.locator(".map-summary")
+    expect(consent).to_be_visible()
+    expect(summary.locator("dd")).to_have_text(
+        ["2", "16,809 km (1/2)", "12 days 16 hr 16 min (1/2)"]
+    )
+
+    def assert_spacing():
+        consent_box = consent.bounding_box()
+        summary_box = summary.bounding_box()
+        assert summary_box["y"] - (consent_box["y"] + consent_box["height"]) >= 12
+        assert consent_box["x"] >= 0
+        assert consent_box["x"] + consent_box["width"] <= width
+        assert consent_box["width"] >= min(300, width - 24)
+
+    assert_spacing()
+    page.get_by_role("button", name="Zoom in").click()
+    summary.locator(".map-status").evaluate(
+        "(element) => { element.textContent = 'Synthetic status '.repeat(30); }"
+    )
+    assert_spacing()
+    colors = consent.evaluate(
+        """element => {
+          const color = getComputedStyle(element).backgroundColor;
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 1;
+          const context = canvas.getContext("2d");
+          context.fillStyle = color;
+          context.fillRect(0, 0, 1, 1);
+          return [...context.getImageData(0, 0, 1, 1).data];
+        }"""
+    )
+    assert colors[0] > colors[1] and colors[0] > colors[2]
+    if not dark:
+        assert colors[1] >= 220 and colors[2] >= 220
     assert not unexpected
 
 

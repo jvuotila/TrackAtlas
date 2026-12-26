@@ -31,6 +31,10 @@ This log records decisions and evidence, not implementation progress. Read [SPEC
   checks through transient, owner-scoped authenticated requests. Download
   progress is a separate phase when the response length is known. Verification
   percentages count completed checks and do not estimate time within a check.
+- Restore uses the same transient authorization model. The client can declare
+  the uploaded file size for byte progress; a mismatch is rejected. Input
+  checks and candidate preparation report completed steps, while incremental
+  SQLite backup steps report copied pages. Publication is indeterminate.
 
 ### Portable vault backup and restore — synthetic testing
 

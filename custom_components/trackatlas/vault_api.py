@@ -14,6 +14,7 @@ from urllib.parse import unquote
 from aiohttp import BodyPartReader, web
 from homeassistant.components.http.const import KEY_HASS_USER
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
+from homeassistant.util import dt as dt_util
 
 from .activity_query import (
     MAP_QUALITY_LEVELS,
@@ -1649,11 +1650,12 @@ class GPXExportView(HomeAssistantView):
         return stream
 
 
-class _BackupExportProgress:
+class _BackupProgress:
     """Keep transient, owner-scoped progress shared with the executor thread."""
 
-    def __init__(self, owner: str) -> None:
+    def __init__(self, owner: str, *, local_http: bool = False) -> None:
         self.owner = owner
+        self.local_http = local_http
         self._lock = Lock()
         self._state: tuple[str, int, int] = ("starting", 0, 0)
 
@@ -1675,7 +1677,7 @@ class VaultBackupExportView(HomeAssistantView):
 
     def __init__(self) -> None:
         self._active_exports = 0
-        self._progress: dict[str, _BackupExportProgress] = {}
+        self._progress: dict[str, _BackupProgress] = {}
 
     async def post(self, request: web.Request) -> web.StreamResponse:
         data = await _read_json(request, MAX_REQUEST_BYTES)
@@ -1698,7 +1700,7 @@ class VaultBackupExportView(HomeAssistantView):
         assert progress_id is None or isinstance(progress_id, str)
         if progress_id is not None and progress_id in self._progress:
             return _response({"error": "export_busy"}, 429)
-        progress = _BackupExportProgress(request[KEY_HASS_USER].id)
+        progress = _BackupProgress(request[KEY_HASS_USER].id)
         if progress_id is not None:
             self._progress[progress_id] = progress
         self._active_exports += 1
@@ -1713,13 +1715,14 @@ class VaultBackupExportView(HomeAssistantView):
         request: web.Request,
         passphrase: str,
         progress_id: str | None,
-        progress: _BackupExportProgress,
+        progress: _BackupProgress,
     ) -> web.StreamResponse:
+        filename = f"{dt_util.now():%Y-%m-%d}_trackatlas_backup.db"
         stream = web.StreamResponse(
             headers={
                 "Cache-Control": "no-store",
                 "Content-Type": "application/octet-stream",
-                "Content-Disposition": 'attachment; filename="trackatlas-backup.db"',
+                "Content-Disposition": f'attachment; filename="{filename}"',
                 "X-Content-Type-Options": "nosniff",
             }
         )
@@ -1795,8 +1798,8 @@ class VaultBackupExportProgressView(HomeAssistantView):
     name = "api:trackatlas:backup:export:progress"
     requires_auth = True
 
-    def __init__(self, export: VaultBackupExportView) -> None:
-        self._export = export
+    def __init__(self, progress: dict[str, _BackupProgress]) -> None:
+        self._progress = progress
 
     async def post(self, request: web.Request) -> web.Response:
         data = await _read_json(request, MAX_REQUEST_BYTES)
@@ -1807,13 +1810,16 @@ class VaultBackupExportProgressView(HomeAssistantView):
             or not fullmatch(r"[0-9a-f]{32}", data["progress_id"])
         ):
             return _response({"error": "invalid_request"}, 400)
-        progress = self._export._progress.get(data["progress_id"])
+        progress = self._progress.get(data["progress_id"])
         user_id = request[KEY_HASS_USER].id
         if progress is None or progress.owner != user_id:
             return _response({"error": "not_found"}, 404)
         try:
             vault = await _vault(request)
-            vault._require_transport(_classify_transport(request))
+            vault._require_transport(
+                _classify_transport(request),
+                setup_opt_in=progress.local_http and vault.owner is None,
+            )
             if not await vault._is_eligible_user(user_id):
                 raise VaultError("forbidden", 403)
             if not vault._active:
@@ -1824,7 +1830,7 @@ class VaultBackupExportProgressView(HomeAssistantView):
                 raise VaultError("vault_unavailable", 503)
         except VaultError as error:
             return _response({"error": error.code}, error.status)
-        if self._export._progress.get(data["progress_id"]) is not progress:
+        if self._progress.get(data["progress_id"]) is not progress:
             return _response({"error": "not_found"}, 404)
         phase, completed, total = progress.read()
         return _response({"phase": phase, "completed": completed, "total": total})
@@ -1839,6 +1845,7 @@ class VaultBackupRestoreView(HomeAssistantView):
 
     def __init__(self) -> None:
         self._active_uploads = 0
+        self._progress: dict[str, _BackupProgress] = {}
 
     async def post(self, request: web.Request) -> web.Response:
         length = request.content_length
@@ -1856,6 +1863,7 @@ class VaultBackupRestoreView(HomeAssistantView):
 
     async def _restore(self, request: web.Request) -> web.Response:
         upload_complete = False
+        progress_id: str | None = None
         try:
             async with asyncio.timeout(10):
                 reader = await request.multipart()
@@ -1876,18 +1884,46 @@ class VaultBackupRestoreView(HomeAssistantView):
                     raise VaultError("invalid_request", 400) from None
                 if (
                     not isinstance(metadata, dict)
-                    or metadata.keys()
-                    not in (
-                        {"passphrase", "replace"},
-                        {"passphrase", "replace", "allow_local_http"},
-                    )
+                    or not {"passphrase", "replace"} <= metadata.keys()
+                    or not metadata.keys()
+                    <= {
+                        "passphrase",
+                        "replace",
+                        "allow_local_http",
+                        "progress_id",
+                        "backup_size",
+                    }
                     or not _valid_passphrase(metadata["passphrase"])
                     or type(metadata["replace"]) is not bool
                     or type(metadata.get("allow_local_http", False)) is not bool
+                    or (
+                        "progress_id" in metadata
+                        and (
+                            not isinstance(metadata["progress_id"], str)
+                            or not fullmatch(r"[0-9a-f]{32}", metadata["progress_id"])
+                        )
+                    )
+                    or (
+                        "backup_size" in metadata
+                        and (
+                            type(metadata["backup_size"]) is not int
+                            or metadata["backup_size"] <= 0
+                        )
+                    )
                 ):
                     raise VaultError("invalid_request", 400)
                 passphrase = metadata["passphrase"]
                 assert isinstance(passphrase, str)
+                progress_id = metadata.get("progress_id")
+                assert progress_id is None or isinstance(progress_id, str)
+                backup_size = metadata.get("backup_size", 0)
+                assert type(backup_size) is int
+                progress = _BackupProgress(
+                    request[KEY_HASS_USER].id,
+                    local_http=metadata.get("allow_local_http", False),
+                )
+                if progress_id is not None:
+                    self._progress[progress_id] = progress
                 backup_part = await reader.next()
                 if (
                     not isinstance(backup_part, BodyPartReader)
@@ -1897,6 +1933,8 @@ class VaultBackupRestoreView(HomeAssistantView):
 
             async def read(stage: EncryptedBackupStage) -> None:
                 nonlocal upload_complete
+                if progress_id is not None:
+                    progress.update("restore_uploading", 0, backup_size)
                 while True:
                     async with asyncio.timeout(60):
                         chunk = await backup_part.read_chunk(size=65536)
@@ -1910,9 +1948,15 @@ class VaultBackupRestoreView(HomeAssistantView):
                     except asyncio.CancelledError:
                         await asyncio.shield(writing)
                         raise
+                    if progress_id is not None:
+                        progress.update("restore_uploading", stage.size, backup_size)
                 async with asyncio.timeout(60):
                     extra_part = await reader.next()
-                if not stage.size or extra_part is not None:
+                if (
+                    not stage.size
+                    or extra_part is not None
+                    or (backup_size and stage.size != backup_size)
+                ):
                     raise VaultError("invalid_request", 400)
                 upload_complete = True
 
@@ -1924,6 +1968,7 @@ class VaultBackupRestoreView(HomeAssistantView):
                 read,
                 replace=metadata["replace"],
                 local_http=metadata.get("allow_local_http", False),
+                progress=progress.update if progress_id is not None else None,
             )
             return _response(status)
         except VaultError as error:
@@ -1934,4 +1979,13 @@ class VaultBackupRestoreView(HomeAssistantView):
                 return _response({"error": "restore_uncertain"}, 503)
             return _response({"error": "import_interrupted"}, 400)
         finally:
+            if progress_id is not None:
+                self._progress.pop(progress_id, None)
             self._active_uploads -= 1
+
+
+class VaultBackupRestoreProgressView(VaultBackupExportProgressView):
+    """Report only the authenticated owner's in-memory restore progress."""
+
+    url = "/api/trackatlas/backup/restore/progress"
+    name = "api:trackatlas:backup:restore:progress"

@@ -166,11 +166,16 @@ class EncryptedBackupStage:
         finally:
             self._temporary.cleanup()
 
-    def copy_validated(self, destination: Path, passphrase: str) -> None:
+    def copy_validated(
+        self,
+        destination: Path,
+        passphrase: str,
+        progress: Callable[[str, int, int], None] | None = None,
+    ) -> None:
         """Validate the staged SQLCipher database and copy it to encrypted storage."""
         assert self._database is not None
         with _StagedVfs(self) as source:
-            source.copy_validated(destination, passphrase)
+            source.copy_validated(destination, passphrase, progress)
 
 
 class _StagedVfs:
@@ -228,6 +233,10 @@ class _StagedVfs:
         library.sqlite3_backup_init.restype = c_void_p
         library.sqlite3_backup_step.argtypes = [c_void_p, c_int]
         library.sqlite3_backup_step.restype = c_int
+        library.sqlite3_backup_remaining.argtypes = [c_void_p]
+        library.sqlite3_backup_remaining.restype = c_int
+        library.sqlite3_backup_pagecount.argtypes = [c_void_p]
+        library.sqlite3_backup_pagecount.restype = c_int
         library.sqlite3_backup_finish.argtypes = [c_void_p]
         library.sqlite3_backup_finish.restype = c_int
 
@@ -497,7 +506,12 @@ class _StagedVfs:
         if result != _OK or rows != expected:
             raise InvalidBackup
 
-    def copy_validated(self, destination: Path, passphrase: str) -> None:
+    def copy_validated(
+        self,
+        destination: Path,
+        passphrase: str,
+        progress: Callable[[str, int, int], None] | None = None,
+    ) -> None:
         """Authenticate every page before copying into a fresh encrypted database."""
         with self._connection(
             self._filename, passphrase, _OPEN_READONLY, self._name
@@ -507,8 +521,14 @@ class _StagedVfs:
             self._query(source, b"PRAGMA cipher_plaintext_header_size", [(b"0",)])
             self._query(source, b"PRAGMA temp_store = MEMORY", [])
             self._query(source, b"PRAGMA temp_store", [(b"2",)])
+            if progress is not None:
+                progress("restore_checking", 0, 2)
             self._query(source, b"PRAGMA cipher_integrity_check", [])
+            if progress is not None:
+                progress("restore_checking", 1, 2)
             self._query(source, b"PRAGMA quick_check", [(b"ok",)])
+            if progress is not None:
+                progress("restore_checking", 2, 2)
             self._query(
                 source,
                 b"SELECT count(*) FROM sqlite_schema "
@@ -536,8 +556,27 @@ class _StagedVfs:
                 )
                 if not operation:
                     raise OSError("Encrypted backup copy could not start")
-                result = self._library.sqlite3_backup_step(operation, -1)
-                finished = self._library.sqlite3_backup_finish(operation)
+                try:
+                    if progress is None:
+                        result = self._library.sqlite3_backup_step(operation, -1)
+                    else:
+                        progress("restore_copying", 0, 0)
+                        while True:
+                            result = self._library.sqlite3_backup_step(operation, 128)
+                            total = self._library.sqlite3_backup_pagecount(operation)
+                            remaining = self._library.sqlite3_backup_remaining(
+                                operation
+                            )
+                            if (
+                                self._read_error is None
+                                and result in (_OK, _DONE)
+                                and total > 0
+                            ):
+                                progress("restore_copying", total - remaining, total)
+                            if self._read_error is not None or result != _OK:
+                                break
+                finally:
+                    finished = self._library.sqlite3_backup_finish(operation)
                 if self._read_error is not None:
                     raise OSError(
                         "Encrypted backup staging read failed"

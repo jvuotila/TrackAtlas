@@ -34,6 +34,7 @@ from .vault_api import (
     UsageReportView,
     VaultBackupExportProgressView,
     VaultBackupExportView,
+    VaultBackupRestoreProgressView,
     VaultBackupRestoreView,
     VaultView,
 )
@@ -124,8 +125,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.http.register_view(GPXExportView)
     backup_export = VaultBackupExportView()
     hass.http.register_view(backup_export)
-    hass.http.register_view(VaultBackupExportProgressView(backup_export))
-    hass.http.register_view(VaultBackupRestoreView)
+    hass.http.register_view(VaultBackupExportProgressView(backup_export._progress))
+    backup_restore = VaultBackupRestoreView()
+    hass.http.register_view(backup_restore)
+    hass.http.register_view(VaultBackupRestoreProgressView(backup_restore._progress))
     websocket_api.async_register_command(hass, websocket_foundation_status)
     return True
 
