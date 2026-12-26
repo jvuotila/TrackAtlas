@@ -3912,6 +3912,33 @@ def test_edit_activity_metadata_save_cancel_and_lock(chromium, width):
     assert not unexpected
 
 
+@pytest.mark.parametrize("width", [320, 1440])
+def test_equipment_last_used_appears_only_while_editing(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 900})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&lastUsed")
+    page.get_by_label("Vault passphrase").fill("synthetic equipment date test")
+    unlock_and_open_activities(page)
+    open_classifications(page)
+    page.get_by_role("button", name="Equipment", exact=True).click()
+    last_used = page.locator(".classification-last-used")
+    expect(last_used).to_have_count(0)
+    for equipment, expected in (
+        ("Used gear", "Last used: Mar 4, 2025"),
+        ("Undated gear", "Last used: Unknown"),
+        ("Unused gear", "Last used: Not used yet"),
+    ):
+        page.get_by_role("button", name=f"Edit classification {equipment}").click()
+        expect(last_used).to_have_text(expected)
+        assert last_used.evaluate(
+            "element => element.previousElementSibling.querySelector('input') !== null"
+        )
+    page.get_by_role("button", name="Add equipment", exact=True).click()
+    expect(last_used).to_have_count(0)
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
+
 def test_manage_classifications_and_assign_multiple_labels(chromium):
     page = chromium.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
     unexpected = serve_panel(page)

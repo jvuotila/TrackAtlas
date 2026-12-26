@@ -2,6 +2,8 @@
   "panel": {
     "reports": "Rapporter",
     "reportEquipment": "Användning av utrustning",
+    "equipmentLastUsed": "Senast använd",
+    "equipmentNeverUsed": "Inte använd ännu",
     "reportTags": "Användning av taggar",
     "reportSeasonHighlights": "Säsongens höjdpunkter",
     "reportType": "Typ",

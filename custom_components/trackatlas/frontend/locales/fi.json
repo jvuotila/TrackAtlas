@@ -2,6 +2,8 @@
   "panel": {
     "reports": "Raportit",
     "reportEquipment": "Varusteiden käyttö",
+    "equipmentLastUsed": "Viimeksi käytetty",
+    "equipmentNeverUsed": "Ei vielä käytetty",
     "reportTags": "Tunnisteiden käyttö",
     "reportSeasonHighlights": "Kauden huiput",
     "reportType": "Tyyppi",

@@ -2,6 +2,8 @@
   "panel": {
     "reports": "Raporty",
     "reportEquipment": "Wykorzystanie sprzętu",
+    "equipmentLastUsed": "Ostatnio używany",
+    "equipmentNeverUsed": "Jeszcze nieużywany",
     "reportTags": "Wykorzystanie tagów",
     "reportSeasonHighlights": "Najlepsze wyniki sezonu",
     "reportType": "Typ",

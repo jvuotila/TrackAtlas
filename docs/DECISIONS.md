@@ -1292,3 +1292,14 @@ Superseded for Tracks mode by ADR-055.
   retain the first activity in the existing descending activity-date order.
   Fetch its details on demand independently of map filters; only highlight
   geometry already present on the map.
+
+### ADR-058 — Show equipment's last use while editing
+
+- Show the latest effective date across all activities linked to an equipment
+  item below its name when editing it, independent of map and report filters.
+  An override takes precedence over the recorded start in the configured
+  Home Assistant time zone. Distinguish unused equipment from equipment with
+  associations but no known date.
+- Calculate dates on demand when equipment management opens or refreshes,
+  without persisting an aggregate. Ordinary classification requests do not
+  perform this scan.

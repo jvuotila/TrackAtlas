@@ -2,6 +2,8 @@
   "panel": {
     "reports": "Rapporter",
     "reportEquipment": "Utstyrbruk",
+    "equipmentLastUsed": "Sist brukt",
+    "equipmentNeverUsed": "Ikke brukt ennå",
     "reportTags": "Merkebruksstatistikk",
     "reportSeasonHighlights": "Sesongens høydepunkter",
     "reportType": "Type",

@@ -2,6 +2,8 @@
   "panel": {
     "reports": "Reports",
     "reportEquipment": "Equipment usage",
+    "equipmentLastUsed": "Last used",
+    "equipmentNeverUsed": "Not used yet",
     "reportTags": "Tag usage",
     "reportSeasonHighlights": "Season highlights",
     "reportType": "Type",

@@ -264,6 +264,7 @@ export const PANEL_LAYOUT_STYLES = `
   background: var(--ta-page); box-shadow: var(--ta-shadow);
 }
 .workspace .classification-name-editor > label { gap: 8px; font-size: 12px; font-weight: 600; }
+.workspace .classification-name-editor > .classification-last-used { margin: -8px 0 0; font-size: 12px; color: var(--ta-text); }
 .workspace .classification-name-editor > .detail-actions {
   position: sticky; bottom: -24px; z-index: 1;
   margin: 4px -20px -20px; padding: 16px 20px;

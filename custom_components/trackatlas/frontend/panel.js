@@ -121,7 +121,7 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
  * favorite: boolean, date_override: string | null, revision: number,
  * associations?: Record<ClassificationKind, string[]>}} ActivityMetadata */
 /** @typedef {"category" | "equipment" | "tag"} ClassificationKind */
-/** @typedef {{kind: ClassificationKind, id: string, name: string, usage_count: number, color?: string, icon?: string}} Classification */
+/** @typedef {{kind: ClassificationKind, id: string, name: string, usage_count: number, color?: string, icon?: string, last_used_date?: string | null}} Classification */
 /** @typedef {{kind: ClassificationKind, id: string | null, name: string, color?: string | null, icon?: string | null} |
  * {kind: ClassificationKind, id: string, confirmed_usage: number}} ClassificationChange */
 /** @typedef {"add" | "remove" | "replace"} BulkOperation */
@@ -4487,7 +4487,7 @@ class TrackAtlasPanel extends HTMLElement {
           if (change.id) await this.#loadFiles("", false, true, true);
         }
       }
-      const items = await this.#loadClassificationItems(hass, controller.signal);
+      const items = await this.#loadClassificationItems(hass, controller.signal, kind === "equipment");
       if (controller.signal.aborted) return;
       this.#fileActionStatus = status;
       this.#showClassifications(items, text, kind);
@@ -4506,9 +4506,10 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
-  /** @param {HomeAssistant} hass @param {AbortSignal} signal @returns {Promise<Classification[]>} */
-  async #loadClassificationItems(hass, signal) {
-    const response = await hass.fetchWithAuth("/api/trackatlas/classifications", {
+  /** @param {HomeAssistant} hass @param {AbortSignal} signal @param {boolean} [includeLastUsed] @returns {Promise<Classification[]>} */
+  async #loadClassificationItems(hass, signal, includeLastUsed = false) {
+    const url = "/api/trackatlas/classifications" + (includeLastUsed ? "?include_last_used=1" : "");
+    const response = await hass.fetchWithAuth(url, {
       cache: "no-store", signal,
     });
     const data = await response.json();
@@ -4670,6 +4671,16 @@ class TrackAtlasPanel extends HTMLElement {
       name.value = current?.name ?? "";
       const label = document.createElement("label");
       label.append(text.labelName, name);
+      let lastUsed;
+      if (kind === "equipment" && current) {
+        lastUsed = document.createElement("p");
+        lastUsed.className = "classification-last-used";
+        const value = current.last_used_date
+          ? new Intl.DateTimeFormat(this.#language(), {dateStyle: "medium", timeZone: "UTC"})
+            .format(new Date(current.last_used_date + "T00:00:00Z"))
+          : current.usage_count ? text.unknown : text.equipmentNeverUsed;
+        lastUsed.textContent = text.equipmentLastUsed + ": " + value;
+      }
       const save = this.#button("save", text.saveClassification);
       const cancel = this.#button("cancel", text.cancelMetadata);
       cancel.type = "button";
@@ -4684,7 +4695,7 @@ class TrackAtlasPanel extends HTMLElement {
       actions.append(save, cancel);
       const picker = kind === "category" ? this.#colorPicker(text, text.categoryColor, current ? current.color : DEFAULT_ROUTE_COLOR) : undefined;
       const iconPicker = kind === "category" ? this.#categoryIconPicker(text, current?.icon) : undefined;
-      editor.replaceChildren(label, ...(picker ? [picker.field] : []), ...(iconPicker ? [iconPicker.field] : []), actions);
+      editor.replaceChildren(label, ...(lastUsed ? [lastUsed] : []), ...(picker ? [picker.field] : []), ...(iconPicker ? [iconPicker.field] : []), actions);
       editor.hidden = false;
       this.#labelForm.onsubmit = (event) => {
         event.preventDefault();
