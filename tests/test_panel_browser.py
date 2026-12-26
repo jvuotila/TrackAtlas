@@ -4303,6 +4303,7 @@ def test_edit_activity_metadata_save_cancel_and_lock(chromium, width):
     page.get_by_label("Vault passphrase").fill("synthetic GPX metadata test")
     unlock_and_open_activities(page)
     open_activity(page, "previously-imported.gpx")
+    expect(page.locator(".activity-detail .detail-notes")).to_have_count(0)
     edit = page.get_by_role("button", name="Edit activity", exact=True)
     editor = page.get_by_role("group", name="Edit activity", exact=True)
     name = editor.get_by_label("Activity name")
@@ -4320,7 +4321,7 @@ def test_edit_activity_metadata_save_cancel_and_lock(chromium, width):
     expect(page.get_by_label("Activity date override")).to_have_value("")
 
     name.fill("<b>Synthetic display name</b>")
-    page.get_by_label("Notes").fill("Synthetic notes")
+    page.get_by_label("Notes").fill("Synthetic notes\n<b>Not markup</b>")
     ratings = editor.get_by_role("group", name="Rating", exact=True)
     five_stars = ratings.get_by_role("button", name="5 out of 5 stars", exact=True)
     five_stars.click()
@@ -4343,8 +4344,20 @@ def test_edit_activity_metadata_save_cancel_and_lock(chromium, width):
         renamed_row.get_by_text("previously-imported.gpx", exact=True)
     ).to_have_count(0)
     expect(name).to_have_count(0)
+    notes = page.locator(".activity-detail .detail-notes")
+    expect(notes.locator("dd")).to_have_text("Synthetic notes\n<b>Not markup</b>")
+    expect(notes.locator("b")).to_have_count(0)
+    expect(notes.locator("dd")).to_have_css("white-space", "pre-wrap")
+    assert (
+        notes.evaluate(
+            "element => element.nextElementSibling.querySelector('dt').textContent"
+        )
+        == "Original file"
+    )
     edit.click()
-    expect(page.get_by_label("Notes")).to_have_value("Synthetic notes")
+    expect(page.get_by_label("Notes")).to_have_value(
+        "Synthetic notes\n<b>Not markup</b>"
+    )
     expect(five_stars).to_have_attribute("aria-pressed", "true")
     expect(page.get_by_label("Favorite")).to_be_checked()
     expect(page.get_by_label("Activity date override")).to_have_value("2024-02-29")
@@ -4355,6 +4368,10 @@ def test_edit_activity_metadata_save_cancel_and_lock(chromium, width):
     edit.click()
     expect(page.get_by_label("Activity date override")).to_have_value("")
     expect(editor.get_by_text("2024-01-02", exact=True)).to_be_visible()
+    page.get_by_label("Notes").fill("")
+    page.get_by_role("button", name="Save activity").click()
+    expect(page.get_by_text("Activity saved.")).to_be_visible()
+    expect(notes).to_have_count(0)
 
     page.get_by_role("button", name="Lock vault").click()
     expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
@@ -4362,6 +4379,47 @@ def test_edit_activity_metadata_save_cancel_and_lock(chromium, width):
     expect(page.get_by_text("<b>Synthetic display name</b>", exact=True)).to_have_count(
         0
     )
+    assert not unexpected
+
+
+def test_late_activity_notes_are_discarded_after_lock(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&metadata&notesFixture&delayNotes")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX metadata test")
+    unlock_and_open_activities(page)
+    open_activity(page, "previously-imported.gpx")
+    page.wait_for_function("() => typeof window.finishNotes === 'function'")
+    page.get_by_role("button", name="Lock vault").click()
+    page.evaluate("window.finishNotes()")
+    expect(page.get_by_text("Synthetic note", exact=False)).to_have_count(0)
+    expect(page.locator(".detail-notes")).to_have_count(0)
+    assert not unexpected
+
+
+def test_activity_notes_load_failure_is_visible(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&metadata&failNotes")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX metadata test")
+    unlock_and_open_activities(page)
+    open_activity(page, "previously-imported.gpx")
+    expect(page.get_by_text("Could not read or save this activity.")).to_be_visible()
+    expect(page.locator(".activity-detail .detail-notes")).to_have_count(0)
+    assert not unexpected
+
+
+def test_activity_notes_follow_the_selected_activity(chromium):
+    page = chromium.new_page(viewport={"width": 1440, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&liveFilters")
+    page.get_by_label("Vault passphrase").fill("synthetic GPX metadata test")
+    unlock_and_open_activities(page)
+    open_activity(page, "another-synthetic.gpx")
+    notes = page.locator(".activity-detail .detail-notes")
+    expect(notes.locator("dd")).to_have_text("Unique note content")
+    open_activity(page, "previously-imported.gpx")
+    expect(notes).to_have_count(0)
     assert not unexpected
 
 
@@ -5687,7 +5745,7 @@ def test_basemap_requests_tiles_only_after_explicit_consent(chromium):
 def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium):
     page = chromium.new_page(viewport={"width": 800, "height": 800})
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack&notesFixture")
     page.get_by_label("Vault passphrase").fill("synthetic distant track test")
     page.get_by_role("button", name="Unlock vault").click()
     expect(page.locator(".map-summary dd").first).to_have_text("2")
@@ -5725,6 +5783,10 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     expect(canvas).to_have_css("cursor", "grab")
     page.mouse.click(603, 400)
     expect(detail).to_be_visible()
+    expect(detail.locator(".detail-notes dd")).to_have_text(
+        "Synthetic note\n<b>Not markup</b>"
+    )
+    expect(detail.locator(".detail-notes b")).to_have_count(0)
     expect(detail.locator("[data-speed=average]")).to_have_text("57.2 km/h")
     expect(detail.locator("[data-speed=top]")).to_have_text("100.1 km/h")
     page.wait_for_function(
@@ -7324,6 +7386,114 @@ def test_name_search_is_local_and_keeps_map_and_filters(chromium, mode):
     expect(page.locator(".map-summary dd").first).to_have_text("1")
     search.clear()
     expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
+    assert not unexpected
+
+
+def test_name_search_handles_canonical_scandinavian_characters(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&unicodeNames")
+    page.get_by_label("Vault passphrase").fill("synthetic unicode search")
+    unlock_and_open_activities(page)
+    search = page.get_by_role("searchbox", name="Search activity names")
+    names = page.locator(".activity-list .row-name")
+    requests = page.evaluate("() => [window.mapRequests, window.listRequests]")
+    for query in ("itä", "ITÄ", "ita\u0308", "åNGSTRÖM", "a\u030angstro\u0308m"):
+        search.fill(query)
+        expect(names).to_have_text(["Ita\u0308 A\u030angstro\u0308m"])
+    search.fill("ita")
+    expect(names).to_have_count(0)
+    assert page.evaluate("() => [window.mapRequests, window.listRequests]") == requests
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1440])
+def test_activity_search_focus_outline_is_not_clipped(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk")
+    page.get_by_label("Vault passphrase").fill("synthetic focus test")
+    unlock_and_open_activities(page)
+    search = page.get_by_role("searchbox", name="Search activity names")
+    search.focus()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Shift+Tab")
+    expect(search).to_be_focused()
+    bounds = search.evaluate("""input => {
+      const box = input.getBoundingClientRect();
+      const style = getComputedStyle(input);
+      const extension = parseFloat(style.outlineWidth) +
+        parseFloat(style.outlineOffset);
+      const clipping = [];
+      for (let ancestor = input.parentElement; ancestor;
+           ancestor = ancestor.parentElement) {
+        const overflow = getComputedStyle(ancestor).overflowX;
+        if (overflow !== "visible") {
+          const rect = ancestor.getBoundingClientRect();
+          clipping.push([rect.left, rect.right]);
+        }
+      }
+      return {left: box.left - extension, right: box.right + extension, clipping,
+        outline: style.outlineStyle, width: style.outlineWidth};
+    }""")
+    assert bounds["outline"] != "none"
+    assert bounds["width"] == "2px"
+    for left, right in bounds["clipping"]:
+        assert bounds["left"] >= left - 0.1
+        assert bounds["right"] <= right + 0.1
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_editing_a_searched_activity_does_not_reload_or_filter_the_map(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&mapLibrary=12")
+    page.get_by_label("Vault passphrase").fill("synthetic editor test")
+    unlock_and_open_activities(page)
+    page.wait_for_function("window.mapDetails.at(-1)?.length === 4")
+    page.get_by_role("searchbox", name="Search activity names").fill("another")
+    open_activity(page, "another-synthetic.gpx")
+    page.wait_for_function("window.mapFocusRequests.length === 1")
+    page.wait_for_timeout(600)
+    before = page.evaluate("""() => ({
+      maps: window.mapRequests, lists: window.listRequests,
+      ids: window.lastMapActivityIds,
+      image: document.querySelector("trackatlas-panel").shadowRoot
+        .querySelector("canvas").toDataURL()
+    })""")
+    page.get_by_role("button", name="Edit activity").click()
+    expect(page.get_by_role("group", name="Edit activity")).to_be_visible()
+    page.wait_for_timeout(500)
+    after = page.evaluate("""() => ({
+      maps: window.mapRequests, lists: window.listRequests,
+      ids: window.lastMapActivityIds,
+      image: document.querySelector("trackatlas-panel").shadowRoot
+        .querySelector("canvas").toDataURL()
+    })""")
+    assert after == before
+    assert not unexpected
+
+
+def test_delayed_route_viewport_update_does_not_apply_list_search_to_map(chromium):
+    page = chromium.new_page(viewport={"width": 1440, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&mapLibrary=12&delayFocusedViewport")
+    page.get_by_label("Vault passphrase").fill("synthetic delayed map")
+    unlock_and_open_activities(page)
+    page.wait_for_function("window.mapDetails.at(-1)?.length === 4")
+    page.get_by_role("searchbox", name="Search activity names").fill("another")
+    open_activity(page, "another-synthetic.gpx")
+    page.wait_for_function("typeof window.releaseFocusedViewport === 'function'")
+    requests = page.evaluate("window.mapRequests")
+    page.get_by_role("button", name="Edit activity").click()
+    expect(page.get_by_role("group", name="Edit activity")).to_be_visible()
+    assert page.evaluate("window.mapRequests") == requests
+    page.evaluate("window.releaseFocusedViewport()")
+    page.wait_for_timeout(500)
+    assert page.evaluate("window.mapRequests") == requests
+    assert len(page.evaluate("window.lastMapActivityIds")) == 14
+    expect(page.locator(".map-summary dd").first).to_have_text("14")
     assert not unexpected
 
 

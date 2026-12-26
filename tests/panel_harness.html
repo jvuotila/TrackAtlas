@@ -102,6 +102,12 @@
       classifications.set("bike", {kind: "equipment", id: "bike", name: "Synthetic bicycle"});
       classifications.set("weekend", {kind: "tag", id: "weekend", name: "Synthetic weekend"});
     }
+    if (params.has("unicodeNames")) {
+      importedSources.set("unicode", {
+        id: "unicode", filename: "synthetic-unicode.gpx", name: "Ita\u0308 A\u030Angstro\u0308m",
+        metrics_ready: false, revision: 1, gpx_date: "2024-01-03",
+      });
+    }
     if (params.has("assignmentSearch")) {
       for (let index = 1; index <= 9; index++) {
         const id = "search-" + index;
@@ -165,6 +171,11 @@
       metadata.notes = "Unique note content";
       metadata.associations = {category: ["hills"], equipment: ["bike"], tag: ["weekend"]};
       metadataById.set("other", metadata);
+    }
+    if (params.has("notesFixture")) {
+      const metadata = defaultMetadata();
+      metadata.notes = "Synthetic note\n<b>Not markup</b>";
+      metadataById.set("seeded", metadata);
     }
     if (params.has("posterGear")) {
       classifications.set("bag", {kind: "equipment", id: "bag", name: "Synthetic bag"});
@@ -390,7 +401,7 @@
             const count = files.length;
             const distances = files.flatMap((file) => file.distance_m == null ? [] : [file.distance_m]);
             const durations = files.flatMap((file) => file.elapsed_us == null ? [] : [file.elapsed_us]);
-            resolve(Response.json({
+            const mapResponse = {
               files, activity_count: count, library_count: importedSources.size,
               activities_limited: false, truncated: false,
               ...(roadMatching && {road_status: roadStatus}),
@@ -409,7 +420,14 @@
                   [[[0, 1.75], [0, 2]]],
                 ] : Object.values(routes),
               } : {routes, route_colors: routeColors}),
-            }));
+            };
+            if (params.has("delayFocusedViewport") && query.detail &&
+                !query.focus_activity_id && window.mapFocusRequests.length &&
+                !window.releaseFocusedViewport) {
+              window.releaseFocusedViewport = () => resolve(Response.json(mapResponse));
+            } else {
+              resolve(Response.json(mapResponse));
+            }
             return;
           }
           if (recordedCalendar) {
@@ -696,7 +714,13 @@
             Object.assign(file, {name: update.name, revision: metadata.revision + 1});
             resolve(Response.json({result: "saved"}));
           } else {
-            resolve(Response.json(metadata));
+            if (params.has("failNotes")) {
+              resolve(Response.json({error: "metadata_failed"}, {status: 500}));
+            } else if (params.has("delayNotes") && !window.finishNotes) {
+              window.finishNotes = () => resolve(Response.json(metadata));
+            } else {
+              resolve(Response.json(metadata));
+            }
           }
           return;
         }

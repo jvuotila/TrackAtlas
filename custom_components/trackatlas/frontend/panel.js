@@ -509,6 +509,8 @@ class TrackAtlasPanel extends HTMLElement {
   #mapTrackFacts;
   /** @type {{id: string, controller: AbortController, revealed: boolean, values?: ActivitySpeeds} | undefined} */
   #detailSpeeds;
+  /** @type {{id: string, revision: number, controller: AbortController, notes?: string | null, failed?: boolean} | undefined} */
+  #detailNotes;
   /** @type {HTMLElement | undefined} */
   #elevationHoverFigure;
   #mapTrackClose;
@@ -1213,6 +1215,7 @@ class TrackAtlasPanel extends HTMLElement {
         .detail-data dt { font-size: .85em; color: var(--secondary-text-color, CanvasText); }
         .detail-data dd { margin: 3px 0 0; }
         .detail-data .detail-labels { grid-column: 1 / -1; }
+        .detail-notes dd { white-space: pre-wrap; overflow-wrap: anywhere; }
         .detail-actions, .list-toolbar {
           display: flex; flex-wrap: wrap; gap: 8px;
         }
@@ -6031,6 +6034,7 @@ class TrackAtlasPanel extends HTMLElement {
       ? (this.#area === "activities" ? selected?.id : undefined)
       : (this.#mapMode === "routes" ? this.#map.selection : undefined));
     void this.#loadActivitySpeeds(speedId, text, language);
+    void this.#loadActivityNotes(reportTrack ?? this.#findActivity(speedId));
     const activeMapTrackId = !unlocked || this.#mapMode !== "routes" ? undefined
       : reportTrack
         ? (Object.hasOwn(this.#mapResult?.routes ?? {}, reportTrack.id) ? reportTrack.id : undefined)
@@ -6139,10 +6143,10 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #matchingActivityNames() {
-    const query = this.#activitySearch.value.trim().toLocaleLowerCase();
+    const query = this.#activitySearch.value.trim().toLocaleLowerCase().normalize("NFC");
     if (!query) return this.#files;
     return this.#files.filter((file) =>
-      (file.name || file.filename).toLocaleLowerCase().includes(query)).sort((first, second) => {
+      (file.name || file.filename).toLocaleLowerCase().normalize("NFC").includes(query)).sort((first, second) => {
       if (!first.effective_order || !second.effective_order) return 0;
       const [firstDated, firstTime, firstId] = first.effective_order;
       const [secondDated, secondTime, secondId] = second.effective_order;
@@ -6411,6 +6415,71 @@ class TrackAtlasPanel extends HTMLElement {
       if (this.#posterAbort === controller) this.#posterAbort = undefined;
       this.#render(false);
     }
+  }
+
+  /** @param {GPXFile | undefined} file */
+  async #loadActivityNotes(file) {
+    if (this.#detailNotes?.id === file?.id && this.#detailNotes?.revision === file?.revision) return;
+    this.#detailNotes?.controller.abort();
+    if (this.#detailNotes?.failed && this.#fileActionStatus === "metadata_failed") {
+      this.#fileActionStatus = "";
+    }
+    this.#detailNotes = undefined;
+    if (!file || !this.#hass) return;
+    const controller = new AbortController();
+    const detail = {id: file.id, revision: file.revision, controller, failed: false,
+      notes: /** @type {string | null | undefined} */ (undefined)};
+    this.#detailNotes = detail;
+    try {
+      const response = await this.#hass.fetchWithAuth("/api/trackatlas/metadata", {
+        method: "POST", cache: "no-store", signal: controller.signal,
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({id: file.id}),
+      });
+      const result = await response.json();
+      if (controller.signal.aborted || this.#detailNotes !== detail) return;
+      if ([401, 403].includes(response.status) || result?.error === "vault_locked") {
+        this.#resetSession();
+        void this.#load();
+        return;
+      }
+      if (!response.ok || (result?.notes !== null && typeof result?.notes !== "string")) {
+        throw new Error("metadata_failed");
+      }
+      detail.notes = result.notes;
+      for (const host of [this.#detailContent, this.#mapTrackFacts]) {
+        const details = host.querySelector(".detail-data");
+        if (details instanceof HTMLElement && details.dataset.activityId === file.id &&
+            details.dataset.revision === String(file.revision)) {
+          this.#renderActivityNotes(details, messages[this.#language()].notes, detail.notes);
+        }
+      }
+    } catch {
+      if (!controller.signal.aborted && this.#detailNotes === detail) {
+        detail.failed = true;
+        this.#fileActionStatus = "metadata_failed";
+        this.#render(false);
+      }
+    }
+  }
+
+  /** @param {HTMLElement} details @param {string} label @param {string | null | undefined} notes */
+  #renderActivityNotes(details, label, notes) {
+    let group = details.querySelector(".detail-notes");
+    if (!notes?.trim()) {
+      group?.remove();
+      return;
+    }
+    if (!group) {
+      group = document.createElement("div");
+      group.className = "detail-labels detail-notes";
+      group.append(document.createElement("dt"), document.createElement("dd"));
+      details.insertBefore(group, details.querySelector("[data-original-filename]"));
+    }
+    const term = group.querySelector("dt");
+    const description = group.querySelector("dd");
+    if (term) term.textContent = label;
+    if (description) description.textContent = notes;
   }
 
   /** @param {string | undefined} id @param {typeof messages.en} text @param {string} language */
@@ -6923,6 +6992,8 @@ class TrackAtlasPanel extends HTMLElement {
   #activityFacts(file, text, language, includeCategoryAndDate = true) {
     const details = document.createElement("dl");
     details.className = "detail-data";
+    details.dataset.activityId = file.id;
+    details.dataset.revision = String(file.revision);
     /** @param {string} label @param {string | string[] | Node} value @param {boolean} [wide]
      * @param {Record<string, string>} [icons] */
     const addDetail = (label, value, wide = false, icons) => {
@@ -6946,6 +7017,7 @@ class TrackAtlasPanel extends HTMLElement {
       }
       group.append(term, description);
       details.append(group);
+      return group;
     };
     if (includeCategoryAndDate) {
       const [year, month, day] = file.effective_date?.split("-") ?? [];
@@ -6973,7 +7045,10 @@ class TrackAtlasPanel extends HTMLElement {
       addDetail(text.rating, text.unrated);
     }
     if (file.favorite) addDetail(text.favorite, "✓");
-    addDetail(text.originalFilename, file.filename, true);
+    addDetail(text.originalFilename, file.filename, true).dataset.originalFilename = "";
+    const notes = this.#detailNotes?.id === file.id && this.#detailNotes.revision === file.revision
+      ? this.#detailNotes.notes : undefined;
+    this.#renderActivityNotes(details, text.notes, notes);
     const metrics = document.createElement("dl");
     metrics.className = "detail-metrics";
     const distance = file.distance_m === null ? text.unknown : formatDistance(file.distance_m, language);
