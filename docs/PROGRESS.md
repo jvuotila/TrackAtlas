@@ -1,5 +1,18 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-26 / Backup interface
+
+- Moved backup and restore to the end of integration settings. The encrypted
+  backup file selector is now visible only for restore; a CSS display rule had
+  overridden its hidden state for export.
+- Export and restore show an indeterminate progress bar while the operation is
+  running, including export preparation and browser response reading. Export
+  errors now use the backup-specific error message rather than the GPX one.
+- Eighteen focused Chromium backup/restore tests passed at mobile and desktop
+  widths, including delayed export and restore and failure handling. Frontend
+  type checks, build and 11 JavaScript tests passed. Real-device behavior
+  remains unverified.
+
 ### Session — 2026-12-26 / Large portable backups
 
 - The experimental implementation now streams uploads into an encrypted

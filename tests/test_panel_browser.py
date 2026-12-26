@@ -230,9 +230,13 @@ def test_backup_settings_export_and_confirm_replacement(chromium, width):
     page.get_by_label("Vault passphrase").fill("synthetic passphrase")
     page.get_by_role("button", name="Unlock vault").click()
     page.get_by_role("button", name="Integration settings", exact=True).click()
+    assert page.locator(".settings-panel > details > summary").all_text_contents()[
+        -1
+    ].strip() == ("Backup and restore")
     page.get_by_text("Backup and restore", exact=True).click()
     page.get_by_role("button", name="Download backup").click()
     dialog = page.locator(".backup-dialog")
+    expect(dialog.locator(".backup-file-label")).to_be_hidden()
     dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
     with page.expect_download() as downloading:
         dialog.get_by_role("button", name="Download backup").click()
@@ -240,6 +244,7 @@ def test_backup_settings_export_and_confirm_replacement(chromium, width):
     expect(dialog.get_by_role("status")).to_have_text("Encrypted backup downloaded.")
     dialog.get_by_role("button", name="Cancel").click()
     page.get_by_role("button", name="Restore backup").click()
+    expect(dialog.get_by_label("Encrypted backup file")).to_be_visible()
     dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
     dialog.get_by_label("Encrypted backup file").set_input_files(
         {
@@ -266,6 +271,104 @@ def test_backup_settings_export_and_confirm_replacement(chromium, width):
             "fileName": "synthetic.db",
         },
     ]
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1024])
+def test_backup_export_shows_progress_until_download_is_ready(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&delayBackup")
+    page.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.get_by_text("Backup and restore", exact=True).click()
+    page.get_by_role("button", name="Download backup").click()
+    dialog = page.locator(".backup-dialog")
+    progress = dialog.get_by_role(
+        "progressbar", name="Please wait; do not close this page."
+    )
+    expect(progress).to_be_hidden()
+    dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    submit = dialog.get_by_role("button", name="Download backup")
+    submit.click()
+    expect(progress).to_be_visible()
+    expect(submit).to_be_disabled()
+    expect(dialog.get_by_role("status")).to_have_text(
+        "Please wait; do not close this page."
+    )
+    assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
+    page.evaluate("window.finishBackupExport()")
+    expect(progress).to_be_visible()
+    with page.expect_download() as downloading:
+        page.evaluate("window.finishBackupBody()")
+    assert downloading.value.suggested_filename == "trackatlas-backup.db"
+    expect(progress).to_be_hidden()
+    expect(submit).to_be_enabled()
+    expect(dialog.get_by_role("status")).to_have_text("Encrypted backup downloaded.")
+    assert not unexpected
+
+
+def test_backup_export_failure_hides_progress_and_reports_backup_error(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&failBackup")
+    page.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.get_by_text("Backup and restore", exact=True).click()
+    page.get_by_role("button", name="Download backup").click()
+    dialog = page.locator(".backup-dialog")
+    dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    submit = dialog.get_by_role("button", name="Download backup")
+    submit.click()
+    expect(dialog.get_by_role("status")).to_have_text("The backup operation failed.")
+    expect(dialog.locator(".backup-progress")).to_be_hidden()
+    expect(submit).to_be_enabled()
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1024])
+@pytest.mark.parametrize("invalid", [False, True])
+def test_backup_restore_shows_progress_until_response(chromium, width, invalid):
+    page = chromium.new_page(viewport={"width": width, "height": 800})
+    unexpected = serve_panel(page)
+    suffix = "&invalidBackupRestore" if invalid else ""
+    page.goto(f"{ORIGIN}/?delayBackupRestore{suffix}")
+    page.get_by_role("button", name="Restore backup").click()
+    dialog = page.locator(".backup-dialog")
+    progress = dialog.get_by_role(
+        "progressbar", name="Please wait; do not close this page."
+    )
+    expect(progress).to_be_hidden()
+    dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    dialog.get_by_label("Encrypted backup file").set_input_files(
+        {
+            "name": "synthetic.db",
+            "mimeType": "application/octet-stream",
+            "buffer": b"synthetic backup",
+        }
+    )
+    submit = dialog.get_by_role("button", name="Restore backup")
+    submit.click()
+    expect(progress).to_be_visible()
+    expect(submit).to_be_disabled()
+    assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
+    page.wait_for_function("typeof window.finishBackupRestore === 'function'")
+    page.evaluate("window.finishBackupRestore()")
+    if invalid:
+        expect(dialog.get_by_role("status")).to_have_text(
+            "The backup is invalid, unsupported, or the passphrase is incorrect."
+        )
+        expect(progress).to_be_hidden()
+        expect(submit).to_be_enabled()
+    else:
+        expect(dialog).to_be_hidden()
+        expect(
+            page.locator("#vault-entry").get_by_label("Vault passphrase")
+        ).to_be_visible()
+        page.get_by_role("button", name="Restore backup").click()
+        expect(dialog.locator(".backup-progress")).to_be_hidden()
     assert not unexpected
 
 

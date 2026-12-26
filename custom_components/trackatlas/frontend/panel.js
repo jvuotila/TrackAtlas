@@ -1297,8 +1297,9 @@ class TrackAtlasPanel extends HTMLElement {
           color: var(--primary-text-color); background: var(--card-background-color, Canvas);
           border: 1px solid var(--divider-color); border-radius: 15px; }
         .backup-dialog::backdrop { background: rgb(0 0 0 / 60%); }
-        .backup-dialog label { display: grid; gap: 6px; margin-block: 12px; }
+        .backup-dialog label:not([hidden]) { display: grid; gap: 6px; margin-block: 12px; }
         .backup-dialog input { max-width: 100%; }
+        .backup-progress { width: 100%; accent-color: var(--primary-color); }
         .map-settings > :not(:first-child) {
           margin-block-start: 14px; padding-block-start: 14px; border-block-start: 1px solid var(--workspace-border);
         }
@@ -2000,16 +2001,6 @@ class TrackAtlasPanel extends HTMLElement {
             <form id="classification-editor" autocomplete="off" hidden></form>
           </section>
           <section class="work-area settings-panel" aria-labelledby="settings-heading" hidden>
-            <details class="settings-section" name="integration-settings">
-              <summary>${uploadIcon}<span data-settings-title="backupSettings"></span></summary>
-              <div class="settings-content">
-                <p class="backup-description"></p>
-                <div class="detail-actions">
-                  <button type="button" class="backup-export"></button>
-                  <button type="button" class="backup-restore"></button>
-                </div>
-              </div>
-            </details>
             <details class="settings-section" name="integration-settings" data-default-open open>
               <summary>
                 ${gearIcon}
@@ -2103,6 +2094,16 @@ class TrackAtlasPanel extends HTMLElement {
                 </div>
               </section>
             </details>
+            <details class="settings-section" name="integration-settings">
+              <summary>${uploadIcon}<span data-settings-title="backupSettings"></span></summary>
+              <div class="settings-content">
+                <p class="backup-description"></p>
+                <div class="detail-actions">
+                  <button type="button" class="backup-export"></button>
+                  <button type="button" class="backup-restore"></button>
+                </div>
+              </div>
+            </details>
           </section>
         </div>
         <dialog class="backup-dialog" aria-labelledby="backup-title">
@@ -2116,6 +2117,7 @@ class TrackAtlasPanel extends HTMLElement {
               <input name="backup" type="file" accept=".db,application/octet-stream">
             </label>
             <p role="status" aria-live="polite"></p>
+            <progress class="backup-progress" hidden></progress>
             <div class="detail-actions">
               <button type="button" class="backup-cancel"></button>
               <button type="submit" class="activity-primary"></button>
@@ -4008,6 +4010,7 @@ class TrackAtlasPanel extends HTMLElement {
     const fileLabel = /** @type {HTMLElement} */ (this.#backupForm.querySelector(".backup-file-label"));
     const file = /** @type {HTMLInputElement} */ (this.#backupForm.elements.namedItem("backup"));
     const status = /** @type {HTMLElement} */ (this.#backupForm.querySelector('[role="status"]'));
+    const progress = /** @type {HTMLProgressElement} */ (this.#backupForm.querySelector(".backup-progress"));
     const submit = /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector('[type="submit"]'));
     this.#backupForm.reset();
     this.#backupForm.dataset.action = action;
@@ -4022,6 +4025,8 @@ class TrackAtlasPanel extends HTMLElement {
     submit.disabled = false;
     submit.textContent = action === "export" ? text.backupExport : text.backupRestore;
     status.textContent = "";
+    progress.hidden = true;
+    progress.setAttribute("aria-label", text.backupRunning);
     this.#backupDialog.showModal();
   }
 
@@ -4034,6 +4039,7 @@ class TrackAtlasPanel extends HTMLElement {
     const password = /** @type {HTMLInputElement} */ (this.#backupForm.elements.namedItem("passphrase"));
     const fileInput = /** @type {HTMLInputElement} */ (this.#backupForm.elements.namedItem("backup"));
     const status = /** @type {HTMLElement} */ (this.#backupForm.querySelector('[role="status"]'));
+    const progress = /** @type {HTMLProgressElement} */ (this.#backupForm.querySelector(".backup-progress"));
     const submit = /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector('[type="submit"]'));
     const cancel = /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector(".backup-cancel"));
     const file = fileInput.files?.[0];
@@ -4051,6 +4057,7 @@ class TrackAtlasPanel extends HTMLElement {
     submit.disabled = true;
     cancel.disabled = true;
     status.textContent = text.backupRunning;
+    progress.hidden = false;
     let uncertain = false;
     try {
       /** @type {RequestInit} */
@@ -4076,7 +4083,8 @@ class TrackAtlasPanel extends HTMLElement {
         uncertain = action === "restore" && (code === "restore_uncertain" ||
           (response.status >= 500 &&
             !["restore_unavailable", "restore_failed", "vault_unavailable", "not_loaded"].includes(code)));
-        status.textContent = uncertain ? text.restore_uncertain : Object.hasOwn(text, code)
+        status.textContent = uncertain ? text.restore_uncertain : code === "export_failed"
+          ? text.backupFailed : Object.hasOwn(text, code)
           ? text[/** @type {keyof typeof text} */ (code)] : text.backupFailed;
       } else if (action === "export") {
         const blob = await response.blob();
@@ -4103,6 +4111,7 @@ class TrackAtlasPanel extends HTMLElement {
     } finally {
       if (this.#backupAbort === controller) {
         this.#backupAbort = undefined;
+        progress.hidden = true;
         submit.disabled = uncertain;
         cancel.disabled = false;
         if (this.#state === "unlocked") this.#timer = window.setTimeout(() => void this.#load(), 30000);
