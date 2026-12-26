@@ -26,8 +26,12 @@ Target: `0.1.0-alpha.1`. This checklist tracks release evidence; it does not rep
   Synthetic HTTP tests cover
   cross-user original-byte and metadata preservation, locked-state and
   unrelated-user access checks, replacement behavior and rejection of damaged
-  backups. See [PROGRESS.md](PROGRESS.md); the complete acceptance procedure
-  remains open.
+  backups. The maintainer also reported a successful clean-install test of
+  recovery-key generation, passphrase reset, recovery-enabled backup restore
+  to a separate test environment, and wrong-key rejection without replacing
+  the existing vault. Exact versions and device details were not reported.
+  See [PROGRESS.md](PROGRESS.md); the complete acceptance procedure remains
+  open.
 
 ## Functional behavior
 

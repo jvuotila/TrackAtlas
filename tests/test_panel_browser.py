@@ -382,6 +382,12 @@ def test_backup_can_be_restored_with_recovery_key(chromium, width):
             "buffer": b"synthetic backup",
         }
     )
+    checkbox = dialog.get_by_label("Restore with a recovery key")
+    checkbox_box = checkbox.bounding_box()
+    text_box = dialog.locator(".backup-use-recovery span").bounding_box()
+    assert text_box["x"] - (checkbox_box["x"] + checkbox_box["width"]) >= 10
+    assert abs(checkbox_box["y"] - text_box["y"]) <= 6
+    assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
     dialog.get_by_label("Restore with a recovery key").check()
     dialog.get_by_label("Recovery key", exact=True).fill("a" * 64)
     dialog.get_by_label("New passphrase", exact=True).fill("synthetic new passphrase")
@@ -586,10 +592,13 @@ def test_archived_vault_can_be_restored_from_gate(chromium, width, state):
     confirmation = dialog.locator(".archive-restore-form .archive-confirm span")
     assert checkbox.bounding_box()["x"] < confirmation.bounding_box()["x"]
     assert abs(checkbox.bounding_box()["y"] - confirmation.bounding_box()["y"]) <= 6
-    cancel = dialog.locator(".archives-close")
     restore = dialog.locator(".archive-restore")
-    assert cancel.bounding_box()["x"] < restore.bounding_box()["x"]
-    assert abs(cancel.bounding_box()["y"] - restore.bounding_box()["y"]) <= 2
+    assert dialog.locator(".archives-close").count() == 0
+    actions = dialog.locator(".archives-actions").bounding_box()
+    assert abs(restore.bounding_box()["x"] - actions["x"]) <= 1
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    page.locator(".vault-archives").click()
     dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
     dialog.locator(".archive-restore").click()
     assert not page.evaluate("window.archiveRequests")
@@ -632,16 +641,22 @@ def test_archive_deletion_is_available_only_when_archives_exist(chromium, width)
     expect(dialog).to_be_hidden()
     manage.click()
     expect(remove.get_by_role("checkbox")).not_to_be_checked()
+    dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(page.locator(".settings-panel")).to_be_visible()
+    manage.click()
+    expect(dialog.get_by_label("Vault passphrase")).to_be_empty()
     for form in (dialog.locator(".archive-restore-form"), remove):
         checkbox = form.locator(".archive-confirm input").bounding_box()
         text = form.locator(".archive-confirm span").bounding_box()
         assert checkbox["x"] < text["x"]
         assert abs(checkbox["y"] - text["y"]) <= 6
-    cancel = dialog.locator(".archives-close").bounding_box()
+    actions = dialog.locator(".archives-actions").bounding_box()
     restore = dialog.locator(".archive-restore").bounding_box()
     delete = remove.bounding_box()
-    assert cancel["x"] < restore["x"]
-    assert abs(cancel["y"] - restore["y"]) <= 2
+    assert dialog.locator(".archives-close").count() == 0
+    assert abs(restore["x"] - actions["x"]) <= 1
     assert restore["y"] + restore["height"] < delete["y"]
     assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
     remove.get_by_role("button", name="Delete archive").click()
@@ -680,6 +695,29 @@ def test_archive_restore_from_settings_uses_restore_confirmation(chromium):
             "hasPassphrase": True,
         }
     ]
+    assert not unexpected
+
+
+def test_archive_dialog_stays_open_while_deletion_is_pending(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&archives&delayArchiveDelete")
+    page.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.get_by_text("Backup and restore", exact=True).click()
+    page.locator(".settings-archives").click()
+    dialog = page.locator(".archives-dialog")
+    remove = dialog.locator(".archive-delete-form")
+    remove.get_by_role("checkbox").check()
+    remove.get_by_role("button", name="Delete archive").click()
+    expect(remove.get_by_role("button", name="Delete archive")).to_be_disabled()
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="Close", exact=True).click()
+    expect(dialog).to_be_visible()
+    page.evaluate("window.finishArchiveDelete()")
+    expect(dialog).to_be_hidden()
     assert not unexpected
 
 
@@ -4665,8 +4703,9 @@ def test_locked_screen_uses_centered_themed_card(chromium, width, dark):
     assert not unexpected
 
 
-def test_local_http_setup_needs_explicit_warning_acknowledgment(chromium):
-    page = chromium.new_page()
+@pytest.mark.parametrize("width", [320, 1024])
+def test_local_http_setup_needs_explicit_warning_acknowledgment(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 800})
     unexpected = serve_panel(page)
     page.goto("http://trackatlas.test/?transport=local_http")
     expect(page.get_by_text("On local HTTP,", exact=False)).to_be_visible()
@@ -4674,6 +4713,12 @@ def test_local_http_setup_needs_explicit_warning_acknowledgment(chromium):
     consent = page.get_by_role(
         "checkbox", name="I understand the risk. Allow vault access over local HTTP"
     )
+    spacing = consent.evaluate("""input => {
+      const text = document.createRange();
+      text.selectNodeContents(input.parentElement.lastChild);
+      return text.getBoundingClientRect().left - input.getBoundingClientRect().right;
+    }""")
+    assert spacing >= 10
     consent.check()
     expect(page.get_by_label("Vault passphrase")).to_be_visible()
     consent.uncheck()
@@ -6721,7 +6766,7 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     open_settings_section(page, "Activity details")
     limit = page.get_by_role("spinbutton", name="Top speed display limit (km/h)")
     expect(limit).to_have_value("120")
-    toggle = page.get_by_role("switch", name="Hide top speed above the limit")
+    toggle = page.get_by_role("switch", name="Do not show higher speeds")
     expect(toggle).to_have_attribute("aria-checked", "true")
     page.get_by_role("button", name="Close panel").click()
 
@@ -6738,7 +6783,7 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     }""")
     page.mouse.click(603, 400)
     popup = page.get_by_role("dialog", name="previously-imported.gpx")
-    reveal = popup.get_by_role("button", name="Show top speed")
+    reveal = popup.get_by_role("button", name="Show actual top speed")
     expect(popup.locator("[data-speed=average]")).to_have_text("135.4 km/h")
     expect(popup.locator('[data-elevation-metric="up"] dd')).to_have_text("1,121 m")
     expect(popup.locator('[data-elevation-metric="down"] dd')).to_have_text("1,124 m")
@@ -6746,20 +6791,21 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     popup.locator(".elevation-profile svg").focus()
     expect(page.locator(".map-profile-marker")).to_be_visible()
     expect(popup.get_by_text("168 km/h")).to_have_count(0)
-    expect(reveal.locator("img")).to_have_attribute(
-        "src", re.compile(r"/ajolasipossu.svg$")
-    )
     top_speed = popup.locator("[data-speed=top]")
     tile = top_speed.locator("..")
-    expect(tile.locator("dt")).to_be_hidden()
+    expect(top_speed).to_have_text("120 km/h")
+    expect(tile.locator("dt")).to_be_visible()
+    expect(reveal).to_have_attribute("aria-description", "120 km/h")
     assert tile.evaluate("tile => getComputedStyle(tile).backgroundColor") == (
-        "rgba(0, 0, 0, 0)"
+        popup.locator("[data-speed=average]")
+        .locator("..")
+        .evaluate("tile => getComputedStyle(tile).backgroundColor")
     )
     before = tile.bounding_box()
     assert reveal.bounding_box() == before
     reveal.press("Enter")
     expect(top_speed).to_have_text("168 km/h")
-    conceal = popup.get_by_role("button", name="Hide top speed")
+    conceal = popup.get_by_role("button", name="Show display limit")
     expect(conceal).to_be_focused()
     expect(reveal).to_have_count(0)
     tile.evaluate(
@@ -6769,7 +6815,8 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     conceal.press("Enter")
     expect(reveal).to_be_focused()
     expect(popup.get_by_text("168 km/h", exact=True)).to_have_count(0)
-    expect(tile.locator("dt")).to_be_hidden()
+    expect(top_speed).to_have_text("120 km/h")
+    expect(tile.locator("dt")).to_be_visible()
     popup.get_by_role("button", name="Close activity details").click()
     expect(page.locator(".map-profile-marker")).to_be_hidden()
 
@@ -6778,7 +6825,8 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     open_activity(page, "previously-imported.gpx")
     assert page.evaluate("window.mapRequests") == map_requests
     detail = page.locator(".activity-detail")
-    expect(detail.get_by_role("button", name="Show top speed")).to_be_visible()
+    expect(detail.get_by_role("button", name="Show actual top speed")).to_be_visible()
+    expect(detail.locator("[data-speed=top]")).to_have_text("120 km/h")
     expect(detail.locator("[data-speed=average]")).to_have_text("135.4 km/h")
     expect(detail.locator('[data-elevation-metric="up"] dd')).to_have_text("1,121 m")
     expect(detail.locator(".elevation-profile svg")).to_be_visible()
@@ -6793,21 +6841,30 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     )
     assert detail.locator("[data-speed=average] button").count() == 0
     page.emulate_media(reduced_motion="reduce")
-    detail.get_by_role("button", name="Show top speed").click()
+    detail.get_by_role("button", name="Show actual top speed").click()
     expect(detail.locator("[data-speed=top]")).to_have_text("168 km/h")
-    detail.get_by_role("button", name="Hide top speed").click()
-    expect(detail.get_by_role("button", name="Show top speed")).to_be_visible()
+    detail.get_by_role("button", name="Show display limit").click()
+    expect(detail.locator("[data-speed=top]")).to_have_text("120 km/h")
+    expect(detail.get_by_role("button", name="Show actual top speed")).to_be_visible()
+    page.get_by_role("button", name="Integration settings").click()
+    open_settings_section(page, "Activity details")
+    limit.fill("150")
+    limit.press("Tab")
+    settings = page.get_by_role("form", name="Activity details")
+    expect(settings.get_by_role("status")).to_have_text("Display limit saved.")
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    open_activity(page, "previously-imported.gpx")
+    expect(detail.locator("[data-speed=top]")).to_have_text("150 km/h")
     page.get_by_role("button", name="Integration settings").click()
     open_settings_section(page, "Activity details")
     limit.fill("168")
     limit.press("Tab")
-    settings = page.get_by_role("form", name="Activity details")
     expect(settings.get_by_role("button", name=re.compile(r"^Save"))).to_have_count(0)
     expect(settings.get_by_role("status")).to_have_text("Display limit saved.")
     page.get_by_role("button", name="Activity list", exact=True).click()
     open_activity(page, "previously-imported.gpx")
     expect(detail.locator("[data-speed=top]")).to_have_text("168 km/h")
-    expect(detail.get_by_role("button", name="Show top speed")).to_have_count(0)
+    expect(detail.get_by_role("button", name="Show actual top speed")).to_have_count(0)
     page.get_by_role("button", name="Integration settings").click()
     open_settings_section(page, "Activity details")
     limit.fill("120")
@@ -6819,7 +6876,26 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     page.get_by_role("button", name="Activity list", exact=True).click()
     open_activity(page, "previously-imported.gpx")
     expect(detail.locator("[data-speed=top]")).to_have_text("168 km/h")
-    expect(detail.get_by_role("button", name="Show top speed")).to_have_count(0)
+    expect(detail.get_by_role("button", name="Show actual top speed")).to_have_count(0)
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1024])
+def test_limited_top_speed_card_fits_and_flips_on_mobile_and_desktop(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&highSpeed")
+    page.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    unlock_and_open_activities(page)
+    open_activity(page, "previously-imported.gpx")
+    detail = page.locator(".activity-detail")
+    speed = detail.locator("[data-speed=top]")
+    expect(speed).to_have_text("120 km/h")
+    assert detail.evaluate("element => element.scrollWidth <= element.clientWidth")
+    detail.get_by_role("button", name="Show actual top speed").click()
+    expect(speed).to_have_text("168 km/h")
+    detail.get_by_role("button", name="Show display limit").click()
+    expect(speed).to_have_text("120 km/h")
     assert not unexpected
 
 

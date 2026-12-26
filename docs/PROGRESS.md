@@ -1,5 +1,40 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-26 / Top-speed display limit
+
+- The normal top-speed card now shows the configured display limit when the
+  actual speed exceeds it. Activating the card flips to the actual speed and
+  back; the underlying speed and saved setting are unchanged. The switch and
+  accessible action labels were updated in all supported locales.
+- Three targeted browser tests and two package tests passed. Frontend type
+  checking, build, 11 JavaScript tests, Ruff and `git diff --check` passed.
+  HAOS, physical-device behavior and linguistic review remain unverified.
+
+### Session — 2026-12-26 / Recovery-key user test
+
+- The maintainer reported completing the proposed clean-install recovery test:
+  creating a vault with synthetic GPX and metadata, generating a recovery key,
+  resetting the passphrase with it, and restoring a recovery-enabled backup to
+  a separate test environment. They reported that the wrong-key case also
+  behaved as expected without replacing the existing vault.
+- This is a maintainer-reported functional test, not an independent security
+  review or a complete A05 acceptance run. Exact software versions and device
+  details were not reported; byte-for-byte comparison was not specified.
+  Recovery remains experimental and A05 and M09 remain open.
+- The maintainer confirmed that independent security review remains open;
+  no paid assessment is planned. Do not treat other tests as its replacement.
+
+### Session — 2026-12-26 / Archived-vault dialog
+
+- Removed the archive dialog's Cancel button and aligned its restore action
+  to the left. Escape and the close button dismiss the dialog, except while
+  archive deletion is pending. The separate backup dialog is unchanged.
+- Increased spacing between the local HTTP consent checkbox and its label.
+- Aligned the recovery-key checkbox and label in the backup restore dialog.
+- Nine focused browser tests, frontend type checking and build, Ruff checks
+  and formatting, and `git diff --check` passed. HAOS and physical-device
+  behavior remain unverified.
+
 ### Session — 2026-12-26 / Locked-screen recovery options
 
 - Moved backup restoration, starting over, recovery-key reset and archived

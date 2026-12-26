@@ -925,8 +925,12 @@
             resolve(Response.json({error: "vault_locked"}, {status: 409}));
             return;
           }
-          archives = archives.filter((archive) => archive.id !== body.id);
-          resolve(Response.json({deleted: true}));
+          const finishDelete = () => {
+            archives = archives.filter((archive) => archive.id !== body.id);
+            resolve(Response.json({deleted: true}));
+          };
+          if (params.has("delayArchiveDelete")) window.finishArchiveDelete = finishDelete;
+          else finishDelete();
           return;
         }
         if (body.action === "restore_archive") {
