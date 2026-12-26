@@ -1,5 +1,21 @@
 # TrackAtlas — development progress
 
+### Session — 2026-12-26 / Original GPX download in map details
+
+- The maintainer downloaded one route from the original and restored vaults
+  and reported that both files were exactly 5,804,230 bytes with matching
+  SHA-256 checksums. This compares one pair of vault exports, not the
+  originally imported source file or every activity.
+- Added the existing plaintext-confirmed original GPX download to map
+  activity details, including activities opened from reports. The action is
+  unavailable while editing and uses the existing authorized export endpoint.
+- Added space for editor focus outlines, including the activity name and
+  notes fields in both list and map details.
+- The full browser suite passed 273 tests before the focus adjustment; 12
+  focused download and editor outline cases passed afterward. Frontend type
+  checking, build, Ruff and `git diff --check` passed.
+  This change has not been verified on HAOS or physical devices.
+
 ### Session — 2026-12-26 / Search and editor investigation
 
 - Activity name search now matches composed and decomposed Unicode characters

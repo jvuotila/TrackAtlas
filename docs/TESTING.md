@@ -73,6 +73,8 @@ The maintainer reported a successful cross-HAOS restore and checked the locked
 state, activities and metadata. A separate wrong-passphrase restore was
 rejected. The user IDs, byte-for-byte source comparison and other scenarios
 below were not reported; see [PROGRESS.md](PROGRESS.md).
+The maintainer compared one downloaded GPX from each vault and reported
+matching SHA-256 checksums; this did not compare the originally imported file.
 The full procedure remains unverified. Use two disposable HAOS installations,
 the same TrackAtlas test version on both, different HA user IDs, and synthetic
 activities only. Keep an independent recovery backup of each installation.

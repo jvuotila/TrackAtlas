@@ -1125,6 +1125,146 @@ def test_map_activity_opens_single_activity_poster(chromium, width):
     assert not unexpected
 
 
+@pytest.mark.parametrize("width", [320, 1440])
+def test_map_activity_downloads_original_after_plaintext_confirmation(chromium, width):
+    page = chromium.new_page(viewport={"width": 800, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    page.get_by_label("Vault passphrase").fill("synthetic original download")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    page.mouse.move(400, 400)
+    page.mouse.wheel(0, 300)
+    page.mouse.wheel(0, 300)
+    page.wait_for_function("""() => {
+      const canvas = document.querySelector("trackatlas-panel").shadowRoot
+        .querySelector("canvas");
+      const scale = canvas.width / canvas.clientWidth;
+      return canvas.getContext("2d")
+        .getImageData(603 * scale, 400 * scale, 1, 1).data[3] > 0;
+    }""")
+    page.mouse.click(603, 400)
+    detail = page.locator(".map-track-detail")
+    expect(detail).to_be_visible()
+    page.set_viewport_size({"width": width, "height": 800})
+    download_button = detail.get_by_role("button", name="Download original")
+    prompts = []
+
+    def dismiss(dialog):
+        prompts.append(dialog.message)
+        dialog.dismiss()
+
+    page.once("dialog", dismiss)
+    download_button.click()
+    assert prompts == [
+        "Download the original GPX as a plaintext file outside your encrypted vault?"
+    ]
+    assert page.evaluate("window.exportRequests") == []
+    page.once("dialog", lambda dialog: dialog.accept())
+    with page.expect_download() as downloading:
+        download_button.click()
+    assert downloading.value.suggested_filename == "previously-imported.gpx"
+    assert downloading.value.path().read_bytes() == b"seeded"
+    assert page.evaluate("window.exportRequests") == ["seeded"]
+    detail.get_by_role("button", name="Edit activity").click()
+    expect(detail.get_by_role("group", name="Edit activity")).to_be_visible()
+    expect(download_button).to_be_hidden()
+    page.get_by_role("button", name="Lock vault").evaluate("button => button.click()")
+    expect(detail).to_be_hidden()
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
+
+def test_report_activity_downloads_selected_original_outside_map_filter(chromium):
+    page = chromium.new_page(viewport={"width": 1440, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    page.get_by_label("Vault passphrase").fill("synthetic report download")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Filter by rating").click()
+    page.get_by_role("slider", name="Lowest rating").press("End")
+    expect(page.locator(".map-summary dd").first).to_have_text("1")
+    page.get_by_role("button", name="Filter by rating").click()
+    page.get_by_role("button", name="Reports", exact=True).click()
+    page.get_by_role("button", name="Season highlights").click()
+    page.get_by_role("button", name="previously-imported.gpx").click()
+    detail = page.locator(".map-track-detail")
+    expect(detail).to_be_visible()
+    page.once("dialog", lambda dialog: dialog.accept())
+    with page.expect_download() as downloading:
+        detail.get_by_role("button", name="Download original").click()
+    assert downloading.value.suggested_filename == "previously-imported.gpx"
+    assert downloading.value.path().read_bytes() == b"seeded"
+    assert page.evaluate("window.exportRequests") == ["seeded"]
+    assert page.evaluate("window.lastMapActivityIds") == ["other"]
+    assert not unexpected
+
+
+def test_map_activity_download_failure_is_visible(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&failExport")
+    page.get_by_label("Vault passphrase").fill("synthetic report download failure")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Reports", exact=True).click()
+    page.get_by_role("button", name="Season highlights").click()
+    page.get_by_role("button", name="previously-imported.gpx").click()
+    detail = page.locator(".map-track-detail")
+    page.once("dialog", lambda dialog: dialog.accept())
+    detail.get_by_role("button", name="Download original").click()
+    expect(detail.get_by_text("Could not download the original GPX.")).to_be_visible()
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 1440])
+@pytest.mark.parametrize("view", ["list", "map"])
+@pytest.mark.parametrize("field", ["Activity name", "Notes"])
+def test_activity_editor_focus_outline_is_not_clipped(chromium, width, view, field):
+    page = chromium.new_page(viewport={"width": width, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk")
+    page.get_by_label("Vault passphrase").fill("synthetic editor focus")
+    page.get_by_role("button", name="Unlock vault").click()
+    if view == "list":
+        page.get_by_role("button", name="Activity list", exact=True).click()
+        open_activity(page, "previously-imported.gpx")
+        detail = page.locator(".activity-detail")
+    else:
+        page.get_by_role("button", name="Reports", exact=True).click()
+        page.get_by_role("button", name="Season highlights").click()
+        page.get_by_role("button", name="previously-imported.gpx").click()
+        detail = page.locator(".map-track-detail")
+    detail.get_by_role("button", name="Edit activity").click()
+    control = detail.get_by_role("group", name="Edit activity").get_by_label(field)
+    control.focus()
+    page.keyboard.press("Tab")
+    page.keyboard.press("Shift+Tab")
+    expect(control).to_be_focused()
+    bounds = control.evaluate("""input => {
+      const box = input.getBoundingClientRect();
+      const style = getComputedStyle(input);
+      const extension = parseFloat(style.outlineWidth) +
+        parseFloat(style.outlineOffset);
+      const clipping = [];
+      for (let ancestor = input.parentElement; ancestor;
+           ancestor = ancestor.parentElement) {
+        if (getComputedStyle(ancestor).overflowX !== "visible") {
+          const rect = ancestor.getBoundingClientRect();
+          const left = rect.left + ancestor.clientLeft;
+          clipping.push([left, left + ancestor.clientWidth]);
+        }
+      }
+      return {left: box.left - extension, right: box.right + extension, clipping,
+        outline: style.outlineStyle, width: style.outlineWidth};
+    }""")
+    assert bounds["outline"] != "none"
+    assert bounds["width"] == "2px"
+    for left, right in bounds["clipping"]:
+        assert bounds["left"] >= left - 0.1
+        assert bounds["right"] <= right + 0.1
+    assert not unexpected
+
+
 def test_filtered_report_activity_opens_poster_and_locks_safely(chromium):
     page = chromium.new_page(viewport={"width": 1440, "height": 800})
     unexpected = serve_panel(page)

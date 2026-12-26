@@ -16,6 +16,9 @@ Target: `0.1.0-alpha.1`. This checklist tracks release evidence; it does not rep
   replacement using the correct passphrase. With the new restore progress
   implementation on HAOS, they also reported cancelling the replacement
   confirmation and a successful restore with informative percentages.
+  One route downloaded from the original and restored vaults had matching
+  SHA-256 checksums, according to the maintainer; the original imported source
+  file was not part of that comparison.
   Synthetic HTTP tests cover
   cross-user original-byte and metadata preservation, locked-state and
   unrelated-user access checks, replacement behavior and rejection of damaged
