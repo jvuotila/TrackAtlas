@@ -687,7 +687,12 @@ class ClassificationsView(HomeAssistantView):
     requires_auth = True
 
     async def get(self, request: web.Request) -> web.Response:
-        return await self._process(request, None, None, None)
+        include_last_used = request.query.get("include_last_used")
+        if include_last_used not in (None, "1"):
+            return _response({"error": "classification_invalid"}, 400)
+        return await self._process(
+            request, None, None, None, include_last_used=include_last_used == "1"
+        )
 
     async def post(self, request: web.Request) -> web.Response:
         return await self._change(request, delete=False)
@@ -778,10 +783,18 @@ class ClassificationsView(HomeAssistantView):
         *,
         color: str | None = None,
         icon: str | None = None,
+        include_last_used: bool = False,
     ) -> web.Response:
         task = request.app[KEY_HASS].async_create_task(
             self._apply(
-                request, kind, item_id, name, confirmed_usage, color=color, icon=icon
+                request,
+                kind,
+                item_id,
+                name,
+                confirmed_usage,
+                color=color,
+                icon=icon,
+                include_last_used=include_last_used,
             )
         )
         return await asyncio.shield(task)
@@ -796,6 +809,7 @@ class ClassificationsView(HomeAssistantView):
         *,
         color: str | None = None,
         icon: str | None = None,
+        include_last_used: bool = False,
     ) -> web.Response:
         try:
             vault = await _vault(request)
@@ -808,6 +822,7 @@ class ClassificationsView(HomeAssistantView):
                 confirmed_usage,
                 color=color,
                 icon=icon,
+                include_last_used=include_last_used,
             )
             if isinstance(result, list):
                 return _response({"items": result})

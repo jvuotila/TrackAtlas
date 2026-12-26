@@ -2,6 +2,8 @@
   "panel": {
     "reports": "Berichte",
     "reportEquipment": "Ausrüstungsnutzung",
+    "equipmentLastUsed": "Zuletzt verwendet",
+    "equipmentNeverUsed": "Noch nicht verwendet",
     "reportTags": "Schlagwortnutzung",
     "reportSeasonHighlights": "Saisonhöhepunkte",
     "reportType": "Typ",

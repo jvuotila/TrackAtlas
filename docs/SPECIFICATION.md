@@ -82,7 +82,7 @@ Product identity: TrackAtlas; domain `trackatlas`; target `0.1.0-alpha.1`. Engli
 
 ### F04 — User-managed classifications
 - Categories: CRUD with a name unique among categories. No seeded mandatory sports. Multiple categories per activity.
-- Equipment: CRUD with a name unique among equipment. Multiple items per activity (e.g. bike and shoes or helmet). Show total distance, elapsed duration where known, count and last effective date within the authenticated panel. Do not sum equipment totals as global distance.
+- Equipment: CRUD with a name unique among equipment. Multiple items per activity (e.g. bike and shoes or helmet). Show total distance, elapsed duration where known and count within the authenticated panel. When editing an existing item, show its last effective activity date below the name field, independent of filters. Distinguish never used from used with an unknown date. Do not sum equipment totals as global distance.
 - Tags: user-created free-form labels, reusable with rename and removal. Normalize whitespace, define case-insensitive uniqueness, validate max lengths and render safely. Category/equipment names likewise unique by documented normalization within their collection. Use stable IDs; renaming retains associations.
 - Archive referenced categories/equipment by default; keep history/filterability. Permanent deletion only if unreferenced or after explicit confirmation to unlink; never delete activities by deleting labels. No default mapping or mandatory categories.
 

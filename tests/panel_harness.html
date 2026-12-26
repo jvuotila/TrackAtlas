@@ -177,6 +177,19 @@
       second.associations.equipment = ["bike"];
       metadataById.set("other", second);
     }
+    if (params.has("lastUsed")) {
+      classifications.set("used", {kind: "equipment", id: "used", name: "Used gear"});
+      classifications.set("undated", {kind: "equipment", id: "undated", name: "Undated gear"});
+      classifications.set("unused", {kind: "equipment", id: "unused", name: "Unused gear"});
+      importedSources.set("last-use-known", {id: "last-use-known", gpx_date: "2025-03-04"});
+      importedSources.set("last-use-undated", {id: "last-use-undated", gpx_date: null});
+      const known = defaultMetadata();
+      known.associations.equipment = ["used"];
+      metadataById.set("last-use-known", known);
+      const undated = defaultMetadata();
+      undated.associations.equipment = ["undated"];
+      metadataById.set("last-use-undated", undated);
+    }
     let idleMinutes = 15;
     let mapRadius = 300;
     let mapFit = false;
@@ -602,7 +615,7 @@
           }
           return;
         }
-        if (path === "/api/trackatlas/classifications") {
+        if (path === "/api/trackatlas/classifications" || path === "/api/trackatlas/classifications?include_last_used=1") {
           if (state !== "unlocked") {
             resolve(Response.json({error: "vault_locked"}, {status: 409}));
             return;
@@ -612,6 +625,12 @@
           if (!options.method) {
             resolve(Response.json({items: [...classifications.values()].map(item => ({
               ...item, usage_count: usage(item.kind, item.id).length,
+              ...(path.includes("?include_last_used=1") && item.kind === "equipment" && {
+                last_used_date: [...metadataById.entries()]
+                  .filter(([, metadata]) => metadata.associations.equipment.includes(item.id))
+                  .map(([id, metadata]) => metadata.date_override ?? importedSources.get(id)?.gpx_date)
+                  .filter(Boolean).sort().at(-1) ?? null,
+              }),
             }))}));
             return;
           }

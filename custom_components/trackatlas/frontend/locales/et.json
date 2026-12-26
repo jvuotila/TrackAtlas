@@ -2,6 +2,8 @@
   "panel": {
     "reports": "Arvestused",
     "reportEquipment": "Varustuse kasutus",
+    "equipmentLastUsed": "Viimati kasutatud",
+    "equipmentNeverUsed": "Pole veel kasutatud",
     "reportTags": "Siltide kasutus",
     "reportSeasonHighlights": "Hooaja tipphetked",
     "reportType": "Tüüp",

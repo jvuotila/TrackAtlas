@@ -950,6 +950,116 @@ async def create_classification(client, kind, name, **options):
     return body | await response.json()
 
 
+async def test_equipment_last_used_uses_latest_effective_date(
+    hass, entry, storage, hass_admin_user, hass_client, hass_client_no_auth
+):
+    await hass.config.async_set_time_zone("America/New_York")
+    client = await hass_client()
+    anonymous = await hass_client_no_auth()
+    await initialize(client)
+    await unlock(client)
+    sources = {
+        "first.gpx": timed_gpx().replace(
+            b"2020-01-01T00:00:00Z", b"2024-03-11T03:59:59Z"
+        ),
+        "second.gpx": timed_gpx().replace(
+            b"2020-01-01T00:00:00Z", b"2024-03-12T10:00:00Z"
+        ),
+        "undated.gpx": timed_gpx().replace(TIMED_POINT_A, b"<trkpt lat='0' lon='0'/>"),
+    }
+    for filename, source in sources.items():
+        assert (
+            await upload(client, source, **{"X-TrackAtlas-Filename": filename})
+        ).status == 201
+    files = {row["filename"]: row for row in await saved_activities(client)}
+    used = await create_classification(client, "equipment", "Used")
+    shared = await create_classification(client, "equipment", "Shared")
+    undated = await create_classification(client, "equipment", "Undated")
+    unused = await create_classification(client, "equipment", "Unused")
+    category = await create_classification(client, "category", "Category")
+    for filename, ids, override in (
+        ("first.gpx", [used["id"], shared["id"]], None),
+        ("second.gpx", [used["id"]], "2024-03-09"),
+        ("undated.gpx", [undated["id"]], None),
+    ):
+        selection = {"id": files[filename]["id"]}
+        metadata = await (await client.post(METADATA_URL, json=selection)).json()
+        metadata["associations"]["equipment"] = ids
+        assert (
+            await client.put(
+                METADATA_URL,
+                json=metadata | selection | {"date_override": override},
+            )
+        ).status == 200
+
+    url = CLASSIFICATIONS_URL + "?include_last_used=1"
+
+    async def catalog():
+        response = await client.get(url)
+        assert response.status == 200
+        assert response.headers["Cache-Control"] == "no-store"
+        return {item["id"]: item for item in (await response.json())["items"]}
+
+    result = await catalog()
+    assert result[used["id"]]["last_used_date"] == "2024-03-10"
+    assert result[shared["id"]]["last_used_date"] == "2024-03-10"
+    assert result[undated["id"]]["last_used_date"] is None
+    assert result[undated["id"]]["usage_count"] == 1
+    assert result[unused["id"]]["last_used_date"] is None
+    assert result[unused["id"]]["usage_count"] == 0
+    assert "last_used_date" not in result[category["id"]]
+    legacy = await (await client.get(CLASSIFICATIONS_URL)).json()
+    assert all("last_used_date" not in item for item in legacy["items"])
+
+    directory = Path(
+        hass.config.path(".storage", "trackatlas_vaults", hass_admin_user.id)
+    )
+
+    def remove_legacy_metrics():
+        with (
+            closing(
+                storage.open_vault(directory, hass_admin_user.id, PASSPHRASE)
+            ) as db,
+            db,
+        ):
+            db.execute(
+                "DELETE FROM activity_metrics WHERE activity_id = ?",
+                (files["first.gpx"]["id"],),
+            )
+
+    await hass.async_add_executor_job(remove_legacy_metrics)
+    assert (await catalog())[shared["id"]]["last_used_date"] == "2024-03-10"
+    await query_activities(client, period="day", anchor="2020-01-01")
+    assert (await catalog())[used["id"]]["last_used_date"] == "2024-03-10"
+
+    selection = {"id": files["second.gpx"]["id"]}
+    metadata = await (await client.post(METADATA_URL, json=selection)).json()
+    assert (
+        await client.put(
+            METADATA_URL, json=metadata | selection | {"date_override": "2025-01-01"}
+        )
+    ).status == 200
+    assert (await catalog())[used["id"]]["last_used_date"] == "2025-01-01"
+    metadata = await (await client.post(METADATA_URL, json=selection)).json()
+    metadata["associations"]["equipment"] = []
+    assert (await client.put(METADATA_URL, json=metadata | selection)).status == 200
+    assert (await catalog())[used["id"]]["last_used_date"] == "2024-03-10"
+    first = {"id": files["first.gpx"]["id"]}
+    first_metadata = await (await client.post(METADATA_URL, json=first)).json()
+    assert (
+        await client.delete(
+            FILES_URL,
+            json=first | {"revision": first_metadata["revision"], "confirm": True},
+        )
+    ).status == 200
+    assert (await catalog())[used["id"]]["last_used_date"] is None
+    assert (await anonymous.get(url)).status == 401
+    invalid = await client.get(CLASSIFICATIONS_URL + "?include_last_used=invalid")
+    assert invalid.status == 400
+    assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
+    assert (await client.get(url)).status == 409
+
+
 async def test_name_only_classifications_confirm_detach_and_preserve_activities(
     hass, entry, hass_client
 ):

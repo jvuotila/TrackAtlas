@@ -51,6 +51,7 @@ class Classification(TypedDict):
     usage_count: int
     color: NotRequired[str]
     icon: NotRequired[str]
+    last_used_date: NotRequired[str | None]
 
 
 class ClassificationError(ValueError):
@@ -69,8 +70,10 @@ def category_icon(value: object) -> str | None:
     return value if isinstance(value, str) and value in CATEGORY_ICONS else None
 
 
-def list_classifications(connection: Connection) -> list[Classification]:
-    """List the owner's labels and count their existing associations."""
+def list_classifications(
+    connection: Connection, zone: tzinfo | None = None
+) -> list[Classification]:
+    """List labels, optionally including equipment's latest effective date."""
     items: list[Classification] = []
     for kind in ClassificationKind:
         appearance = (
@@ -101,6 +104,40 @@ def list_classifications(connection: Connection) -> list[Classification]:
             if icon := category_icon(raw_icon):
                 item["icon"] = icon
             items.append(item)
+    if zone is not None:
+        equipment = {
+            item["id"]: item
+            for item in items
+            if item["kind"] == ClassificationKind.EQUIPMENT
+        }
+        for item in equipment.values():
+            item["last_used_date"] = None
+        rows = connection.execute(
+            """
+            SELECT link.equipment_id, activity.date_override,
+                   COALESCE(metrics.recorded_start_us, first.recorded_at_us)
+            FROM activity_equipment AS link
+            JOIN activity ON activity.id = link.activity_id
+            JOIN activity_source AS source
+                ON source.activity_id = activity.id AND source.format = 'gpx'
+            LEFT JOIN activity_metrics AS metrics
+                ON metrics.activity_id = activity.id
+            LEFT JOIN activity_point AS first
+                ON metrics.activity_id IS NULL AND first.activity_id = activity.id
+                AND first.track_index = 0 AND first.segment_index = 0
+                AND first.point_index = 0
+            """
+        )
+        for equipment_id, override, recorded in rows:
+            equipment_item = equipment.get(equipment_id)
+            if equipment_item is None:
+                continue
+            effective = override or (
+                recorded_date(recorded, zone) if recorded is not None else None
+            )
+            previous = equipment_item["last_used_date"]
+            if effective is not None and (previous is None or effective > previous):
+                equipment_item["last_used_date"] = effective
     return items
 
 

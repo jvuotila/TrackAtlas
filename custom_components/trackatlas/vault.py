@@ -1060,6 +1060,7 @@ class Vault:
         *,
         color: str | None = None,
         icon: str | None = None,
+        include_last_used: bool = False,
     ) -> list[Classification] | str | None:
         """List or change labels only within the caller's unlocked vault."""
         async with self._mutex:
@@ -1070,8 +1071,16 @@ class Vault:
             result: list[Classification] | str | None
             try:
                 if kind is None:
+                    zone = None
+                    if include_last_used:
+                        zone = (
+                            await dt_util.async_get_time_zone(
+                                self.hass.config.time_zone
+                            )
+                            or UTC
+                        )
                     result = await self.hass.async_add_executor_job(
-                        list_classifications, self._database
+                        list_classifications, self._database, zone
                     )
                 elif name is not None:
                     result = await self.hass.async_add_executor_job(

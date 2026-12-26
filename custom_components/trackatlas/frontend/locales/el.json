@@ -2,6 +2,8 @@
   "panel": {
     "reports": "Αναφορές",
     "reportEquipment": "Χρήση εξοπλισμού",
+    "equipmentLastUsed": "Τελευταία χρήση",
+    "equipmentNeverUsed": "Δεν έχει χρησιμοποιηθεί ακόμη",
     "reportTags": "Χρήση ετικετών",
     "reportSeasonHighlights": "Κορυφαίες επιδόσεις της σεζόν",
     "reportType": "Τύπος",

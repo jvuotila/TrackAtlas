@@ -1,5 +1,16 @@
 # TrackAtlas — development progress
 
+### Session — Equipment last-use date
+
+- Equipment editing shows the latest effective activity date across all linked
+  activities, independent of filters, and distinguishes unused items from
+  those with no known dates (ADR-058). No dependency or migration was added.
+- Validation: 310 GPX/backend and browser tests and 11 JavaScript tests passed.
+  Ruff, formatting, mypy, frontend type/build checks and `git diff --check`
+  passed.
+- Live Home Assistant and real-device behavior are unverified; new translations
+  require linguistic review. M09 integrated validation remains open.
+
 ### Session — 2026-12-25 / Report and poster refinements
 
 - Omit the unassigned row from equipment usage while retaining all matching
@@ -1009,7 +1020,7 @@ requirements and decision records before starting work.
 | M05 | Activity metadata and classifications, edit/delete, filters | Merged ([PR #20](https://github.com/jvuotila/TrackAtlas/pull/20)); full synthetic HA OS walkthrough remains pending |
 | M06 | Responsive frontend, activity workflows and localization | Activity workspace merged ([PR #22](https://github.com/jvuotila/TrackAtlas/pull/22)); maintainer observed the updated Finnish lock card and activity list in HA OS. Full workflow verification pending. |
 | M07 | Maps, heatmaps and shared filter state | Routes and heatmap received a partial HA smoke check. Remaining filter, dark-theme and phone/touch checks are deferred; full workflow verification remains open. |
-| M08 | Statistics and equipment/category summaries | In progress: existing filter-based totals accepted and average distance removed from scope; the last effective equipment date remains open. |
+| M08 | Statistics and equipment/category summaries | The remaining equipment last-use date has been implemented; integrated release validation remains in M09. |
 | M09 | Integrated security, lifecycle, recovery, mobile and release validation | Not started |
 
 ### Session — 2026-12-16 / M01
