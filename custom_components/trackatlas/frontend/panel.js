@@ -7892,7 +7892,7 @@ class TrackAtlasPanel extends HTMLElement {
     const height = new Intl.NumberFormat(language, {
       style: "unit", unit: "meter", maximumFractionDigits: 1,
     });
-    figure.append(caption, plot.svg);
+    figure.append(caption, plot.element);
     this.#bindProfileHover(figure, plot.svg, id, samples, {
       ...plot,
       describe: (sample) => {
@@ -7943,6 +7943,33 @@ class TrackAtlasPanel extends HTMLElement {
     const grid = document.createElementNS("http://www.w3.org/2000/svg", "g");
     const fills = document.createElementNS("http://www.w3.org/2000/svg", "g");
     const lines = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    const element = compact ? document.createElement("div") : svg;
+    if (compact) {
+      element.classList.add("compact-profile-plot");
+      element.append(svg);
+    }
+    /** @param {string} value @param {number} x @param {number} y
+     * @param {SVGElement} parent @param {boolean} [endAligned] */
+    const addAxisLabel = (value, x, y, parent, endAligned = false) => {
+      if (compact) {
+        const tick = document.createElement("span");
+        tick.className = "compact-profile-label";
+        tick.toggleAttribute("data-end", endAligned);
+        tick.setAttribute("aria-hidden", "true");
+        tick.style.left = `${100 * x / 640}%`;
+        tick.style.top = `${100 * y / chartHeight}%`;
+        tick.textContent = value;
+        element.append(tick);
+        return;
+      }
+      const tick = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      tick.setAttribute("x", String(x));
+      tick.setAttribute("y", String(y));
+      tick.setAttribute("class", "elevation-axis-label");
+      if (endAligned) tick.setAttribute("text-anchor", "end");
+      tick.textContent = value;
+      parent.append(tick);
+    };
     const axisNumber = new Intl.NumberFormat(language, {maximumFractionDigits: minimumPadding < 1 ? 1 : 0});
     for (let index = 0; index <= 4; index += 1) {
       const elevationValue = maximumHeight - heightRange * index / 4;
@@ -7954,12 +7981,7 @@ class TrackAtlasPanel extends HTMLElement {
       line.setAttribute("y2", String(gridY));
       line.setAttribute("class", "elevation-grid");
       grid.append(line);
-      const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
-      label.setAttribute("x", "0");
-      label.setAttribute("y", String(gridY + 4));
-      label.setAttribute("class", "elevation-axis-label");
-      label.textContent = axisNumber.format(elevationValue);
-      grid.append(label);
+      addAxisLabel(axisNumber.format(elevationValue), 0, compact ? gridY : gridY + 4, grid);
     }
     for (const path of paths) {
       if (path.length === 1) {
@@ -7991,20 +8013,11 @@ class TrackAtlasPanel extends HTMLElement {
     }
     svg.append(fills, grid, lines);
 
-    const startLabel = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    startLabel.setAttribute("x", String(left));
-    startLabel.setAttribute("y", compact ? "105" : "207");
-    startLabel.setAttribute("class", "elevation-axis-label");
-    startLabel.textContent = startText;
-    const endLabel = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    endLabel.setAttribute("x", String(640 - right));
-    endLabel.setAttribute("y", compact ? "105" : "207");
-    endLabel.setAttribute("text-anchor", "end");
-    endLabel.setAttribute("class", "elevation-axis-label");
-    endLabel.textContent = endText;
-    svg.append(startLabel, endLabel);
+    addAxisLabel(startText, left, compact ? 102 : 207, svg);
+    addAxisLabel(endText, 640 - right, compact ? 102 : 207, svg, true);
     return {
       svg,
+      element,
       plotStart: positionMaximum > 0 ? left / 640 : (left + plotWidth / 2) / 640,
       plotEnd: (left + plotWidth) / 640,
       range: positionRange,
@@ -8419,7 +8432,7 @@ class TrackAtlasPanel extends HTMLElement {
         return duration ? `${formatDuration(Math.round(sample.position * 1e6))} · ${value}` : value;
       },
     });
-    return plot.svg;
+    return plot.element;
   }
 
   /** @param {GPXPreview | TCXPreview | undefined} preview */

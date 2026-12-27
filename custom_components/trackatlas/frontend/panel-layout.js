@@ -154,6 +154,13 @@ export const PANEL_LAYOUT_STYLES = `
 :is(.elevation-profile, .tcx-sensor) svg[data-compact-profile] {
   block-size: clamp(72px, 17.1875cqi, 92px);
 }
+.compact-profile-plot { position: relative; }
+.compact-profile-label {
+  position: absolute; transform: translateY(-50%); pointer-events: none;
+  color: var(--secondary-text-color, CanvasText); font-size: .6875rem;
+  font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap;
+}
+.compact-profile-label[data-end] { transform: translate(-100%, -50%); }
 .workspace[data-area="activities"]:not([hidden]) { display: flex; }
 .workspace[data-area="activities"] > .drawer-header,
 .workspace[data-area="activities"] > .file-action-message { flex: none; }

@@ -1757,6 +1757,10 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
         )
         assert columns == 6
         expect(detail.locator("svg[data-compact-profile]")).to_have_count(5)
+        expect(detail.locator("svg[data-compact-profile] text")).to_have_count(0)
+        expect(detail.locator(".compact-profile-label").first).to_have_css(
+            "font-size", "11px"
+        )
         assert detail.locator(".elevation-profile svg").bounding_box()["height"] <= 92
         expect(
             detail.get_by_role("heading", name="Recorded measurements")
