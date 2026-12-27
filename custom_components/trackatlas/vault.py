@@ -26,7 +26,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 from sqlcipher3 import dbapi2 as sqlcipher
 
-from .activity_metrics import GPXPreview, preview_gpx
+from .activity_metrics import GPXPreview, TCXPreview, preview_gpx, preview_tcx
 from .activity_query import (
     MAP_QUALITY_LEVELS,
     ActivityFilters,
@@ -77,8 +77,11 @@ from .road_matching import (
     RoadMatcherUnavailable,
     async_match_roads,
     has_road_match,
+    road_candidates,
+    road_preference,
     road_source,
     save_road_matches,
+    set_road_preferences,
 )
 from .staged_backup import EncryptedBackupStage
 from .storage import (
@@ -88,6 +91,7 @@ from .storage import (
     ActivityMetadata,
     GPXFile,
     GPXFilePage,
+    ImportChoices,
     ImportResult,
     VaultArchive,
     archive_vault,
@@ -98,16 +102,18 @@ from .storage import (
     delete_vault_archive,
     ensure_gpx_metrics,
     import_gpx,
+    import_tcx,
     list_gpx_files,
     list_vault_archives,
     load_vault_owner,
     prepare_archived_vault,
     publish_restore_candidate,
     read_activity_metadata,
-    read_original_gpx,
+    read_original_activity,
     restore_candidate_from_stage,
     save_activity_metadata,
 )
+from .tcx import TCXUnsupported
 
 IDLE_MINUTES = (0, 5, 15, 30, 1440, 10080, 43200)
 RETRY_SECONDS = 5
@@ -1258,10 +1264,56 @@ class Vault:
                 options["use_road_matches"] = True
             elif enabled is False:
                 options.pop("use_road_matches", None)
-                if self._road_task:
-                    self._road_task.cancel()
             self._store_options(options)
             return self._status()
+
+    async def async_road_queue(
+        self, user_id: str, transport: Transport, after: str
+    ) -> dict[str, object]:
+        """Read the global matching queue, independent of the current map."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            if ROAD_MATCH_PORT not in self.hass.data:
+                raise VaultError("roadMatchUnavailable", 503)
+            result = await self.hass.async_add_executor_job(
+                road_candidates, self._database, after, 500
+            )
+            self._schedule_idle()
+            return result
+
+    async def async_road_preference(
+        self, user_id: str, transport: Transport, activity_id: str
+    ) -> str:
+        """Read the matching choice, including exclusions hidden from the queue."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            profile, _ = await self.hass.async_add_executor_job(
+                road_preference, self._database, activity_id
+            )
+            return profile
+
+    async def async_set_road_preferences(
+        self, user_id: str, transport: Transport, activity_ids: list[str], profile: str
+    ) -> None:
+        """Apply an explicit matching choice to the selected activities."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            if ROAD_MATCH_PORT not in self.hass.data:
+                raise VaultError("roadMatchUnavailable", 503)
+            if not await self.hass.async_add_executor_job(
+                set_road_preferences, self._database, activity_ids, profile
+            ):
+                raise VaultError("file_not_found", 404)
+            self._schedule_idle()
 
     async def async_match_activity(
         self, user_id: str, transport: Transport, activity_id: str, profile: str
@@ -1274,11 +1326,16 @@ class Vault:
             if database is None:
                 raise VaultError("vault_locked", 409)
             port = self.hass.data.get(ROAD_MATCH_PORT)
-            if port is None or self._options().get("use_road_matches") is not True:
+            if port is None:
                 raise VaultError("roadMatchUnavailable", 503)
             if self._road_task is not None:
                 raise VaultError("roadMatchBusy", 409)
             try:
+                preference = await self.hass.async_add_executor_job(
+                    road_preference, database, activity_id
+                )
+                if preference[0] != profile:
+                    raise VaultError("roadMatchProfileChanged", 409)
                 if await self.hass.async_add_executor_job(
                     has_road_match, database, activity_id, profile
                 ):
@@ -1288,7 +1345,7 @@ class Vault:
                 )
             except STORAGE_ERRORS:
                 raise VaultError("roadMatchFailed", 503) from None
-            if not routes:
+            if not any(len(segment) > 1 for segment in routes.values()):
                 raise VaultError("file_not_found", 404)
             task = asyncio.current_task()
             self._road_task = task
@@ -1299,17 +1356,16 @@ class Vault:
                 self._require_transport(transport)
                 if self._database is not database:
                     raise VaultError("vault_locked", 409)
-                if self._options().get("use_road_matches") is not True:
-                    raise VaultError("roadMatchUnavailable", 503)
+                if preference != await self.hass.async_add_executor_job(
+                    road_preference, database, activity_id
+                ):
+                    raise VaultError("roadMatchProfileChanged", 409)
                 if not await self.hass.async_add_executor_job(
                     save_road_matches, database, activity_id, profile, matches
                 ):
                     raise VaultError("file_not_found", 404)
                 self._schedule_idle()
-                options = self._options()
-                if "road_matching_profile" not in options:
-                    options["road_matching_profile"] = profile
-                    self._store_options(options)
+                self._map_cache.clear()
                 return "matched" if matches else "unmatched"
         except RoadMatcherUnavailable:
             raise VaultError("roadMatchUnavailable", 503) from None
@@ -1329,7 +1385,9 @@ class Vault:
         preview: bool,
         tag_by_year: bool = False,
         display_name: str | None = None,
-    ) -> ImportResult | GPXPreview:
+        choices: ImportChoices | None = None,
+        imported: list[str] | None = None,
+    ) -> ImportResult | GPXPreview | TCXPreview:
         """Authorize before buffering and again before processing the upload."""
         async with self._mutex:
             await self._authorize(user_id)
@@ -1356,13 +1414,31 @@ class Vault:
                             )
                             or UTC
                         )
+                    is_tcx = filename.casefold().endswith(".tcx")
                     if preview:
-                        result: (
-                            ImportResult | GPXPreview
-                        ) = await self.hass.async_add_executor_job(
-                            preview_gpx, content, zone
+                        result: ImportResult | GPXPreview | TCXPreview
+                        if is_tcx:
+                            result = await self.hass.async_add_executor_job(
+                                preview_tcx, content, zone
+                            )
+                        else:
+                            result = await self.hass.async_add_executor_job(
+                                preview_gpx, content, zone
+                            )
+                    elif is_tcx:
+                        result = await self.hass.async_add_executor_job(
+                            import_tcx,
+                            self._database,
+                            filename,
+                            content,
+                            zone if tag_by_year else None,
+                            display_name,
+                            choices,
+                            imported if imported is not None else [],
                         )
-                    elif tag_by_year or display_name is not None:
+                    elif tag_by_year or display_name is not None or choices is not None:
+                        if choices is not None and choices.overrides.keys() - {0}:
+                            raise VaultError("invalid_request", 400)
                         result = await self.hass.async_add_executor_job(
                             import_gpx,
                             self._database,
@@ -1370,11 +1446,26 @@ class Vault:
                             content,
                             zone if tag_by_year else None,
                             display_name,
+                            choices,
+                            imported,
+                        )
+                    elif imported is not None:
+                        result = await self.hass.async_add_executor_job(
+                            import_gpx,
+                            self._database,
+                            filename,
+                            content,
+                            None,
+                            None,
+                            None,
+                            imported,
                         )
                     else:
                         result = await self.hass.async_add_executor_job(
                             import_gpx, self._database, filename, content
                         )
+                except TCXUnsupported:
+                    raise VaultError("tcxUnsupported", 400) from None
                 except GPXLimitError:
                     raise VaultError("gpx_limits", 413) from None
                 except GPXError:
@@ -1909,7 +2000,7 @@ class Vault:
                 raise VaultError("vault_locked", 409)
             try:
                 content = await self.hass.async_add_executor_job(
-                    read_original_gpx,
+                    read_original_activity,
                     self._database,
                     activity_id,
                 )

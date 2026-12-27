@@ -84,7 +84,8 @@ export const PANEL_LAYOUT_STYLES = `
 .report-controls label[hidden] { display: none; }
 .workspace[data-area="reports"] .report-controls select { width: 100%; }
 .workspace[data-area="reports"] .report-controls select,
-.workspace[data-area="settings"] .settings-content select {
+.workspace[data-area="settings"] .settings-content select,
+.workspace[data-area="road-matching"] .road-panel select {
   appearance: none; padding-inline-end: 32px;
   background-image: linear-gradient(45deg, transparent 50%, var(--ta-text) 50%),
     linear-gradient(135deg, var(--ta-text) 50%, transparent 50%);
@@ -93,7 +94,8 @@ export const PANEL_LAYOUT_STYLES = `
 }
 @media (forced-colors: active) {
   .workspace[data-area="reports"] .report-controls select,
-  .workspace[data-area="settings"] .settings-content select { appearance: auto; background-image: none; }
+  .workspace[data-area="settings"] .settings-content select,
+  .workspace[data-area="road-matching"] .road-panel select { appearance: auto; background-image: none; }
 }
 .report-kinds { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 10px; background: var(--ta-inset); }
 .report-kinds button { min-height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--ta-text); padding-inline: 14px; cursor: pointer; }

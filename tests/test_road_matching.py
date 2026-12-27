@@ -1,5 +1,6 @@
 """Authenticated local road matching with synthetic Valhalla responses."""
 
+import asyncio
 from importlib import import_module
 
 import pytest
@@ -55,10 +56,15 @@ async def test_loopback_matching_drives_both_map_modes_preserving_originals(
     road_request = {"id": activity_id, "profile": "auto"}
     road = [(0.0, 0.0), (0.00005, 0.0015), (0.0, 0.003)]
     calls = []
+    motorcycle_started = asyncio.Event()
+    motorcycle_finish = asyncio.Event()
 
     async def trace(request):
         payload = await request.json()
         calls.append(payload)
+        if payload["costing"] == "motorcycle":
+            motorcycle_started.set()
+            await motorcycle_finish.wait()
         assert request.query_string == "" and request.path == "/trace_attributes"
         assert "confidence_score" in payload["filters"]["attributes"]
         return web.json_response(
@@ -77,7 +83,15 @@ async def test_loopback_matching_drives_both_map_modes_preserving_originals(
     async with TestServer(matcher) as server:
         hass.data[module.ROAD_MATCH_PORT] = server.port
         assert (await anonymous.post(road_url, json=road_request)).status == 401
-        assert (await client.post(road_url, json=road_request)).status == 503
+        assert (await client.post(road_url, json=road_request)).status == 409
+        assert (await anonymous.get(road_url)).status == 401
+        queue = await (await client.get(road_url)).json()
+        assert queue["rows"][0]["profile"] == "pending"
+        assert (
+            await client.put(road_url, json={"ids": [activity_id], "profile": "never"})
+        ).status == 200
+        assert (await (await client.get(road_url)).json())["rows"] == []
+        assert (await client.post(road_url, json=road_request)).status == 409
         assert not calls
         preference = {"action": "set_road_matching", "enabled": True}
         assert (await client.post(VAULT_URL, json=preference)).status == 200
@@ -87,6 +101,9 @@ async def test_loopback_matching_drives_both_map_modes_preserving_originals(
         assert (await saved.json())["road_matching_profile"] == "motorcycle"
         assert not calls
 
+        assert (
+            await client.put(road_url, json={"ids": [activity_id], "profile": "auto"})
+        ).status == 200
         response = await client.post(road_url, json=road_request)
         assert response.status == 200
         assert await response.json() == {"result": "matched"}
@@ -95,10 +112,36 @@ async def test_loopback_matching_drives_both_map_modes_preserving_originals(
         cached = await client.post(road_url, json=road_request)
         assert await cached.json() == {"result": "cached"}
         assert len(calls) == 1
+        assert (await (await client.get(road_url)).json())["rows"] == []
+        assert (
+            await client.put(
+                road_url, json={"ids": [activity_id], "profile": "bicycle"}
+            )
+        ).status == 200
         rejected = await client.post(
             road_url, json=road_request | {"profile": "bicycle"}
         )
         assert await rejected.json() == {"result": "unmatched"}
+
+        assert (
+            await client.put(
+                road_url, json={"ids": [activity_id], "profile": "motorcycle"}
+            )
+        ).status == 200
+        async with asyncio.timeout(5):
+            inflight = asyncio.create_task(
+                client.post(road_url, json=road_request | {"profile": "motorcycle"})
+            )
+            await motorcycle_started.wait()
+            assert (
+                await client.put(
+                    road_url, json={"ids": [activity_id], "profile": "never"}
+                )
+            ).status == 200
+            motorcycle_finish.set()
+            stale = await inflight
+        assert stale.status == 409
+        assert await stale.json() == {"error": "roadMatchProfileChanged"}
 
         assert (await client.post(VAULT_URL, json={"action": "lock"})).status == 200
         assert (await client.post(road_url, json=road_request)).status == 409

@@ -60,7 +60,8 @@ Implement the MVP in small vertical slices, not as one large coding task. A slic
 
 ## 0.3.x - Additional import sources
 
-- FIT and TCX support using the same normalized activity pipeline.
+- FIT and TCX support using the same normalized activity pipeline. See the
+  [activity import plan](ACTIVITY_IMPORT_PLAN.md) for implementation and acceptance criteria.
 - Authenticated import API and optional automated file ingestion with no plaintext staging owned by TrackAtlas.
 - Import rules for default categories, equipment, and tags.
 - Activity inbox for optional review and enrichment of automatic imports.

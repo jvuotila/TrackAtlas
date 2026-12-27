@@ -2,7 +2,7 @@
 
 from sqlite3 import Connection
 
-ACTIVITY_SCHEMA_VERSION = 9
+ACTIVITY_SCHEMA_VERSION = 11
 
 _STATEMENTS = (
     """
@@ -324,6 +324,69 @@ def create_road_screen_cache_schema(connection: Connection) -> None:
                 REFERENCES activity_segment(activity_id, track_index, segment_index)
                 ON DELETE CASCADE
         ) STRICT
+        """
+    )
+    connection.execute("PRAGMA user_version = 9")
+
+
+def create_road_preference_schema(connection: Connection) -> None:
+    """Persist explicit matching choices independently of derived geometry."""
+    connection.execute(
+        """
+        CREATE TABLE activity_road_preference (
+            activity_id TEXT PRIMARY KEY NOT NULL
+                REFERENCES activity(id) ON DELETE CASCADE,
+            profile TEXT NOT NULL
+                CHECK (profile IN (
+                    'pending', 'auto', 'motorcycle', 'bicycle', 'never'
+                )),
+            revision INTEGER NOT NULL CHECK (revision > 0)
+        ) STRICT
+        """
+    )
+    connection.execute("PRAGMA user_version = 10")
+
+
+def create_tcx_schema(connection: Connection) -> None:
+    """Store one immutable original per TCX document and link its activities."""
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS activity_tcx_document (
+            digest BLOB PRIMARY KEY NOT NULL CHECK (length(digest) = 32),
+            content BLOB NOT NULL CHECK (length(content) > 0)
+        ) STRICT
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS activity_tcx_member (
+            activity_id TEXT PRIMARY KEY NOT NULL
+                REFERENCES activity_source(activity_id) ON DELETE CASCADE,
+            digest BLOB NOT NULL REFERENCES activity_tcx_document(digest),
+            ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+            UNIQUE (digest, ordinal)
+        ) STRICT
+        """
+    )
+    connection.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS activity_tcx_document_immutable
+        BEFORE UPDATE ON activity_tcx_document
+        BEGIN
+            SELECT RAISE(ABORT, 'The original TCX document is immutable');
+        END
+        """
+    )
+    connection.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS activity_tcx_document_cleanup
+        AFTER DELETE ON activity_tcx_member
+        BEGIN
+            DELETE FROM activity_tcx_document WHERE digest = OLD.digest
+                AND NOT EXISTS (
+                    SELECT 1 FROM activity_tcx_member WHERE digest = OLD.digest
+                );
+        END
         """
     )
     connection.execute(f"PRAGMA user_version = {ACTIVITY_SCHEMA_VERSION}")

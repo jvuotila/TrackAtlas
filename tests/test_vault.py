@@ -1757,7 +1757,7 @@ async def test_damaged_backup_restore_preserves_existing_activity(
     assert await response.read() == source
 
 
-@pytest.mark.parametrize("version", [1, 10])
+@pytest.mark.parametrize("version", [1, 12])
 async def test_portable_restore_checks_backup_schema_before_publication(
     entry, hass_client, hass_admin_user, vault_path, tmp_path, version
 ):
@@ -1774,7 +1774,7 @@ async def test_portable_restore_checks_backup_schema_before_publication(
     response = await owner.post(
         BACKUP_RESTORE_URL, data=backup_upload(backup, replace=True)
     )
-    if version == 10:
+    if version == 12:
         assert response.status == 400
         assert (vault_path / "vault.db").read_bytes() == before
         assert not list(vault_path.parent.glob(".trackatlas-recovery-*"))
@@ -1788,7 +1788,7 @@ async def test_portable_restore_checks_backup_schema_before_publication(
                 vault.directory, hass_admin_user.id, PASSPHRASE
             )
         ) as database:
-            assert database.execute("PRAGMA user_version").fetchone() == (9,)
+            assert database.execute("PRAGMA user_version").fetchone() == (11,)
     assert source.read_bytes() == backup
 
 
@@ -2586,7 +2586,7 @@ async def test_upgrade_preserves_legacy_vault(
             db.execute("PRAGMA cipher_compatibility = 4")
             return db.execute("PRAGMA user_version").fetchone()
 
-    assert await hass.async_add_executor_job(check_schema_version) == (9,)
+    assert await hass.async_add_executor_job(check_schema_version) == (11,)
     await get_state(regular, "uninitialized")
     assert (await initialize(regular)).status == 200
     assert (await (await regular.get(URL)).json())["local_http_enabled"] is False

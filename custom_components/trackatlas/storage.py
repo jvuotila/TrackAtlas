@@ -5,6 +5,7 @@ import re
 import shutil
 from collections.abc import Callable, Generator, Iterator
 from contextlib import closing, contextmanager
+from dataclasses import dataclass, field
 from datetime import tzinfo
 from enum import StrEnum
 from hashlib import sha256
@@ -17,7 +18,12 @@ from uuid import uuid4
 
 from sqlcipher3 import dbapi2 as sqlcipher
 
-from .activity_metrics import ALGORITHM_VERSION, ActivityMetrics, calculate_metrics
+from .activity_metrics import (
+    ALGORITHM_VERSION,
+    ActivityMetrics,
+    calculate_metrics,
+    tcx_metrics,
+)
 from .activity_schema import (
     ACTIVITY_SCHEMA_VERSION,
     create_activity_schema,
@@ -27,10 +33,18 @@ from .activity_schema import (
     create_poster_style_schema,
     create_road_attempt_schema,
     create_road_matching_schema,
+    create_road_preference_schema,
     create_road_screen_cache_schema,
+    create_tcx_schema,
 )
 from .backup_input import InvalidBackup
-from .classifications import activity_links, attach_year_tag, replace_activity_links
+from .classifications import (
+    ClassificationError,
+    activity_links,
+    attach_import_category,
+    attach_year_tag,
+    replace_activity_links,
+)
 from .gpx import MAX_GPX_BYTES, Point, parse_gpx, recorded_date
 from .gpx_fingerprint import FINGERPRINT_VERSION, IndexedPoint, fingerprint_gpx
 from .map_geometry import (
@@ -43,6 +57,7 @@ from .map_geometry import (
 from .map_index import insert_segment_bounds, install_spatial_index
 from .speed_analysis import reliable_display_paths
 from .staged_backup import CHUNK_SIZE, EncryptedBackupStage
+from .tcx import parse_tcx
 
 DATABASE = "vault.db"
 OWNER = "owner"
@@ -139,6 +154,8 @@ def create_vault(directory: Path, owner: str, passphrase: str) -> None:
                 create_elevation_cache_schema(database)
                 create_poster_style_schema(database)
                 create_road_screen_cache_schema(database)
+                create_road_preference_schema(database)
+                create_tcx_schema(database)
         with (candidate / OWNER).open("x", encoding="ascii") as owner_file:
             owner_file.write(owner)
             owner_file.flush()
@@ -169,6 +186,8 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
             (6,),
             (7,),
             (8,),
+            (9,),
+            (10,),
             (ACTIVITY_SCHEMA_VERSION,),
         ):
             raise VaultFormatError
@@ -193,7 +212,12 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
                     create_elevation_cache_schema(connection)
                 if version in ((1,), (2,), (3,), (4,), (5,), (6,), (7,)):
                     create_poster_style_schema(connection)
-                create_road_screen_cache_schema(connection)
+                if version[0] <= 8:
+                    create_road_screen_cache_schema(connection)
+                if version[0] <= 9:
+                    create_road_preference_schema(connection)
+                if version[0] <= 10:
+                    create_tcx_schema(connection)
         install_spatial_index(connection)
         return connection
     except BaseException:
@@ -579,12 +603,24 @@ class ImportResult(StrEnum):
     DUPLICATE_CHECK_PENDING = "duplicate_check_pending"
 
 
+@dataclass(slots=True)
+class ImportChoices:
+    """Validated category and profile choices for an import document."""
+
+    category: str | None = None
+    new_category: str | None = None
+    profile: str | None = None
+    overrides: dict[int, dict[str, str | None]] = field(default_factory=dict)
+
+
 def import_gpx(
     connection: Connection,
     filename: str,
     content: bytes,
     year_tag_zone: tzinfo | None = None,
     display_name: str | None = None,
+    choices: ImportChoices | None = None,
+    imported: list[str] | None = None,
 ) -> ImportResult:
     """Check duplicates and store each accepted GPX in one transaction."""
     digest = sha256(content).digest()
@@ -621,63 +657,208 @@ def import_gpx(
             """,
             (activity_id, filename, content, digest),
         )
-        for track_index, segments in enumerate(track.tracks):
-            connection.execute(
-                "INSERT INTO activity_track VALUES (?, ?)", (activity_id, track_index)
-            )
-            for segment_index, points in enumerate(segments):
-                segment = (activity_id, track_index, segment_index)
-                connection.execute(
-                    "INSERT INTO activity_segment VALUES (?, ?, ?)", segment
-                )
-                connection.executemany(
-                    """
-                    INSERT INTO activity_point (
-                        activity_id, track_index, segment_index, point_index,
-                        latitude, longitude, elevation_m, recorded_at_us
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        (
-                            *segment,
-                            index,
-                            point.latitude,
-                            point.longitude,
-                            point.elevation_m,
-                            point.recorded_at_us,
-                        )
-                        for index, point in enumerate(points)
-                    ),
-                )
-                insert_segment_bounds(connection, segment, points)
-        _remember_fingerprint(connection, activity_id, fingerprint)
         metrics = calculate_metrics(
             segment for track_segments in track.tracks for segment in track_segments
         )
-        _insert_metrics(connection, activity_id, metrics)
-        display_paths = [
-            [(point.latitude, point.longitude) for point in points]
-            for segments in track.tracks
-            for points in reliable_display_paths(segments)
-        ]
-        overview, limited = simplify_paths(
-            display_paths, OVERVIEW_TOLERANCE_M, OVERVIEW_POINTS_PER_ACTIVITY
+        _store_recorded_activity(connection, activity_id, track.tracks, metrics)
+        _remember_fingerprint(connection, activity_id, fingerprint)
+        _apply_import_choices(
+            connection, activity_id, metrics, year_tag_zone, choices, 0
         )
-        if not limited:
-            row = overview_row(
-                activity_id,
-                OVERVIEW_TOLERANCE_M,
-                sum(len(segment) for segments in track.tracks for segment in segments),
-                overview,
-            )
-            store_overviews(connection, [row])
-        if year_tag_zone is not None and metrics.recorded_start_us is not None:
-            attach_year_tag(
-                connection,
-                activity_id,
-                recorded_date(metrics.recorded_start_us, year_tag_zone)[:4],
-            )
+    if imported is not None:
+        imported.append(activity_id)
     return ImportResult.IMPORTED
+
+
+def _store_recorded_activity(
+    connection: Connection,
+    activity_id: str,
+    tracks: list[list[list[Point]]],
+    metrics: ActivityMetrics,
+) -> None:
+    """Persist common route data and summaries inside the import transaction."""
+    _insert_metrics(connection, activity_id, metrics)
+    for track_index, segments in enumerate(tracks):
+        connection.execute(
+            "INSERT INTO activity_track VALUES (?, ?)", (activity_id, track_index)
+        )
+        for segment_index, points in enumerate(segments):
+            segment = (activity_id, track_index, segment_index)
+            connection.execute("INSERT INTO activity_segment VALUES (?, ?, ?)", segment)
+            connection.executemany(
+                """
+                INSERT INTO activity_point (
+                    activity_id, track_index, segment_index, point_index,
+                    latitude, longitude, elevation_m, recorded_at_us
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    (
+                        *segment,
+                        index,
+                        point.latitude,
+                        point.longitude,
+                        point.elevation_m,
+                        point.recorded_at_us,
+                    )
+                    for index, point in enumerate(points)
+                ),
+            )
+            insert_segment_bounds(connection, segment, points)
+    display_paths = [
+        [(point.latitude, point.longitude) for point in points]
+        for segments in tracks
+        for points in reliable_display_paths(segments)
+    ]
+    overview, limited = simplify_paths(
+        display_paths, OVERVIEW_TOLERANCE_M, OVERVIEW_POINTS_PER_ACTIVITY
+    )
+    if not limited:
+        row = overview_row(
+            activity_id,
+            OVERVIEW_TOLERANCE_M,
+            sum(len(segment) for segments in tracks for segment in segments),
+            overview,
+        )
+        store_overviews(connection, [row])
+
+
+def _apply_import_choices(
+    connection: Connection,
+    activity_id: str,
+    metrics: ActivityMetrics,
+    year_tag_zone: tzinfo | None,
+    choices: ImportChoices | None,
+    ordinal: int,
+) -> None:
+    if year_tag_zone is not None and metrics.recorded_start_us is not None:
+        attach_year_tag(
+            connection,
+            activity_id,
+            recorded_date(metrics.recorded_start_us, year_tag_zone)[:4],
+        )
+    if choices is not None:
+        choice = choices.overrides.get(ordinal, {})
+        attach_import_category(
+            connection,
+            activity_id,
+            choice.get("category", choices.category),
+            choices.new_category if "category" not in choice else None,
+        )
+        profile = choice.get("profile", choices.profile)
+        if profile and profile != "pending":
+            connection.execute(
+                "INSERT INTO activity_road_preference VALUES (?, ?, 1)",
+                (activity_id, profile),
+            )
+
+
+def import_tcx(
+    connection: Connection,
+    filename: str,
+    content: bytes,
+    year_tag_zone: tzinfo | None,
+    display_name: str | None,
+    choices: ImportChoices | None,
+    imported: list[str],
+) -> ImportResult:
+    """Store all members atomically and retain one copy of the exact source."""
+    digest = sha256(content).digest()
+    duplicate_query = "SELECT 1 FROM activity_tcx_document WHERE digest = ?"
+    if connection.execute(duplicate_query, (digest,)).fetchone():
+        return ImportResult.DUPLICATE
+    activities = parse_tcx(content)
+    if choices and any(ordinal >= len(activities) for ordinal in choices.overrides):
+        raise ClassificationError("invalid_request")
+    ids: list[str] = []
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if connection.execute(duplicate_query, (digest,)).fetchone():
+            return ImportResult.DUPLICATE
+        connection.execute(
+            "INSERT INTO activity_tcx_document VALUES (?, ?)", (digest, content)
+        )
+        for ordinal, normalized in enumerate(activities):
+            activity_id = uuid4().hex
+            stem = display_name or filename.rsplit(".", 1)[0].strip() or filename
+            suffix = f" ({ordinal + 1})" if len(activities) > 1 else ""
+            name = stem[: 255 - len(suffix)] + suffix
+            connection.execute(
+                "INSERT INTO activity (id, name) VALUES (?, ?)", (activity_id, name)
+            )
+            # Existing source-dependent foreign keys and row IDs are kept.
+            # TCX source rows store the document reference, never a second XML copy.
+            identity = sha256(
+                b"TrackAtlas TCX member\0" + digest + ordinal.to_bytes(4)
+            ).digest()
+            connection.execute(
+                "INSERT INTO activity_source VALUES (?, 'tcx', ?, ?, ?)",
+                (activity_id, filename, digest, identity),
+            )
+            connection.execute(
+                "INSERT INTO activity_tcx_member VALUES (?, ?, ?)",
+                (activity_id, digest, ordinal),
+            )
+            metrics = tcx_metrics(normalized)
+            _store_recorded_activity(
+                connection, activity_id, normalized.tracks, metrics
+            )
+            _apply_import_choices(
+                connection, activity_id, metrics, year_tag_zone, choices, ordinal
+            )
+            ids.append(activity_id)
+    imported.extend(ids)
+    return ImportResult.IMPORTED
+
+
+def read_activity_segments(
+    connection: Connection, activity_id: str
+) -> list[list[Point]] | None:
+    """Read coordinates for analysis using GPX quality fields where available."""
+    original = read_original_gpx(connection, activity_id)
+    if original is not None:
+        track = parse_gpx(original, speed_analysis=True)
+        return [segment for segments in track.tracks for segment in segments]
+    if not connection.execute(
+        "SELECT 1 FROM activity_tcx_member WHERE activity_id = ?", (activity_id,)
+    ).fetchone():
+        return None
+    rows = connection.execute(
+        """
+        SELECT track_index, segment_index, latitude, longitude, elevation_m,
+               recorded_at_us
+        FROM activity_point WHERE activity_id = ?
+        ORDER BY track_index, segment_index, point_index
+        """,
+        (activity_id,),
+    )
+    return [
+        [
+            Point(latitude, longitude, elevation, timestamp)
+            for _, _, latitude, longitude, elevation, timestamp in segment
+        ]
+        for _, segment in groupby(rows, key=lambda row: row[:2])
+    ]
+
+
+def read_original_activity(connection: Connection, activity_id: str) -> bytes | None:
+    """Export the exact original bytes, including all members of a TCX document."""
+    row = connection.execute(
+        """
+        SELECT CASE WHEN source.format = 'tcx' THEN document.content
+                    ELSE source.content END
+        FROM activity_source AS source
+        LEFT JOIN activity_tcx_member AS member USING (activity_id)
+        LEFT JOIN activity_tcx_document AS document ON document.digest = member.digest
+        WHERE source.activity_id = ? AND source.format IN ('gpx', 'tcx')
+            AND length(CASE WHEN source.format = 'tcx' THEN document.content
+                            ELSE source.content END) <= ?
+        """,
+        (activity_id, MAX_GPX_BYTES),
+    ).fetchone()
+    if row is None or row[0] is None or len(row[0]) > MAX_GPX_BYTES:
+        return None
+    return cast(bytes, row[0])
 
 
 def _remember_fingerprint(
@@ -934,7 +1115,7 @@ def list_gpx_files(connection: Connection, before: int | None) -> GPXFilePage:
         JOIN activity ON activity.id = source.activity_id
         LEFT JOIN activity_metrics AS metrics
             ON metrics.activity_id = source.activity_id
-        WHERE source.format = 'gpx' AND source.rowid <= ?
+        WHERE source.format IN ('gpx', 'tcx') AND source.rowid <= ?
         ORDER BY source.rowid DESC
         LIMIT ?
         """,

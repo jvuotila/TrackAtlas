@@ -119,7 +119,7 @@ def list_classifications(
             FROM activity_equipment AS link
             JOIN activity ON activity.id = link.activity_id
             JOIN activity_source AS source
-                ON source.activity_id = activity.id AND source.format = 'gpx'
+                ON source.activity_id = activity.id AND source.format IN ('gpx', 'tcx')
             LEFT JOIN activity_metrics AS metrics
                 ON metrics.activity_id = activity.id
             LEFT JOIN activity_point AS first
@@ -277,6 +277,38 @@ def replace_activity_links(
         _write_links(connection, activity_id, kind, existing, set(links[kind]))
 
 
+def attach_import_category(
+    connection: Connection,
+    activity_id: str,
+    category_id: str | None,
+    new_name: str | None,
+) -> None:
+    """Attach the confirmed category in the caller’s import transaction."""
+    if new_name is not None:
+        name = " ".join(new_name.split())
+        key = " ".join(normalize("NFKC", name).casefold().split())
+        row = connection.execute(
+            "SELECT id, archived FROM category WHERE name_key = ?", (key,)
+        ).fetchone()
+        if row is not None and row[1]:
+            raise ClassificationError("classification_unavailable")
+        category_id = (
+            row[0]
+            if row is not None
+            else _insert_classification(
+                connection, ClassificationKind.CATEGORY, name, key
+            )
+        )
+    if category_id is not None:
+        if not connection.execute(
+            "SELECT 1 FROM category WHERE id = ? AND archived = 0", (category_id,)
+        ).fetchone():
+            raise ClassificationError("classification_unavailable")
+        connection.execute(
+            "INSERT INTO activity_category VALUES (?, ?)", (activity_id, category_id)
+        )
+
+
 def attach_year_tag(connection: Connection, activity_id: str, year: str) -> bool:
     """Add a recorded year tag within the caller's transaction."""
     kind = ClassificationKind.TAG
@@ -313,7 +345,7 @@ def add_missing_year_tags(connection: Connection, zone: tzinfo) -> int:
                 AND first.activity_id = source.activity_id
                 AND first.track_index = 0 AND first.segment_index = 0
                 AND first.point_index = 0
-            WHERE source.format = 'gpx' AND recorded_us IS NOT NULL
+            WHERE source.format IN ('gpx', 'tcx') AND recorded_us IS NOT NULL
             """
         )
         for activity_id, recorded_us in rows:

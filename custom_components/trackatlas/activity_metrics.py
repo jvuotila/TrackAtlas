@@ -1,12 +1,14 @@
 """Derive distance and elapsed duration from normalized GPX samples."""
 
 from collections.abc import Iterable
-from datetime import tzinfo
-from typing import NamedTuple, TypedDict
+from datetime import UTC, tzinfo
+from math import isfinite
+from typing import Literal, NamedTuple, TypedDict
 
 from homeassistant.util.location import vincenty
 
-from .gpx import Point, parse_gpx, recorded_date
+from .gpx import GPXError, Point, parse_gpx, recorded_date
+from .tcx import TCXActivity, parse_tcx
 
 ALGORITHM_VERSION = 1
 
@@ -91,3 +93,83 @@ def preview_gpx(content: bytes, zone: tzinfo) -> GPXPreview:
             else None
         ),
     }
+
+
+class TCXActivityPreview(GPXPreview):
+    """Activity-level preview using declared laps and recognized measurements."""
+
+    sport: str | None
+    laps: int
+    measurements: list[str]
+    has_route: bool
+
+
+class TCXPreview(TypedDict):
+    """TCX preview includes each distinct activity in document order."""
+
+    format: Literal["tcx"]
+    activities: list[TCXActivityPreview]
+
+
+def tcx_metrics(activity: TCXActivity) -> ActivityMetrics:
+    """Use complete lap totals, falling back to recorded point metrics."""
+    geometry = calculate_metrics(
+        segment for track in activity.tracks for segment in track
+    )
+    starts = [lap.start_us for lap in activity.laps if lap.start_us is not None]
+    start = activity.start_us
+    if start is None:
+        start = min(starts, default=geometry.recorded_start_us)
+    end = activity.last_sample_us
+    if end is not None and start is not None and end < start:
+        end = None
+    elapsed = end - start if start is not None and end is not None else None
+    durations = [lap.duration_s for lap in activity.laps]
+    if all(duration is not None for duration in durations):
+        elapsed = round(
+            sum(value for value in durations if value is not None) * 1_000_000
+        )
+    if end is None and start is not None and elapsed is not None:
+        end = start + elapsed
+    # Keep derived timestamps representable throughout the date/calendar views.
+    if end is not None:
+        try:
+            recorded_date(end, UTC)
+        except OverflowError:
+            raise GPXError from None
+    distances = [lap.distance_m for lap in activity.laps]
+    distance = geometry.distance_m
+    if all(value is not None for value in distances):
+        distance = sum(value for value in distances if value is not None)
+        if not isfinite(distance):
+            raise GPXError
+    return ActivityMetrics(start, end, distance, elapsed)
+
+
+def preview_tcx(content: bytes, zone: tzinfo) -> TCXPreview:
+    """Read each member, including indoor recordings, without mutating the vault."""
+    result: TCXPreview = {"format": "tcx", "activities": []}
+    for activity in parse_tcx(content):
+        tracks = activity.tracks
+        segments = [segment for track in tracks for segment in track]
+        metrics = tcx_metrics(activity)
+        result["activities"].append(
+            {
+                "name": None,
+                "tracks": len(tracks),
+                "segments": len(segments),
+                "points": sum(len(segment) for segment in segments),
+                "distance_m": metrics.distance_m,
+                "elapsed_us": metrics.elapsed_us,
+                "gpx_year": (
+                    recorded_date(metrics.recorded_start_us, zone)[:4]
+                    if metrics.recorded_start_us is not None
+                    else None
+                ),
+                "sport": activity.sport,
+                "laps": len(activity.laps),
+                "measurements": sorted(activity.measurements),
+                "has_route": any(len(segment) > 1 for segment in segments),
+            }
+        )
+    return result

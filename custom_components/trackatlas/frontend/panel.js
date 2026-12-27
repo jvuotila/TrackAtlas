@@ -28,6 +28,17 @@ const routeIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
   <circle cx="6" cy="6" r="2"/><circle cx="18" cy="18" r="2"/>
   <path d="M8 6h8a3.5 3.5 0 0 1 0 7h-8a2.5 2.5 0 0 0 0 5h8"/>
 </svg>`;
+const windingRoadIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
+  <path d="M4 22c0-7 12-5 12-10 0-3-8-2-8-5 0-2 2-3 5-5M10 22c0-4 12-4 12-10 0-5-8-5-8-6 0-1 2-2 5-4"/>
+  <path d="M7 21c.2-1 .9-1.6 1.8-2.2m4.2-2.1 2.2-1.1m3.3-3.1c.3-1-.1-1.9-.8-2.4m-4.3-2.8c-1.4-.5-2.6-.9-2.4-1.9"/>
+</svg>`;
+const roadProfileLabels = /** @type {const} */ ({
+  pending: "roadQueuePending", auto: "roadMatchAuto", motorcycle: "roadMatchMotorcycle",
+  bicycle: "roadMatchBicycle", never: "roadQueueNever",
+});
+/** @typedef {keyof typeof roadProfileLabels} RoadProfile */
+/** @typedef {{id: string, name: string, profile: RoadProfile, retry: boolean,
+ * categories: {id: string, name: string}[]}} RoadCandidate */
 const categoryIcons = /** @type {const} */ ({
   motorcycle: ['<circle cx="5" cy="17" r="3"/><circle cx="19" cy="17" r="3"/><path d="m5 17 4-6h5l-3 6H5m14 0L15 7h3m-9 4L7 9H4"/>'],
   running: ['<path d="M8 5h4l2 5 5 3c2 1 3 2 3 4H7v-4l1-8Zm-1 9h15m-10-6 2 2m-3 0 2 2M2 9h3m-4 4h4m-3 4h3"/>'],
@@ -119,6 +130,10 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 /** @typedef {{name: string, notes: string | null, rating: number | null,
  * favorite: boolean, date_override: string | null, revision: number,
  * associations?: Record<ClassificationKind, string[]>}} ActivityMetadata */
+/** @typedef {GPXPreview & {sport: string | null, laps: number,
+ * measurements: string[], has_route: boolean}} TCXActivityPreview */
+/** @typedef {{format: "tcx", activities: TCXActivityPreview[]}} TCXPreview */
+/** @typedef {{category?: string | null, profile?: RoadProfile}} ImportOverride */
 /** @typedef {"category" | "equipment" | "tag"} ClassificationKind */
 /** @typedef {{kind: ClassificationKind, id: string, name: string, usage_count: number, color?: string, icon?: string, last_used_date?: string | null}} Classification */
 /** @typedef {{kind: ClassificationKind, id: string | null, name: string, color?: string | null, icon?: string | null} |
@@ -247,7 +262,7 @@ for (const text of Object.values(messages)) {
 function importDisplayName(filename, prefix) {
   let remaining = prefix.trim();
   if (!remaining) return;
-  let stem = filename.replace(/\.gpx$/i, "");
+  let stem = filename.replace(/\.(?:gpx|tcx)$/i, "");
   const formats = /** @type {const} */ ([
     ["YYYY-MM-DD", /^\d{4}-\d{2}-\d{2}\s+/],
     ["DD.MM.YYYY", /^\d{2}\.\d{2}\.\d{4}\s+/],
@@ -363,12 +378,24 @@ class TrackAtlasPanel extends HTMLElement {
   #archiveDeleting = false;
   #pending = false;
   #closingVault = false;
-  /** @type {{name: string, outcome: keyof typeof messages.en, preview?: GPXPreview}[]} */
+  /** @type {{name: string, outcome: keyof typeof messages.en, preview?: GPXPreview | TCXPreview, file?: File}[]} */
   #importResults = [];
+  /** @type {string | undefined} */
+  #importRenderKey;
   /** @type {"preview" | "import" | undefined} */
   #batchMode;
   /** @type {File[]} */
   #previewFiles = [];
+  /** @type {Classification[]} */
+  #importCategories = [];
+  /** @type {Map<File, Record<number, ImportOverride>>} */
+  #importOverrides = new Map();
+  #importCategory;
+  #importNewCategory;
+  #importProfile;
+  #importMatchNow;
+  #importMatching = false;
+  #importMatchFailed = false;
   #importList;
   #importOptions;
   /** @type {HTMLElement} */
@@ -440,16 +467,22 @@ class TrackAtlasPanel extends HTMLElement {
   #mapQuality = "balanced";
   #roadSettings;
   #roadUse;
-  #roadProfile;
-  #roadStart;
-  #roadRetry;
+  #roadArea;
+  #roadHeading;
+  /** @type {RoadCandidate[]} */
+  #roadRows = [];
+  #roadSelected = new Set(/** @type {string[]} */ ([]));
+  /** @type {AbortController | undefined} */
+  #roadQueueAbort;
+  #roadQueueError = false;
+  #roadSavedMatches = 0;
   #roadRemoteActive = false;
   #roadMessage;
   /** @type {boolean | undefined} */
   #roadEnabled;
   /** @type {AbortController | undefined} */
   #roadAbort;
-  /** @type {{total: number, done: number, error?: keyof typeof messages.en} | undefined} */
+  /** @type {{total: number, done: number, matched: number, unmatched: number, error?: keyof typeof messages.en} | undefined} */
   #roadProgress;
   #mapFailed = false;
   #lockButton;
@@ -529,7 +562,7 @@ class TrackAtlasPanel extends HTMLElement {
   #mapTrackClose;
   #detailContent;
   #detailClose;
-  /** @type {"activities" | "import" | "classifications" | "settings" | "reports"} */
+  /** @type {"activities" | "import" | "classifications" | "settings" | "reports" | "road-matching"} */
   #area = "activities";
   /** @type {string | undefined} */
   #selectedId;
@@ -968,6 +1001,7 @@ class TrackAtlasPanel extends HTMLElement {
           padding: 5px 6px; border-radius: 6px; text-align: center; font-variant-numeric: tabular-nums;
         }
         .map-date-endpoint input[type="text"][maxlength="4"] { inline-size: calc(max(5ch, 3.2em) + 14px); }
+        .map-shortcuts button[hidden] { display: none; }
         .map-shortcuts button { display: grid; place-items: center; width: 46px; padding: 0; }
         .map-shortcuts svg { width: 22px; height: 22px; }
         .map-toolbar svg {
@@ -1121,6 +1155,26 @@ class TrackAtlasPanel extends HTMLElement {
           box-shadow: var(--ha-card-box-shadow, 0 8px 32px rgb(0 0 0 / 18%));
         }
         .workspace[data-side="left"] { inset-inline: 12px auto; width: min(520px, calc(100% - 24px)); }
+        .workspace[data-area="road-matching"] { width: min(660px, calc(100% - 24px)); }
+        .road-panel, .road-panel form, .road-queue-list { display: grid; gap: 12px; }
+        .road-panel[hidden], .road-panel [hidden] { display: none; }
+        .road-panel p { margin: 0; }
+        .road-queue-list { padding: 0; margin: 0; list-style: none; }
+        .road-queue-list li {
+          display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 42%);
+          align-items: center; gap: 8px; padding: 8px;
+          border: 1px solid var(--workspace-border); border-radius: 10px;
+        }
+        .road-queue-list label { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+        .import-classification-options, .import-row-options { display: grid; gap: 8px; }
+        .import-classification-options [hidden] { display: none; }
+        .import-classification-options :is(input[type="text"], select), .import-row-options select { width: 100%; }
+        .road-panel select { min-width: 0; max-width: 100%; }
+        .road-queue-list select { width: 100%; }
+        .road-queue-list small { display: block; color: var(--secondary-text-color); }
+        @media (max-width: 415px) {
+          .road-queue-list li { grid-template-columns: minmax(0, 1fr); }
+        }
         .workspace[data-area="settings"] { width: min(520px, calc(100% - 24px)); }
         .map-track-detail {
           position: absolute; inset: var(--map-panel-top, 76px) 12px auto auto; z-index: 2;
@@ -1805,6 +1859,9 @@ class TrackAtlasPanel extends HTMLElement {
               <button type="button" data-map="manage" aria-controls="activity-drawer">
                 ${gearIcon}
               </button>
+              <button type="button" data-map="road-matching" aria-controls="activity-drawer" hidden>
+                ${windingRoadIcon}
+              </button>
               <button type="button" data-map="reports" aria-controls="activity-drawer">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10h4v10M10 20V4h4v16M16 20v-7h4v7M2 20h20"/></svg>
               </button>
@@ -1946,10 +2003,31 @@ class TrackAtlasPanel extends HTMLElement {
             <h2 id="import-heading" tabindex="-1" hidden></h2>
             <h2 id="classification-heading" tabindex="-1" hidden></h2>
             <h2 id="settings-heading" tabindex="-1" hidden></h2>
+            <h2 id="road-queue-heading" tabindex="-1" hidden></h2>
             <h2 id="reports-heading" tabindex="-1" hidden></h2>
             <button type="button" class="drawer-close">×</button>
           </header>
           <p class="file-action-message" aria-live="polite" hidden></p>
+          <section class="work-area road-panel" aria-labelledby="road-queue-heading" hidden>
+            <form>
+              <label><span data-road-text="searchActivityNames"></span><input type="search"></label>
+              <label><span data-road-text="category"></span><select class="road-categories"></select></label>
+              <label><span data-road-text="roadQueueBulk"></span><select class="road-bulk"></select></label>
+              <p class="road-summary"></p>
+              <div class="detail-actions">
+                <button type="submit" class="road-start activity-primary" data-road-text="roadQueueStart"></button>
+              </div>
+            </form>
+            <p class="road-totals"></p>
+            <p class="road-message" role="status"></p>
+            <div class="activity-selection-controls road-selection-controls" hidden>
+              <label class="consent activity-select-all">
+                <input type="checkbox" class="road-select-all">
+                <span></span>
+              </label>
+            </div>
+            <ul class="road-queue-list"></ul>
+          </section>
           <section class="work-area reports-panel" aria-labelledby="reports-heading" hidden>
             <div class="report-kinds">
               <button type="button" data-report-kind="equipment"></button>
@@ -2044,6 +2122,15 @@ class TrackAtlasPanel extends HTMLElement {
                   <p id="gpx-prefix-help" role="tooltip" hidden></p>
                 </div>
                 <input id="gpx-prefix" type="text" maxlength="255" autocomplete="off">
+                <div class="import-classification-options">
+                  <label><span data-import-text="category"></span><select class="import-category"></select></label>
+                  <label class="import-new-category" hidden><span data-import-text="addCategory"></span>
+                    <input type="text" maxlength="100" autocomplete="off"></label>
+                  <label><span data-import-text="roadMatchProfile"></span><select class="import-profile"></select></label>
+                  <label class="consent import-match-now" hidden><input type="checkbox">
+                    <span data-import-text="importMatchAfter"></span></label>
+                  <p class="import-matching-summary" hidden></p>
+                </div>
                 <div class="detail-actions import-actions">
                   <label class="gpx-year-option"><input type="checkbox"><span></span></label>
                 </div>
@@ -2147,17 +2234,6 @@ class TrackAtlasPanel extends HTMLElement {
                 </details>
                 <div class="road-settings-controls" hidden>
                   <label class="consent"><input type="checkbox" class="road-use"><span></span></label>
-                  <div class="detail-actions">
-                    <label><span></span><select class="road-profile">
-                      <option value="auto"></option>
-                      <option value="motorcycle"></option>
-                      <option value="bicycle"></option>
-                    </select></label>
-                    <button type="button" class="road-start activity-primary"></button>
-                  </div>
-                  <button type="button" class="road-retry"></button>
-                  <p class="road-manual"></p>
-                  <p class="road-message" aria-live="polite"></p>
                 </div>
               </section>
             </details>
@@ -2431,6 +2507,16 @@ class TrackAtlasPanel extends HTMLElement {
     this.#importYearTag.addEventListener("change", () => this.#render(false));
     this.#importPrefix = /** @type {HTMLInputElement} */ (root.querySelector("#gpx-prefix"));
     this.#importOptions = /** @type {HTMLElement} */ (root.querySelector(".import-options"));
+    this.#importCategory = /** @type {HTMLSelectElement} */ (this.#importOptions.querySelector(".import-category"));
+    this.#importNewCategory = /** @type {HTMLInputElement} */ (this.#importOptions.querySelector(".import-new-category input"));
+    this.#importProfile = /** @type {HTMLSelectElement} */ (this.#importOptions.querySelector(".import-profile"));
+    this.#importMatchNow = /** @type {HTMLInputElement} */ (this.#importOptions.querySelector(".import-match-now input"));
+    for (const control of [this.#importCategory, this.#importProfile, this.#importMatchNow]) {
+      control.addEventListener("change", () => this.#render(false));
+    }
+    this.#importNewCategory.addEventListener("input", () => {
+      this.#confirmImport.disabled = !this.#importNewCategory.value.trim() || this.#pending;
+    });
     this.#importFooter = /** @type {HTMLElement} */ (root.querySelector(".import-footer"));
     this.#importReadyCount = /** @type {HTMLElement} */ (root.querySelector(".import-ready-count"));
     this.#importMore = /** @type {HTMLButtonElement} */ (root.querySelector(".import-more"));
@@ -2461,7 +2547,7 @@ class TrackAtlasPanel extends HTMLElement {
     });
     this.#importPrefix.addEventListener("input", () => this.#render(false));
     this.#confirmImport.addEventListener("click", () => {
-      if (!this.#pending && this.#batchMode === "preview" && this.#previewFiles.length) {
+      if (!this.#confirmImport.disabled && this.#batchMode === "preview" && this.#previewFiles.length) {
         void this.#processGPX(this.#previewFiles, "import", this.#importYearTag.checked);
       }
     });
@@ -2595,20 +2681,34 @@ class TrackAtlasPanel extends HTMLElement {
     });
     this.#roadSettings = /** @type {HTMLElement} */ (root.querySelector(".road-settings"));
     this.#roadUse = /** @type {HTMLInputElement} */ (root.querySelector(".road-use"));
-    this.#roadProfile = /** @type {HTMLSelectElement} */ (root.querySelector(".road-profile"));
-    this.#roadStart = /** @type {HTMLButtonElement} */ (root.querySelector(".road-start"));
-    this.#roadMessage = /** @type {HTMLElement} */ (root.querySelector(".road-message"));
+    this.#roadArea = /** @type {HTMLElement} */ (root.querySelector(".road-panel"));
+    this.#roadHeading = /** @type {HTMLElement} */ (root.querySelector("#road-queue-heading"));
+    this.#roadMessage = /** @type {HTMLElement} */ (this.#roadArea.querySelector(".road-message"));
     this.#roadUse.addEventListener("change", () => {
       this.#roadUse.disabled = true;
-      this.#roadStart.disabled = true;
       this.#saveSetting({action: "set_road_matching", enabled: this.#roadUse.checked});
     });
-    this.#roadRetry = /** @type {HTMLButtonElement} */ (root.querySelector(".road-retry"));
-    this.#roadRetry.addEventListener("click", () => void this.#matchFilteredRoads(true));
-    this.#roadProfile.addEventListener("change", () => {
-      this.#roadProgress = undefined;
-      this.#saveSetting({action: "set_road_profile", profile: this.#roadProfile.value});
-      this.#render(false);
+    this.#roadArea.querySelector("form")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void this.#matchRoadQueue();
+    });
+    for (const selector of ['input[type="search"]', '.road-categories']) {
+      this.#roadArea.querySelector(selector)?.addEventListener("input", () => this.#renderRoadQueue());
+    }
+    const roadSelectAll = /** @type {HTMLInputElement} */ (this.#roadArea.querySelector(".road-select-all"));
+    roadSelectAll.addEventListener("change", () => {
+      for (const row of this.#visibleRoadRows()) {
+        if (roadSelectAll.checked) this.#roadSelected.add(row.id);
+        else this.#roadSelected.delete(row.id);
+      }
+      this.#renderRoadQueue();
+    });
+    const roadBulk = /** @type {HTMLSelectElement} */ (this.#roadArea.querySelector(".road-bulk"));
+    roadBulk.addEventListener("change", () => {
+      const ids = this.#visibleRoadRows().filter(row => this.#roadSelected.has(row.id)).map(row => row.id);
+      if (ids.length && roadBulk.value) {
+        void this.#changeRoadProfiles(ids, /** @type {RoadProfile} */ (roadBulk.value));
+      }
     });
     const countries = root.querySelector(".road-countries");
     const setupDownload = root.querySelector('[data-road-setup="roadSetupDownload"]');
@@ -2622,7 +2722,6 @@ class TrackAtlasPanel extends HTMLElement {
       const query = new URLSearchParams({countries: selected.join(",")});
       setupDownload?.setAttribute("href", "/trackatlas-assets/valhalla-finland.zip?" + query);
     });
-    this.#roadStart.addEventListener("click", () => void this.#matchFilteredRoads());
     this.#importArea = /** @type {HTMLElement} */ (root.querySelector(".import-panel"));
     this.#importHeading = /** @type {HTMLElement} */ (root.querySelector("#import-heading"));
     this.#importControls = /** @type {HTMLFieldSetElement} */ (root.querySelector("#import-controls"));
@@ -2682,7 +2781,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#activitySearch.addEventListener("input", () => {
       this.#render(false);
     });
-    this.#selectAllControl = /** @type {HTMLLabelElement} */ (root.querySelector(".activity-select-all"));
+    this.#selectAllControl = /** @type {HTMLLabelElement} */ (root.querySelector("#saved-files .activity-select-all"));
     this.#selectAllLabel = /** @type {HTMLSpanElement} */ (this.#selectAllControl.querySelector("span"));
     this.#selectAllCheckbox = /** @type {HTMLInputElement} */ (this.#selectAllControl.querySelector("input"));
     this.#selectAllCheckbox.addEventListener("change", () => {
@@ -2835,12 +2934,16 @@ class TrackAtlasPanel extends HTMLElement {
         else if (button.getAttribute("aria-controls") === "map-filter-popover") {
           void this.#openMapFilter(button);
         } else {
-          const left = action === "import" || action === "manage" || action === "reports";
+          const left = action === "import" || action === "manage" || action === "reports" || action === "road-matching";
           const area = action === "manage" ? "classifications"
-            : action === "settings" || action === "import" || action === "reports" ? action : "activities";
+            : action === "settings" || action === "import" || action === "reports" || action === "road-matching" ? action : "activities";
           this.#openDrawer(left ? "left" : "right", area, button);
           if (area === "classifications") void this.#manageClassifications("category");
           if (area === "reports" && this.#area === "reports") void this.#loadReport();
+          if (area === "road-matching" && this.#area === area) {
+            this.#roadSelected.clear();
+            void this.#loadRoadQueue();
+          }
 
         }
       });
@@ -3045,9 +3148,6 @@ class TrackAtlasPanel extends HTMLElement {
         this.#osmAllowed = result.osm_allowed === true;
         this.#roadEnabled = result.road_matching_enabled;
         this.#roadRemoteActive = result.road_matching_active === true;
-        if (previousState !== "unlocked" && result.road_matching_profile) {
-          this.#roadProfile.value = result.road_matching_profile;
-        }
         this.#initialRadius = result.map_radius_km ?? 300;
         this.#fitTracks = result.map_fit === true;
         this.#mapQuality = result.map_quality ?? "balanced";
@@ -3134,6 +3234,10 @@ class TrackAtlasPanel extends HTMLElement {
               previousQuality !== this.#mapQuality) {
             void this.#loadLibraryMap();
           }
+          if (previousRoadActive && !this.#roadRemoteActive && !this.#roadAbort &&
+              !this.#roadQueueAbort && this.#drawerSide && this.#area === "road-matching") {
+            void this.#loadRoadQueue();
+          }
           this.#timer = window.setTimeout(() => void this.#load(), 30000);
           const minutes = this.#queuedIdleMinutes;
           this.#queuedIdleMinutes = undefined;
@@ -3194,8 +3298,17 @@ class TrackAtlasPanel extends HTMLElement {
     this.#uploadAbort?.abort();
     this.#uploadAbort = undefined;
     this.#importResults = [];
+    this.#importRenderKey = undefined;
     this.#batchMode = undefined;
     this.#previewFiles = [];
+    this.#importCategories = [];
+    this.#importOverrides.clear();
+    this.#importCategory.replaceChildren();
+    this.#importProfile.replaceChildren();
+    this.#importNewCategory.value = "";
+    this.#importMatchNow.checked = false;
+    this.#importMatching = false;
+    this.#importMatchFailed = false;
     this.#importYearTag.checked = false;
     this.#importPrefix.value = "";
     this.#prefixHelp.hidden = true;
@@ -3206,6 +3319,10 @@ class TrackAtlasPanel extends HTMLElement {
   async #processGPX(files, mode, tagByYear = false) {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" || this.#uploadAbort) return;
+    const options = new Map(this.#importResults.filter(row => row.file && row.preview)
+      .map(row => [row.file, row.preview]));
+    const targets = /** @type {{id: string, profile: RoadProfile}[]} */ ([]);
+    const matchNow = this.#importMatchNow.checked && typeof this.#roadEnabled === "boolean";
     const controller = new AbortController();
     this.#uploadAbort = controller;
     this.#batchMode = mode;
@@ -3215,7 +3332,8 @@ class TrackAtlasPanel extends HTMLElement {
     const prefix = this.#importPrefix.value;
     const failure = previewing ? "previewFailed" : "import_failed";
     this.#error = "";
-    this.#importResults = files.map((file) => ({name: file.name, outcome: "importWaiting"}));
+    this.#importMatchFailed = false;
+    this.#importResults = files.map((file) => ({name: file.name, file, outcome: "importWaiting"}));
     this.#render(false);
 
     for (const [index, file] of files.entries()) {
@@ -3230,6 +3348,8 @@ class TrackAtlasPanel extends HTMLElement {
       let stop = false;
       try {
         const displayName = previewing ? undefined : importDisplayName(file.name, prefix);
+        const members = this.#importMembers(options.get(file));
+        const choices = previewing ? undefined : this.#importChoices(file, members);
         const response = await hass.fetchWithAuth(`/api/trackatlas/${mode}`, {
           method: "POST",
           cache: "no-store",
@@ -3239,6 +3359,7 @@ class TrackAtlasPanel extends HTMLElement {
             "X-TrackAtlas-Filename": encodeURIComponent(file.name),
             ...(!previewing && tagByYear && {"X-TrackAtlas-Tag-By-Year": "true"}),
             ...(displayName && {"X-TrackAtlas-Activity-Name": encodeURIComponent(displayName)}),
+            ...(choices && {"X-TrackAtlas-Import-Choices": encodeURIComponent(JSON.stringify(choices))}),
           },
           body: file,
         });
@@ -3252,6 +3373,12 @@ class TrackAtlasPanel extends HTMLElement {
         } else if (response.ok && !previewing && (outcomeCode === "imported" || outcomeCode === "duplicate" ||
             outcomeCode === "normalized_duplicate" || outcomeCode === "duplicate_check_pending")) {
           row.outcome = outcomeCode;
+          if (matchNow && outcomeCode === "imported" && Array.isArray(result.activity_ids)) {
+            for (const [ordinal, id] of result.activity_ids.entries()) {
+              const profile = this.#importMemberProfile(file, members[ordinal], ordinal);
+              if (profile !== "pending" && profile !== "never") targets.push({id, profile});
+            }
+          }
         } else {
           const outcome = result?.error;
           row.outcome = typeof outcome === "string" && Object.hasOwn(messages.en, outcome)
@@ -3269,16 +3396,47 @@ class TrackAtlasPanel extends HTMLElement {
       if (stop) break;
     }
 
+    if (!controller.signal.aborted && previewing && this.#previewFiles.length) {
+      try {
+        const classifications = await this.#loadClassificationItems(hass, controller.signal);
+        if (!controller.signal.aborted) {
+          this.#importCategories = classifications.filter(item => item.kind === "category");
+        }
+      } catch {
+        if (!controller.signal.aborted) this.#importCategories = [];
+      }
+    }
+    if (!controller.signal.aborted && targets.length) {
+      this.#importMatching = true;
+      this.#render(false);
+      try {
+        for (const profile of ["auto", "motorcycle", "bicycle"]) {
+          for (const {id} of targets.filter(target => target.profile === profile)) {
+            if (controller.signal.aborted) return;
+            const result = await this.#roadRequest({method: "POST", signal: controller.signal,
+              body: JSON.stringify({id, profile})});
+            if (result.result === "unmatched") this.#importMatchFailed = true;
+          }
+        }
+      } catch {
+        if (!controller.signal.aborted) this.#importMatchFailed = true;
+      }
+    }
     if (controller.signal.aborted) return;
+    this.#importMatching = false;
     this.#uploadAbort = undefined;
     for (const result of this.#importResults) {
       if (result.outcome === "importWaiting") result.outcome = "importSkipped";
+      if (!previewing) result.file = undefined;
     }
+    if (!previewing) this.#importOverrides.clear();
     const picker = this.#importControls.querySelector('input[type="file"]');
     if (!previewing && picker instanceof HTMLInputElement) picker.value = "";
     this.#render(false);
-    this.#refreshFilesPending = !previewing;
-    void this.#load();
+    if (!previewing) {
+      this.#refreshFilesPending = true;
+      void this.#load();
+    }
   }
 
   #transportPermitted() {
@@ -3315,6 +3473,18 @@ class TrackAtlasPanel extends HTMLElement {
     this.#reportTrack = undefined;
     this.#reportTrackOpener = undefined;
     this.#reportTrackError = false;
+    this.#roadQueueAbort?.abort();
+    this.#roadQueueAbort = undefined;
+    this.#roadQueueError = false;
+    this.#roadSavedMatches = 0;
+    this.#roadRows = [];
+    this.#roadSelected.clear();
+    this.#roadArea.querySelector(".road-queue-list")?.replaceChildren();
+    this.#roadArea.querySelector(".road-categories")?.replaceChildren();
+    this.#roadMessage.textContent = "";
+    this.#roadArea.querySelector(".road-totals")?.replaceChildren();
+    const roadSearch = this.#roadArea.querySelector('input[type="search"]');
+    if (roadSearch instanceof HTMLInputElement) roadSearch.value = "";
     this.#roadAbort?.abort();
     this.#roadAbort = undefined;
     this.#roadProgress = undefined;
@@ -3723,55 +3893,302 @@ class TrackAtlasPanel extends HTMLElement {
     display();
   }
 
-  async #matchFilteredRoads(retry = false) {
-    const hass = this.#hass;
-    const profile = this.#roadProfile.value;
-    const layer = this.#mapResult;
-    const files = layer?.files.filter(({id}) => {
-      const outcome = layer.road_status?.[id]?.[profile];
-      return retry ? outcome === "unmatched" : outcome === undefined;
+  /** @param {RequestInit} [options] @param {string} [query] */
+  async #roadRequest(options, query = "") {
+    if (!this.#hass || this.#state !== "unlocked" || !this.#transportPermitted()) {
+      throw new Error("roadMatchUnavailable");
+    }
+    const response = await this.#hass.fetchWithAuth("/api/trackatlas/road-match" + query, {
+      cache: "no-store",
+      ...options,
+      ...(options?.body && {headers: {"Content-Type": "application/json"}}),
     });
-    if (!hass || !files?.length || !this.#roadEnabled || this.#roadAbort || this.#roadRemoteActive || this.#pending ||
-        this.#state !== "unlocked" || !this.#transportPermitted()) return;
+    const data = await response.json().catch(() => undefined);
+    if ([401, 403].includes(response.status) || data?.error === "vault_locked") {
+      if (!options?.signal?.aborted) {
+        this.#resetSession();
+        void this.#load();
+      }
+      throw new Error("roadMatchUnavailable");
+    }
+    if (!response.ok || !data) throw new Error(data?.error ?? "roadMatchFailed");
+    return data;
+  }
+
+  async #loadRoadQueue() {
+    this.#roadQueueAbort?.abort();
+    const controller = new AbortController();
+    this.#roadQueueAbort = controller;
+    this.#roadQueueError = false;
+    this.#renderRoadQueue();
+    try {
+      /** @type {RoadCandidate[]} */
+      const rows = [];
+      let after = "";
+      do {
+        const result = await this.#roadRequest({signal: controller.signal}, after ? "?after=" + after : "");
+        if (controller.signal.aborted) return;
+        if (!after) this.#roadSavedMatches = result.matched ?? 0;
+        rows.push(...result.rows);
+        after = result.next;
+      } while (after);
+      this.#roadRows = rows;
+      const ids = new Set(rows.map(row => row.id));
+      for (const id of this.#roadSelected) if (!ids.has(id)) this.#roadSelected.delete(id);
+    } catch {
+      if (!controller.signal.aborted) this.#roadQueueError = true;
+    } finally {
+      if (this.#roadQueueAbort === controller) {
+        this.#roadQueueAbort = undefined;
+        this.#renderRoadQueue();
+      }
+    }
+  }
+
+  #visibleRoadRows() {
+    const category = /** @type {HTMLSelectElement} */ (this.#roadArea.querySelector(".road-categories"));
+    const search = /** @type {HTMLInputElement} */ (this.#roadArea.querySelector('input[type="search"]'));
+    const term = search.value.trim().toLocaleLowerCase(this.#language());
+    return this.#roadRows.filter(row =>
+      row.name.toLocaleLowerCase(this.#language()).includes(term) &&
+      (!category.value || row.categories.some(item => item.id === category.value)));
+  }
+
+  /** @param {HTMLSelectElement} select @param {RoadProfile | null} value @param {typeof messages.en} text */
+  #roadProfileOptions(select, value, text) {
+    select.replaceChildren(...Object.entries(roadProfileLabels).map(([key, label]) => new Option(text[label], key)));
+    if (value === null) {
+      const placeholder = new Option(text.roadMatchProfile, "");
+      placeholder.disabled = true;
+      select.prepend(placeholder);
+    }
+    select.value = value ?? "";
+  }
+
+  /** @param {string[]} ids @param {RoadProfile} profile */
+  async #changeRoadProfiles(ids, profile) {
+    if (this.#roadAbort || this.#roadQueueAbort) return false;
     const controller = new AbortController();
     this.#roadAbort = controller;
-    const progress = {total: files.length, done: 0,
-      error: /** @type {keyof typeof messages.en | undefined} */ (undefined)};
-    this.#roadProgress = progress;
-    this.#render(false);
+    this.#roadProgress = undefined;
+    this.#roadQueueError = false;
+    this.#renderRoadQueue();
     try {
-      for (const {id} of files) {
-        const response = await hass.fetchWithAuth("/api/trackatlas/road-match", {
-          method: "POST",
-          cache: "no-store",
-          signal: controller.signal,
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({id, profile}),
-        });
-        const result = await response.json().catch(() => undefined);
-        if (controller.signal.aborted) return;
-        if ([401, 403].includes(response.status) || result?.error === "vault_locked") {
-          this.#resetSession();
-          void this.#load();
-          return;
+      for (let offset = 0; offset < ids.length; offset += 1000) {
+        const batch = ids.slice(offset, offset + 1000);
+        await this.#roadRequest({method: "PUT", signal: controller.signal,
+          body: JSON.stringify({ids: batch, profile})});
+        if (controller.signal.aborted) return false;
+        const saved = new Set(batch);
+        for (const row of this.#roadRows) {
+          if (saved.has(row.id) && row.profile !== profile) {
+            row.profile = profile;
+            row.retry = false;
+          }
         }
-        if (!response.ok) {
-          progress.error = result?.error === "roadMatchBusy" ? "roadMatchBusy"
-            : result?.error === "roadMatchUnavailable" ? "roadMatchUnavailable" : "roadMatchFailed";
-          return;
+        if (profile === "never") {
+          this.#roadRows = this.#roadRows.filter(row => !saved.has(row.id));
+          for (const id of batch) this.#roadSelected.delete(id);
         }
-        progress.done++;
-        this.#render(false);
       }
+      return true;
     } catch {
-      if (!controller.signal.aborted) progress.error = "roadMatchFailed";
+      if (!controller.signal.aborted) this.#roadQueueError = true;
+      return false;
     } finally {
       if (this.#roadAbort === controller) {
         this.#roadAbort = undefined;
-        this.#render(false);
-        if (progress.done) void this.#loadLibraryMap();
+        this.#renderRoadQueue();
       }
     }
+  }
+
+  /** @param {string} id @param {HTMLButtonElement} button */
+  async #openActivityRoadPreference(id, button) {
+    button.disabled = true;
+    const text = messages[this.#language()];
+    try {
+      const preference = await this.#roadRequest(undefined, "?id=" + id);
+      let profile = preference.profile;
+      if (!button.isConnected) return;
+      const label = document.createElement("label");
+      const field = document.createElement("select");
+      label.append(text.roadMatchProfile, field);
+      this.#roadProfileOptions(field, profile, text);
+      field.addEventListener("change", async () => {
+        field.disabled = true;
+        const selected = /** @type {RoadProfile} */ (field.value);
+        if (!(await this.#changeRoadProfiles([id], selected))) {
+          field.value = profile;
+          field.setCustomValidity(text.roadMatchFailed);
+          field.reportValidity();
+          field.setCustomValidity("");
+        } else profile = selected;
+        field.disabled = false;
+        if (field.isConnected) field.focus();
+      });
+      button.replaceWith(label);
+      field.focus();
+    } catch {
+      if (button.isConnected) {
+        button.disabled = false;
+        button.textContent = text.roadMatchFailed;
+      }
+    }
+  }
+
+  #roadRunRows() {
+    const rows = this.#visibleRoadRows();
+    const hasSelection = rows.some(row => this.#roadSelected.has(row.id));
+    return rows.filter(row => row.profile !== "pending" && row.profile !== "never" &&
+      (!hasSelection || this.#roadSelected.has(row.id)));
+  }
+
+  async #matchRoadQueue() {
+    if (this.#roadAbort || this.#roadQueueAbort || this.#roadRemoteActive) return;
+    const rows = this.#roadRunRows();
+    if (!rows.length) return;
+    const controller = new AbortController();
+    this.#roadAbort = controller;
+    this.#roadQueueError = false;
+    const progress = {total: rows.length, done: 0, matched: 0, unmatched: 0,
+      error: /** @type {keyof typeof messages.en | undefined} */ (undefined)};
+    this.#roadProgress = progress;
+    this.#renderRoadQueue();
+    const completed = new Set();
+    try {
+      for (const profile of ["auto", "motorcycle", "bicycle"]) {
+        for (const row of rows.filter(candidate => candidate.profile === profile)) {
+          const result = await this.#roadRequest({method: "POST", signal: controller.signal,
+            body: JSON.stringify({id: row.id, profile})});
+          if (controller.signal.aborted) return;
+          progress.done++;
+          if (result.result === "unmatched") {
+            progress.unmatched++;
+            row.retry = true;
+          } else {
+            progress.matched++;
+            completed.add(row.id);
+          }
+          this.#updateRoadStatus(messages[this.#language()]);
+        }
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const code = error instanceof Error ? error.message : "";
+        progress.error = code === "roadMatchUnavailable" || code === "roadMatchBusy" ||
+          code === "roadMatchProfileChanged" ? code : "roadMatchFailed";
+      }
+    } finally {
+      if (this.#roadAbort === controller) {
+        this.#roadAbort = undefined;
+        this.#roadSavedMatches += completed.size;
+        this.#roadRows = this.#roadRows.filter(row => !completed.has(row.id));
+        for (const id of completed) this.#roadSelected.delete(id);
+        this.#renderRoadQueue();
+        if (this.#drawerSide && this.#area === "road-matching") void this.#loadRoadQueue();
+        if (progress.matched) void this.#loadLibraryMap();
+      }
+    }
+  }
+
+  /** @param {typeof messages.en} text */
+  #updateRoadStatus(text) {
+    const progress = this.#roadProgress;
+    this.#roadMessage.textContent = [
+      this.#roadQueueAbort ? text.mapLoading : "",
+      progress && this.#roadAbort
+        ? text.roadMatchProgress.replace("{done}", String(progress.done)).replace("{total}", String(progress.total))
+        : progress ? text.roadMatchSummary.replace("{matched}", String(progress.matched))
+          .replace("{unmatched}", String(progress.unmatched)).replace("{pending}", String(progress.total - progress.done))
+        : this.#roadRemoteActive ? text.roadMatchActive : "",
+      progress?.error ? text[progress.error] : "",
+      this.#roadQueueError ? text.roadMatchFailed : "",
+    ].filter(Boolean).join(" ");
+  }
+
+  #renderRoadQueue() {
+    if (this.#roadArea.hidden || this.#state !== "unlocked") return;
+    const text = messages[this.#language()];
+    for (const node of this.#roadArea.querySelectorAll("[data-road-text]")) {
+      node.textContent = text[/** @type {keyof typeof text} */ (node.getAttribute("data-road-text"))];
+    }
+    const category = /** @type {HTMLSelectElement} */ (this.#roadArea.querySelector(".road-categories"));
+    const previousCategory = category.value;
+    const categories = new Map(this.#roadRows.flatMap(row => row.categories.map(item => [item.id, item.name])));
+    category.replaceChildren(new Option(text.roadQueueAllCategories, ""), ...[...categories]
+      .sort(([, a], [, b]) => a.localeCompare(b, this.#language())).map(([id, name]) => new Option(name, id)));
+    category.value = categories.has(previousCategory) ? previousCategory : "";
+    const bulk = /** @type {HTMLSelectElement} */ (this.#roadArea.querySelector(".road-bulk"));
+    this.#roadProfileOptions(bulk, null, text);
+    const rows = this.#visibleRoadRows();
+    const busy = Boolean(this.#roadAbort || this.#roadQueueAbort || this.#roadRemoteActive);
+    const selectedCount = rows.filter(row => this.#roadSelected.has(row.id)).length;
+    const selectAll = /** @type {HTMLInputElement} */ (this.#roadArea.querySelector(".road-select-all"));
+    selectAll.checked = rows.length > 0 && selectedCount === rows.length;
+    selectAll.indeterminate = selectedCount > 0 && selectedCount < rows.length;
+    selectAll.disabled = busy || !rows.length;
+    const selectionControls = /** @type {HTMLElement} */ (this.#roadArea.querySelector(".road-selection-controls"));
+    selectionControls.hidden = !rows.length;
+    const selectionLabel = /** @type {HTMLElement} */ (selectionControls.querySelector("span"));
+    selectionLabel.textContent = `${text.selectAllActivities} (${rows.length.toLocaleString(this.#language())})`;
+    bulk.disabled = busy || !selectedCount;
+    category.disabled = busy;
+    /** @type {HTMLInputElement} */ (this.#roadArea.querySelector('input[type="search"]')).disabled = busy;
+    const runRows = this.#roadRunRows();
+    const start = /** @type {HTMLButtonElement} */ (this.#roadArea.querySelector(".road-start"));
+    start.disabled = busy || !runRows.length;
+    const totals = new Map();
+    for (const row of runRows) totals.set(row.profile, (totals.get(row.profile) ?? 0) + 1);
+    const summary = /** @type {HTMLElement} */ (this.#roadArea.querySelector(".road-summary"));
+    summary.textContent = totals.size
+      ? [...totals].map(([profile, count]) => `${text[roadProfileLabels[/** @type {RoadProfile} */ (profile)]]} (${count})`).join(" · ")
+      : !rows.length && !busy ? text.roadQueueEmpty : "";
+    const list = /** @type {HTMLElement} */ (this.#roadArea.querySelector(".road-queue-list"));
+    const focused = this.shadowRoot?.activeElement;
+    const focusedRow = focused instanceof HTMLElement ? focused.closest("li")?.getAttribute("data-road-id") : null;
+    const focusedSelect = focused instanceof HTMLSelectElement;
+    list.replaceChildren(...[...rows].sort((a, b) => a.name.localeCompare(b.name, this.#language())).map(row => {
+      const item = document.createElement("li");
+      item.dataset.roadId = row.id;
+      const label = document.createElement("label");
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.checked = this.#roadSelected.has(row.id);
+      check.disabled = busy;
+      check.addEventListener("change", () => {
+        if (check.checked) this.#roadSelected.add(row.id);
+        else this.#roadSelected.delete(row.id);
+        this.#renderRoadQueue();
+      });
+      const name = document.createElement("span");
+      name.textContent = row.name;
+      if (row.retry) {
+        const status = document.createElement("small");
+        status.textContent = text.roadQueueRejected;
+        name.append(status);
+      }
+      label.append(check, name);
+      const profile = document.createElement("select");
+      profile.setAttribute("aria-label", `${text.roadMatchProfile} · ${row.name}`);
+      this.#roadProfileOptions(profile, row.profile, text);
+      profile.disabled = busy;
+      profile.addEventListener("change", () => void this.#changeRoadProfiles([row.id], /** @type {RoadProfile} */ (profile.value)));
+      item.append(label, profile);
+      return item;
+    }));
+    if (focusedRow && !busy) {
+      const row = list.querySelector(`[data-road-id="${CSS.escape(focusedRow)}"]`);
+      const control = row?.querySelector(focusedSelect ? "select" : "input");
+      if (control instanceof HTMLElement) control.focus({preventScroll: true});
+    }
+    const rejected = this.#roadRows.filter(row => row.retry).length;
+    const counts = this.#roadArea.querySelector(".road-totals");
+    if (counts) counts.textContent = this.#roadQueueAbort ? "" : text.roadMatchSummary
+      .replace("{matched}", String(this.#roadSavedMatches))
+      .replace("{unmatched}", String(rejected))
+      .replace("{pending}", String(this.#roadRows.length - rejected));
+    this.#updateRoadStatus(text);
   }
 
   /** @param {typeof messages.en} text */
@@ -3785,38 +4202,11 @@ class TrackAtlasPanel extends HTMLElement {
       element.textContent = text[key];
     }
     controls.hidden = !configured;
-    const enabled = this.#roadEnabled === true;
-    const busy = Boolean(this.#roadAbort);
-    this.#roadUse.checked = enabled;
-    this.#roadUse.disabled = this.#pending || busy;
+    this.#roadUse.checked = this.#roadEnabled === true;
+    this.#roadUse.disabled = this.#pending;
     const label = this.#roadUse.closest("label")?.querySelector("span");
     if (label) label.textContent = text.roadMatchEnable;
-    const profile = this.#roadProfile.closest("label")?.querySelector("span");
-    if (profile) profile.textContent = text.roadMatchProfile;
-    this.#roadProfile.options[0].text = text.roadMatchAuto;
-    this.#roadProfile.options[1].text = text.roadMatchMotorcycle;
-    this.#roadProfile.options[2].text = text.roadMatchBicycle;
-    this.#roadProfile.disabled = !enabled || busy;
-    this.#roadStart.textContent = text.roadMatchStart;
-    const manual = this.#roadSettings.querySelector(".road-manual");
-    if (manual) manual.textContent = text.roadMatchManual;
-    const layer = this.#mapResult;
-    const statuses = layer?.files.map(({id}) => layer.road_status?.[id]?.[this.#roadProfile.value]) ?? [];
-    const matched = statuses.filter(status => status === "matched").length;
-    const unmatched = statuses.filter(status => status === "unmatched").length;
-    const pending = statuses.length - matched - unmatched;
-    const disabled = !enabled || busy || this.#roadRemoteActive || this.#pending;
-    this.#roadStart.disabled = disabled || pending === 0;
-    this.#roadRetry.textContent = text.roadMatchRetry;
-    this.#roadRetry.hidden = unmatched === 0;
-    this.#roadRetry.disabled = disabled;
-    const progress = this.#roadProgress;
-    const summary = text.roadMatchSummary.replace("{matched}", String(matched))
-      .replace("{unmatched}", String(unmatched)).replace("{pending}", String(pending));
-    this.#roadMessage.textContent = busy && progress
-      ? text.roadMatchProgress.replace("{done}", String(progress.done)).replace("{total}", String(progress.total))
-      : this.#roadRemoteActive ? text.roadMatchActive
-      : [layer ? summary : "", progress?.error ? text[progress.error] : ""].filter(Boolean).join(" ");
+    if (!this.#roadArea.hidden) this.#renderRoadQueue();
   }
 
   #renderRadiusValue() {
@@ -6437,7 +6827,7 @@ class TrackAtlasPanel extends HTMLElement {
 
   /**
    * @param {"left" | "right"} side
-   * @param {"activities" | "import" | "classifications" | "settings" | "reports"} area
+   * @param {"activities" | "import" | "classifications" | "settings" | "reports" | "road-matching"} area
    * @param {HTMLElement} opener
    */
   #openDrawer(side, area, opener) {
@@ -6455,7 +6845,8 @@ class TrackAtlasPanel extends HTMLElement {
     const heading = area === "settings" ? this.#settingsHeading
       : area === "classifications" ? this.#classificationHeading
       : area === "import" ? this.#importHeading
-      : area === "reports" ? this.#reportsHeading : this.#filesHeading;
+      : area === "reports" ? this.#reportsHeading
+      : area === "road-matching" ? this.#roadHeading : this.#filesHeading;
     heading.focus();
   }
 
@@ -6644,7 +7035,7 @@ class TrackAtlasPanel extends HTMLElement {
       rating: ["rating", "mapFilterRating"], speed: ["mapSpeed", "mapFilterSpeed"],
     });
     const buttonLabels = /** @type {const} */ ({
-      import: "mapImport", manage: "mapManage", reports: "reports", activities: "mapActivityList",
+      import: "mapImport", manage: "mapManage", "road-matching": "roadQueueTitle", reports: "reports", activities: "mapActivityList",
       settings: "integrationSettings",
       "zoom-in": "mapZoomIn", "zoom-out": "mapZoomOut", "reset-view": "mapReset", home: "mapCenterHome",
       routes: "mapRoutes", heatmap: "mapHeatmap",
@@ -6652,6 +7043,7 @@ class TrackAtlasPanel extends HTMLElement {
     let totalMapFilters = 0;
     for (const button of this.#mapActions) {
       const action = button.dataset.map ?? "";
+      if (action === "road-matching") button.hidden = !unlocked || typeof this.#roadEnabled !== "boolean";
       const filter = filterKeys[/** @type {keyof typeof filterKeys} */ (action)];
       if (filter) {
         const label = button.querySelector("span");
@@ -6764,6 +7156,9 @@ class TrackAtlasPanel extends HTMLElement {
     this.#classificationHeading.hidden = this.#classificationArea.hidden;
     this.#settingsHeading.hidden = this.#settingsArea.hidden;
     this.#reportsHeading.hidden = this.#reportsArea.hidden;
+    this.#roadArea.hidden = this.#area !== "road-matching";
+    this.#roadHeading.hidden = this.#roadArea.hidden;
+    this.#roadHeading.textContent = text.roadQueueTitle;
     this.#filesHeading.textContent = text.savedFiles;
     this.#classificationHeading.textContent = text.classificationArea;
     this.#settingsHeading.textContent = text.integrationSettings;
@@ -7645,6 +8040,11 @@ class TrackAtlasPanel extends HTMLElement {
     if (!file.metrics_ready) {
       actionButton("metrics", text.calculateMetrics, () => void this.#runFileAction(file, "metrics"));
     }
+    if (typeof this.#roadEnabled === "boolean") {
+      const road = actionButton("road-preference", text.roadMatchProfile, () => {
+        void this.#openActivityRoadPreference(file.id, road);
+      });
+    }
     const remove = actionButton("delete", text.deleteActivity, () => this.#confirmActivityDelete(file, text));
     remove.dataset.deleteId = file.id;
     remove.className = "danger";
@@ -7779,6 +8179,128 @@ class TrackAtlasPanel extends HTMLElement {
     ];
   }
 
+  /** @param {GPXPreview | TCXPreview | undefined} preview */
+  #importMembers(preview) {
+    return !preview ? [] : "format" in preview ? preview.activities : [preview];
+  }
+
+  /** @param {GPXPreview} member */
+  #suggestImportCategory(member) {
+    if (!("sport" in member)) return null;
+    const {sport} = /** @type {TCXActivityPreview} */ (member);
+    const icon = sport === "Biking" ? "cycle" : sport === "Running" ? "running" : "";
+    if (!icon) return null;
+    const text = messages[this.#language()];
+    const names = sport === "Biking" ? [text.roadMatchBicycle, "Cycling"] : [text.importRunning, "Running"];
+    const collator = new Intl.Collator(this.#language(), {sensitivity: "base"});
+    const matches = this.#importCategories.filter(category => category.icon === icon ||
+      names.some(name => collator.compare(name, category.name) === 0));
+    return matches.length === 1 ? matches[0].id : null;
+  }
+
+  /** @param {File} file @param {GPXPreview | undefined} member @param {number} ordinal */
+  #importMemberProfile(file, member, ordinal) {
+    const hasRoute = member && ("has_route" in member ? member.has_route : member.points > member.segments);
+    if (!hasRoute) return "never";
+    return this.#importOverrides.get(file)?.[ordinal]?.profile
+      ?? /** @type {RoadProfile} */ (this.#importProfile.value || "pending");
+  }
+
+  /** @param {File} file @param {GPXPreview[]} members */
+  #importChoices(file, members) {
+    const category = this.#importCategory.value;
+    /** @type {Record<number, ImportOverride>} */
+    const overrides = {};
+    for (const [ordinal, member] of members.entries()) {
+      const chosen = this.#importOverrides.get(file)?.[ordinal]?.category;
+      const profile = this.#importMemberProfile(file, member, ordinal);
+      const effectiveCategory = chosen !== undefined ? chosen
+        : category === "suggest" ? this.#suggestImportCategory(member) : undefined;
+      overrides[ordinal] = {profile, ...(effectiveCategory !== undefined && {category: effectiveCategory})};
+    }
+    return {
+      category: ["", "suggest", "new", "none"].includes(category) ? null : category,
+      ...(category === "new" && {new_category: this.#importNewCategory.value.trim()}),
+      overrides,
+    };
+  }
+
+  /** @param {typeof messages.en} text */
+  #renderImportOptions(text) {
+    const category = this.#importCategory.value || "suggest";
+    this.#importCategory.replaceChildren(new Option(text.importSuggestCategory, "suggest"),
+      new Option(text.noCategory, "none"),
+      ...this.#importCategories.map(item => new Option(item.name, item.id)),
+      new Option(text.addCategory, "new"));
+    this.#importCategory.value = category;
+    const profile = /** @type {RoadProfile} */ (this.#importProfile.value || "pending");
+    this.#roadProfileOptions(this.#importProfile, profile, text);
+    const newCategory = /** @type {HTMLElement} */ (this.#importNewCategory.closest("label"));
+    newCategory.hidden = category !== "new";
+    const matchNow = /** @type {HTMLElement} */ (this.#importMatchNow.closest("label"));
+    matchNow.hidden = typeof this.#roadEnabled !== "boolean";
+    for (const element of this.#importOptions.querySelectorAll("[data-import-text]")) {
+      element.textContent = text[/** @type {keyof typeof text} */ (element.getAttribute("data-import-text"))];
+    }
+    /** @type {Map<RoadProfile, number>} */
+    const totals = new Map();
+    if (this.#importMatchNow.checked && !matchNow.hidden) {
+      for (const {file, preview} of this.#importResults) {
+        if (!file) continue;
+        for (const [ordinal, member] of this.#importMembers(preview).entries()) {
+          const chosen = this.#importMemberProfile(file, member, ordinal);
+          if (chosen !== "pending" && chosen !== "never") totals.set(chosen, (totals.get(chosen) ?? 0) + 1);
+        }
+      }
+    }
+    const summary = /** @type {HTMLElement} */ (this.#importOptions.querySelector(".import-matching-summary"));
+    summary.hidden = !totals.size;
+    summary.textContent = [...totals].map(([chosen, count]) => `${text[roadProfileLabels[chosen]]} (${count})`).join(" · ");
+    this.#confirmImport.disabled = this.#pending || (category === "new" && !this.#importNewCategory.value.trim());
+  }
+
+  /** @param {File} file @param {GPXPreview} member @param {number} ordinal @param {typeof messages.en} text */
+  #importRowOptions(file, member, ordinal, text) {
+    const controls = document.createElement("div");
+    controls.className = "import-row-options";
+    const previous = this.#importOverrides.get(file)?.[ordinal];
+    /** @param {ImportOverride} changes */
+    const update = (changes) => {
+      const overrides = this.#importOverrides.get(file) ?? {};
+      overrides[ordinal] = {...overrides[ordinal], ...changes};
+      this.#importOverrides.set(file, overrides);
+      this.#renderImportOptions(text);
+    };
+    const categoryLabel = document.createElement("label");
+    const category = document.createElement("select");
+    const suggested = this.#importCategory.value === "suggest" ? this.#suggestImportCategory(member) : null;
+    const suggestedName = this.#importCategories.find(item => item.id === suggested)?.name;
+    category.append(new Option(suggestedName ?? text.importBatchChoice, "inherit"),
+      new Option(text.noCategory, "none"), ...this.#importCategories.map(item => new Option(item.name, item.id)));
+    category.value = previous?.category === undefined ? "inherit" : previous.category ?? "none";
+    category.addEventListener("change", () => update({
+      category: category.value === "inherit" ? undefined : category.value === "none" ? null : category.value,
+    }));
+    categoryLabel.append(text.category, category);
+    controls.append(categoryLabel);
+    if ("has_route" in member ? member.has_route : member.points > member.segments) {
+      const profileLabel = document.createElement("label");
+      const profile = document.createElement("select");
+      this.#roadProfileOptions(profile, null, text);
+      if (profile.options[0]) {
+        profile.options[0].text = text.importBatchChoice;
+        profile.options[0].disabled = false;
+      }
+      profile.value = previous?.profile ?? "";
+      profile.addEventListener("change", () => update({
+        profile: /** @type {RoadProfile} */ (profile.value) || undefined,
+      }));
+      profileLabel.append(text.roadMatchProfile, profile);
+      controls.append(profileLabel);
+    }
+    return controls;
+  }
+
   /** @param {typeof messages.en} text @param {string} language */
   #renderImportResults(text, language) {
     const expanded = this.#importMore.getAttribute("aria-expanded") === "true";
@@ -7790,66 +8312,97 @@ class TrackAtlasPanel extends HTMLElement {
       ? text.showFewerImportFiles.replace("{count}", number.format(VISIBLE_IMPORT_FILES))
       : more.replace("{count}", number.format(remaining));
     const visible = expanded ? this.#importResults : this.#importResults.slice(0, VISIBLE_IMPORT_FILES);
-    this.#importList.replaceChildren(...visible.map(({name, outcome, preview}) => {
-      const row = document.createElement("li");
-      row.className = "import-file";
-      // Styling hook: previews are ready, neutral outcomes are results, the rest are errors.
-      row.dataset.importState = preview ? "ready"
-        : NEUTRAL_IMPORT_OUTCOMES.has(outcome) ? "result" : "error";
-      const header = document.createElement("header");
-      const title = document.createElement("div");
-      const activityName = preview ? importDisplayName(name, this.#importPrefix.value) || preview.name : null;
-      const nameLabel = document.createElement("strong");
-      nameLabel.textContent = activityName || name;
-      title.append(nameLabel);
-      if (activityName && activityName !== name) {
-        const original = document.createElement("small");
-        original.textContent = name;
-        title.append(original);
-      }
-      const status = document.createElement(preview ? "span" : "p");
-      status.className = "import-file-status";
-      status.textContent = text[outcome];
-      header.append(title);
-      row.append(header);
-      if (!preview) {
-        row.append(status);
+    // Keep preview rows attached while unrelated map or vault status changes.
+    const key = JSON.stringify([
+      language, Boolean(this.#uploadAbort), this.#importPrefix.value,
+      this.#importYearTag.checked, this.#importCategory.value, this.#importCategories,
+      visible.map(({name, outcome, preview}) => [name, outcome, preview]),
+    ]);
+    if (key === this.#importRenderKey) return;
+    this.#importRenderKey = key;
+    this.#importList.replaceChildren(...visible.flatMap(({name, outcome, preview, file}) => {
+      const members = this.#importMembers(preview);
+      return (members.length ? members : [undefined]).map((member, ordinal) => {
+        const originalName = name;
+        const activityName = member ? importDisplayName(name, this.#importPrefix.value) || member.name : null;
+        const memberName = members.length > 1 ? `${activityName || name} (${ordinal + 1})` : activityName;
+        const row = document.createElement("li");
+        row.className = "import-file";
+        // Styling hook: previews are ready, neutral outcomes are results, the rest are errors.
+        row.dataset.importState = member ? "ready"
+          : NEUTRAL_IMPORT_OUTCOMES.has(outcome) ? "result" : "error";
+        const header = document.createElement("header");
+        const title = document.createElement("div");
+        const nameLabel = document.createElement("strong");
+        nameLabel.textContent = memberName || name;
+        title.append(nameLabel);
+        if (memberName && memberName !== originalName) {
+          const original = document.createElement("small");
+          original.textContent = name;
+          title.append(original);
+        }
+        const status = document.createElement(member ? "span" : "p");
+        status.className = "import-file-status";
+        status.textContent = text[outcome];
+        header.append(title);
+        row.append(header);
+        if (!member) {
+          row.append(status);
+          return row;
+        }
+
+        const badges = document.createElement("div");
+        badges.className = "import-file-badges";
+        badges.append(status);
+        if (this.#importYearTag.checked && member.gpx_year) {
+          const year = document.createElement("span");
+          year.className = "import-file-year";
+          year.textContent = member.gpx_year;
+          badges.append(year);
+        }
+        header.append(badges);
+
+        const metrics = document.createElement("dl");
+        metrics.className = "import-file-metrics";
+        const distance = member.distance_m === null ? text.unknown : formatDistance(member.distance_m, language);
+        const duration = member.elapsed_us === null ? text.unknown : formatDuration(member.elapsed_us);
+        for (const [label, value] of [[text.distance, distance], [text.elapsedDuration, duration]]) {
+          const metric = document.createElement("div");
+          const term = document.createElement("dt");
+          term.textContent = label;
+          const description = document.createElement("dd");
+          description.textContent = value;
+          metric.append(term, description);
+          metrics.append(metric);
+        }
+        const counts = document.createElement("p");
+        counts.className = "import-file-counts";
+        counts.textContent = [
+          `${text.tracks}: ${number.format(member.tracks)}`,
+          `${text.segments}: ${number.format(member.segments)}`,
+          `${text.points}: ${number.format(member.points)}`,
+        ].join(" · ");
+        row.append(metrics, counts);
+        if (preview && file && !this.#uploadAbort) {
+          const isTCX = "format" in preview;
+          const format = document.createElement("small");
+          format.textContent = isTCX ? "TCX" : "GPX";
+          if ("sport" in member) {
+            const tcx = /** @type {TCXActivityPreview} */ (member);
+            const sportLabel = tcx.sport === "Running" ? text.importRunning
+              : tcx.sport === "Biking" ? text.roadMatchBicycle : "";
+            const labels = /** @type {Record<string, string>} */ ({
+              distance: text.distance, elevation: text.elevationProfile, heartRate: text.importHeartRate,
+              cadence: text.importCadence, power: text.importPower, speed: text.mapSpeed,
+            });
+            format.textContent = ["TCX", sportLabel, `${text.importLaps} (${tcx.laps})`,
+              tcx.has_route ? "" : text.importNoRoute,
+              ...tcx.measurements.map(key => labels[key]).filter(Boolean)].filter(Boolean).join(" · ");
+          }
+          row.append(format, this.#importRowOptions(file, member, ordinal, text));
+        }
         return row;
-      }
-
-      const badges = document.createElement("div");
-      badges.className = "import-file-badges";
-      badges.append(status);
-      if (this.#importYearTag.checked && preview.gpx_year) {
-        const year = document.createElement("span");
-        year.className = "import-file-year";
-        year.textContent = preview.gpx_year;
-        badges.append(year);
-      }
-      header.append(badges);
-
-      const metrics = document.createElement("dl");
-      metrics.className = "import-file-metrics";
-      const distance = preview.distance_m === null ? text.unknown : formatDistance(preview.distance_m, language);
-      const duration = preview.elapsed_us === null ? text.unknown : formatDuration(preview.elapsed_us);
-      for (const [label, value] of [[text.distance, distance], [text.elapsedDuration, duration]]) {
-        const metric = document.createElement("div");
-        const term = document.createElement("dt");
-        term.textContent = label;
-        const description = document.createElement("dd");
-        description.textContent = value;
-        metric.append(term, description);
-        metrics.append(metric);
-      }
-      const counts = document.createElement("p");
-      counts.className = "import-file-counts";
-      counts.textContent = [
-        `${text.tracks}: ${number.format(preview.tracks)}`,
-        `${text.segments}: ${number.format(preview.segments)}`,
-        `${text.points}: ${number.format(preview.points)}`,
-      ].join(" · ");
-      row.append(metrics, counts);
-      return row;
+      });
     }));
   }
 
@@ -7930,8 +8483,11 @@ class TrackAtlasPanel extends HTMLElement {
     if (!unlocked) this.#clearImports();
     const previewing = this.#batchMode === "preview";
     const importStatus = this.#uploadAbort
-      ? (previewing ? text.previewingGPX : text.importingGPX)
-      : this.#importResults.length ? (previewing ? text.previewComplete : text.importComplete) : "";
+      ? (this.#importMatching ? text.roadMatchActive : previewing ? text.previewingGPX : text.importingGPX)
+      : this.#importResults.length
+        ? (previewing ? text.previewComplete
+          : [text.importComplete, this.#importMatchFailed ? text.roadMatchFailed : ""].filter(Boolean).join(" "))
+        : "";
     this.#message.textContent = (this.#drawerSide && this.#area === "import" && importStatus) ||
       (this.#state === "locked" && this.#recoveryNotice ? text[this.#recoveryNotice] : text[this.#state]);
     this.#importMessage.textContent = importStatus;
@@ -7964,7 +8520,7 @@ class TrackAtlasPanel extends HTMLElement {
     if (this.#importOptions.hidden || this.#area !== "import" || !this.#drawerSide) {
       this.#prefixHelp.hidden = true;
     }
-    this.#confirmImport.disabled = this.#pending;
+    this.#renderImportOptions(text);
     const label = this.#importOptions.querySelector('label[for="gpx-prefix"]');
     if (label) label.textContent = text.importPrefix;
     const yearLabel = this.#importOptions.querySelector(".gpx-year-option span");
@@ -8239,7 +8795,7 @@ class TrackAtlasPanel extends HTMLElement {
     const fileInput = document.createElement("input");
     fileInput.type = "file";
     fileInput.name = "gpx";
-    fileInput.accept = ".gpx";
+    fileInput.accept = ".gpx,.tcx";
     fileInput.multiple = true;
     fileInput.disabled = Boolean(this.#uploadAbort);
     fileInput.setAttribute("aria-describedby", "gpx-help");
