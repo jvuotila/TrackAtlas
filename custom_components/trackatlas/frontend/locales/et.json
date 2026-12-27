@@ -157,6 +157,8 @@
     "importMatchAfter": "Sobita marsruudid pärast importimist",
     "importRejectedCount": "Tagasi lükatud faile: {count}.",
     "importArchiveCount": "Faile ZIP-arhiivides: {count}.",
+    "importPossibleMatch": "Võimalik vaste tegevuste loendis",
+    "importSkipMatchingFile": "Jäta see fail vahele",
     "invalidArchive": "ZIP-arhiivi või selles olevat faili ei saanud lugeda.",
     "archiveTooLarge": "ZIP-valik ületab 64 MiB piiri.",
     "fitTimerTime": "Aktiivsusaeg",

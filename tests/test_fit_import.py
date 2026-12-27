@@ -6,6 +6,7 @@ from pathlib import Path
 from struct import pack
 from zipfile import ZIP_DEFLATED, ZipFile
 
+import pytest
 from fitdecode.utils import compute_crc
 from test_gpx_import import (
     EXPORT_URL,
@@ -21,7 +22,7 @@ from test_gpx_import import entry as entry
 _FIXTURES = Path(__file__).parent / "fixtures"
 
 
-def _fit_activity():
+def _fit_activity(*, creator_name: bytes | None = None, file_device: bool = True):
     """Build a cycling activity with an explicit ten-minute timer stop."""
     stamp = 1_100_000_000
     body = bytearray()
@@ -36,8 +37,16 @@ def _fit_activity():
         body.append(local)
         body.extend(pack("<" + layout, *values))
 
-    define(0, 0, [(0, 1, 0)])
-    message(0, "B", 4)
+    if file_device:
+        define(0, 0, [(0, 1, 0), (1, 2, 0x84), (2, 2, 0x84)])
+        message(0, "BHH", 4, 1, 2713)
+    else:
+        define(0, 0, [(0, 1, 0)])
+        message(0, "B", 4)
+    define(4, 23, [(0, 1, 2), (27, 24, 7)])
+    message(4, "B24s", 1, b"Synthetic sensor")
+    if creator_name:
+        message(4, "B24s", 0, creator_name)
     define(1, 21, [(253, 4, 0x86), (0, 1, 0), (1, 1, 0)])
     define(
         2,
@@ -118,6 +127,7 @@ async def test_fit_round_trip_and_timer_temperature(entry, hass_client):
     )
     assert detail.status == 200
     stats = (await detail.json())["tcx"]
+    assert stats["device_name"] == "Edge 1030"
     assert stats["average_temperature_c"] == 11
     assert stats["timer_duration_s"] == 6
     origin = stats["time_origin_us"]
@@ -136,6 +146,31 @@ async def test_fit_round_trip_and_timer_temperature(entry, hass_client):
     corrupt = content[:-1] + bytes([content[-1] ^ 0xFF])
     assert (await _preview(client, "broken.fit", corrupt)).status == 400
     assert (await _preview(client, "wrong.gpx", content)).status == 400
+
+
+@pytest.mark.parametrize("creator_name", [None, b"Synthetic cycle computer"])
+async def test_fit_device_info_uses_creator_and_ignores_accessories(
+    entry, hass_client, creator_name
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    imported = await upload(
+        client,
+        _fit_activity(creator_name=creator_name, file_device=False),
+        **{"X-TrackAtlas-Filename": "synthetic.fit"},
+    )
+    assert imported.status == 201
+    (activity_id,) = (await imported.json())["activity_ids"]
+    detail = await client.post(
+        FILES_URL, json={"id": activity_id, "speed": True, "gradient": True}
+    )
+    assert detail.status == 200
+    stats = (await detail.json())["tcx"]
+    if creator_name is None:
+        assert "device_name" not in stats
+    else:
+        assert stats["device_name"] == creator_name.decode()
 
 
 async def test_zip_preview_counts_members_and_rejects_bad_entries(entry, hass_client):

@@ -157,6 +157,8 @@
     "importMatchAfter": "Dopasuj trasy po imporcie",
     "importRejectedCount": "Odrzucone pliki: {count}.",
     "importArchiveCount": "Pliki w archiwach ZIP: {count}.",
+    "importPossibleMatch": "Możliwe dopasowanie do zapisanej aktywności",
+    "importSkipMatchingFile": "Pomiń ten plik",
     "invalidArchive": "Nie udało się odczytać archiwum ZIP lub zawartego w nim pliku.",
     "archiveTooLarge": "Wybrane archiwa ZIP przekraczają limit 64 MiB.",
     "fitTimerTime": "Czas aktywności",

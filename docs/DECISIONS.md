@@ -1485,3 +1485,15 @@ Superseded for Tracks mode by ADR-055.
   the filesystem. The archive itself is transient.
 - FIT timer intervals only change chart presentation. Route analytics,
   raw timestamps and retained originals remain independent of that display.
+
+
+### Cross-format suggestions before attaching sources
+
+- Preview checks saved summary metrics and original route endpoints in the
+  unlocked vault. It uses recorded start times, and compares either reported
+  duration or the span of recorded timestamps so exports can handle pauses
+  differently. Suggestions are bounded and advisory. The exact duplicate
+  checks remain in the import path.
+- Review skips a suggested file by default. Importing it separately requires
+  including the file explicitly. Review preserves the existing whole-file
+  transaction for recordings with multiple activities.

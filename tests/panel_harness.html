@@ -946,6 +946,9 @@
         const uploadFilename = decodeURIComponent(((path === "/api/trackatlas/preview" || path === "/api/trackatlas/import")
           ? options.headers?.["X-TrackAtlas-Filename"] : "") ?? "");
         const fitMember = {...tcxMembers[0], measurements: ["cadence", "temperature", "elevation", "heartRate"]};
+        if (params.has("importMatches") && uploadFilename === "existing-ride.fit") {
+          fitMember.possible_matches = [{name: "Previously imported ride", format: "gpx"}];
+        }
         if (path === "/api/trackatlas/preview") {
           void options.body.text().then((source) => {
             if (/\.zip$/i.test(uploadFilename)) {

@@ -157,6 +157,8 @@
     "importMatchAfter": "Apparier les itinéraires après l’importation",
     "importRejectedCount": "Fichiers rejetés : {count}.",
     "importArchiveCount": "Fichiers dans les archives ZIP : {count}.",
+    "importPossibleMatch": "Correspondance possible avec une activité existante",
+    "importSkipMatchingFile": "Ignorer ce fichier",
     "invalidArchive": "Impossible de lire l’archive ZIP ou le fichier qu’elle contient.",
     "archiveTooLarge": "La sélection ZIP dépasse la limite de 64 Mio.",
     "fitTimerTime": "Temps d’activité",

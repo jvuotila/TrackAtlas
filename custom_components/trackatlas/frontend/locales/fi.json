@@ -157,6 +157,8 @@
     "importMatchAfter": "Kohdista reitit tuonnin jälkeen",
     "importRejectedCount": "Hylättyjä tiedostoja: {count}.",
     "importArchiveCount": "ZIP-paketeissa tiedostoja: {count}.",
+    "importPossibleMatch": "Mahdollinen vastaavuus aktiviteettiluettelossa",
+    "importSkipMatchingFile": "Ohita tämä tiedosto",
     "invalidArchive": "ZIP-pakettia tai sen tiedostoa ei voitu lukea.",
     "archiveTooLarge": "ZIP-valinta ylittää 64 MiB:n kokorajan.",
     "fitTimerTime": "Suoritusaika",

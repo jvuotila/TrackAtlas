@@ -157,6 +157,8 @@
     "importMatchAfter": "Match ruter efter import",
     "importRejectedCount": "Afviste filer: {count}.",
     "importArchiveCount": "Filer i ZIP-arkiver: {count}.",
+    "importPossibleMatch": "Mulig eksisterende aktivitet",
+    "importSkipMatchingFile": "Spring denne fil over",
     "invalidArchive": "ZIP-filen eller filen i arkivet kunne ikke læses.",
     "archiveTooLarge": "ZIP-filen overskrider grænsen på 64 MiB.",
     "fitTimerTime": "Aktivitetstid",

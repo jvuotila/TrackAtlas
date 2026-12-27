@@ -157,6 +157,8 @@
     "importMatchAfter": "Match routes after import",
     "importRejectedCount": "Files rejected: {count}.",
     "importArchiveCount": "Files in ZIP archives: {count}.",
+    "importPossibleMatch": "Possible match in your activity library",
+    "importSkipMatchingFile": "Skip this file",
     "invalidArchive": "The ZIP archive or entry could not be read.",
     "archiveTooLarge": "The ZIP selection exceeds the 64 MiB limit.",
     "fitTimerTime": "Timer time",
