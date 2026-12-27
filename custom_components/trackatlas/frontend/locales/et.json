@@ -339,7 +339,7 @@
     "metadata_failed": "Seda tegevust ei õnnestunud lugeda ega salvestada.",
     "metadata_invalid": "Sisesta nimi ja kontrolli märkused, hinnang ja kuupäev.",
     "metadata_stale": "Seda tegevust on muudetud mujal. Tühista ja avaja see uuesti, et näha viimaseid väärtusi.",
-    "exportOriginal": "Laadi alla originaal",
+    "exportOriginal": "Laadi alla {format}",
     "deleteActivity": "Kustuta tegevus",
     "deleteExplanation": "Tegevus eemaldatakse hoidlast. Mitme tegevuse ühine algfail säilib, kuni viimane tegevus kustutatakse. Olemasolevad varukoopiad ja allalaaditud failid säilivad. Andmete füüsilist kustutamist seadmest ei saa tagada.",
     "confirmActivityDelete": "Kinnitan, et tahan selle tegevuse kustutada",

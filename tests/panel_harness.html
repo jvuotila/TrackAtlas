@@ -82,7 +82,9 @@
     const savedPosterStyles = new Map();
     if (params.has("delayFiles") || params.has("legacyMetrics") || params.has("metadata") || params.has("bulk")) {
       importedSources.set("seeded", {
-        id: "seeded", filename: "previously-imported.gpx", metrics_ready: false, revision: 1,
+        id: "seeded",
+        filename: params.has("tcxDownload") ? "previously-imported.TCX" : "previously-imported.gpx",
+        metrics_ready: false, revision: 1,
         gpx_date: "2024-01-02",
         distance_m: null, elapsed_us: null,
       });

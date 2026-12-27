@@ -85,7 +85,8 @@ export const PANEL_LAYOUT_STYLES = `
 .workspace[data-area="reports"] .report-controls select { width: 100%; }
 .workspace[data-area="reports"] .report-controls select,
 .workspace[data-area="settings"] .settings-content select,
-.workspace[data-area="road-matching"] .road-panel select {
+.workspace[data-area="road-matching"] .road-panel select,
+.workspace[data-area="import"] .import-panel select {
   appearance: none; padding-inline-end: 32px;
   background-image: linear-gradient(45deg, transparent 50%, var(--ta-text) 50%),
     linear-gradient(135deg, var(--ta-text) 50%, transparent 50%);
@@ -95,7 +96,8 @@ export const PANEL_LAYOUT_STYLES = `
 @media (forced-colors: active) {
   .workspace[data-area="reports"] .report-controls select,
   .workspace[data-area="settings"] .settings-content select,
-  .workspace[data-area="road-matching"] .road-panel select { appearance: auto; background-image: none; }
+  .workspace[data-area="road-matching"] .road-panel select,
+  .workspace[data-area="import"] .import-panel select { appearance: auto; background-image: none; }
 }
 .report-kinds { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 10px; background: var(--ta-inset); }
 .report-kinds button { min-height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--ta-text); padding-inline: 14px; cursor: pointer; }
@@ -297,8 +299,20 @@ export const PANEL_LAYOUT_STYLES = `
 /* The help bubble hangs below its own row, so content above the row cannot shift it over the button. */
 .workspace .import-options .gpx-prefix-heading { position: relative; }
 .workspace .import-options #gpx-prefix-help { inset: calc(100% + 4px) 0 auto; font-weight: 400; pointer-events: none; }
-.workspace .import-options .import-actions { border: 0; margin: 0; padding: 6px 0 0; }
-.workspace .import-options .gpx-year-option { font-size: 12px; line-height: 1.5; }
+.workspace .import-toggles { display: grid; }
+.workspace .import-toggles > .consent:not([hidden]) {
+  display: flex; justify-content: flex-start; align-items: center;
+  gap: 7px; min-height: 28px; margin: 0; padding: 0;
+  font-size: 12px; line-height: 1.5;
+}
+.workspace .import-toggles > .consent[hidden] { display: none; }
+.workspace .import-toggles input[type="checkbox"] {
+  flex: none; margin: 0; accent-color: var(--ta-primary);
+}
+.workspace .import-matching-summary { margin: 0; }
+@media (pointer: coarse) {
+  .workspace .import-toggles > .consent:not([hidden]) { min-height: 44px; }
+}
 .workspace .import-options #gpx-prefix { width: 100%; min-width: 0; background: var(--ta-surface); }
 .workspace .import-message:not([hidden]) { padding: 10px 12px; margin: 0 0 12px; border-radius: 8px; background: var(--ta-inset); color: var(--ta-muted); font-size: 12px; line-height: 1.5; }
 .workspace .gpx-selection-error:not([hidden]) { padding: 12px; margin-block: 12px 0; border: 1px solid var(--ta-danger); border-radius: 8px; background: color-mix(in oklab, var(--ta-danger) 6%, var(--ta-surface)); color: var(--ta-danger); line-height: 1.5; }

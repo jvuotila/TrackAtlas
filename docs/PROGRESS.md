@@ -21,8 +21,17 @@
 - All 322 Chromium tests and 340 backend tests passed. One opt-in backend
   test was skipped. The focused migration suite also covered v10 and v11
   backup restores. Frontend type checks, the build, 11 JavaScript tests,
-  Ruff, mypy, and the diff check passed. A deployed Home Assistant and
-  Valhalla check is still pending.
+  Ruff, mypy, and the diff check passed.
+- A deployed check on `5c5ba14` confirmed bicycle matching, activity
+  retention, and original TCX download. The user also saw a GPX-only
+  picker when trying to import without matching. The picker in the
+  release serves GPX/TCX strings and accepts both extensions. A dedicated
+  Chromium test passed against that release without Valhalla, along
+  with seven Home Assistant integration and TCX API tests. Reloading
+  without the browser cache restored TCX import on the deployed instance.
+- Import shows batch and activity road profiles only when Valhalla is
+  configured. Without it, outdoor tracks remain eligible for matching
+  later. Indoor activities and category choices still work during import.
 
 ### Dedicated road matching for GPX activities
 

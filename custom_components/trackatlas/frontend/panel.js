@@ -350,6 +350,12 @@ function appearancePreview(parent, stroke) {
   return draw;
 }
 
+/** @param {string} template @param {string} filename */
+function originalDownloadLabel(template, filename) {
+  const format = filename.toLowerCase().endsWith(".tcx") ? "TCX" : "GPX";
+  return template.replace("{format}", format);
+}
+
 /** @returns {ActivityFilters} */
 function emptyFilters() {
   return {
@@ -1086,12 +1092,6 @@ class TrackAtlasPanel extends HTMLElement {
           border: 1px solid var(--divider-color, ButtonBorder); border-radius: 10px;
           box-shadow: var(--ha-card-box-shadow, 0 4px 16px rgb(0 0 0 / 16%));
         }
-        .import-actions { align-items: center; justify-content: space-between; }
-        .gpx-year-option {
-          display: flex; align-items: center; gap: 7px;
-          min-height: 36px; font-size: .875rem;
-        }
-        .gpx-year-option input { margin: 0; accent-color: var(--primary-color, Highlight); }
         .import-message { margin: 12px 0 8px; font-size: .875rem; }
         #import-results { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
         .import-file {
@@ -1128,7 +1128,6 @@ class TrackAtlasPanel extends HTMLElement {
         }
         @media (pointer: coarse) {
           .gpx-prefix-help { inline-size: 44px; min-height: 44px; }
-          .gpx-year-option { min-height: 44px; }
         }
         .map-status:not(:empty) { padding: 8px 14px 10px; }
         .map-attribution {
@@ -1708,7 +1707,6 @@ class TrackAtlasPanel extends HTMLElement {
           background: var(--workspace-surface); font-weight: 600;
         }
         #gpx-help { color: var(--secondary-text-color, CanvasText); text-align: center; }
-        .import-actions { align-items: center; }
         .import-file {
           border-radius: 14px; border-color: var(--workspace-border); background: var(--workspace-inset);
         }
@@ -2127,13 +2125,13 @@ class TrackAtlasPanel extends HTMLElement {
                   <label class="import-new-category" hidden><span data-import-text="addCategory"></span>
                     <input type="text" maxlength="100" autocomplete="off"></label>
                   <label><span data-import-text="roadMatchProfile"></span><select class="import-profile"></select></label>
+                </div>
+                <div class="import-toggles">
                   <label class="consent import-match-now" hidden><input type="checkbox">
                     <span data-import-text="importMatchAfter"></span></label>
-                  <p class="import-matching-summary" hidden></p>
+                  <label class="consent gpx-year-option"><input type="checkbox"><span></span></label>
                 </div>
-                <div class="detail-actions import-actions">
-                  <label class="gpx-year-option"><input type="checkbox"><span></span></label>
-                </div>
+                <p class="import-matching-summary" hidden></p>
               </div>
               <h3 class="import-section-heading" id="import-review-heading" hidden></h3>
               <p class="import-message" aria-live="polite" hidden></p>
@@ -6965,7 +6963,7 @@ class TrackAtlasPanel extends HTMLElement {
     mapPoster.hidden = mapEditorOpen || !selected;
     mapPoster.disabled = Boolean(this.#metadataAbort || this.#posterAbort);
     const mapExport = /** @type {HTMLButtonElement} */ (this.#mapTrackDetail.querySelector(".map-track-export"));
-    mapExport.textContent = text.exportOriginal;
+    mapExport.textContent = selected ? originalDownloadLabel(text.exportOriginal, selected.filename) : "";
     mapExport.hidden = mapEditorOpen || !selected;
     mapExport.disabled = Boolean(this.#metadataAbort || this.#fileActionAbort);
     this.#mapTrackFacts.hidden = mapEditorOpen;
@@ -8034,7 +8032,7 @@ class TrackAtlasPanel extends HTMLElement {
     const edit = actionButton("edit", text.editMetadata, () => void this.#editMetadata(file, text));
     edit.dataset.editId = file.id;
     edit.className = "activity-primary";
-    actionButton("export", text.exportOriginal, () => {
+    actionButton("export", originalDownloadLabel(text.exportOriginal, file.filename), () => {
       if (window.confirm(text.confirmExport)) void this.#runFileAction(file, "export");
     });
     if (!file.metrics_ready) {
@@ -8202,6 +8200,7 @@ class TrackAtlasPanel extends HTMLElement {
   #importMemberProfile(file, member, ordinal) {
     const hasRoute = member && ("has_route" in member ? member.has_route : member.points > member.segments);
     if (!hasRoute) return "never";
+    if (typeof this.#roadEnabled !== "boolean") return "pending";
     return this.#importOverrides.get(file)?.[ordinal]?.profile
       ?? /** @type {RoadProfile} */ (this.#importProfile.value || "pending");
   }
@@ -8238,7 +8237,10 @@ class TrackAtlasPanel extends HTMLElement {
     const newCategory = /** @type {HTMLElement} */ (this.#importNewCategory.closest("label"));
     newCategory.hidden = category !== "new";
     const matchNow = /** @type {HTMLElement} */ (this.#importMatchNow.closest("label"));
-    matchNow.hidden = typeof this.#roadEnabled !== "boolean";
+    const canMatchRoutes = typeof this.#roadEnabled === "boolean";
+    matchNow.hidden = !canMatchRoutes;
+    const profileLabel = /** @type {HTMLElement} */ (this.#importProfile.closest("label"));
+    profileLabel.hidden = !canMatchRoutes;
     for (const element of this.#importOptions.querySelectorAll("[data-import-text]")) {
       element.textContent = text[/** @type {keyof typeof text} */ (element.getAttribute("data-import-text"))];
     }
@@ -8283,7 +8285,8 @@ class TrackAtlasPanel extends HTMLElement {
     }));
     categoryLabel.append(text.category, category);
     controls.append(categoryLabel);
-    if ("has_route" in member ? member.has_route : member.points > member.segments) {
+    const hasRoute = "has_route" in member ? member.has_route : member.points > member.segments;
+    if (typeof this.#roadEnabled === "boolean" && hasRoute) {
       const profileLabel = document.createElement("label");
       const profile = document.createElement("select");
       this.#roadProfileOptions(profile, null, text);
@@ -8316,6 +8319,7 @@ class TrackAtlasPanel extends HTMLElement {
     const key = JSON.stringify([
       language, Boolean(this.#uploadAbort), this.#importPrefix.value,
       this.#importYearTag.checked, this.#importCategory.value, this.#importCategories,
+      typeof this.#roadEnabled === "boolean",
       visible.map(({name, outcome, preview}) => [name, outcome, preview]),
     ]);
     if (key === this.#importRenderKey) return;

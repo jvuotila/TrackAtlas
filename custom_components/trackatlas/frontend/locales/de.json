@@ -339,7 +339,7 @@
     "metadata_failed": "Diese Aktivität konnte nicht gelesen oder gespeichert werden.",
     "metadata_invalid": "Geben Sie einen Namen ein und prüfen Sie die Notizen, Bewertung und das Datum.",
     "metadata_stale": "Diese Aktivität wurde an anderer Stelle geändert. Abbrechen und neu öffnen, um die neuesten Werte zu sehen.",
-    "exportOriginal": "Original herunterladen",
+    "exportOriginal": "{format} herunterladen",
     "deleteActivity": "Aktivität löschen",
     "deleteExplanation": "Die Aktivität wird aus dem Tresor entfernt. Eine von mehreren Aktivitäten verwendete Originaldatei bleibt erhalten, bis die letzte Aktivität gelöscht wird. Vorhandene Sicherungen und heruntergeladene Dateien bleiben erhalten. Eine physische Löschung vom Gerät kann nicht garantiert werden.",
     "confirmActivityDelete": "Ich bestätige, dass ich diese Aktivität löschen möchte",

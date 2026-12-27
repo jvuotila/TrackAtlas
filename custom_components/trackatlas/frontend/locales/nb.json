@@ -339,7 +339,7 @@
     "metadata_failed": "Kunne ikke lese eller lagre denne aktiviteten.",
     "metadata_invalid": "Skriv inn et navn og sjekk notater, vurdering og dato.",
     "metadata_stale": "Denne aktiviteten har endret seg et annet sted. Avbryt og åpne den på nytt for å se de nyeste verdiene.",
-    "exportOriginal": "Last ned original",
+    "exportOriginal": "Last ned {format}",
     "deleteActivity": "Slett aktivitet",
     "deleteExplanation": "Aktiviteten fjernes fra hvelvet. En originalfil som deles av flere aktiviteter, beholdes til den siste aktiviteten slettes. Eksisterende sikkerhetskopier og nedlastede filer beholdes. Fysisk sletting fra enheten kan ikke garanteres.",
     "confirmActivityDelete": "Jeg bekrefter at jeg vil slette denne aktiviteten",

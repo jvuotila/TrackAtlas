@@ -339,7 +339,7 @@
     "metadata_failed": "Impossible de lire ou d'enregistrer cette activité.",
     "metadata_invalid": "Saisissez un nom et vérifiez les notes, la note et la date.",
     "metadata_stale": "Cette activité a été modifiée ailleurs. Annulez et rouvrez-la pour voir les valeurs les plus récentes.",
-    "exportOriginal": "Télécharger l'original",
+    "exportOriginal": "Télécharger le {format}",
     "deleteActivity": "Supprimer l'activité",
     "deleteExplanation": "L’activité est supprimée du coffre. Un fichier d’origine commun à plusieurs activités est conservé jusqu’à la suppression de la dernière. Les sauvegardes existantes et les fichiers téléchargés sont conservés. L’effacement physique de l’appareil n’est pas garanti.",
     "confirmActivityDelete": "Je confirme que je souhaite supprimer cette activité",
