@@ -1,0 +1,297 @@
+"""Decode FIT activities into the existing lap, track and measurement model."""
+
+from bisect import bisect_right
+from datetime import UTC, datetime, timedelta
+from io import BytesIO
+from math import isfinite
+from struct import error as StructError
+
+import fitdecode
+
+from .gpx import MAX_GPX_BYTES, MAX_POINTS, MAX_SEGMENTS, GPXError, GPXLimitError, Point
+from .tcx import MAX_TCX_ACTIVITIES, TCXActivity, TCXLap
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_SENSOR_FIELDS = {
+    "heart_rate": "heartRate",
+    "cadence": "cadence",
+    "power": "power",
+    "temperature": "temperature",
+}
+_SUMMARY_FIELDS = {
+    "avg_heart_rate": ("heartRate", "average"),
+    "max_heart_rate": ("heartRate", "maximum"),
+    "avg_cadence": ("cadence", "average"),
+    "max_cadence": ("cadence", "maximum"),
+    "avg_power": ("power", "average"),
+    "max_power": ("power", "maximum"),
+}
+_MAX_MESSAGES = 500_000
+_STOP_EVENTS = {"stop", "stop_all", "stop_disable", "stop_disable_all"}
+
+type Fields = dict[str, object]
+type Sample = tuple[int, Point | None, dict[str, float]]
+
+
+def _instant(value: object) -> int | None:
+    if isinstance(value, datetime):
+        return (value - _EPOCH) // timedelta(microseconds=1)
+    return None
+
+
+def _finite(value: object, *, signed: bool = False) -> float | None:
+    if isinstance(value, (int, float)) and isfinite(value) and (signed or value >= 0):
+        return float(value)
+    return None
+
+
+def _sample(fields: Fields, instant: int) -> Sample:
+    values = {}
+    for field, key in _SENSOR_FIELDS.items():
+        value = _finite(fields.get(field), signed=field == "temperature")
+        if value is not None and (key != "heartRate" or value > 0):
+            values[key] = value
+    lat = _finite(fields.get("position_lat"), signed=True)
+    lon = _finite(fields.get("position_long"), signed=True)
+    point = None
+    if lat is not None and lon is not None:
+        latitude, longitude = lat * 180 / 2**31, lon * 180 / 2**31
+        if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+            raise GPXError
+        elevation = _finite(fields.get("enhanced_altitude"), signed=True)
+        if elevation is None:
+            elevation = _finite(fields.get("altitude"), signed=True)
+        point = Point(latitude, longitude, elevation, instant)
+    for field, key in (("speed", "speed"), ("distance", "distance")):
+        if (value := _finite(fields.get(field))) is not None:
+            values[key] = value
+    return instant, point, values
+
+
+def _fill_lap(lap: TCXLap, fields: Fields) -> None:
+    lap.duration_s = _finite(fields.get("total_timer_time"))
+    lap.distance_m = _finite(fields.get("total_distance"))
+    for field, key in _SUMMARY_FIELDS.items():
+        value = _finite(fields.get(field))
+        if value is not None and (key[0] != "heartRate" or value > 0):
+            lap.sensor_summary[key] = value
+    for field, detail_key in (
+        ("total_calories", "total_calories"),
+        ("active_calories", "active_calories"),
+        ("avg_temperature", "average_temperature_c"),
+    ):
+        value = _finite(fields.get(field), signed=field == "avg_temperature")
+        if value is not None:
+            lap.detail_summary[detail_key] = value
+
+
+def _timer_intervals(
+    events: list[tuple[int, str]], start: int, end: int, duration: float | None
+) -> list[tuple[int, int]]:
+    if duration is None:
+        return []
+    intervals = []
+    opened = None
+    for instant, event in events:
+        if event == "start" and opened is None:
+            opened = instant
+        elif event in _STOP_EVENTS and opened is not None:
+            clipped_start, clipped_end = max(start, opened), min(end, instant)
+            if clipped_start < clipped_end:
+                intervals.append((clipped_start, clipped_end))
+            opened = None
+    measured = sum(stop - begin for begin, stop in intervals) / 1e6
+    # FIT event stamps have second resolution. Only use complete timer coverage.
+    if not intervals or abs(measured - duration) > len(intervals) + 1:
+        return []
+    return intervals
+
+
+def _recording(
+    fields: Fields,
+    start: int,
+    end: int,
+    samples: list[Sample],
+    laps: list[tuple[int, Fields]],
+    events: list[tuple[int, str]],
+    *,
+    include_sensors: bool,
+) -> TCXActivity:
+    sport = fields.get("sport")
+    activity = TCXActivity(
+        "Biking"
+        if sport == "cycling"
+        else "Running"
+        if sport == "running"
+        else "Other",
+        start_us=start,
+        last_sample_us=end,
+    )
+    if not laps:
+        laps = [(start, fields)]
+    starts = [stamp for stamp, _ in laps]
+    for stamp, lap_fields in laps:
+        lap = TCXLap(stamp)
+        _fill_lap(lap, lap_fields)
+        activity.laps.append(lap)
+    summary = TCXLap(start)
+    _fill_lap(summary, fields)
+    activity.detail_summary.update(summary.detail_summary)
+    activity.timer_intervals_us = _timer_intervals(
+        events, start, end, summary.duration_s
+    )
+    activity.timer_duration_s = summary.duration_s
+    activity.recorded_elapsed_s = _finite(fields.get("total_elapsed_time"))
+    activity.recorded_distance_m = summary.distance_m
+    timer_starts = [begin for begin, _ in activity.timer_intervals_us]
+    previous = None
+    segment: list[Point] | None = None
+    track: list[tuple[int | None, dict[str, float], tuple[float, float] | None]] = []
+    previous_run = None
+    segment_count = 0
+    for instant, point, values in samples:
+        lap_index = max(0, bisect_right(starts, instant) - 1)
+        timer_index = bisect_right(timer_starts, instant) - 1
+        run = lap_index, timer_index
+        lap = activity.laps[lap_index]
+        if (
+            run != previous_run
+            or previous is None
+            or not 0 < instant - previous <= 60_000_000
+        ):
+            segment = None
+            if include_sensors:
+                track = []
+                lap.sensor_tracks.append(track)
+        previous_run = run
+        previous = instant
+        activity.measurements.update(values)
+        if include_sensors:
+            coords = (point.latitude, point.longitude) if point is not None else None
+            track.append(
+                (
+                    instant,
+                    {
+                        key: values[key]
+                        for key in _SENSOR_FIELDS.values()
+                        if key in values
+                    },
+                    coords,
+                )
+            )
+        if point is None:
+            segment = None
+            continue
+        if point.elevation_m is not None:
+            activity.measurements.add("elevation")
+        if segment is None:
+            segment_count += 1
+            if segment_count > MAX_SEGMENTS:
+                raise GPXLimitError
+            segment = []
+            lap.tracks.append(segment)
+        segment.append(point)
+    return activity
+
+
+def parse_fit(
+    content: bytes, *, sensor_ordinal: int | None = None
+) -> list[TCXActivity]:
+    """Read bounded, CRC-validated FIT Activity messages without retaining IDs."""
+    if len(content) > MAX_GPX_BYTES:
+        raise GPXLimitError
+    sessions: list[tuple[int, int, Fields]] = []
+    laps: list[tuple[int, Fields]] = []
+    events: list[tuple[int, str]] = []
+    samples: list[Sample] = []
+    headers = 0
+    activity_file = False
+    try:
+        with fitdecode.FitReader(
+            BytesIO(content),
+            check_crc=fitdecode.CrcCheck.RAISE,
+            error_handling=fitdecode.ErrorHandling.RAISE,
+        ) as reader:
+            for index, frame in enumerate(reader):
+                if index >= _MAX_MESSAGES:
+                    raise GPXLimitError
+                if isinstance(frame, fitdecode.FitHeader):
+                    headers += 1
+                    if headers != 1:
+                        raise GPXError
+                if not isinstance(frame, fitdecode.FitDataMessage):
+                    continue
+                name = frame.name
+                if name not in ("file_id", "session", "lap", "record", "event"):
+                    continue
+                fields: Fields = {field.name: field.value for field in frame.fields}
+                if name == "file_id":
+                    activity_file = fields.get("type") == "activity"
+                elif name == "record":
+                    if len(samples) >= MAX_POINTS:
+                        raise GPXLimitError
+                    if (stamp := _instant(fields.get("timestamp"))) is not None:
+                        samples.append(_sample(fields, stamp))
+                elif name == "event":
+                    kind = fields.get("event_type")
+                    stamp = _instant(fields.get("timestamp"))
+                    if (
+                        fields.get("event") == "timer"
+                        and isinstance(kind, str)
+                        and stamp is not None
+                    ):
+                        events.append((stamp, kind))
+                        if len(events) > MAX_SEGMENTS * 2:
+                            raise GPXLimitError
+                else:
+                    start = _instant(fields.get("start_time"))
+                    if start is None:
+                        continue
+                    if name == "session":
+                        elapsed = _finite(fields.get("total_elapsed_time"))
+                        if elapsed is None or elapsed > 3155760000:
+                            raise GPXError
+                        if len(sessions) >= MAX_TCX_ACTIVITIES:
+                            raise GPXLimitError
+                        sessions.append((start, start + round(elapsed * 1e6), fields))
+                    else:
+                        if len(laps) >= MAX_SEGMENTS:
+                            raise GPXLimitError
+                        laps.append((start, fields))
+    except GPXError:
+        raise
+    except (
+        fitdecode.FitError,
+        IndexError,
+        KeyError,
+        ValueError,
+        OverflowError,
+        TypeError,
+        StructError,
+    ):
+        raise GPXError from None
+    if not activity_file or not sessions:
+        raise GPXError
+    sessions.sort(key=lambda item: item[0])
+    laps.sort(key=lambda item: item[0])
+    events.sort(key=lambda item: item[0])
+    recordings = []
+    for ordinal, (start, end, fields) in enumerate(sessions):
+        next_start = (
+            sessions[ordinal + 1][0] if ordinal + 1 < len(sessions) else end + 1
+        )
+        if next_start <= start:
+            raise GPXError
+        limit = min(next_start, end + 1)
+        recordings.append(
+            _recording(
+                fields,
+                start,
+                end,
+                [sample for sample in samples if start <= sample[0] < limit],
+                [lap for lap in laps if start <= lap[0] < limit],
+                events,
+                include_sensors=ordinal == sensor_ordinal,
+            )
+        )
+    return recordings

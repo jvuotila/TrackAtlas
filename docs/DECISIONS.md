@@ -1471,3 +1471,17 @@ Superseded for Tracks mode by ADR-055.
   as each source. A multi-activity TCX document is atomic. The frontend
   starts any requested road matching only after the imports return
   successfully. An unavailable matcher leaves imported activities available.
+
+### FIT originals and mixed ZIP imports
+
+- FIT uses the MIT-licensed `fitdecode` decoder. The integration checks
+  file type, integrity and record sizes before normalizing sessions.
+- FIT and TCX share the encrypted document and membership tables under
+  their existing schema names. GPX retains its current storage and
+  duplicate detection. Each FIT or TCX document is imported atomically.
+- The authorized preview unpacks one ZIP in memory and returns bounded
+  entries to the browser. The browser reviews them through the ordinary
+  preview and import endpoints. It never writes an extracted member to
+  the filesystem. The archive itself is transient.
+- FIT timer intervals only change chart presentation. Route analytics,
+  raw timestamps and retained originals remain independent of that display.

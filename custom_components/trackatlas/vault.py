@@ -18,7 +18,7 @@ from sqlite3 import (
     SQLITE_READONLY,
     Connection,
 )
-from typing import Any, NotRequired, TypedDict, TypeGuard
+from typing import Any, Literal, NotRequired, TypedDict, TypeGuard
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant
@@ -26,7 +26,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 from sqlcipher3 import dbapi2 as sqlcipher
 
-from .activity_metrics import GPXPreview, TCXPreview, preview_gpx, preview_tcx
+from .activity_metrics import GPXPreview, TCXPreview, preview_gpx, preview_recording
 from .activity_query import (
     MAP_QUALITY_LEVELS,
     ActivityFilters,
@@ -55,6 +55,7 @@ from .classifications import (
     save_classification,
 )
 from .gpx import GPXError, GPXLimitError
+from .import_archive import ArchivePreview, InvalidArchive, preview_archive
 from .poster import PosterActivity, poster_activity
 from .poster_styles import delete_style, list_styles, save_style
 from .recovery_backup import (
@@ -102,7 +103,7 @@ from .storage import (
     delete_vault_archive,
     ensure_gpx_metrics,
     import_gpx,
-    import_tcx,
+    import_recording,
     list_gpx_files,
     list_vault_archives,
     load_vault_owner,
@@ -1387,7 +1388,7 @@ class Vault:
         display_name: str | None = None,
         choices: ImportChoices | None = None,
         imported: list[str] | None = None,
-    ) -> ImportResult | GPXPreview | TCXPreview:
+    ) -> ImportResult | GPXPreview | TCXPreview | ArchivePreview:
         """Authorize before buffering and again before processing the upload."""
         async with self._mutex:
             await self._authorize(user_id)
@@ -1405,6 +1406,10 @@ class Vault:
                 self._require_transport(transport)
                 if self._database is None or generation != self._generation:
                     raise VaultError("import_interrupted", 409)
+                suffix = filename.casefold().rsplit(".", 1)[-1]
+                recording_format: Literal["fit", "tcx"] = (
+                    "fit" if suffix == "fit" else "tcx"
+                )
                 try:
                     zone: tzinfo = UTC
                     if preview or tag_by_year:
@@ -1414,20 +1419,27 @@ class Vault:
                             )
                             or UTC
                         )
-                    is_tcx = filename.casefold().endswith(".tcx")
+                    if suffix not in {"gpx", "tcx", "fit"} and not (
+                        preview and suffix == "zip"
+                    ):
+                        raise GPXError
                     if preview:
-                        result: ImportResult | GPXPreview | TCXPreview
-                        if is_tcx:
+                        result: ImportResult | GPXPreview | TCXPreview | ArchivePreview
+                        if suffix == "zip":
                             result = await self.hass.async_add_executor_job(
-                                preview_tcx, content, zone
+                                preview_archive, content
+                            )
+                        elif suffix in ("tcx", "fit"):
+                            result = await self.hass.async_add_executor_job(
+                                preview_recording, content, zone, recording_format
                             )
                         else:
                             result = await self.hass.async_add_executor_job(
                                 preview_gpx, content, zone
                             )
-                    elif is_tcx:
+                    elif suffix in ("tcx", "fit"):
                         result = await self.hass.async_add_executor_job(
-                            import_tcx,
+                            import_recording,
                             self._database,
                             filename,
                             content,
@@ -1435,6 +1447,7 @@ class Vault:
                             display_name,
                             choices,
                             imported if imported is not None else [],
+                            recording_format,
                         )
                     elif tag_by_year or display_name is not None or choices is not None:
                         if choices is not None and choices.overrides.keys() - {0}:
@@ -1464,10 +1477,13 @@ class Vault:
                         result = await self.hass.async_add_executor_job(
                             import_gpx, self._database, filename, content
                         )
+                except InvalidArchive:
+                    raise VaultError("invalidArchive", 400) from None
                 except TCXUnsupported:
                     raise VaultError("tcxUnsupported", 400) from None
                 except GPXLimitError:
-                    raise VaultError("gpx_limits", 413) from None
+                    code = "archiveTooLarge" if suffix == "zip" else "gpx_limits"
+                    raise VaultError(code, 413) from None
                 except GPXError:
                     raise VaultError("invalid_gpx", 400) from None
                 except ClassificationError as error:

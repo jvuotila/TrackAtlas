@@ -54,8 +54,8 @@ TrackAtlas is built around the following principles:
 - HACS-compatible project structure
 - UI-based configuration
 - Encrypted local database
-- Manual GPX import
-- Bulk GPX import
+- GPX, TCX and FIT import, including mixed ZIP archives
+- FIT temperature charts and activity timing based on recorded timer events
 - Activity list and activity detail views
 - Editable metadata:
   - name
@@ -86,7 +86,6 @@ TrackAtlas is built around the following principles:
 
 ### Planned later
 
-- FIT and TCX support
 - Garmin integration
 - Strava integration
 - Import rules and automatic classification

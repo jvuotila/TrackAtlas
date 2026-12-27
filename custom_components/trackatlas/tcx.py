@@ -82,6 +82,8 @@ class LapDetails(TypedDict):
 class TCXDetails(TypedDict):
     duration_s: float
     time_origin_us: NotRequired[int]
+    timer_intervals_us: NotRequired[list[tuple[int, int]]]
+    timer_duration_s: NotRequired[float]
     sensors: dict[str, SensorSeries]
     laps: list[LapDetails]
     active_calories: NotRequired[float]
@@ -118,6 +120,10 @@ class TCXActivity:
     measurements: set[str] = field(default_factory=set)
     detail_summary: dict[str, float] = field(default_factory=dict)
     device_name: str | None = None
+    timer_intervals_us: list[tuple[int, int]] = field(default_factory=list)
+    timer_duration_s: float | None = None
+    recorded_elapsed_s: float | None = None
+    recorded_distance_m: float | None = None
 
     @property
     def tracks(self) -> list[list[list[Point]]]:
@@ -260,7 +266,7 @@ class _TCXReader:
                     number = _number(value)
                 except GPXError, ValueError:
                     return
-                if number is not None:
+                if number is not None and (sensor[0] != "heartRate" or number > 0):
                     activity.laps[-1].sensor_summary[sensor] = number
                 return
             if key := _detail_field(path):
@@ -305,7 +311,7 @@ class _TCXReader:
             ("speed", f"{_NS}Extensions/{_EXT}TPX/{_EXT}Speed"),
         ):
             value = _number(node.findtext(path), signed=key == "elevation")
-            if value is not None:
+            if value is not None and (key != "heartRate" or value > 0):
                 activity.measurements.add(key)
                 if collect_sensors and key in _SENSOR_KEYS:
                     sensors.setdefault(key, value)
@@ -482,7 +488,11 @@ def tcx_details(content: bytes, ordinal: int) -> TCXDetails:
     activities = parse_tcx(content, sensor_ordinal=ordinal)
     if not 0 <= ordinal < len(activities):
         raise GPXError
-    activity = activities[ordinal]
+    return recording_details(activities[ordinal])
+
+
+def recording_details(activity: TCXActivity) -> TCXDetails:
+    """Summarize the common recording model for activity details."""
     tracks = [track for lap in activity.laps for track in lap.sensor_tracks]
     instants = [
         instant for track in tracks for instant, _, _ in track if instant is not None
@@ -539,6 +549,13 @@ def tcx_details(content: bytes, ordinal: int) -> TCXDetails:
     }
     if instants:
         details["time_origin_us"] = origin
+    if activity.timer_intervals_us:
+        details["timer_intervals_us"] = activity.timer_intervals_us
+        details["timer_duration_s"] = (
+            activity.timer_duration_s
+            if activity.timer_duration_s is not None
+            else sum(stop - start for start, stop in activity.timer_intervals_us) / 1e6
+        )
     if activity.device_name:
         details["device_name"] = activity.device_name
     if (active := _calorie_total(activity, "active_calories")) is not None:

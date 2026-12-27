@@ -16,7 +16,8 @@ import { PANEL_LAYOUT_STYLES } from "./panel-layout.js";
  * periods: string[], period: string | null,
  * undated_count: number, totals: ReportAmounts, rows: UsageReportRow[]}} UsageReport */
 const MAX_GPX_BYTES = 16 * 1024 * 1024;
-const MAX_BATCH_FILES = 100;
+const MAX_BATCH_FILES = 500;
+const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024;
 const VISIBLE_IMPORT_FILES = 3;
 const NEUTRAL_IMPORT_OUTCOMES = new Set([
   "importWaiting", "importSkipped", "imported", "duplicate", "normalized_duplicate",
@@ -133,9 +134,11 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 /** @typedef {{position: number, value: number, coordinate?: [number, number], instant?: number, timeRun?: number}} ProfileSample */
 /** @typedef {{number: number, distance_m?: number, elapsed_us?: number, averages?: Record<string, number>}} TCXLap */
 /** @typedef {{duration_s: number, sensors: Record<string, TCXSensor>, laps: TCXLap[],
- * active_calories?: number, total_calories?: number, average_temperature_c?: number, device_name?: string, time_origin_us?: number}} TCXDetails */
+ * active_calories?: number, total_calories?: number, average_temperature_c?: number, device_name?: string, time_origin_us?: number, timer_intervals_us?: [number, number][], timer_duration_s?: number}} TCXDetails */
+/** @typedef {TCXSensor & {time_origin_us: number, duration_s: number}} SpeedProfile */
+/** @typedef {Pick<TCXDetails, "time_origin_us" | "duration_s" | "timer_intervals_us" | "timer_duration_s">} ProfileTiming */
 /** @typedef {{moving_average_kmh: number | null, top_speed_kmh: number | null,
- * speed_legs?: SpeedGradientLeg[], elevation?: ElevationResult | null, tcx?: TCXDetails}} ActivitySpeeds */
+ * speed_legs?: SpeedGradientLeg[], speed_profile?: SpeedProfile | null, elevation?: ElevationResult | null, tcx?: TCXDetails}} ActivitySpeeds */
 /** @typedef {"routes" | "heatmap"} MapMode */
 /** @typedef {{files: GPXFile[], activity_count: number, library_count?: number, activities_limited: boolean,
  * distance_m: number | null, elapsed_us: number | null, truncated: boolean,
@@ -150,7 +153,9 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
  * associations?: Record<ClassificationKind, string[]>}} ActivityMetadata */
 /** @typedef {GPXPreview & {sport: string | null, laps: number,
  * measurements: string[], has_route: boolean}} TCXActivityPreview */
-/** @typedef {{format: "tcx", activities: TCXActivityPreview[]}} TCXPreview */
+/** @typedef {{format: "tcx" | "fit", activities: TCXActivityPreview[]}} TCXPreview */
+/** @typedef {{name: string, outcome: keyof typeof messages.en, preview?: GPXPreview | TCXPreview, file?: File}} ImportRow */
+
 /** @typedef {{category?: string | null, profile?: RoadProfile}} ImportOverride */
 /** @typedef {"category" | "equipment" | "tag"} ClassificationKind */
 /** @typedef {{kind: ClassificationKind, id: string, name: string, usage_count: number, color?: string, icon?: string, last_used_date?: string | null}} Classification */
@@ -280,7 +285,7 @@ for (const text of Object.values(messages)) {
 function importDisplayName(filename, prefix) {
   let remaining = prefix.trim();
   if (!remaining) return;
-  let stem = filename.replace(/\.(?:gpx|tcx)$/i, "");
+  let stem = filename.replace(/\.(?:gpx|tcx|fit)$/i, "");
   const formats = /** @type {const} */ ([
     ["YYYY-MM-DD", /^\d{4}-\d{2}-\d{2}\s+/],
     ["DD.MM.YYYY", /^\d{2}\.\d{2}\.\d{4}\s+/],
@@ -295,6 +300,59 @@ function importDisplayName(filename, prefix) {
   }
   if (remaining && !stem.startsWith(remaining + " ")) return;
   return stem.slice(remaining.length).trim() || undefined;
+}
+
+/** @param {ProfileSample[][]} paths @param {ProfileTiming | undefined} recording */
+function timerProfile(paths, recording) {
+  const intervals = recording?.timer_intervals_us;
+  if (!intervals?.length) return undefined;
+  let elapsed = 0;
+  const timer = intervals.map(([start, end]) => {
+    const interval = {start, end, elapsed};
+    elapsed += end - start;
+    return interval;
+  });
+  /** @type {ProfileSample[][]} */
+  const active = [];
+  for (const path of paths) {
+    let previousInterval = -1;
+    let previousRun;
+    /** @type {ProfileSample[]} */
+    let run = [];
+    for (const sample of path) {
+      const instant = sample.instant;
+      if (instant === undefined) {
+        previousInterval = -1;
+        continue;
+      }
+      let low = 0;
+      let high = timer.length;
+      while (low < high) {
+        const middle = Math.floor((low + high) / 2);
+        if (timer[middle].start <= instant) low = middle + 1;
+        else high = middle;
+      }
+      const index = low - 1;
+      const interval = timer[index];
+      if (!interval || instant > interval.end) {
+        previousInterval = -1;
+        continue;
+      }
+      if (index !== previousInterval || sample.timeRun !== previousRun) {
+        run = [];
+        active.push(run);
+      }
+      run.push({...sample, position: (interval.elapsed + instant - interval.start) / 1e6});
+      previousInterval = index;
+      previousRun = sample.timeRun;
+    }
+  }
+  if (!active.length) return undefined;
+  const maximum = Math.max(...active.map(path => path[path.length - 1].position));
+  return {
+    paths: active,
+    duration: Math.max(recording?.timer_duration_s ?? elapsed / 1e6, maximum),
+  };
 }
 
 /** @param {number} microseconds */
@@ -369,13 +427,13 @@ function appearancePreview(parent, stroke) {
 }
 
 /** @param {GPXFile | undefined} file */
-function isTcxActivity(file) {
-  return file?.filename.toLowerCase().endsWith(".tcx") === true;
+function hasRecordingDetails(file) {
+  return file !== undefined && /\.(?:tcx|fit)$/i.test(file.filename);
 }
 
 /** @param {string} template @param {string} filename */
 function originalDownloadLabel(template, filename) {
-  const format = filename.toLowerCase().endsWith(".tcx") ? "TCX" : "GPX";
+  const format = filename.match(/\.(tcx|fit)$/i)?.[1].toUpperCase() ?? "GPX";
   return template.replace("{format}", format);
 }
 
@@ -407,8 +465,10 @@ class TrackAtlasPanel extends HTMLElement {
   #archiveDeleting = false;
   #pending = false;
   #closingVault = false;
-  /** @type {{name: string, outcome: keyof typeof messages.en, preview?: GPXPreview | TCXPreview, file?: File}[]} */
+  /** @type {ImportRow[]} */
   #importResults = [];
+  /** @type {number | undefined} */
+  #importArchiveCount;
   /** @type {string | undefined} */
   #importRenderKey;
   /** @type {"preview" | "import" | undefined} */
@@ -1201,15 +1261,25 @@ class TrackAtlasPanel extends HTMLElement {
         }
         .workspace[data-area="settings"] { width: min(520px, calc(100% - 24px)); }
         .map-track-detail {
+          --map-detail-padding: 16px;
           position: absolute; inset: var(--map-panel-top, 76px) 12px auto auto; z-index: 2;
           box-sizing: border-box; width: min(var(--map-activity-detail-width), calc(100% - 24px));
           max-height: calc(100% - var(--map-panel-top, 76px) - 12px);
-          overflow: auto; overscroll-behavior: contain; padding: 16px;
+          overflow: auto; overscroll-behavior: contain;
+          padding: 0 var(--map-detail-padding) var(--map-detail-padding);
           background: var(--card-background-color, Canvas);
           border: 1px solid var(--divider-color, ButtonBorder); border-radius: 14px;
           box-shadow: var(--ha-card-box-shadow, 0 8px 32px rgb(0 0 0 / 18%));
         }
-        :is(.map-track-detail, .activity-detail) header { display: flex; align-items: start; gap: 10px; }
+        :is(.map-track-detail, .activity-detail) > header {
+          position: sticky; inset-block-start: 0; z-index: 2;
+          display: flex; align-items: start; gap: 10px; padding-block-end: 8px;
+        }
+        .map-track-detail > header {
+          margin-inline: calc(-1 * var(--map-detail-padding));
+          padding: var(--map-detail-padding) var(--map-detail-padding) 8px;
+          background: var(--card-background-color, Canvas);
+        }
         :is(.map-track-detail, .activity-detail) h2 {
           min-inline-size: 0; margin: 0; font-size: 1.25rem;
           overflow-wrap: anywhere; scroll-margin-block-start: 12px;
@@ -1303,7 +1373,9 @@ class TrackAtlasPanel extends HTMLElement {
         .activity-detail { display: none; }
         .activity-grid[data-detail] .activity-index { display: none; }
         .activity-grid[data-detail] .activity-detail { display: block; }
-        .activity-detail > header { padding-block-start: 12px; }
+        .activity-detail > header {
+          padding-block-start: 12px; background: var(--workspace-surface, Canvas);
+        }
         .activity-detail-heading { flex: 1; min-inline-size: 0; }
         .activity-detail-category {
           display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 4px;
@@ -1318,12 +1390,14 @@ class TrackAtlasPanel extends HTMLElement {
         }
         .rating-stars { white-space: nowrap; letter-spacing: .06em; line-height: 1.2; }
         .detail-data {
-          display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+          display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start;
           gap: 12px 16px; margin-block: 14px;
         }
+        .detail-data > dl { margin: 0; min-width: 0; }
+        .detail-data > :not(.detail-notes) { display: grid; gap: inherit; }
+        .detail-data-wide, .detail-notes { grid-column: 1 / -1; }
         .detail-data dt { font-size: .85em; color: var(--secondary-text-color, CanvasText); }
         .detail-data dd { margin: 3px 0 0; }
-        .detail-data .detail-labels { grid-column: 1 / -1; }
         .detail-notes dd { white-space: pre-wrap; overflow-wrap: anywhere; }
         .detail-actions, .list-toolbar {
           display: flex; flex-wrap: wrap; gap: 8px;
@@ -1795,12 +1869,12 @@ class TrackAtlasPanel extends HTMLElement {
         .speed-gradient-labels span:first-child { text-align: start; }
         .speed-gradient-labels span:nth-child(2) { position: absolute; left: 37.5%; transform: translateX(-50%); }
         .speed-gradient-labels span:last-child { text-align: end; }
-        :is(.elevation-profile, .tcx-sensor) { position: relative; grid-column: 1 / -1; min-width: 0; margin: 0; }
-        :is(.elevation-profile, .tcx-sensor) figcaption {
+        :is(.elevation-profile, .speed-profile, .tcx-sensor) { position: relative; grid-column: 1 / -1; min-width: 0; margin: 0; }
+        :is(.elevation-profile, .speed-profile, .tcx-sensor) figcaption {
           margin-block-end: 6px; color: var(--secondary-text-color, CanvasText); font-size: .82rem;
         }
-        :is(.elevation-profile, .tcx-sensor) svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
-        :is(.elevation-profile, .tcx-sensor) svg:focus-visible { outline: 2px solid var(--primary-color, Highlight); outline-offset: 3px; }
+        :is(.elevation-profile, .speed-profile, .tcx-sensor) svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+        :is(.elevation-profile, .speed-profile, .tcx-sensor) svg:focus-visible { outline: 2px solid var(--primary-color, Highlight); outline-offset: 3px; }
         .elevation-tooltip {
           position: absolute; inset-block-start: 0; inset-inline-end: 0; z-index: 1;
           padding: 3px 7px; border-radius: 6px; background: var(--primary-text-color, CanvasText);
@@ -1812,6 +1886,8 @@ class TrackAtlasPanel extends HTMLElement {
           font-variant-numeric: tabular-nums;
         }
         .elevation-area { fill: var(--profile-fill, rgb(27 138 42 / 12%)); }
+        .speed-profile { --profile-line: #1d5c86; --profile-fill: #79b8e2; }
+        .profile-average { stroke: #000; stroke-width: 1.5; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
         .elevation-dot { fill: var(--profile-line, #1b8a2a); }
         .elevation-line { fill: none; stroke: var(--profile-line, #1b8a2a); stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.5; }
         .detail-metrics [data-speed="top"] { min-block-size: 1lh; }
@@ -3322,6 +3398,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#uploadAbort?.abort();
     this.#uploadAbort = undefined;
     this.#importResults = [];
+    this.#importArchiveCount = undefined;
     this.#importRenderKey = undefined;
     this.#batchMode = undefined;
     this.#previewFiles = [];
@@ -3337,6 +3414,79 @@ class TrackAtlasPanel extends HTMLElement {
     this.#importPrefix.value = "";
     this.#prefixHelp.hidden = true;
     this.#importMore.setAttribute("aria-expanded", "false");
+  }
+
+  /** @param {HomeAssistant} hass @param {File[]} files @param {AbortSignal} signal
+   * @returns {Promise<ImportRow[]>} */
+  async #expandImportFiles(hass, files, signal) {
+    /** @type {ImportRow[]} */
+    const rows = [];
+    let logicalCount = files.filter(file => !/\.zip$/i.test(file.name)).length;
+    let archiveCount = 0;
+    let expandedBytes = 0;
+    for (const file of files) {
+      if (signal.aborted) return [];
+      if (!/\.zip$/i.test(file.name)) {
+        rows.push({name: file.name, file, outcome: "importWaiting"});
+        continue;
+      }
+      if (!file.size || file.size > MAX_ARCHIVE_BYTES) {
+        rows.push({name: file.name, outcome: file.size ? "archiveTooLarge" : "invalidArchive"});
+        continue;
+      }
+      try {
+        const response = await hass.fetchWithAuth("/api/trackatlas/preview", {
+          method: "POST",
+          cache: "no-store",
+          headers: {
+            "Content-Type": "application/octet-stream",
+            "X-TrackAtlas-Filename": encodeURIComponent(file.name),
+          },
+          body: file,
+          signal,
+        });
+        const result = await response.json();
+        if (signal.aborted) return [];
+        if ([401, 403, 409].includes(response.status)) {
+          return [{name: file.name, outcome: "importSkipped"}];
+        }
+        const archive = result?.preview;
+        if (!response.ok || archive?.format !== "zip" || !Array.isArray(archive.files) ||
+            !Number.isSafeInteger(archive.file_count) || archive.file_count < 1) {
+          rows.push({name: file.name, outcome: result?.error === "archiveTooLarge" ? "archiveTooLarge" : "invalidArchive"});
+          continue;
+        }
+        archiveCount += archive.file_count;
+        logicalCount += archive.file_count;
+        if (logicalCount > MAX_BATCH_FILES) continue;
+        for (const entry of archive.files) {
+          if (typeof entry.name !== "string") continue;
+          if (typeof entry.data !== "string") {
+            rows.push({name: entry.name, outcome: entry.error === "import_too_large" ? "import_too_large"
+              : entry.error === "invalid_gpx" ? "invalid_gpx" : "invalidArchive"});
+            continue;
+          }
+          const binary = atob(entry.data);
+          expandedBytes += binary.length;
+          if (expandedBytes > MAX_ARCHIVE_BYTES) {
+            this.#importArchiveCount = archiveCount;
+            return [{name: file.name, outcome: "archiveTooLarge"}];
+          }
+          const bytes = Uint8Array.from(binary, character => character.charCodeAt(0));
+          const member = new File([bytes], entry.name, {type: "application/octet-stream"});
+          rows.push({name: entry.name, file: member, outcome: "importWaiting"});
+        }
+      } catch {
+        if (signal.aborted) return [];
+        rows.push({name: file.name, outcome: "invalidArchive"});
+      }
+    }
+    this.#importArchiveCount = archiveCount || undefined;
+    if (logicalCount > MAX_BATCH_FILES) {
+      return [{name: files.filter(file => /\.zip$/i.test(file.name)).map(file => file.name).join(", "),
+        outcome: "import_batch_too_large"}];
+    }
+    return rows;
   }
 
   /** @param {File[]} files @param {"preview" | "import"} mode @param {boolean} [tagByYear] */
@@ -3359,12 +3509,19 @@ class TrackAtlasPanel extends HTMLElement {
     this.#importMatchFailed = false;
     this.#importResults = files.map((file) => ({name: file.name, file, outcome: "importWaiting"}));
     this.#render(false);
-
-    for (const [index, file] of files.entries()) {
+    if (previewing && files.some(file => /\.zip$/i.test(file.name))) {
+      const rows = await this.#expandImportFiles(hass, files, controller.signal);
       if (controller.signal.aborted) return;
-      const row = this.#importResults[index];
-      if (!file.size || file.size > MAX_GPX_BYTES) {
-        row.outcome = file.size ? "import_too_large" : "invalid_gpx";
+      this.#importResults = rows;
+      this.#render(false);
+    }
+
+    for (const row of this.#importResults) {
+      if (controller.signal.aborted) return;
+      const file = row.file;
+      if (!file) continue;
+      if (!/\.(?:gpx|tcx|fit)$/i.test(file.name) || !file.size || file.size > MAX_GPX_BYTES) {
+        row.outcome = file.size > MAX_GPX_BYTES ? "import_too_large" : "invalid_gpx";
         this.#render(false);
         continue;
       }
@@ -6886,6 +7043,7 @@ class TrackAtlasPanel extends HTMLElement {
     /** @type {HTMLElement} */ (this.#changePassphraseForm.querySelector('[role="status"]')).hidden = true;
     this.#activitySelection.clear();
     this.#selectedActivityFiles.clear();
+    if (this.#area === "activities") this.#map.selectRoute(undefined);
     this.#selectedId = undefined;
     this.#focusRouteAbort?.abort();
     this.#focusRouteAbort = undefined;
@@ -6977,7 +7135,7 @@ class TrackAtlasPanel extends HTMLElement {
       : unlocked && !this.#drawerSide && this.#mapMode === "routes"
         ? this.#findActivity(this.#map.selection) : undefined;
     this.#mapTrackDetail.hidden = !selected;
-    this.#mapTrackDetail.toggleAttribute("data-tcx", isTcxActivity(selected));
+    this.#mapTrackDetail.toggleAttribute("data-tcx", hasRecordingDetails(selected));
     this.#mapTrackClose.setAttribute("aria-label", text.closeTrackDetails);
     this.#mapTrackClose.disabled = Boolean(this.#metadataAbort);
     const mapEditorOpen = this.#mapTrackDetail.contains(this.#metadataForm) && !this.#metadataForm.hidden;
@@ -7172,7 +7330,7 @@ class TrackAtlasPanel extends HTMLElement {
     );
     this.#filesSection.hidden = this.#area !== "activities";
     this.#filesSection.toggleAttribute("data-detail", Boolean(selected));
-    this.#filesSection.toggleAttribute("data-tcx", isTcxActivity(selected));
+    this.#filesSection.toggleAttribute("data-tcx", hasRecordingDetails(selected));
     this.#importArea.hidden = this.#area !== "import";
     this.#classificationArea.hidden = this.#area !== "classifications";
     this.#settingsArea.hidden = this.#area !== "settings";
@@ -7598,10 +7756,10 @@ class TrackAtlasPanel extends HTMLElement {
       return;
     }
     if (!group) {
-      group = document.createElement("div");
-      group.className = "detail-labels detail-notes";
+      group = document.createElement("dl");
+      group.className = "detail-notes";
       group.append(document.createElement("dt"), document.createElement("dd"));
-      details.insertBefore(group, details.querySelector("[data-original-filename]"));
+      details.append(group);
     }
     const term = group.querySelector("dt");
     const description = group.querySelector("dd");
@@ -7642,6 +7800,7 @@ class TrackAtlasPanel extends HTMLElement {
           moving_average_kmh: Number.isFinite(result?.moving_average_kmh) ? result.moving_average_kmh : null,
           top_speed_kmh: Number.isFinite(result?.top_speed_kmh) ? result.top_speed_kmh : null,
           speed_legs: speedLegs,
+          speed_profile: result?.speed_profile,
           elevation: isElevationResult(result?.elevation) ? result.elevation : null,
           tcx: result?.tcx,
         };
@@ -7657,7 +7816,7 @@ class TrackAtlasPanel extends HTMLElement {
       const top = host.querySelector("[data-speed=top]");
       if (average) average.textContent = formatActivitySpeed(speeds.moving_average_kmh, text, language);
       if (top instanceof HTMLElement) this.#renderTopSpeed(top, speeds.top_speed_kmh, text, language);
-      this.#updateActivityElevation(host, id, speeds.elevation ?? null, text, language);
+      this.#updateRouteProfiles(host, id, speeds, text, language);
       const metrics = host.querySelector(".detail-metrics");
       metrics?.querySelectorAll("[data-tcx-metric]").forEach(tile => tile.remove());
       metrics?.append(...this.#tcxMetricTiles(speeds.tcx, text, language));
@@ -7753,9 +7912,9 @@ class TrackAtlasPanel extends HTMLElement {
     const labels = document.createElement("div");
     labels.className = "speed-gradient-labels";
     for (const label of [
-      text.speedGradientLow,
+      `${text.speedGradientLow}x`,
       text.speedGradientAverage,
-      text.speedGradientHigh,
+      `${text.speedGradientHigh}x`,
     ]) {
       const tick = document.createElement("span");
       tick.textContent = label;
@@ -7828,20 +7987,22 @@ class TrackAtlasPanel extends HTMLElement {
     });
   }
 
-  /** @param {HTMLElement} host @param {string} id @param {ElevationResult | null} elevation
+  /** @param {HTMLElement} host @param {string} id @param {ActivitySpeeds} speeds
    * @param {typeof messages.en} text @param {string} language */
-  #updateActivityElevation(host, id, elevation, text, language) {
+  #updateRouteProfiles(host, id, speeds, text, language) {
+    const elevation = speeds.elevation;
     const metrics = host.querySelector(".detail-metrics");
     if (!(metrics instanceof HTMLElement)) return;
     metrics.querySelectorAll("[data-elevation-metric]").forEach((tile) => tile.remove());
     if (elevation) metrics.append(...this.#elevationMetricTiles(elevation, text, language));
-    const profile = host.querySelector("[data-elevation-profile]");
-    if (profile instanceof HTMLElement) {
-      if (profile === this.#profileHoverFigure) this.#clearProfileHover();
-      profile.replaceWith(this.#elevationProfile(
-        id, elevation, text, language, host.closest("[data-tcx]") !== null,
-      ));
+    const compact = this.#hasMeasurementCharts(speeds.tcx);
+    const elevationProfile = host.querySelector("[data-elevation-profile]");
+    const speedProfile = host.querySelector("[data-speed-profile]");
+    if (elevationProfile === this.#profileHoverFigure || speedProfile === this.#profileHoverFigure) {
+      this.#clearProfileHover();
     }
+    elevationProfile?.replaceWith(this.#elevationProfile(id, elevation, text, language, compact, speeds.tcx));
+    speedProfile?.replaceWith(this.#speedProfile(id, speeds, text, language, compact));
   }
 
   /** @param {HTMLElement} [figure] */
@@ -7864,8 +8025,9 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   /** @param {string} id @param {ElevationResult | null | undefined} elevation
-   * @param {typeof messages.en} text @param {string} language @param {boolean} compact */
-  #elevationProfile(id, elevation, text, language, compact) {
+   * @param {typeof messages.en} text @param {string} language @param {boolean} compact
+   * @param {TCXDetails} [recording] */
+  #elevationProfile(id, elevation, text, language, compact, recording) {
     const figure = document.createElement("figure");
     figure.className = "elevation-profile";
     figure.lang = language;
@@ -7875,26 +8037,30 @@ class TrackAtlasPanel extends HTMLElement {
 
     const caption = document.createElement("figcaption");
     caption.textContent = `${text.elevationProfile} (m)`;
-    const positions = elevation.profile.flat().map(([position]) => position);
-    const positionMaximum = elevation.distance_m ?? Math.max(...positions);
-    const distance = new Intl.NumberFormat(language, {maximumFractionDigits: 2});
-    const plot = this.#drawActivityProfile(elevation.profile, language, {
-      label: text.elevationProfile,
-      positionMaximum,
-      startLabel: elevation.distance_m === null ? "1" : "0 km",
-      endLabel: elevation.distance_m === null
-        ? String(Math.round(positionMaximum) + 1)
-        : `${new Intl.NumberFormat(language, {maximumFractionDigits: 1})
-          .format(positionMaximum / 1000)} km`,
-      minimumPadding: 2,
-      compact,
-    });
-    const samples = elevation.profile.map((path, pathIndex) =>
+    const wallClock = elevation.profile.map((path, pathIndex) =>
       path.map(([position, value], index) => ({
         position, value, coordinate: elevation.coordinates?.[pathIndex]?.[index],
         instant: elevation.times?.[pathIndex]?.[index]?.[0],
         timeRun: elevation.times?.[pathIndex]?.[index]?.[1],
       })));
+    const timer = timerProfile(wallClock, recording);
+    const samples = timer?.paths ?? wallClock;
+    const distance = new Intl.NumberFormat(language, {maximumFractionDigits: 2});
+    const positionMaximum = timer?.duration ?? elevation.distance_m
+      ?? Math.max(...samples.flat().map(sample => sample.position));
+    const plot = this.#drawActivityProfile(samples.map(path => path.map(
+      ({position, value}) => [position, value],
+    )), language, {
+      label: text.elevationProfile,
+      positionMaximum,
+      startLabel: timer ? "00:00:00" : elevation.distance_m === null ? "1" : "0 km",
+      endLabel: timer ? `${formatDuration(Math.round(timer.duration * 1e6))} · ${text.fitTimerTime}`
+        : elevation.distance_m === null ? String(Math.round(positionMaximum) + 1)
+        : `${new Intl.NumberFormat(language, {maximumFractionDigits: 1})
+          .format(positionMaximum / 1000)} km`,
+      minimumPadding: 2,
+      compact,
+    });
     const height = new Intl.NumberFormat(language, {
       style: "unit", unit: "meter", maximumFractionDigits: 1,
     });
@@ -7902,8 +8068,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#bindProfileHover(figure, plot.svg, id, samples, {
       ...plot,
       describe: (sample) => {
-        const distanceText = elevation.distance_m === null
-          ? `${text.elevationPoint} ${Math.round(sample.position) + 1}`
+        const distanceText = timer ? formatDuration(Math.round(sample.position * 1e6))
+          : elevation.distance_m === null ? `${text.elevationPoint} ${Math.round(sample.position) + 1}`
           : `${text.elevationDistance}: ${distance.format(sample.position / 1000)} km`;
         return `${distanceText} · ${text.elevationHeight}: ${height.format(sample.value)}`;
       },
@@ -7912,8 +8078,8 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   /** @param {[number, number][][]} paths @param {string} language
-   * @param {{label: string, positionMaximum: number, startLabel: string, endLabel: string, minimumPadding: number, compact: boolean}} options */
-  #drawActivityProfile(paths, language, {label, positionMaximum, startLabel: startText, endLabel: endText, minimumPadding, compact}) {
+   * @param {{label: string, positionMaximum: number, startLabel: string, endLabel: string, minimumPadding: number, compact: boolean, average?: number, averageLabel?: string}} options */
+  #drawActivityProfile(paths, language, {label, positionMaximum, startLabel: startText, endLabel: endText, minimumPadding, compact, average, averageLabel}) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     const chartHeight = compact ? 110 : 220;
     svg.setAttribute("viewBox", `0 0 640 ${chartHeight}`);
@@ -7927,6 +8093,7 @@ class TrackAtlasPanel extends HTMLElement {
     svg.append(title);
 
     const heights = paths.flat().map(([, value]) => value);
+    if (average !== undefined && Number.isFinite(average)) heights.push(average);
     const positionRange = positionMaximum > 0 ? positionMaximum : 1;
     let minimumHeight = Math.min(...heights);
     let maximumHeight = Math.max(...heights);
@@ -8028,6 +8195,18 @@ class TrackAtlasPanel extends HTMLElement {
       fills.append(area);
     }
     svg.append(fills, grid, lines);
+    if (average !== undefined && Number.isFinite(average)) {
+      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      line.setAttribute("class", "profile-average");
+      line.setAttribute("x1", String(left));
+      line.setAttribute("x2", String(640 - right));
+      line.setAttribute("y1", String(y(average)));
+      line.setAttribute("y2", String(y(average)));
+      const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+      title.textContent = averageLabel ?? "";
+      line.append(title);
+      svg.append(line);
+    }
 
     addAxisLabel(startText, left, compact ? 102 : 207, svg);
     addAxisLabel(endText, 640 - right, compact ? 102 : 207, svg, true);
@@ -8223,11 +8402,10 @@ class TrackAtlasPanel extends HTMLElement {
 
   /** @param {Element} equipment @param {string | undefined} name @param {typeof messages.en} text */
   #renderRecordingDevice(equipment, name, text) {
-    const previous = equipment.nextElementSibling;
+    const previous = equipment.previousElementSibling;
     if (previous?.hasAttribute("data-recording-device")) previous.remove();
     if (!name) return;
     const field = document.createElement("div");
-    field.className = "detail-labels";
     field.dataset.recordingDevice = "";
     const term = document.createElement("dt");
     term.textContent = text.tcxRecordingDevice;
@@ -8237,21 +8415,20 @@ class TrackAtlasPanel extends HTMLElement {
     badge.textContent = name;
     description.append(badge);
     field.append(term, description);
-    equipment.after(field);
+    equipment.before(field);
   }
 
   /** @param {GPXFile} file @param {typeof messages.en} text @param {string} language
    * @param {boolean} [includeCategoryAndDate] */
   #activityFacts(file, text, language, includeCategoryAndDate = true) {
-    const details = document.createElement("dl");
+    const details = document.createElement("div");
     details.className = "detail-data";
     details.dataset.activityId = file.id;
     details.dataset.revision = String(file.revision);
-    /** @param {string} label @param {string | string[] | Node} value @param {boolean} [wide]
+    /** @param {HTMLDListElement} list @param {string} label @param {string | string[] | Node} value
      * @param {Record<string, string>} [icons] */
-    const addDetail = (label, value, wide = false, icons) => {
+    const addDetail = (list, label, value, icons) => {
       const group = document.createElement("div");
-      if (wide) group.className = "detail-labels";
       const term = document.createElement("dt");
       term.textContent = label;
       const description = document.createElement("dd");
@@ -8269,38 +8446,39 @@ class TrackAtlasPanel extends HTMLElement {
         description.textContent = value;
       }
       group.append(term, description);
-      details.append(group);
+      list.append(group);
       return group;
     };
     if (includeCategoryAndDate) {
+      const general = document.createElement("dl");
+      general.className = "detail-data-wide";
+      details.append(general);
       const [year, month, day] = file.effective_date?.split("-") ?? [];
-      addDetail(text.effectiveDate, year && month && day
-        ? `${Number(day)}.${Number(month)}.${year}` : text.undated, true);
+      addDetail(general, text.effectiveDate, year && month && day
+        ? `${Number(day)}.${Number(month)}.${year}` : text.undated);
       const categories = file.labels?.category ?? [];
-      addDetail(
-        text.category,
-        categories.length ? categories : text.noCategory,
-        true,
-        file.category_icons ?? {},
-      );
+      addDetail(general, text.category, categories.length ? categories : text.noCategory, file.category_icons ?? {});
     }
     const speeds = this.#detailSpeeds?.id === file.id ? this.#detailSpeeds.values : undefined;
+    const left = document.createElement("dl");
+    const right = document.createElement("dl");
+    details.append(left, right);
     const equipment = file.labels?.equipment ?? [];
-    const equipmentField = addDetail(text.equipment, equipment.length ? equipment : text.noEquipment, true);
+    const equipmentField = addDetail(left, text.equipment, equipment.length ? equipment : text.noEquipment);
     equipmentField.dataset.activityEquipment = "";
     this.#renderRecordingDevice(equipmentField, speeds?.tcx?.device_name, text);
     const tags = file.labels?.tag ?? [];
-    addDetail(text.tag, tags.length ? tags : text.noTag, true);
+    addDetail(left, text.tag, tags.length ? tags : text.noTag);
     if (file.rating) {
       const stars = starRow(file.rating);
       stars.setAttribute("role", "img");
       stars.setAttribute("aria-label", ratingDescription(file.rating, text));
-      addDetail(text.rating, stars);
+      addDetail(right, text.rating, stars);
     } else {
-      addDetail(text.rating, text.unrated);
+      addDetail(right, text.rating, text.unrated);
     }
-    if (file.favorite) addDetail(text.favorite, "✓");
-    addDetail(text.originalFilename, file.filename, true).dataset.originalFilename = "";
+    if (file.favorite) addDetail(right, text.favorite, "✓");
+    addDetail(right, text.originalFilename, file.filename);
     const notes = this.#detailNotes?.id === file.id && this.#detailNotes.revision === file.revision
       ? this.#detailNotes.notes : undefined;
     this.#renderActivityNotes(details, text.notes, notes);
@@ -8328,13 +8506,44 @@ class TrackAtlasPanel extends HTMLElement {
       metrics.append(...this.#elevationMetricTiles(speeds.elevation, text, language));
     }
     metrics.append(...this.#tcxMetricTiles(speeds?.tcx, text, language));
+    const compact = this.#hasMeasurementCharts(speeds?.tcx);
     return [
       metrics,
-      this.#elevationProfile(file.id, speeds?.elevation, text, language, isTcxActivity(file)),
+      this.#elevationProfile(file.id, speeds?.elevation, text, language, compact, speeds?.tcx),
+      this.#speedProfile(file.id, speeds, text, language, compact),
       this.#recordedTcxDetails(file.id, speeds?.tcx, text, language),
       this.#speedGradientLegend(text, language),
       details,
     ];
+  }
+
+  /** @param {TCXDetails | undefined} details */
+  #hasMeasurementCharts(details) {
+    return Object.values(details?.sensors ?? {}).some(sensor => sensor.paths.length > 0);
+  }
+
+  /** @param {string} id @param {ActivitySpeeds | undefined} speeds @param {typeof messages.en} text
+   * @param {string} language @param {boolean} compact */
+  #speedProfile(id, speeds, text, language, compact) {
+    const figure = document.createElement("figure");
+    figure.className = "speed-profile";
+    figure.dataset.speedProfile = "";
+    figure.lang = language;
+    const profile = speeds?.speed_profile;
+    figure.hidden = !profile?.paths.length;
+    if (!profile?.paths.length) return figure;
+    const caption = document.createElement("figcaption");
+    caption.textContent = `${text.mapSpeed} (km/h)`;
+    const timing = {
+      ...profile,
+      timer_intervals_us: speeds?.tcx?.timer_intervals_us,
+      timer_duration_s: speeds?.tcx?.timer_duration_s,
+    };
+    figure.append(caption, this.#timedChart(figure, id, profile, timing, {
+      label: text.mapSpeed, unit: "km/h", language, timerLabel: text.fitTimerTime, compact,
+      average: speeds?.moving_average_kmh ?? undefined, averageLabel: text.movingAverageSpeed,
+    }));
+    return figure;
   }
 
   /** @param {TCXDetails | undefined} details @param {typeof messages.en} text @param {string} language */
@@ -8411,7 +8620,11 @@ class TrackAtlasPanel extends HTMLElement {
       figure.append(caption);
       if (key === "power") figure.append(summary);
       if (sensor.paths.length) {
-        figure.append(this.#tcxChart(figure, id, sensor, details, label, chartUnit, language));
+        figure.append(this.#timedChart(figure, id, sensor, details, {
+          label, unit: chartUnit, language, timerLabel: text.fitTimerTime, compact: true,
+          average: key === "temperature" ? undefined : sensor.average,
+          averageLabel: text.tcxAverage,
+        }));
       }
       section.append(figure);
     }
@@ -8460,22 +8673,32 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   /** @param {HTMLElement} figure @param {string} id @param {TCXSensor} sensor
-   * @param {TCXDetails} details @param {string} label @param {string} unit @param {string} language */
-  #tcxChart(figure, id, {paths, coordinates}, {duration_s: duration, time_origin_us: origin}, label, unit, language) {
-    const number = new Intl.NumberFormat(language, {maximumFractionDigits: unit === "°C" ? 1 : 0});
-    const plot = this.#drawActivityProfile(paths, language, {
-      label: `${label} (${unit})`,
-      positionMaximum: duration,
-      startLabel: duration ? "00:00:00" : "",
-      endLabel: duration ? formatDuration(Math.round(duration * 1e6)) : "",
-      minimumPadding: unit === "°C" ? 0.5 : 2,
-      compact: true,
-    });
-    plot.svg.setAttribute("aria-label", label);
-    const samples = paths.map((path, pathIndex) => path.map(([position, value], index) => ({
+   * @param {ProfileTiming} details
+   * @param {{label: string, unit: string, language: string, timerLabel: string, compact: boolean,
+   * average?: number, averageLabel: string}} options */
+  #timedChart(figure, id, {paths, coordinates}, details, {label, unit, language, timerLabel, compact, average, averageLabel}) {
+    const origin = details.time_origin_us;
+    const original = paths.map((path, pathIndex) => path.map(([position, value], index) => ({
       position, value, coordinate: coordinates?.[pathIndex]?.[index] ?? undefined,
       instant: origin === undefined ? undefined : origin + Math.round(position * 1e6),
     })));
+    const timer = timerProfile(original, details);
+    const samples = timer?.paths ?? original;
+    const duration = timer?.duration ?? details.duration_s;
+    const number = new Intl.NumberFormat(language, {maximumFractionDigits: unit === "°C" || unit === "km/h" ? 1 : 0});
+    const plot = this.#drawActivityProfile(samples.map(path => path.map(
+      ({position, value}) => [position, value],
+    )), language, {
+      label: `${label} (${unit})`,
+      positionMaximum: duration,
+      startLabel: duration ? "00:00:00" : "",
+      endLabel: duration ? formatDuration(Math.round(duration * 1e6)) + (timer ? ` · ${timerLabel}` : "") : "",
+      minimumPadding: unit === "°C" ? 0.5 : 2,
+      compact,
+      average,
+      averageLabel: average === undefined ? undefined : `${averageLabel}: ${number.format(average)} ${unit}`,
+    });
+    plot.svg.setAttribute("aria-label", label);
     this.#bindProfileHover(figure, plot.svg, id, samples, {
       ...plot,
       describe: (sample) => {
@@ -8697,9 +8920,9 @@ class TrackAtlasPanel extends HTMLElement {
         ].join(" · ");
         row.append(metrics, counts);
         if (preview && file && !this.#uploadAbort) {
-          const isTCX = "format" in preview;
+          const formatName = "format" in preview ? preview.format.toUpperCase() : "GPX";
           const format = document.createElement("small");
-          format.textContent = isTCX ? "TCX" : "GPX";
+          format.textContent = formatName;
           if ("sport" in member) {
             const tcx = /** @type {TCXActivityPreview} */ (member);
             const sportLabel = tcx.sport === "Running" ? text.importRunning
@@ -8707,8 +8930,9 @@ class TrackAtlasPanel extends HTMLElement {
             const labels = /** @type {Record<string, string>} */ ({
               distance: text.distance, elevation: text.elevationProfile, heartRate: text.importHeartRate,
               cadence: text.importCadence, power: text.importPower, speed: text.mapSpeed,
+              temperature: text.tcxTemperature,
             });
-            format.textContent = ["TCX", sportLabel, `${text.importLaps} (${tcx.laps})`,
+            format.textContent = [formatName, sportLabel, `${text.importLaps} (${tcx.laps})`,
               tcx.has_route ? "" : text.importNoRoute,
               ...tcx.measurements.map(key => labels[key]).filter(Boolean)].filter(Boolean).join(" · ");
           }
@@ -8803,8 +9027,16 @@ class TrackAtlasPanel extends HTMLElement {
         : "";
     this.#message.textContent = (this.#drawerSide && this.#area === "import" && importStatus) ||
       (this.#state === "locked" && this.#recoveryNotice ? text[this.#recoveryNotice] : text[this.#state]);
-    this.#importMessage.textContent = importStatus;
-    this.#importMessage.hidden = !importStatus;
+    const archiveCount = this.#importArchiveCount === undefined ? ""
+      : text.importArchiveCount.replace("{count}", new Intl.NumberFormat(language).format(this.#importArchiveCount));
+    const rejectedCount = archiveCount && previewing && !this.#uploadAbort
+      ? this.#importResults.filter(row => row.outcome !== "previewReady" &&
+        row.outcome !== "import_batch_too_large" && !NEUTRAL_IMPORT_OUTCOMES.has(row.outcome)).length
+      : 0;
+    const rejected = rejectedCount
+      ? text.importRejectedCount.replace("{count}", new Intl.NumberFormat(language).format(rejectedCount)) : "";
+    this.#importMessage.textContent = [archiveCount, rejected, importStatus].filter(Boolean).join(" ");
+    this.#importMessage.hidden = !importStatus && !archiveCount;
     const importHeadings = [
       ["#import-selection-heading", text.importChooseFiles],
       ["#import-options-heading", text.importOptionsHeading],
@@ -9108,7 +9340,7 @@ class TrackAtlasPanel extends HTMLElement {
     const fileInput = document.createElement("input");
     fileInput.type = "file";
     fileInput.name = "gpx";
-    fileInput.accept = ".gpx,.tcx";
+    fileInput.accept = ".gpx,.tcx,.fit,.zip";
     fileInput.multiple = true;
     fileInput.disabled = Boolean(this.#uploadAbort);
     fileInput.setAttribute("aria-describedby", "gpx-help");

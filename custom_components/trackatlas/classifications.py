@@ -119,7 +119,8 @@ def list_classifications(
             FROM activity_equipment AS link
             JOIN activity ON activity.id = link.activity_id
             JOIN activity_source AS source
-                ON source.activity_id = activity.id AND source.format IN ('gpx', 'tcx')
+                ON source.activity_id = activity.id
+               AND source.format IN ('gpx', 'tcx', 'fit')
             LEFT JOIN activity_metrics AS metrics
                 ON metrics.activity_id = activity.id
             LEFT JOIN activity_point AS first
@@ -345,7 +346,7 @@ def add_missing_year_tags(connection: Connection, zone: tzinfo) -> int:
                 AND first.activity_id = source.activity_id
                 AND first.track_index = 0 AND first.segment_index = 0
                 AND first.point_index = 0
-            WHERE source.format IN ('gpx', 'tcx') AND recorded_us IS NOT NULL
+            WHERE source.format IN ('gpx', 'tcx', 'fit') AND recorded_us IS NOT NULL
             """
         )
         for activity_id, recorded_us in rows:

@@ -7,6 +7,7 @@ from typing import Literal, NamedTuple, TypedDict
 
 from homeassistant.util.location import vincenty
 
+from .fit import parse_fit
 from .gpx import GPXError, Point, parse_gpx, recorded_date
 from .tcx import TCXActivity, parse_tcx
 
@@ -107,7 +108,7 @@ class TCXActivityPreview(GPXPreview):
 class TCXPreview(TypedDict):
     """TCX preview includes each distinct activity in document order."""
 
-    format: Literal["tcx"]
+    format: Literal["tcx", "fit"]
     activities: list[TCXActivityPreview]
 
 
@@ -143,13 +144,20 @@ def tcx_metrics(activity: TCXActivity) -> ActivityMetrics:
         distance = sum(value for value in distances if value is not None)
         if not isfinite(distance):
             raise GPXError
+    if activity.recorded_elapsed_s is not None:
+        elapsed = round(activity.recorded_elapsed_s * 1e6)
+    if activity.recorded_distance_m is not None:
+        distance = activity.recorded_distance_m
     return ActivityMetrics(start, end, distance, elapsed)
 
 
-def preview_tcx(content: bytes, zone: tzinfo) -> TCXPreview:
+def preview_recording(
+    content: bytes, zone: tzinfo, source_format: Literal["tcx", "fit"]
+) -> TCXPreview:
     """Read each member, including indoor recordings, without mutating the vault."""
-    result: TCXPreview = {"format": "tcx", "activities": []}
-    for activity in parse_tcx(content):
+    result: TCXPreview = {"format": source_format, "activities": []}
+    activities = parse_fit(content) if source_format == "fit" else parse_tcx(content)
+    for activity in activities:
         tracks = activity.tracks
         segments = [segment for track in tracks for segment in track]
         metrics = tcx_metrics(activity)

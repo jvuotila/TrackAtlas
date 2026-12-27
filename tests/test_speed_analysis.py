@@ -177,6 +177,25 @@ def test_speed_gradient_uses_the_moving_average_and_omits_invalid_legs(analysis)
     assert len(invalid_time_legs) < len(points) - 1
 
 
+def test_speed_chart_keeps_stops_and_does_not_bridge_invalid_recording_gaps(analysis):
+    first = route(analysis, [10.0] * 8 + [0.0] * 4)
+    second = route(analysis, [10.0] * 8, start=120, longitude=first[-1].longitude)
+    points = first + second
+    average = analysis.analyze_speed([points]).moving_average_mps
+
+    gradient, profile = analysis.speed_visualizations(
+        [points], average, analysis.SpeedConfig(), include_profile=True
+    )
+
+    assert profile is not None
+    assert profile["duration_s"] == 128
+    first_run, second_run = profile["paths"]
+    assert first_run[-1] == (12, 0)
+    assert second_run[0] == pytest.approx((120, 36))
+    assert profile["coordinates"][1][0] == (second[0].latitude, second[0].longitude)
+    assert len(gradient) == 16
+
+
 def test_speed_gradient_does_not_color_rejected_gps_spikes(analysis):
     points = route(analysis, [10.0] * 12 + [35.0] + [10.0] * 12)
     average = analysis.analyze_speed([points]).moving_average_mps

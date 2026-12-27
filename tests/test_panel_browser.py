@@ -1465,7 +1465,7 @@ def open_activity(page, filename):
 
 
 def open_import(page):
-    page.get_by_role("button", name="Import GPX/TCX", exact=True).click()
+    page.get_by_role("button", name="Import GPX/TCX/FIT/ZIP", exact=True).click()
 
 
 def open_classifications(page):
@@ -1525,7 +1525,7 @@ def test_season_highlights_controls_and_sorting(chromium, width):
 def test_highlight_opens_map_detail_above_report(chromium, width):
     page = chromium.new_page(viewport={"width": width, "height": 900})
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack&elevation&speedProfile")
     page.get_by_label("Vault passphrase").fill("synthetic report test")
     page.get_by_role("button", name="Unlock vault").click()
     expect(page.locator(".map-summary dd").first).to_have_text("2")
@@ -1540,6 +1540,9 @@ def test_highlight_opens_map_detail_above_report(chromium, width):
     heading = detail.get_by_role("heading", name="previously-imported.gpx")
     expect(heading).to_be_visible()
     expect(detail.locator("[data-speed=average]")).to_have_text("57.2 km/h")
+    speed_chart = detail.get_by_role("slider", name="Speed", exact=True)
+    expect(speed_chart).to_have_attribute("viewBox", "0 0 640 220")
+    expect(speed_chart.locator(".profile-average")).to_have_count(1)
     expect(report).to_be_visible()
     report_box, detail_box = report.bounding_box(), detail.bounding_box()
     assert report_box and detail_box
@@ -1835,9 +1838,12 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
         expect(
             detail.get_by_role("heading", name="Recorded measurements")
         ).to_have_count(0)
-    expect(
-        detail.locator(".speed-gradient-legend + .detail-data dt").first
-    ).to_have_text("Equipment")
+    metadata = detail.locator(".speed-gradient-legend + .detail-data")
+    left_column = metadata.locator("dl").first
+    expected_left_fields = ["Equipment", "Tags"]
+    if file_format == "TCX":
+        expected_left_fields.insert(0, "Recording device")
+    expect(left_column.locator("dt")).to_have_text(expected_left_fields)
     if file_format == "TCX":
         expect(
             detail.locator("[data-tcx-details]:not([hidden]) + .speed-gradient-legend")
@@ -1852,7 +1858,7 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
     page.once("dialog", dismiss)
     download_button.click()
     assert prompts == [
-        "Download the original GPX/TCX as a plaintext file "
+        "Download the original GPX/TCX/FIT as a plaintext file "
         "outside your encrypted vault?"
     ]
     assert page.evaluate("window.exportRequests") == []
@@ -1910,7 +1916,7 @@ def test_map_activity_download_failure_is_visible(chromium):
     page.once("dialog", lambda dialog: dialog.accept())
     detail.get_by_role("button", name="Download GPX").click()
     expect(
-        detail.get_by_text("Could not download the original GPX/TCX.")
+        detail.get_by_text("Could not download the original GPX/TCX/FIT.")
     ).to_be_visible()
     assert not unexpected
 
@@ -4581,7 +4587,9 @@ def test_owner_can_create_unlock_and_lock_in_ui(chromium):
     )
     settings.click()
     expect(drawer.get_by_role("heading", name="Integration settings")).to_be_focused()
-    expect(drawer.get_by_role("list", name="Imported GPX/TCX files")).to_have_count(0)
+    expect(drawer.get_by_role("list", name="Imported GPX/TCX/FIT files")).to_have_count(
+        0
+    )
     expect(
         drawer.get_by_role("switch", name="Allow local HTTP access")
     ).to_have_attribute("aria-checked", "false")
@@ -4883,7 +4891,7 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
     unlock_and_open_activities(page)
 
     open_import(page)
-    picker = page.get_by_label("GPX/TCX files", exact=True)
+    picker = page.get_by_label("GPX/TCX/FIT/ZIP files", exact=True)
     preview_button = page.get_by_role("button", name="Preview GPX files")
     import_button = page.get_by_role("button", name="Import files")
     expect(preview_button).to_have_count(0)
@@ -4914,15 +4922,15 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
             },
         ]
     )
-    previews = page.get_by_role("list", name="GPX/TCX preview results")
+    previews = page.get_by_role("list", name="GPX/TCX/FIT preview results")
     page.get_by_role("button", name="Show 2 more files").click()
     expect(previews.get_by_text("Tracks: 2", exact=False)).to_have_count(4)
     invalid = previews.get_by_role("listitem").filter(has_text="invalid.gpx")
     expect(
-        invalid.get_by_text("Choose a supported GPX/TCX file", exact=False)
+        invalid.get_by_text("Choose a supported GPX/TCX/FIT file", exact=False)
     ).to_be_visible()
-    expect(page.get_by_role("list", name="Imported GPX/TCX files")).to_have_count(0)
-    tag_by_year = page.get_by_role("checkbox", name="Tag tracks by GPX/TCX year")
+    expect(page.get_by_role("list", name="Imported GPX/TCX/FIT files")).to_have_count(0)
+    tag_by_year = page.get_by_role("checkbox", name="Tag tracks by GPX/TCX/FIT year")
     expect(previews.get_by_text("2020", exact=True)).to_have_count(0)
     tag_by_year.check()
     expect(previews.get_by_text("2020", exact=True)).to_have_count(4)
@@ -4933,9 +4941,9 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
     import_button.click()
     status = page.get_by_role("status")
     expect(status).to_have_text(
-        "GPX/TCX import finished. Review the result for each file."
+        "GPX/TCX/FIT import finished. Review the result for each file."
     )
-    results = page.get_by_role("list", name="GPX/TCX import results")
+    results = page.get_by_role("list", name="GPX/TCX/FIT import results")
     page.get_by_role("button", name="Show 1 more file", exact=True).click()
     expect(results.locator("strong")).to_have_text(
         ["first.gpx", "duplicate.gpx", "normalized.gpx", "last.gpx"]
@@ -4943,7 +4951,7 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
     expect(results.locator(".import-file-status")).to_have_text(
         [
             "File saved to the encrypted vault.",
-            "This GPX/TCX is already in your vault.",
+            "This GPX/TCX/FIT is already in your vault.",
             "The same recorded track is already in your vault. "
             "The original import was kept.",
             "File saved to the encrypted vault.",
@@ -4953,7 +4961,7 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
     expect(import_button).to_have_count(0)
     page.get_by_role("button", name="Activity list", exact=True).click()
     expect(picker).not_to_be_visible()
-    saved = page.get_by_role("list", name="Imported GPX/TCX files")
+    saved = page.get_by_role("list", name="Imported GPX/TCX/FIT files")
     expect(saved.locator(".row-name")).to_have_text(["last.gpx", "first.gpx"])
     expect(saved.locator(".row-meta")).to_have_text(
         ["Undated · Distance: 110.57 m · Elapsed duration: Unknown"] * 2
@@ -4972,7 +4980,7 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
     page.once("dialog", dismiss_export)
     export.click()
     assert prompts == [
-        "Download the original GPX/TCX as a plaintext file "
+        "Download the original GPX/TCX/FIT as a plaintext file "
         "outside your encrypted vault?"
     ]
     page.once("dialog", lambda dialog: dialog.accept())
@@ -5001,11 +5009,11 @@ def test_import_picker_automatically_previews_valid_selection_after_oversized_ba
     page.goto(f"{ORIGIN}/?locked")
     page.get_by_label("Vault passphrase").fill("synthetic GPX batch limit test")
     page.get_by_role("button", name="Unlock vault").click()
-    page.get_by_role("button", name="Import GPX/TCX").click()
-    picker = page.get_by_label("GPX/TCX files", exact=True)
+    page.get_by_role("button", name="Import GPX/TCX/FIT/ZIP").click()
+    picker = page.get_by_label("GPX/TCX/FIT/ZIP files", exact=True)
     preview = page.get_by_role("button", name="Preview GPX files")
     clear = page.get_by_role("button", name="Clear selection")
-    error = page.get_by_text("Select no more than 100 GPX/TCX files at a time.")
+    error = page.get_by_text("Select no more than 500 GPX/TCX/FIT files at a time.")
     fixture = (HARNESS.parent / "fixtures" / "synthetic.gpx").read_bytes()
     files = [
         {
@@ -5013,7 +5021,7 @@ def test_import_picker_automatically_previews_valid_selection_after_oversized_ba
             "mimeType": "application/gpx+xml",
             "buffer": fixture,
         }
-        for index in range(101)
+        for index in range(501)
     ]
 
     picker.set_input_files(files)
@@ -5022,11 +5030,13 @@ def test_import_picker_automatically_previews_valid_selection_after_oversized_ba
     expect(preview).to_have_count(0)
     expect(clear).to_have_count(0)
     expect(page.get_by_role("button", name="Import files")).to_have_count(0)
-    expect(page.get_by_role("list", name="GPX/TCX preview results")).to_have_count(0)
+    expect(page.get_by_role("list", name="GPX/TCX/FIT preview results")).to_have_count(
+        0
+    )
 
     picker.set_input_files(files[:100])
     expect(error).not_to_be_visible()
-    results = page.get_by_role("list", name="GPX/TCX preview results")
+    results = page.get_by_role("list", name="GPX/TCX/FIT preview results")
     expect(results.get_by_role("listitem")).to_have_count(3)
     expect(results.get_by_text("synthetic-99.gpx", exact=True)).to_have_count(0)
     import_button = page.get_by_role("button", name="Import files")
@@ -5068,10 +5078,10 @@ def test_saved_filenames_return_on_unlock_and_ignore_late_response(chromium):
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&delayFiles")
     passphrase = "synthetic list test passphrase"
-    saved = page.get_by_role("list", name="Imported GPX/TCX files")
+    saved = page.get_by_role("list", name="Imported GPX/TCX/FIT files")
     page.get_by_label("Vault passphrase").fill(passphrase)
     unlock_and_open_activities(page)
-    heading = page.get_by_role("heading", name="Imported GPX/TCX files")
+    heading = page.get_by_role("heading", name="Imported GPX/TCX/FIT files")
     expect(heading).to_be_focused()
     expect(heading).to_have_css("outline-style", "none")
     page.wait_for_function("() => typeof window.finishFiles === 'function'")
@@ -5120,7 +5130,7 @@ def test_changing_file_selection_invalidates_preview(chromium):
     unlock_and_open_activities(page)
     fixture = HARNESS.parent / "fixtures" / "synthetic.gpx"
     open_import(page)
-    picker = page.get_by_label("GPX/TCX files", exact=True)
+    picker = page.get_by_label("GPX/TCX/FIT/ZIP files", exact=True)
     picker.set_input_files(fixture)
     confirm = page.get_by_role("button", name="Import files")
     expect(confirm).to_be_visible()
@@ -5133,13 +5143,15 @@ def test_changing_file_selection_invalidates_preview(chromium):
     )
     page.locator(".gpx-drop").dispatch_event("drop", {"dataTransfer": transfer})
     expect(confirm).to_have_count(0)
-    results = page.get_by_role("list", name="GPX/TCX preview results")
+    results = page.get_by_role("list", name="GPX/TCX/FIT preview results")
     expect(results.get_by_text("replacement.gpx", exact=True)).to_be_visible()
     expect(
-        results.get_by_text("Choose a supported GPX/TCX file with valid track points.")
+        results.get_by_text(
+            "Choose a supported GPX/TCX/FIT file with valid track points."
+        )
     ).to_be_visible()
     page.get_by_role("button", name="Activity list", exact=True).click()
-    expect(page.get_by_text("No GPX/TCX files imported yet.")).to_be_visible()
+    expect(page.get_by_text("No GPX/TCX/FIT files imported yet.")).to_be_visible()
     expect(picker).not_to_be_visible()
     assert not unexpected
 
@@ -5165,7 +5177,7 @@ def test_edit_activity_metadata_save_cancel_and_lock(chromium, width):
     expect(edit).to_be_focused()
     edit.click()
     expect(name).to_have_value("Synthetic original name")
-    expect(editor.get_by_text("Date from GPX/TCX", exact=True)).to_be_visible()
+    expect(editor.get_by_text("Date from GPX/TCX/FIT", exact=True)).to_be_visible()
     expect(editor.get_by_text("2024-01-02", exact=True)).to_be_visible()
     expect(page.get_by_label("Activity date override")).to_have_value("")
 
@@ -5197,12 +5209,8 @@ def test_edit_activity_metadata_save_cancel_and_lock(chromium, width):
     expect(notes.locator("dd")).to_have_text("Synthetic notes\n<b>Not markup</b>")
     expect(notes.locator("b")).to_have_count(0)
     expect(notes.locator("dd")).to_have_css("white-space", "pre-wrap")
-    assert (
-        notes.evaluate(
-            "element => element.nextElementSibling.querySelector('dt').textContent"
-        )
-        == "Original file"
-    )
+    expect(notes).to_have_css("grid-column", "1 / -1")
+    expect(notes.locator("..").locator("dt").last).to_have_text("Notes")
     edit.click()
     expect(page.get_by_label("Notes")).to_have_value(
         "Synthetic notes\n<b>Not markup</b>"
@@ -5747,7 +5755,7 @@ def test_live_activity_filter_badges_apply_clear_and_lock(chromium, width):
     expect(clear).to_have_accessible_description("1 selected")
     expect(clear.locator("svg")).to_be_visible()
     expect(clear.locator(".activity-clear-label")).to_have_count(0)
-    listing = page.get_by_role("list", name="Imported GPX/TCX files")
+    listing = page.get_by_role("list", name="Imported GPX/TCX/FIT files")
     expect(listing.locator(".row-name")).to_have_text(["another-synthetic.gpx"])
     expect(listing.locator("summary")).to_have_count(0)
     select_results = page.get_by_role("checkbox", name="Select all search results (1)")
@@ -5997,7 +6005,7 @@ def test_activity_workspace_navigation_and_detail_layout(
     page.goto(f"{ORIGIN}/?locked&bulk")
     page.get_by_label("Vault passphrase").fill("synthetic GPX layout test")
     unlock_and_open_activities(page)
-    activity_list = page.get_by_role("list", name="Imported GPX/TCX files")
+    activity_list = page.get_by_role("list", name="Imported GPX/TCX/FIT files")
     activities = page.get_by_role("button", name="Activity list", exact=True)
     drawer = page.locator("#activity-drawer")
     list_drawer_width = min(470, width - 24)
@@ -6012,7 +6020,7 @@ def test_activity_workspace_navigation_and_detail_layout(
     full_index = page.locator(".activity-index").bounding_box()
     grid_box = page.locator(".activity-grid").bounding_box()
     assert full_list and grid_box and full_list["width"] > grid_box["width"] * 0.8
-    expect(page.get_by_label("GPX/TCX files", exact=True)).not_to_be_visible()
+    expect(page.get_by_label("GPX/TCX/FIT/ZIP files", exact=True)).not_to_be_visible()
     expect(page.get_by_role("button", name="Edit activity", exact=True)).to_have_count(
         0
     )
@@ -6183,7 +6191,7 @@ def test_activity_drawer_keeps_header_padding_when_opened_from_scrolled_results(
     unlock_and_open_activities(page)
     drawer = page.locator("#activity-drawer")
     header = drawer.locator(".drawer-header")
-    title = header.get_by_role("heading", name="Imported GPX/TCX files")
+    title = header.get_by_role("heading", name="Imported GPX/TCX/FIT files")
     initial_top = title.bounding_box()["y"] - drawer.bounding_box()["y"]
     drawer.get_by_role("searchbox", name="Search activity names").fill("synthetic-map-")
     index = drawer.locator(".activity-index")
@@ -6308,7 +6316,7 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     page.get_by_role("button", name="Unlock vault").click()
     track_map = page.get_by_role("region", name="Activity map")
     launcher = page.get_by_role("button", name="Activity list", exact=True)
-    activities = page.get_by_role("list", name="Imported GPX/TCX files")
+    activities = page.get_by_role("list", name="Imported GPX/TCX/FIT files")
     summary = track_map.locator(".map-summary")
     expect(summary.get_by_text("Location", exact=True)).to_be_visible()
     expect(summary.get_by_text("0 · 0", exact=True)).to_be_visible()
@@ -6319,7 +6327,9 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     expect(brand_card).to_have_text("TrackAtlas")
     heading_box = brand_card.get_by_role("heading", name="TrackAtlas").bounding_box()
     logo_box = brand_card.bounding_box()
-    import_box = track_map.get_by_role("button", name="Import GPX/TCX").bounding_box()
+    import_box = track_map.get_by_role(
+        "button", name="Import GPX/TCX/FIT/ZIP"
+    ).bounding_box()
     map_box = track_map.bounding_box()
     icon_box = brand_card.locator(".brand-icon").bounding_box()
     assert logo_box and import_box and map_box and heading_box and icon_box
@@ -6417,7 +6427,7 @@ def test_map_opens_after_unlock_and_reuses_activity_filters(chromium):
     assert card_box and zoom_box
     assert card_box["x"] + card_box["width"] < zoom_box["x"]
 
-    page.get_by_role("button", name="Import GPX/TCX").click()
+    page.get_by_role("button", name="Import GPX/TCX/FIT/ZIP").click()
     expect(page.get_by_role("button", name="Browse files")).to_be_visible()
     page.get_by_role("button", name="Lock vault").click()
     expect(track_map).to_have_count(0)
@@ -6431,7 +6441,7 @@ def test_reopening_activity_list_refreshes_shared_map_filters(chromium):
     page.goto(f"{ORIGIN}/?locked&bulk&liveFilters")
     page.get_by_label("Vault passphrase").fill("synthetic reopened filter test")
     unlock_and_open_activities(page)
-    listing = page.get_by_role("list", name="Imported GPX/TCX files")
+    listing = page.get_by_role("list", name="Imported GPX/TCX/FIT files")
     expect(listing.locator(".row-name")).to_have_count(2)
 
     page.get_by_role("button", name="Close panel", exact=True).click()
@@ -6682,10 +6692,14 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
         "datetime", "2024-01-02"
     )
     expect(detail.locator(".detail-data dt").first).to_have_text("Equipment")
-    expect(detail.locator(".detail-data dt").last).to_have_text("Original file")
-    expect(detail.get_by_text("Date from GPX/TCX", exact=True)).to_have_count(0)
+    expect(detail.locator(".detail-data > dl:nth-child(2) dt")).to_have_text(
+        ["Rating", "Original file"]
+    )
+    expect(detail.get_by_text("Date from GPX/TCX/FIT", exact=True)).to_have_count(0)
     expect(detail.get_by_role("button", name="Edit activity")).to_be_visible()
-    expect(page.get_by_role("list", name="Imported GPX/TCX files")).not_to_be_visible()
+    expect(
+        page.get_by_role("list", name="Imported GPX/TCX/FIT files")
+    ).not_to_be_visible()
     expect(page.get_by_role("navigation", name="TrackAtlas views")).not_to_be_visible()
     expect(page.get_by_role("button", name="View selected activity")).to_have_count(0)
     page.mouse.click(100, 400)
@@ -6811,6 +6825,84 @@ def test_map_activity_editor_saves_cancels_and_clears_on_lock(chromium, width):
     page.get_by_role("button", name="Lock vault").evaluate("button => button.click()")
     expect(page.get_by_role("status")).to_have_text("The TrackAtlas vault is locked.")
     expect(editor).to_have_count(0)
+    assert not unexpected
+
+
+@pytest.mark.parametrize("with_keyboard", [False, True])
+def test_closing_activity_list_does_not_open_map_details(chromium, with_keyboard):
+    page = chromium.new_page(viewport={"width": 1200, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk")
+    page.get_by_label("Vault passphrase").fill("synthetic details test")
+    unlock_and_open_activities(page)
+    open_activity(page, "previously-imported.gpx")
+    expect(page.locator(".activity-detail")).to_be_visible()
+
+    close = page.get_by_role("button", name="Close panel", exact=True)
+    if with_keyboard:
+        close.press("Escape")
+    else:
+        close.click()
+    expect(page.locator(".workspace")).to_be_hidden()
+    expect(page.locator(".map-track-detail")).to_be_hidden()
+    expect(page.get_by_role("button", name="Activity list", exact=True)).to_be_focused()
+    assert not unexpected
+
+
+@pytest.mark.parametrize("from_map", [False, True])
+def test_activity_details_keep_close_visible_while_scrolling(chromium, from_map):
+    page = chromium.new_page(viewport={"width": 1000, "height": 520})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack&elevation&speedProfile")
+    page.get_by_label("Vault passphrase").fill("synthetic details test")
+    page.get_by_role("button", name="Unlock vault").click()
+    if from_map:
+        page.get_by_role("button", name="Reports", exact=True).click()
+        report = page.locator(".workspace")
+        report.get_by_role("button", name="Season highlights").click()
+        report.get_by_role("button", name="previously-imported.gpx").click()
+        detail = page.locator(".map-track-detail")
+    else:
+        page.get_by_role("button", name="Activity list", exact=True).click()
+        open_activity(page, "previously-imported.gpx")
+        detail = page.locator(".activity-detail")
+    expect(detail.get_by_role("slider", name="Speed", exact=True)).to_be_visible()
+    close = detail.get_by_role("button", name="Close activity details", exact=True)
+    before = close.bounding_box()
+    assert before
+    assert (
+        detail.evaluate(
+            "element => (element.scrollTop = element.scrollHeight, element.scrollTop)"
+        )
+        > 100
+    )
+    after = close.bounding_box()
+    assert after and after["y"] == pytest.approx(before["y"], abs=1)
+    close.click()
+    expect(detail).to_be_hidden()
+    assert not unexpected
+
+
+def test_speed_and_elevation_stay_tall_without_sensor_charts(chromium):
+    page = chromium.new_page(viewport={"width": 1200, "height": 800})
+    unexpected = serve_panel(page, [])
+    page.goto(f"{ORIGIN}/?locked&bulk&elevation&speedProfile")
+    page.get_by_label("Vault passphrase").fill("synthetic profile test")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    open_activity(page, "previously-imported.gpx")
+
+    detail = page.locator(".activity-detail")
+    elevation = detail.get_by_role("slider", name="Elevation profile", exact=True)
+    speed = detail.get_by_role("slider", name="Speed", exact=True)
+    expect(elevation).to_have_attribute("viewBox", "0 0 640 220")
+    expect(speed).to_have_attribute("viewBox", "0 0 640 220")
+    expect(speed.locator(".profile-average").locator("title")).to_have_text(
+        "Moving average speed: 57.2 km/h"
+    )
+    speed.focus()
+    speed.press("ArrowRight")
+    expect(detail.locator("[data-elevation-profile] .profile-cursor")).to_be_visible()
     assert not unexpected
 
 
@@ -6957,7 +7049,7 @@ def test_high_top_speed_is_revealed_only_for_the_open_activity(chromium):
     gradient = detail.locator(".speed-gradient-bar")
     expect(gradient).to_be_visible()
     expect(detail.locator(".speed-gradient-labels span")).to_have_text(
-        ["<0.5", "1.0x", ">2.0"]
+        ["<0.5x", "1.0x", ">2.0x"]
     )
     gradient.focus()
     expect(gradient).to_have_attribute(
@@ -7058,7 +7150,7 @@ def test_gpx_calendar_accordions_and_year_tags_on_import(chromium):
     page.get_by_label("Vault passphrase").fill("synthetic GPX calendar test")
     unlock_and_open_activities(page)
 
-    listing = page.get_by_role("list", name="Imported GPX/TCX files")
+    listing = page.get_by_role("list", name="Imported GPX/TCX/FIT files")
     expect(listing.locator("summary")).to_have_text(
         [
             "2026",
@@ -7095,11 +7187,11 @@ def test_gpx_calendar_accordions_and_year_tags_on_import(chromium):
     expect(page.get_by_role("heading", name="Auto tagging")).to_have_count(0)
     expect(page.get_by_role("button", name="Add missing year tags")).to_have_count(0)
     open_import(page)
-    page.get_by_label("GPX/TCX files", exact=True).set_input_files(
+    page.get_by_label("GPX/TCX/FIT/ZIP files", exact=True).set_input_files(
         str(HARNESS.parent / "fixtures" / "synthetic.gpx")
     )
     expect(
-        page.get_by_role("checkbox", name="Tag tracks by GPX/TCX year")
+        page.get_by_role("checkbox", name="Tag tracks by GPX/TCX/FIT year")
     ).to_be_visible()
     assert not unexpected
 
@@ -7112,7 +7204,7 @@ def test_import_prefix_live_preview_supports_both_date_formats(chromium):
     unlock_and_open_activities(page)
     open_import(page)
     fixture = (HARNESS.parent / "fixtures" / "synthetic.gpx").read_bytes()
-    page.get_by_label("GPX/TCX files", exact=True).set_input_files(
+    page.get_by_label("GPX/TCX/FIT/ZIP files", exact=True).set_input_files(
         [
             {
                 "name": name,
@@ -7130,7 +7222,7 @@ def test_import_prefix_live_preview_supports_both_date_formats(chromium):
     )
     prefix = page.get_by_label("Remove filename prefix")
     prefix.fill("YYYY-MM-DD Beeline")
-    results = page.get_by_role("list", name="GPX/TCX preview results")
+    results = page.get_by_role("list", name="GPX/TCX/FIT preview results")
     expect(results.get_by_text("Synthetic loop", exact=True)).to_be_visible()
     expect(results.get_by_text("Synthetic ride", exact=True)).to_have_count(0)
     prefix.fill("DD.MM.YYYY Beeline")
@@ -7150,7 +7242,7 @@ def test_import_prefix_live_preview_supports_both_date_formats(chromium):
     expect(tooltip).not_to_be_visible()
     expect(prefix).to_be_visible()
     page.get_by_role("button", name="Import files").click()
-    expect(page.get_by_role("list", name="GPX/TCX import results")).to_be_visible()
+    expect(page.get_by_role("list", name="GPX/TCX/FIT import results")).to_be_visible()
     page.get_by_role("button", name="Activity list", exact=True).click()
     activity = page.get_by_role(
         "button", name="View activity 01.12.2026 Beeline Synthetic ride.gpx"
@@ -8701,7 +8793,7 @@ def test_mixed_import_preview_has_tcx_members_and_confirms_matching_choices(
     open_import(page)
     source = (HARNESS.parent / "fixtures" / "synthetic.gpx").read_bytes()
     picker = page.locator('#import-controls input[type="file"]')
-    expect(picker).to_have_attribute("accept", ".gpx,.tcx")
+    expect(picker).to_have_attribute("accept", ".gpx,.tcx,.fit,.zip")
     picker.set_input_files(
         [
             {"name": "route.gpx", "mimeType": "application/xml", "buffer": source},
@@ -8716,7 +8808,7 @@ def test_mixed_import_preview_has_tcx_members_and_confirms_matching_choices(
     rows = page.locator(".import-file")
     expect(rows).to_have_count(3)
     match_checkbox = options.get_by_label("Match routes after import")
-    year_checkbox = options.get_by_label("Tag tracks by GPX/TCX year")
+    year_checkbox = options.get_by_label("Tag tracks by GPX/TCX/FIT year")
     expect(match_checkbox).to_be_visible()
     expect(year_checkbox).to_be_visible()
     match_box = match_checkbox.bounding_box()
@@ -8763,9 +8855,9 @@ def test_tcx_import_without_valhalla_configuration(chromium):
     page.get_by_label("Vault passphrase").fill("synthetic TCX import")
     page.get_by_role("button", name="Unlock vault", exact=True).click()
     open_import(page)
-    expect(page.get_by_text("Drop your GPX/TCX files here")).to_be_visible()
+    expect(page.get_by_text("Drop your GPX/TCX/FIT/ZIP files here")).to_be_visible()
     picker = page.locator('#import-controls input[type="file"]')
-    expect(picker).to_have_attribute("accept", ".gpx,.tcx")
+    expect(picker).to_have_attribute("accept", ".gpx,.tcx,.fit,.zip")
     picker.set_input_files(HARNESS.parent / "fixtures" / "synthetic.tcx")
     expect(page.locator(".import-file")).to_have_count(2)
     expect(page.get_by_label("Match routes after import")).to_be_hidden()
@@ -8782,10 +8874,15 @@ def test_tcx_import_without_valhalla_configuration(chromium):
     expect(activity.get_by_role("slider", name="Cadence")).to_be_visible()
     equipment = activity.locator("[data-activity-equipment]")
     expect(equipment).to_contain_text("No equipment")
-    device = activity.locator("[data-activity-equipment] + [data-recording-device]")
+    device = activity.locator(
+        "[data-recording-device]:has(+ [data-activity-equipment])"
+    )
     expect(device.locator("dt")).to_have_text("Recording device")
     expect(device.locator("dd > span")).to_have_text("Edge 1030")
     expect(activity.get_by_text("Average 181 W · Maximum 285 W")).to_be_visible()
+    expect(
+        activity.locator('[data-sensor="power"] .profile-average title')
+    ).to_have_text("Average: 181 W")
     expect(activity.get_by_role("table", name="Laps").get_by_role("row")).to_have_count(
         3
     )
@@ -8793,7 +8890,17 @@ def test_tcx_import_without_valhalla_configuration(chromium):
         activity.locator(
             "[data-tcx-details] + .speed-gradient-legend + .detail-data dt"
         ).first
-    ).to_have_text("Equipment")
+    ).to_have_text("Recording device")
+
+    columns = activity.locator(".detail-data > dl")
+    expect(columns.nth(0).locator("dt")).to_have_text(
+        ["Recording device", "Equipment", "Tags"]
+    )
+    expect(columns.nth(1).locator("dt")).to_have_text(["Rating", "Original file"])
+    left_box, right_box = columns.nth(0).bounding_box(), columns.nth(1).bounding_box()
+    assert left_box and right_box
+    assert left_box["y"] == pytest.approx(right_box["y"], abs=1)
+    assert left_box["x"] + left_box["width"] < right_box["x"]
 
     page.locator(".activity-search").fill("synthetic (2)")
     page.get_by_role("button", name="View activity synthetic.tcx", exact=True).click()
@@ -8814,4 +8921,56 @@ def test_tcx_import_without_valhalla_configuration(chromium):
         "0": {"profile": "pending", "category": None},
         "1": {"profile": "never", "category": None},
     }
+    assert not unexpected
+
+
+@pytest.mark.parametrize("overflow", [False, True])
+def test_zip_import_counts_expanded_files_and_reviews_supported_entries(
+    chromium, overflow
+):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    flag = "&oversizedZip" if overflow else ""
+    page.goto(f"{ORIGIN}/?locked&zipImport&speedProfile{flag}")
+    page.get_by_label("Vault passphrase").fill("synthetic archive")
+    page.get_by_role("button", name="Unlock vault", exact=True).click()
+    open_import(page)
+    page.locator('#import-controls input[type="file"]').set_input_files(
+        {"name": "mixed.zip", "mimeType": "application/zip", "buffer": b"PK"}
+    )
+    count = 501 if overflow else 5
+    expect(
+        page.get_by_text(f"Files in ZIP archives: {count}.", exact=False)
+    ).to_be_visible()
+    confirm = page.get_by_role("button", name="Import files", exact=True)
+    if overflow:
+        expect(
+            page.locator("#import-results").get_by_text(
+                "Select no more than 500", exact=False
+            )
+        ).to_be_visible()
+        expect(confirm).to_be_hidden()
+    else:
+        page.get_by_role("button", name="Show 2 more files", exact=True).click()
+        expect(page.get_by_text("Files rejected: 2.", exact=False)).to_be_visible()
+        expect(page.locator('.import-file[data-import-state="ready"]')).to_have_count(4)
+        expect(page.locator('.import-file[data-import-state="error"]')).to_have_count(2)
+        confirm.click()
+        expect(page.get_by_text("File saved to the encrypted vault.")).to_have_count(3)
+        page.get_by_role("button", name="Activity list", exact=True).click()
+        page.locator(".activity-search").fill("ride")
+        page.get_by_role("button", name="View activity ride.fit", exact=True).click()
+        chart = page.get_by_role("slider", name="Temperature", exact=True)
+        expect(chart).to_be_visible()
+        expect(chart.locator("..")).to_contain_text("00:11:00 · Timer time")
+        speed_chart = page.get_by_role("slider", name="Speed", exact=True)
+        expect(speed_chart).to_have_attribute("viewBox", "0 0 640 110")
+        expect(speed_chart.locator("..")).to_contain_text("00:11:00 · Timer time")
+        for sensor in ("heartRate", "cadence", "power"):
+            expect(
+                page.locator(f'[data-sensor="{sensor}"] .profile-average')
+            ).to_have_count(1)
+        expect(
+            page.get_by_role("button", name="Download FIT", exact=True)
+        ).to_be_visible()
     assert not unexpected
