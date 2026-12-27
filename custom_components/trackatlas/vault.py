@@ -1431,11 +1431,15 @@ class Vault:
                             )
                         elif suffix in ("tcx", "fit"):
                             result = await self.hass.async_add_executor_job(
-                                preview_recording, content, zone, recording_format
+                                preview_recording,
+                                self._database,
+                                content,
+                                zone,
+                                recording_format,
                             )
                         else:
                             result = await self.hass.async_add_executor_job(
-                                preview_gpx, content, zone
+                                preview_gpx, self._database, content, zone
                             )
                     elif suffix in ("tcx", "fit"):
                         result = await self.hass.async_add_executor_job(

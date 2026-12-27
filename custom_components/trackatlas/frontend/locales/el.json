@@ -157,6 +157,8 @@
     "importMatchAfter": "Αντιστοίχιση διαδρομών μετά την εισαγωγή",
     "importRejectedCount": "Απορριφθέντα αρχεία: {count}.",
     "importArchiveCount": "Αρχεία μέσα σε ZIP: {count}.",
+    "importPossibleMatch": "Πιθανή αντιστοίχιση με υπάρχουσα δραστηριότητα",
+    "importSkipMatchingFile": "Παράλειψη αυτού του αρχείου",
     "invalidArchive": "Δεν ήταν δυνατή η ανάγνωση του ZIP ή του αρχείου που περιέχει.",
     "archiveTooLarge": "Το ZIP υπερβαίνει το όριο των 64 MiB.",
     "fitTimerTime": "Χρόνος δραστηριότητας",

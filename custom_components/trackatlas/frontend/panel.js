@@ -146,7 +146,8 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
  * heat?: import("./activity-map.js").HeatTracks, month_bounds?: [string, string] | null,
  * road_status?: Record<string, Record<string, string>>}} LibraryMap */
 /** @typedef {{name: string | null, tracks: number, segments: number, points: number,
- * distance_m: number | null, elapsed_us: number | null, gpx_year: string | null}} GPXPreview */
+ * distance_m: number | null, elapsed_us: number | null, gpx_year: string | null,
+ * possible_matches?: {name: string, format: string}[]}} GPXPreview */
 
 /** @typedef {{name: string, notes: string | null, rating: number | null,
  * favorite: boolean, date_override: string | null, revision: number,
@@ -475,6 +476,8 @@ class TrackAtlasPanel extends HTMLElement {
   #batchMode;
   /** @type {File[]} */
   #previewFiles = [];
+  /** @type {Set<File>} */
+  #skippedImportFiles = new Set();
   /** @type {Classification[]} */
   #importCategories = [];
   /** @type {Map<File, Record<number, ImportOverride>>} */
@@ -1251,6 +1254,10 @@ class TrackAtlasPanel extends HTMLElement {
         }
         .road-queue-list label { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
         .import-classification-options, .import-row-options { display: grid; gap: 8px; }
+        .import-possible-matches { display: grid; gap: 6px; padding: 8px; border-radius: 8px; background: var(--ta-inset); }
+        .import-possible-matches :is(p, ul) { margin: 0; overflow-wrap: anywhere; }
+        .import-possible-matches ul { padding-inline-start: 1.25em; }
+        .import-possible-matches label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
         .import-classification-options [hidden] { display: none; }
         .import-classification-options :is(input[type="text"], select), .import-row-options select { width: 100%; }
         .road-panel select { min-width: 0; max-width: 100%; }
@@ -1889,7 +1896,7 @@ class TrackAtlasPanel extends HTMLElement {
         .speed-profile { --profile-line: #1d5c86; --profile-fill: #79b8e2; }
         .profile-average { stroke: #000; stroke-width: 1.5; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
         .elevation-dot { fill: var(--profile-line, #1b8a2a); }
-        .elevation-line { fill: none; stroke: var(--profile-line, #1b8a2a); stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.5; }
+        .elevation-line { fill: none; stroke: var(--profile-line, #1b8a2a); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.75; }
         .detail-metrics [data-speed="top"] { min-block-size: 1lh; }
         .detail-metrics > .top-speed-interactive { position: relative; }
         .detail-metrics .top-speed-toggle {
@@ -2615,7 +2622,8 @@ class TrackAtlasPanel extends HTMLElement {
       control.addEventListener("change", () => this.#render(false));
     }
     this.#importNewCategory.addEventListener("input", () => {
-      this.#confirmImport.disabled = !this.#importNewCategory.value.trim() || this.#pending;
+      this.#confirmImport.disabled = !this.#importNewCategory.value.trim() || this.#pending ||
+        this.#previewFiles.length === this.#skippedImportFiles.size;
     });
     this.#importFooter = /** @type {HTMLElement} */ (root.querySelector(".import-footer"));
     this.#importReadyCount = /** @type {HTMLElement} */ (root.querySelector(".import-ready-count"));
@@ -2647,9 +2655,9 @@ class TrackAtlasPanel extends HTMLElement {
     });
     this.#importPrefix.addEventListener("input", () => this.#render(false));
     this.#confirmImport.addEventListener("click", () => {
-      if (!this.#confirmImport.disabled && this.#batchMode === "preview" && this.#previewFiles.length) {
-        void this.#processGPX(this.#previewFiles, "import", this.#importYearTag.checked);
-      }
+      if (this.#confirmImport.disabled || this.#batchMode !== "preview") return;
+      const selected = this.#previewFiles.filter(file => !this.#skippedImportFiles.has(file));
+      if (selected.length) void this.#processGPX(selected, "import", this.#importYearTag.checked);
     });
     this.#workspace = /** @type {HTMLElement} */ (root.querySelector(".workspace"));
     this.#lockButton = /** @type {HTMLButtonElement} */ (root.querySelector(".map-lock"));
@@ -2974,6 +2982,7 @@ class TrackAtlasPanel extends HTMLElement {
         this.#map.selectRoute(id);
         this.#render(false);
         this.#mapTrackClose.focus();
+        void this.#loadFocusedActivityRoute(id, true);
       },
       () => {
         const center = this.#map.center;
@@ -3402,6 +3411,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#importRenderKey = undefined;
     this.#batchMode = undefined;
     this.#previewFiles = [];
+    this.#skippedImportFiles.clear();
     this.#importCategories = [];
     this.#importOverrides.clear();
     this.#importCategory.replaceChildren();
@@ -3500,14 +3510,19 @@ class TrackAtlasPanel extends HTMLElement {
     const controller = new AbortController();
     this.#uploadAbort = controller;
     this.#batchMode = mode;
+    const skipped = this.#importResults
+      .filter(row => row.file && this.#skippedImportFiles.has(row.file))
+      .map(row => ({name: row.name, outcome: /** @type {const} */ ("importSkipped")}));
     this.#importMore.setAttribute("aria-expanded", "false");
     this.#previewFiles = [];
+    this.#skippedImportFiles.clear();
     const previewing = mode === "preview";
     const prefix = this.#importPrefix.value;
     const failure = previewing ? "previewFailed" : "import_failed";
     this.#error = "";
     this.#importMatchFailed = false;
     this.#importResults = files.map((file) => ({name: file.name, file, outcome: "importWaiting"}));
+    if (!previewing) this.#importResults.push(...skipped);
     this.#render(false);
     if (previewing && files.some(file => /\.zip$/i.test(file.name))) {
       const rows = await this.#expandImportFiles(hass, files, controller.signal);
@@ -3551,6 +3566,9 @@ class TrackAtlasPanel extends HTMLElement {
           row.outcome = "previewReady";
           row.preview = result.preview;
           this.#previewFiles.push(file);
+          if (this.#importMembers(row.preview).some(member => member.possible_matches?.length)) {
+            this.#skippedImportFiles.add(file);
+          }
         } else if (response.ok && !previewing && (outcomeCode === "imported" || outcomeCode === "duplicate" ||
             outcomeCode === "normalized_duplicate" || outcomeCode === "duplicate_check_pending")) {
           row.outcome = outcomeCode;
@@ -4550,7 +4568,7 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
-  /** @param {"restore" | "remember"} [view] @param {boolean} [cameraRefresh] */
+  /** @param {"restore" | "remember" | "filter"} [view] @param {boolean} [cameraRefresh] */
   async #loadLibraryMap(view, cameraRefresh = false) {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" || !this.#transportPermitted()) return;
@@ -4561,8 +4579,9 @@ class TrackAtlasPanel extends HTMLElement {
     this.#mapAbort = controller;
     window.clearTimeout(this.#mapSpeedTimer);
     window.clearTimeout(this.#mapDetailTimer);
+    const fitFiltered = view === "filter";
     const frame = view === "restore" || this.#framingPending;
-    const detail = frame ? undefined : this.#map.detail(this.#mapDetail);
+    const detail = frame || fitFiltered ? undefined : this.#map.detail(this.#mapDetail);
     this.#mapDetail = detail;
     if (!cameraRefresh) {
       this.#map.clear();
@@ -4579,7 +4598,7 @@ class TrackAtlasPanel extends HTMLElement {
         body: JSON.stringify({
           filters: this.#mapFilters,
           mode: this.#mapMode,
-          view,
+          view: fitFiltered ? "remember" : view,
           detail,
         }),
       });
@@ -4626,10 +4645,9 @@ class TrackAtlasPanel extends HTMLElement {
             ? this.#detailSpeeds?.values?.speed_legs ?? [] : [],
         );
       }
-      if (frame) {
-        this.#framingPending = false;
-        this.#map.resetView();
-      }
+      if (frame || fitFiltered) this.#framingPending = false;
+      if (fitFiltered) this.#map.fitTracks(this.#mapOverlayInsets());
+      else if (frame) this.#map.resetView();
     } catch {
       if (!controller.signal.aborted && !cameraRefresh) this.#mapFailed = true;
     } finally {
@@ -4648,8 +4666,8 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
-  /** @param {string} id */
-  async #loadFocusedActivityRoute(id) {
+  /** @param {string} id @param {boolean} [fromMap] */
+  async #loadFocusedActivityRoute(id, fromMap = false) {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" ||
         !this.#transportPermitted()) return;
@@ -4682,7 +4700,8 @@ class TrackAtlasPanel extends HTMLElement {
         void this.#load();
         return;
       }
-      if (this.#selectedId !== id || this.#mapMode !== "routes" ||
+      const selectedId = fromMap && !this.#drawerSide ? this.#map.selection : this.#selectedId;
+      if (selectedId !== id || this.#mapMode !== "routes" ||
           JSON.stringify(this.#mapFilters) !== filterSnapshot) return;
       if (result?.error === "speed_no_match") {
         this.#mapFailed = false;
@@ -4709,7 +4728,7 @@ class TrackAtlasPanel extends HTMLElement {
         this.#detailSpeeds?.id === id
           ? this.#detailSpeeds.values?.speed_legs ?? [] : [],
       );
-      if (!this.#map.fitRoute(id, this.#mapOverlayInsets())) {
+      if (!this.#map.fitRoute(id, this.#mapOverlayInsets(fromMap))) {
         this.#mapFailed = true;
         return;
       }
@@ -4724,20 +4743,23 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
-  #mapOverlayInsets() {
-    if (!this.#drawerSide || this.#workspace.hidden || this.#area !== "activities") return {};
+  /** @param {boolean} [fromMap] */
+  #mapOverlayInsets(fromMap = false) {
+    const overlay = fromMap ? this.#mapTrackDetail : this.#workspace;
+    if (overlay.hidden || (!fromMap && (!this.#drawerSide || this.#area !== "activities"))) return {};
+    const right = fromMap || this.#drawerSide === "right";
     const canvas = this.shadowRoot?.querySelector("canvas");
     if (!(canvas instanceof HTMLCanvasElement)) return {};
     const canvasBounds = canvas.getBoundingClientRect();
-    const workspaceBounds = this.#workspace.getBoundingClientRect();
+    const workspaceBounds = overlay.getBoundingClientRect();
     if (!canvasBounds.width || !workspaceBounds.width) return {};
 
-    const inset = this.#drawerSide === "right"
+    const inset = right
       ? canvasBounds.right - workspaceBounds.left
       : workspaceBounds.right - canvasBounds.left;
     const boundedInset = Math.max(0, Math.min(canvasBounds.width, inset));
     if (canvasBounds.width - boundedInset < canvasBounds.width / 4) return {};
-    return this.#drawerSide === "right"
+    return right
       ? {right: boundedInset}
       : {left: boundedInset};
   }
@@ -5558,7 +5580,7 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #refreshFilteredViews() {
-    void this.#loadLibraryMap("remember");
+    void this.#loadLibraryMap("filter");
     if (this.#drawerSide && this.#area === "activities" && this.#activitySearch.disabled) {
       this.#searchRefreshDeferred = true;
     } else if (this.#drawerSide && this.#area === "activities") {
@@ -7063,6 +7085,8 @@ class TrackAtlasPanel extends HTMLElement {
   #closeMapTrack(restoreFocus) {
     if (this.#mapTrackDetail.hidden) return false;
     if (this.#metadataAbort) return true;
+    this.#focusRouteAbort?.abort();
+    this.#focusRouteAbort = undefined;
     this.#clearMetadata();
     this.#fileActionStatus = "";
     this.#reportTrackAbort?.abort();
@@ -8780,7 +8804,7 @@ class TrackAtlasPanel extends HTMLElement {
     const totals = new Map();
     if (this.#importMatchNow.checked && !matchNow.hidden) {
       for (const {file, preview} of this.#importResults) {
-        if (!file) continue;
+        if (!file || this.#skippedImportFiles.has(file)) continue;
         for (const [ordinal, member] of this.#importMembers(preview).entries()) {
           const chosen = this.#importMemberProfile(file, member, ordinal);
           if (chosen !== "pending" && chosen !== "never") totals.set(chosen, (totals.get(chosen) ?? 0) + 1);
@@ -8790,7 +8814,8 @@ class TrackAtlasPanel extends HTMLElement {
     const summary = /** @type {HTMLElement} */ (this.#importOptions.querySelector(".import-matching-summary"));
     summary.hidden = !totals.size;
     summary.textContent = [...totals].map(([chosen, count]) => `${text[roadProfileLabels[chosen]]} (${count})`).join(" · ");
-    this.#confirmImport.disabled = this.#pending || (category === "new" && !this.#importNewCategory.value.trim());
+    this.#confirmImport.disabled = this.#pending || this.#previewFiles.length === this.#skippedImportFiles.size ||
+      (category === "new" && !this.#importNewCategory.value.trim());
   }
 
   /** @param {File} file @param {GPXPreview} member @param {number} ordinal @param {typeof messages.en} text */
@@ -8836,6 +8861,36 @@ class TrackAtlasPanel extends HTMLElement {
     return controls;
   }
 
+  /** @param {File} file @param {NonNullable<GPXPreview["possible_matches"]>} matches
+   * @param {boolean} showChoice @param {typeof messages.en} text */
+  #importPossibleMatches(file, matches, showChoice, text) {
+    const section = document.createElement("section");
+    section.className = "import-possible-matches";
+    const title = document.createElement("p");
+    title.textContent = text.importPossibleMatch;
+    const list = document.createElement("ul");
+    for (const match of matches) {
+      const item = document.createElement("li");
+      item.textContent = `${match.name} (${match.format.toUpperCase()})`;
+      list.append(item);
+    }
+    section.append(title, list);
+    if (showChoice) {
+      const label = document.createElement("label");
+      const skip = document.createElement("input");
+      skip.type = "checkbox";
+      skip.checked = this.#skippedImportFiles.has(file);
+      skip.addEventListener("change", () => {
+        if (skip.checked) this.#skippedImportFiles.add(file);
+        else this.#skippedImportFiles.delete(file);
+        this.#render(false);
+      });
+      label.append(skip, text.importSkipMatchingFile);
+      section.append(label);
+    }
+    return section;
+  }
+
   /** @param {typeof messages.en} text @param {string} language */
   #renderImportResults(text, language) {
     const expanded = this.#importMore.getAttribute("aria-expanded") === "true";
@@ -8858,6 +8913,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#importRenderKey = key;
     this.#importList.replaceChildren(...visible.flatMap(({name, outcome, preview, file}) => {
       const members = this.#importMembers(preview);
+      const firstMatch = members.findIndex(member => member.possible_matches?.length);
       return (members.length ? members : [undefined]).map((member, ordinal) => {
         const originalName = name;
         const activityName = member ? importDisplayName(name, this.#importPrefix.value) || member.name : null;
@@ -8936,7 +8992,11 @@ class TrackAtlasPanel extends HTMLElement {
               tcx.has_route ? "" : text.importNoRoute,
               ...tcx.measurements.map(key => labels[key]).filter(Boolean)].filter(Boolean).join(" · ");
           }
-          row.append(format, this.#importRowOptions(file, member, ordinal, text));
+          row.append(format);
+          if (member.possible_matches?.length) {
+            row.append(this.#importPossibleMatches(file, member.possible_matches, ordinal === firstMatch, text));
+          }
+          row.append(this.#importRowOptions(file, member, ordinal, text));
         }
         return row;
       });
@@ -9056,7 +9116,7 @@ class TrackAtlasPanel extends HTMLElement {
       Boolean(this.#uploadAbort) || !this.#transportPermitted();
     // The sticky footer holds the import action, so it follows the options' visibility.
     this.#importFooter.hidden = this.#importOptions.hidden;
-    const readyCount = this.#previewFiles.length;
+    const readyCount = this.#previewFiles.length - this.#skippedImportFiles.size;
     const readyText = (readyCount === 1 ? text.importReadyOne : text.importReadyMany)
       .replace("{count}", new Intl.NumberFormat(language).format(readyCount));
     // Writing unchanged text would make screen readers repeat the status.

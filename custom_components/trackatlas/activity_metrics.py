@@ -3,7 +3,8 @@
 from collections.abc import Iterable
 from datetime import UTC, tzinfo
 from math import isfinite
-from typing import Literal, NamedTuple, TypedDict
+from sqlite3 import Connection
+from typing import Literal, NamedTuple, NotRequired, TypedDict
 
 from homeassistant.util.location import vincenty
 
@@ -64,6 +65,94 @@ def calculate_metrics(segments: Iterable[Iterable[Point]]) -> ActivityMetrics:
     return ActivityMetrics(start, end, distance, elapsed)
 
 
+class ImportMatch(TypedDict):
+    name: str
+    format: str
+
+
+def _possible_import_matches(
+    connection: Connection,
+    source_format: str,
+    metrics: ActivityMetrics,
+    segments: list[list[Point]],
+) -> list[ImportMatch]:
+    """Find conservative cross-format suggestions without modifying the vault."""
+    start, end, distance, elapsed = metrics
+    if start is None or elapsed is None or not 0 < elapsed < 2**62 or distance is None:
+        return []
+    start_tolerance = 60_000_000
+    span = end - start if end is not None and end > start else elapsed
+    time_tolerance = max(60_000_000, elapsed // 20)
+    span_tolerance = max(60_000_000, span // 20)
+    distance_tolerance = max(100.0, distance * 0.05)
+    candidates = connection.execute(
+        """
+        SELECT activity.id, activity.name, source.format
+        FROM activity_metrics AS metrics
+        JOIN activity ON activity.id = metrics.activity_id
+        JOIN activity_source AS source ON source.activity_id = activity.id
+        WHERE source.format IN ('gpx', 'tcx', 'fit') AND source.format <> ?
+            AND metrics.recorded_start_us BETWEEN ? AND ?
+            AND (
+                metrics.elapsed_us BETWEEN ? AND ?
+                OR metrics.recorded_end_us - metrics.recorded_start_us BETWEEN ? AND ?
+            )
+            AND metrics.distance_m BETWEEN ? AND ?
+        ORDER BY abs(metrics.recorded_start_us - ?),
+            abs(metrics.distance_m - ?), activity.id
+        LIMIT 32
+        """,
+        (
+            source_format,
+            start - start_tolerance,
+            start + start_tolerance,
+            elapsed - time_tolerance,
+            elapsed + time_tolerance,
+            span - span_tolerance,
+            span + span_tolerance,
+            distance - distance_tolerance,
+            distance + distance_tolerance,
+            start,
+            distance,
+        ),
+    )
+    endpoints = (
+        [
+            (point.latitude, point.longitude)
+            for point in (segments[0][0], segments[-1][-1])
+        ]
+        if segments
+        else []
+    )
+    matches: list[ImportMatch] = []
+    for activity_id, name, candidate_format in candidates:
+        saved = []
+        # The activity-point primary key supports both endpoint lookups.
+        for order in ("ASC", "DESC"):
+            point = connection.execute(
+                f"""
+                SELECT latitude, longitude FROM activity_point
+                WHERE activity_id = ?
+                ORDER BY track_index {order}, segment_index {order}, point_index {order}
+                LIMIT 1
+                """,
+                (activity_id,),
+            ).fetchone()
+            if point is not None:
+                saved.append(point)
+        if len(saved) != len(endpoints):
+            continue
+        if any(
+            (gap_km := vincenty(first, second)) is None or gap_km > 0.15
+            for first, second in zip(endpoints, saved, strict=True)
+        ):
+            continue
+        matches.append({"name": name, "format": candidate_format})
+        if len(matches) == 3:
+            break
+    return matches
+
+
 class GPXPreview(TypedDict):
     """Short-lived summary of a GPX file that has not been imported."""
 
@@ -74,14 +163,16 @@ class GPXPreview(TypedDict):
     distance_m: float | None
     elapsed_us: int | None
     gpx_year: str | None
+    possible_matches: NotRequired[list[ImportMatch]]
 
 
-def preview_gpx(content: bytes, zone: tzinfo) -> GPXPreview:
-    """Parse and summarize a selected file without opening a database."""
+def preview_gpx(connection: Connection, content: bytes, zone: tzinfo) -> GPXPreview:
+    """Summarize a selected file and compare it with previously imported activities."""
     gpx = parse_gpx(content)
     segments = [segment for track in gpx.tracks for segment in track]
     metrics = calculate_metrics(segments)
-    return {
+    matches = _possible_import_matches(connection, "gpx", metrics, segments)
+    summary: GPXPreview = {
         "name": gpx.name[:255] if gpx.name is not None else None,
         "tracks": len(gpx.tracks),
         "segments": len(segments),
@@ -94,6 +185,9 @@ def preview_gpx(content: bytes, zone: tzinfo) -> GPXPreview:
             else None
         ),
     }
+    if matches:
+        summary["possible_matches"] = matches
+    return summary
 
 
 class TCXActivityPreview(GPXPreview):
@@ -152,7 +246,10 @@ def tcx_metrics(activity: TCXActivity) -> ActivityMetrics:
 
 
 def preview_recording(
-    content: bytes, zone: tzinfo, source_format: Literal["tcx", "fit"]
+    connection: Connection,
+    content: bytes,
+    zone: tzinfo,
+    source_format: Literal["tcx", "fit"],
 ) -> TCXPreview:
     """Read each member, including indoor recordings, without mutating the vault."""
     result: TCXPreview = {"format": source_format, "activities": []}
@@ -161,23 +258,25 @@ def preview_recording(
         tracks = activity.tracks
         segments = [segment for track in tracks for segment in track]
         metrics = tcx_metrics(activity)
-        result["activities"].append(
-            {
-                "name": None,
-                "tracks": len(tracks),
-                "segments": len(segments),
-                "points": sum(len(segment) for segment in segments),
-                "distance_m": metrics.distance_m,
-                "elapsed_us": metrics.elapsed_us,
-                "gpx_year": (
-                    recorded_date(metrics.recorded_start_us, zone)[:4]
-                    if metrics.recorded_start_us is not None
-                    else None
-                ),
-                "sport": activity.sport,
-                "laps": len(activity.laps),
-                "measurements": sorted(activity.measurements),
-                "has_route": any(len(segment) > 1 for segment in segments),
-            }
-        )
+        matches = _possible_import_matches(connection, source_format, metrics, segments)
+        summary: TCXActivityPreview = {
+            "name": None,
+            "tracks": len(tracks),
+            "segments": len(segments),
+            "points": sum(len(segment) for segment in segments),
+            "distance_m": metrics.distance_m,
+            "elapsed_us": metrics.elapsed_us,
+            "gpx_year": (
+                recorded_date(metrics.recorded_start_us, zone)[:4]
+                if metrics.recorded_start_us is not None
+                else None
+            ),
+            "sport": activity.sport,
+            "laps": len(activity.laps),
+            "measurements": sorted(activity.measurements),
+            "has_route": any(len(segment) > 1 for segment in segments),
+        }
+        if matches:
+            summary["possible_matches"] = matches
+        result["activities"].append(summary)
     return result

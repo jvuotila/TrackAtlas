@@ -33,6 +33,18 @@ type Fields = dict[str, object]
 type Sample = tuple[int, Point | None, dict[str, float]]
 
 
+def _device_name(fields: Fields) -> str | None:
+    name = fields.get("product_name")
+    if isinstance(name, str):
+        name = " ".join(name.split())
+        if name and name.isprintable():
+            return name[:120]
+    garmin_product = fields.get("garmin_product")
+    if isinstance(garmin_product, str):
+        return garmin_product.replace("_", " ").title()
+    return None
+
+
 def _instant(value: object) -> int | None:
     if isinstance(value, datetime):
         return (value - _EPOCH) // timedelta(microseconds=1)
@@ -206,6 +218,8 @@ def parse_fit(
     samples: list[Sample] = []
     headers = 0
     activity_file = False
+    file_device = None
+    creator_device = None
     try:
         with fitdecode.FitReader(
             BytesIO(content),
@@ -222,11 +236,26 @@ def parse_fit(
                 if not isinstance(frame, fitdecode.FitDataMessage):
                     continue
                 name = frame.name
-                if name not in ("file_id", "session", "lap", "record", "event"):
+                if name not in (
+                    "file_id",
+                    "device_info",
+                    "session",
+                    "lap",
+                    "record",
+                    "event",
+                ):
                     continue
                 fields: Fields = {field.name: field.value for field in frame.fields}
                 if name == "file_id":
                     activity_file = fields.get("type") == "activity"
+                    file_device = _device_name(fields)
+                elif name == "device_info":
+                    # Other indices can identify paired sensors.
+                    if creator_device is None and fields.get("device_index") in (
+                        "creator",
+                        0,
+                    ):
+                        creator_device = _device_name(fields)
                 elif name == "record":
                     if len(samples) >= MAX_POINTS:
                         raise GPXLimitError
@@ -283,15 +312,15 @@ def parse_fit(
         if next_start <= start:
             raise GPXError
         limit = min(next_start, end + 1)
-        recordings.append(
-            _recording(
-                fields,
-                start,
-                end,
-                [sample for sample in samples if start <= sample[0] < limit],
-                [lap for lap in laps if start <= lap[0] < limit],
-                events,
-                include_sensors=ordinal == sensor_ordinal,
-            )
+        activity = _recording(
+            fields,
+            start,
+            end,
+            [sample for sample in samples if start <= sample[0] < limit],
+            [lap for lap in laps if start <= lap[0] < limit],
+            events,
+            include_sensors=ordinal == sensor_ordinal,
         )
+        activity.device_name = creator_device or file_device
+        recordings.append(activity)
     return recordings

@@ -6621,6 +6621,35 @@ def test_basemap_requests_tiles_only_after_explicit_consent(chromium):
     assert not unexpected
 
 
+def test_map_filter_fits_matching_routes_and_keeps_empty_view(chromium):
+    page = chromium.new_page(viewport={"width": 1000, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    page.get_by_label("Vault passphrase").fill("synthetic map filter test")
+    page.get_by_role("button", name="Unlock vault").click()
+    count = page.locator(".map-summary dd").first
+    expect(count).to_have_text("2")
+    page.wait_for_function("() => window.mapDetails.some(Boolean)")
+    initial = page.evaluate("window.mapDetails.filter(Boolean).at(-1)")
+    page.get_by_role("button", name="Filter by rating").click()
+    page.get_by_role("slider", name="Lowest rating").press("End")
+    expect(count).to_have_text("1")
+    page.wait_for_function(
+        """initial => window.mapDetails.at(-1)?.[2] < initial[2] / 5
+            && window.mapDetails.at(-2) === null""",
+        arg=initial,
+    )
+
+    center = page.locator(".map-summary-home strong").inner_text()
+    page.get_by_role("button", name="Filter by category").click()
+    popover = page.locator(".map-filter-popover")
+    # The five-star synthetic activity has no category.
+    popover.get_by_role("button", name="Synthetic hills").click()
+    expect(count).to_have_text("0")
+    expect(page.locator(".map-summary-home strong")).to_have_text(center)
+    assert not unexpected
+
+
 def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium):
     page = chromium.new_page(viewport={"width": 800, "height": 800})
     unexpected = serve_panel(page)
@@ -6646,15 +6675,15 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     detail = page.get_by_role("dialog", name="previously-imported.gpx")
     page.mouse.click(603, 405)
     expect(detail).not_to_be_visible()
-    pixel = """() => {
+    pixel = """([x, y]) => {
         const panel = document.querySelector("trackatlas-panel");
         const canvas = panel.shadowRoot.querySelector("canvas");
         const scale = canvas.width / canvas.clientWidth;
         const context = canvas.getContext("2d");
-        const pixel = context.getImageData(603 * scale, 400 * scale, 1, 1);
+        const pixel = context.getImageData(x * scale, y * scale, 1, 1);
         return Array.from(pixel.data);
     }"""
-    route_color = page.evaluate(pixel)
+    route_color = page.evaluate(pixel, [603, 400])
     canvas = page.locator(".map-surface canvas")
     page.mouse.move(603, 400)
     expect(canvas).to_have_css("cursor", "pointer")
@@ -6662,6 +6691,17 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     expect(canvas).to_have_css("cursor", "grab")
     page.mouse.click(603, 400)
     expect(detail).to_be_visible()
+    page.wait_for_function(
+        """() => {
+            const location = document.querySelector("trackatlas-panel").shadowRoot
+                .querySelector(".map-summary-home strong").textContent;
+            return Number(location.split("·")[1]) > 6;
+        }"""
+    )
+    assert page.evaluate("window.mapFocusRequests") == ["seeded"]
+    popup = detail.bounding_box()
+    assert popup
+    fitted_x = popup["x"] / 2
     expect(detail.locator(".detail-notes dd")).to_have_text(
         "Synthetic note\n<b>Not markup</b>"
     )
@@ -6685,7 +6725,7 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     expect(gradient).to_have_attribute(
         "aria-valuetext", "Track speed is 1.5x times the moving average"
     )
-    assert page.evaluate(pixel) == [27, 138, 42, 255]
+    assert page.evaluate(pixel, [fitted_x, 400]) == [27, 138, 42, 255]
     expect(detail.locator(".activity-detail-category")).to_have_text("Uncategorized")
     expect(detail.locator(".activity-detail-date")).to_have_text("2.1.2024")
     expect(detail.locator(".activity-detail-date")).to_have_attribute(
@@ -6702,10 +6742,10 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     ).not_to_be_visible()
     expect(page.get_by_role("navigation", name="TrackAtlas views")).not_to_be_visible()
     expect(page.get_by_role("button", name="View selected activity")).to_have_count(0)
-    page.mouse.click(100, 400)
+    page.mouse.click(100, 500)
     expect(detail).not_to_be_visible()
-    assert page.evaluate(pixel) == route_color
-    page.mouse.click(603, 400)
+    assert page.evaluate(pixel, [fitted_x, 400]) == route_color
+    page.mouse.click(fitted_x, 400)
     expect(detail).to_be_visible()
     detail.get_by_role("button", name="Close activity details").click()
     expect(detail).not_to_be_visible()
@@ -6713,11 +6753,15 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     open_settings_section(page, "Map settings")
     expect(page.get_by_role("form", name="Selected track")).to_have_count(0)
     page.get_by_role("button", name="Close panel").click()
-    page.mouse.click(603, 400)
+    page.mouse.click(fitted_x, 400)
     expect(detail).to_be_visible()
-    assert page.evaluate(pixel) == [27, 138, 42, 255]
+    assert page.evaluate(pixel, [fitted_x, 400]) == [27, 138, 42, 255]
     detail.get_by_role("button", name="Close activity details").click()
 
+    page.get_by_role("button", name="Reset map view").click()
+    page.mouse.move(400, 400)
+    page.mouse.wheel(0, 300)
+    page.mouse.wheel(0, 300)
     page.get_by_role("button", name="Heatmap", exact=True).click()
     expect(page.get_by_text("Overlapping tracks", exact=False)).to_be_visible()
     assert page.evaluate(far_overlay)
@@ -6753,11 +6797,21 @@ def test_selected_map_track_shows_local_speed_on_hover(chromium, osm, no_speed):
     detail = page.locator(".map-track-detail")
     expect(detail).to_be_visible()
     expect(detail.locator("[data-speed=average]")).to_have_text("57.2 km/h")
-    page.mouse.move(600, 500)
+    page.wait_for_function(
+        """() => {
+            const location = document.querySelector("trackatlas-panel").shadowRoot
+                .querySelector(".map-summary-home strong").textContent;
+            return Number(location.split("·")[1]) > 6;
+        }"""
+    )
+    popup = detail.bounding_box()
+    assert popup
+    fitted_x = popup["x"] / 2
+    page.mouse.move(fitted_x, 500)
     page.mouse.down()
-    page.mouse.move(200, 500, steps=5)
+    page.mouse.move(fitted_x - 70, 500, steps=5)
     page.mouse.up()
-    page.mouse.move(403, 400)
+    page.mouse.move(fitted_x - 70, 400)
     if no_speed:
         expect(tooltip).to_be_hidden()
     else:
@@ -8921,6 +8975,51 @@ def test_tcx_import_without_valhalla_configuration(chromium):
         "0": {"profile": "pending", "category": None},
         "1": {"profile": "never", "category": None},
     }
+    assert not unexpected
+
+
+def test_import_suggests_skipping_existing_cross_format_activity(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&importMatches")
+    page.get_by_label("Vault passphrase").fill("synthetic import review")
+    page.get_by_role("button", name="Unlock vault", exact=True).click()
+    open_import(page)
+    picker = page.locator('#import-controls input[type="file"]')
+    matched = {
+        "name": "existing-ride.fit",
+        "mimeType": "application/octet-stream",
+        "buffer": b"00000000.FIT",
+    }
+    picker.set_input_files(matched)
+    skip = page.get_by_role("checkbox", name="Skip this file", exact=True)
+    confirm = page.get_by_role("button", name="Import files", exact=True)
+    expect(skip).to_be_checked()
+    expect(confirm).to_be_disabled()
+    expect(
+        page.get_by_text("Previously imported ride (GPX)", exact=True)
+    ).to_be_visible()
+    skip.uncheck()
+    expect(confirm).to_be_enabled()
+    skip.check()
+    expect(confirm).to_be_disabled()
+
+    picker.set_input_files(
+        [
+            matched,
+            {
+                "name": "new-ride.fit",
+                "mimeType": "application/octet-stream",
+                "buffer": b"11111111.FIT",
+            },
+        ]
+    )
+    expect(skip).to_be_checked()
+    expect(confirm).to_be_enabled()
+    confirm.click()
+    expect(page.get_by_text("File saved to the encrypted vault.")).to_have_count(1)
+    expect(page.get_by_text("Not attempted", exact=True)).to_be_visible()
+    assert page.evaluate("window.importYearOptions.length") == 1
     assert not unexpected
 
 

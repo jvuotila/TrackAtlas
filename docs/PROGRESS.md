@@ -1,5 +1,12 @@
 # TrackAtlas — development progress
 
+### Map framing after filtering or selection
+
+- Changing shared filters fits the filtered routes or heatmap tracks from
+  overview geometry. An empty result keeps the current camera position.
+- A route clicked on the map uses the same full-route framing request as an
+  activity opened from the list. Later viewport loads retain manual zoom.
+
 ### Activity detail layout
 
 - Activity metadata uses two columns in the map and library detail views.
@@ -9,6 +16,15 @@
 - In both activity detail views, the title and close button stay visible
   while scrolling through the details. Closing the activity list clears its
   map selection and returns directly to the map.
+
+### Cross-format import review
+
+- GPX, TCX and FIT previews suggest existing activities from another format
+  using recorded start time, duration, distance and track endpoints. A file
+  with a suggestion is skipped by default and can be imported separately.
+  Multi-activity files are still imported together. Attaching measurements to
+  an existing activity is a separate step.
+- Chart traces use a thinner stroke while retaining the existing average lines.
 
 ### FIT and mixed ZIP import
 
@@ -22,6 +38,9 @@
 - FIT sensor and elevation charts use the recorded timer intervals when
   those events describe the session. They use the recorded Celsius
   measurements and synchronize the cursors using original timestamps.
+- FIT details show the recording device when it is identified by the creator
+  message or the file metadata. Existing FIT activities can show the device
+  from their retained source files.
 - The standalone preview includes a synthetic FIT ride with a timer pause.
 - Activity details plot speed from screened GPS legs in both map and library
   views. The speed chart follows the moving average. Heart rate, cadence, and power

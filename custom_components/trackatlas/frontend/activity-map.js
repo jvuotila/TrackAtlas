@@ -646,11 +646,17 @@ export class ActivityMap {
     }
   }
 
-  #fitVisibleTracks() {
+  /** @param {MapInsets} [insets] */
+  fitTracks(insets) {
+    if (this.#fitVisibleTracks(insets)) this.draw();
+  }
+
+  /** @param {MapInsets} [insets] */
+  #fitVisibleTracks(insets) {
     const routes = this.#mercator?.routes ?? this.#routes;
     const heat = this.#mercator?.heat ?? this.#heat;
     const tracks = heat.length ? heat : Object.values(routes);
-    return this.#fitGeometry(tracks);
+    return this.#fitGeometry(tracks, insets);
   }
 
   centerHome() {

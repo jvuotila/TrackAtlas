@@ -15,6 +15,7 @@ from test_gpx_import import (
     activity_filters,
     initialize,
     saved_activities,
+    timed_gpx,
     unlock,
     upload,
 )
@@ -135,6 +136,41 @@ async def test_tcx_preview_and_multiactivity_import_preserve_original(
     )
     assert locked.status == 409
     assert "tcx" not in await locked.json()
+
+
+async def test_cross_format_preview_checks_route_and_recording_time(entry, hass_client):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    # GPX has wall-clock time, whereas the TCX lap reports only active time.
+    points = (
+        b"<trkpt lat='60' lon='24'><time>2025-05-01T10:00:00Z</time></trkpt>"
+        b"<trkpt lat='60.0015' lon='24.0015'>"
+        b"<time>2025-05-01T10:10:00Z</time></trkpt>"
+    )
+    nearby = timed_gpx(points)
+    different_route = timed_gpx(points.replace(b"24", b"26"))
+    for filename, payload in (
+        ("saved.gpx", nearby),
+        ("different.gpx", different_route),
+    ):
+        assert (
+            await upload(client, payload, **{"X-TrackAtlas-Filename": filename})
+        ).status == 201
+    recording = TCX.replace(b"60.0005", b"60.0015").replace(b"24.0005", b"24.0015")
+    recording = recording.replace(b"10:00:10Z", b"10:10:00Z")
+    response = await tcx_upload(client, recording, preview=True)
+    assert response.status == 200
+    ride, run = (await response.json())["preview"]["activities"]
+    assert ride["possible_matches"] == [{"name": "saved.gpx", "format": "gpx"}]
+    assert "possible_matches" not in run
+    assert len(await saved_activities(client)) == 2
+
+    assert (await tcx_upload(client, recording)).status == 201
+    response = await upload(client, nearby, endpoint=PREVIEW_URL)
+    assert (await response.json())["preview"]["possible_matches"] == [
+        {"name": "synthetic (1)", "format": "tcx"}
+    ]
 
 
 async def test_tcx_rejects_bad_choices_without_creating_any_members(entry, hass_client):
