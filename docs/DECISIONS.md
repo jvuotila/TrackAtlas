@@ -1440,3 +1440,34 @@ Superseded for Tracks mode by ADR-055.
 - Calculate dates on demand when equipment management opens or refreshes,
   without persisting an aggregate. Ordinary classification requests do not
   perform this scan.
+
+
+### Activity-level road matching preferences
+
+- Store the owner's choice in the encrypted vault independently of the
+  original GPX, category and derived geometry. Existing matches keep
+  their display behavior. A missing choice waits for explicit assignment.
+- Separate the control that displays accepted matches from the action
+  that runs Valhalla. Query the matching queue by activity ID without
+  joining the current viewport or returning source geometry.
+- Check the preference revision before publishing an asynchronous match.
+  A change away from and back to the same profile invalidates a request
+  started before those changes. An exclusion remains reversible from
+  activity details.
+
+### TCX originals and normalized activities
+
+- Vault schema v11 stores the original TCX bytes once in SQLCipher. Each
+  activity keeps its own source row and a reference to a stable document
+  ordinal. Existing row IDs and foreign keys continue to work for GPX.
+- Downloading any member returns the exact original document. Deleting a
+  member leaves the original accessible from surviving members. Deleting
+  the final member removes the stored document from the active vault.
+- TCX uses the same normalized map and analytics paths as GPX. Lap geometry,
+  explicit track breaks, and gaps without a position stay separate. Indoor
+  activities use declared lap summaries when available and have no map path.
+  Keep all sensor data in the immutable source for future measurement views.
+- Store import classifications and road preferences in the same transaction
+  as each source. A multi-activity TCX document is atomic. The frontend
+  starts any requested road matching only after the imports return
+  successfully. An unavailable matcher leaves imported activities available.

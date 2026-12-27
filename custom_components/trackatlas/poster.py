@@ -7,9 +7,9 @@ from typing import TypedDict
 
 from .activity_metrics import calculate_metrics
 from .elevation import ElevationResult, calculate_elevation
-from .gpx import Point, parse_gpx, recorded_date
+from .gpx import Point, recorded_date
 from .speed_analysis import analyze_speed, reliable_display_paths, speed_gradient_legs
-from .storage import read_original_gpx
+from .storage import read_activity_segments
 
 _MINIMUM_PAUSE_CANDIDATE_US = 15 * 60 * 1_000_000
 
@@ -38,11 +38,9 @@ def poster_activity(
     connection: Connection, activity_id: str, zone: tzinfo
 ) -> PosterActivity | None:
     """Analyze the immutable GPX using the same metrics as activity details."""
-    content = read_original_gpx(connection, activity_id)
-    if content is None:
+    segments = read_activity_segments(connection, activity_id)
+    if not segments:
         return None
-    gpx = parse_gpx(content, speed_analysis=True)
-    segments = [segment for track in gpx.tracks for segment in track if segment]
     points: list[Point] = [point for segment in segments for point in segment]
     if not points:
         return None

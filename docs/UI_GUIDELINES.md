@@ -131,6 +131,10 @@ All core functions must be available on both mobile and desktop: setup/unlock, G
   Map settings accordion. Activity details and local
   road matching also start collapsed. Opening an accordion closes the previous
   one. Settings save on committed changes.
+- Put road matching runs in the map toolbar beside Classifications when the
+  local Valhalla integration is configured. Keep setup and display options
+  in Integration settings. Show the selected profiles and run progress in
+  the dedicated view. Use an accessible name for the toolbar icon.
 - Show passphrase-change progress and a prominent result beside its submit
   button. Use green text for success and red text for errors, with text and
   symbols as well as color. An uncertain result must remain visible on the

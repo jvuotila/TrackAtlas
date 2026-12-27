@@ -1,5 +1,52 @@
 # TrackAtlas — development progress
 
+### Shared GPX and TCX import
+
+- The existing preview accepts mixed GPX and Garmin TCX v2 files and expands
+  multi-activity TCX documents into individual recordings. It shows lap
+  counts, recorded measurements, and when an activity has no GPS route.
+- Choose categories and road profiles for the batch or individual recordings.
+  The preview suggests a category when a recognized TCX sport uniquely
+  matches the user's categories. Optional matching starts after the import
+  commits and keeps the recordings available if Valhalla cannot match them.
+- Vault schema v11 keeps one encrypted copy of each original TCX document.
+  Indoor activities appear in the library without map geometry. Downloading
+  a member returns the complete original. Added strings to all 12 locale
+  resources and refreshed the offline preview with a synthetic TCX example.
+- Backend verification covered multi-activity import, exact original
+  export after deleting a sibling, timestamp and coordinate validation,
+  rejection of DTDs and plan-only TCX, and rollback of invalid choices.
+  The offline preview was verified in Finnish on mobile and English on
+  desktop. The preview uses simulated Valhalla responses.
+- All 322 Chromium tests and 340 backend tests passed. One opt-in backend
+  test was skipped. The focused migration suite also covered v10 and v11
+  backup restores. Frontend type checks, the build, 11 JavaScript tests,
+  Ruff, mypy, and the diff check passed. A deployed Home Assistant and
+  Valhalla check is still pending.
+
+### Dedicated road matching for GPX activities
+
+- The map toolbar opens a road matching view beside Classifications when a
+  local Valhalla endpoint is configured. The view lists eligible unmatched
+  routes across the vault, assigns profiles per activity or in bulk, and
+  runs one profile at a time. The existing setup guide and display option
+  stay in Integration settings.
+- Vault schema v10 stores explicit matching preferences, including exclusions.
+  Existing matches carry forward. Prior unmatched activities start without
+  a profile and need an explicit selection. An in-flight result cannot be
+  published after its profile changes or the vault locks.
+- All 12 UI locale resources have dedicated strings. The offline preview
+  uses synthetic GPX entries and simulated matching. A deployed Home
+  Assistant and Valhalla check is still pending. No runtime dependencies
+  were added.
+- All 320 browser tests passed in the full run. Two legacy migration
+  fixtures in that run needed updates for v10. After updating them, all
+  334 non-browser tests passed with one opt-in case skipped, and all 27
+  targeted backend and Chromium checks passed. The 11 JavaScript tests,
+  frontend type and syntax checks, Ruff, mypy, and the diff check passed.
+  The offline preview was checked at mobile and desktop widths and in
+  all 12 locales.
+
 ### Session — 2026-12-26 / Top-speed display limit
 
 - The normal top-speed card now shows the configured display limit when the

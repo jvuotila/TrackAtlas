@@ -16,7 +16,7 @@ from .classifications import (
     category_icon,
 )
 from .elevation import ELEVATION_ALGORITHM_VERSION, ElevationResult, calculate_elevation
-from .gpx import Point, parse_gpx, recorded_date
+from .gpx import Point, recorded_date
 from .heatmap import Coordinate, leg_m
 from .map_geometry import (
     OVERVIEW_POINTS_PER_ACTIVITY,
@@ -39,7 +39,13 @@ from .speed_analysis import (
     reliable_display_paths,
     speed_gradient_legs,
 )
-from .storage import GPX_PAGE_SIZE, GPXFile, ensure_gpx_metrics, read_original_gpx
+from .storage import (
+    GPX_PAGE_SIZE,
+    GPXFile,
+    ensure_gpx_metrics,
+    read_activity_segments,
+    read_original_gpx,
+)
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -219,7 +225,7 @@ def _select_activities(
     """Share the complete activity predicate between the list and both map modes."""
     start, end, calendar = _calendar_window(filters, today)
     clauses, values = _predicates(filters)
-    inner_where = " AND ".join(["source.format = 'gpx'", *clauses])
+    inner_where = " AND ".join(["source.format IN ('gpx', 'tcx')", *clauses])
     conditions: list[str] = []
     if filters["period"] == "undated":
         conditions.append("dated = 0")
@@ -571,7 +577,7 @@ def _library_summary(
                    END AS recorded,
                 activity.date_override
             {_ACTIVITY_SOURCE_JOINS}
-            WHERE source.format = 'gpx'
+            WHERE source.format IN ('gpx', 'tcx')
         )
         """
     ).fetchone()
@@ -587,7 +593,7 @@ def _map_date_months(
 ) -> list[str]:
     """List effective months before applying the date range or geometry limit."""
     clauses, values = _predicates(filters)
-    where = " AND ".join(["source.format = 'gpx'", *clauses])
+    where = " AND ".join(["source.format IN ('gpx', 'tcx')", *clauses])
     months: set[str] = set()
     connection.create_function(
         "trackatlas_contains", 3, _activity_contains, deterministic=True
@@ -848,11 +854,9 @@ def _activity_elevation(
         return cast(ElevationResult | None, loads(cached[1]))
 
     if segments is None:
-        original = read_original_gpx(connection, activity_id)
-        if original is None:
+        segments = read_activity_segments(connection, activity_id)
+        if segments is None:
             raise ValueError("Activity disappeared while calculating elevation")
-        gpx = parse_gpx(original, speed_analysis=True)
-        segments = [segment for track in gpx.tracks for segment in track]
     result = calculate_elevation(segments)
     with connection:
         connection.execute(
@@ -900,34 +904,32 @@ def activity_speeds(
             cached_speeds["moving_time_s"] = cached_result["moving_time_s"]
         if not include_gradient:
             return cached_speeds
-        original = read_original_gpx(connection, activity_id)
-        if original is None:
+        segments = read_activity_segments(connection, activity_id)
+        if segments is None:
             return None
-        cached_gpx = parse_gpx(original, speed_analysis=True)
         average = cached_speeds["moving_average_kmh"]
         cached_speeds["speed_legs"] = speed_gradient_legs(
-            (segment for track in cached_gpx.tracks for segment in track),
+            segments,
             average / 3.6 if average is not None else None,
             config,
         )
         cached_speeds["elevation"] = _activity_elevation(
             connection,
             activity_id,
-            [segment for track in cached_gpx.tracks for segment in track],
+            segments,
         )
         return cached_speeds
-    original = read_original_gpx(connection, activity_id)
-    if original is None:
-        return None
-    gradient_gpx = (
-        parse_gpx(original, speed_analysis=True) if include_gradient else None
-    )
-    if gradient_gpx is not None:
-        analysis = analyze_speed(
-            (segment for track in gradient_gpx.tracks for segment in track), config
-        )
-    else:
+    original = None if include_gradient else read_original_gpx(connection, activity_id)
+    gradient_segments = None
+    if original is not None:
         analysis = analyze_gpx_speed(original, config)
+    else:
+        segments = read_activity_segments(connection, activity_id)
+        if segments is None:
+            return None
+        analysis = analyze_speed(segments, config)
+        if include_gradient:
+            gradient_segments = segments
     average = analysis.moving_average_mps
     top = analysis.diagnostics["filtered_top_mps"]
     result: ActivitySpeeds = {
@@ -940,16 +942,16 @@ def activity_speeds(
     )
     if include_moving_time:
         result["moving_time_s"] = moving_time
-    if gradient_gpx is not None:
+    if gradient_segments is not None:
         result["speed_legs"] = speed_gradient_legs(
-            (segment for track in gradient_gpx.tracks for segment in track),
+            gradient_segments,
             average,
             config,
         )
         result["elevation"] = _activity_elevation(
             connection,
             activity_id,
-            [segment for track in gradient_gpx.tracks for segment in track],
+            gradient_segments,
         )
     cached_result = {
         "moving_average_kmh": result["moving_average_kmh"],

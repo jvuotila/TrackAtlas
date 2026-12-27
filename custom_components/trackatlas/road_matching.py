@@ -322,3 +322,96 @@ async def async_match_roads(
             if not matches:
                 raise RoadMatcherUnavailable from None
     return matches
+
+
+def road_preference(connection: Connection, activity_id: str) -> tuple[str, int]:
+    """Return the chosen profile and the revision checked around matching I/O."""
+    row = connection.execute(
+        "SELECT profile, revision FROM activity_road_preference WHERE activity_id = ?",
+        (activity_id,),
+    ).fetchone()
+    return (row[0], row[1]) if row else ("pending", 0)
+
+
+def set_road_preferences(
+    connection: Connection, activity_ids: list[str], profile: str
+) -> bool:
+    """Save a batch of choices atomically for existing activities."""
+    placeholders = ", ".join("?" for _ in activity_ids)
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        count = connection.execute(
+            f"SELECT count(*) FROM activity WHERE id IN ({placeholders})", activity_ids
+        ).fetchone()[0]
+        if count != len(activity_ids):
+            return False
+        connection.executemany(
+            """
+            INSERT INTO activity_road_preference VALUES (?, ?, 1)
+            ON CONFLICT(activity_id) DO UPDATE SET
+                profile = excluded.profile,
+                revision = activity_road_preference.revision + 1
+            WHERE activity_road_preference.profile <> excluded.profile
+            """,
+            ((activity_id, profile) for activity_id in activity_ids),
+        )
+    return True
+
+
+def road_candidates(
+    connection: Connection, after: str, limit: int
+) -> dict[str, object]:
+    """Return a page of private metadata without reading track geometry."""
+    rows = connection.execute(
+        """
+        SELECT activity.id, activity.name, COALESCE(preference.profile, 'pending'),
+            EXISTS (
+                SELECT 1 FROM activity_road_unmatched AS attempt
+                WHERE attempt.activity_id = activity.id
+                    AND attempt.profile = preference.profile
+            ),
+            (
+                SELECT json_group_array(
+                    json_object('id', category.id, 'name', category.name)
+                )
+                FROM activity_category AS association
+                JOIN category ON category.id = association.category_id
+                WHERE association.activity_id = activity.id
+            )
+        FROM activity
+        LEFT JOIN activity_road_preference AS preference
+            ON preference.activity_id = activity.id
+        WHERE activity.id > ?
+            AND (preference.profile IS NULL OR preference.profile <> 'never')
+            AND NOT EXISTS (
+                SELECT 1 FROM activity_road_match AS matched
+                WHERE matched.activity_id = activity.id
+            )
+            AND EXISTS (
+                SELECT 1 FROM activity_point AS point
+                WHERE point.activity_id = activity.id AND point.point_index = 1
+            )
+        ORDER BY activity.id LIMIT ?
+        """,
+        (after, limit + 1),
+    )
+    candidates = [
+        {
+            "id": activity_id,
+            "name": name,
+            "profile": profile,
+            "retry": bool(retry),
+            "categories": json.loads(categories),
+        }
+        for activity_id, name, profile, retry, categories in rows
+    ]
+
+    result: dict[str, object] = {
+        "rows": candidates[:limit],
+        "next": candidates[limit - 1]["id"] if len(candidates) > limit else None,
+    }
+    if not after:
+        result["matched"] = connection.execute(
+            "SELECT count(DISTINCT activity_id) FROM activity_road_match"
+        ).fetchone()[0]
+    return result

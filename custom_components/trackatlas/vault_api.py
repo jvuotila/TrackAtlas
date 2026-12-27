@@ -37,7 +37,8 @@ from .poster_styles import MAX_NAME_LENGTH, valid_settings
 from .reports import HighlightMetric, ReportKind, ReportMode
 from .road_matching import ROAD_PROFILES
 from .staged_backup import EncryptedBackupStage
-from .storage import MAX_SOURCE_ROWID, ActivityMetadata, ImportResult
+from .storage import MAX_SOURCE_ROWID, ActivityMetadata, ImportChoices, ImportResult
+from .tcx import MAX_TCX_ACTIVITIES
 from .vault import (
     IDLE_MINUTES,
     PANEL_LANGUAGES,
@@ -464,6 +465,61 @@ class VaultView(HomeAssistantView):
         return _response({"error": "invalid_request"}, 400)
 
 
+def _import_choices(encoded: str) -> ImportChoices:
+    """Validate bounded client metadata supplied alongside the raw upload."""
+    if len(encoded) > 7000:
+        raise ValueError
+    data = json.loads(unquote(encoded, errors="strict"))
+    if not isinstance(data, dict) or data.keys() - {
+        "category",
+        "new_category",
+        "profile",
+        "overrides",
+    }:
+        raise ValueError
+    category, new_name, profile = (
+        data.get("category"),
+        data.get("new_category"),
+        data.get("profile"),
+    )
+    if category is not None and _activity_id(category) is None:
+        raise ValueError
+    if new_name is not None and (
+        category is not None
+        or not isinstance(new_name, str)
+        or not new_name.strip()
+        or len(new_name) > 100
+        or not new_name.isprintable()
+    ):
+        raise ValueError
+    profiles = (*ROAD_PROFILES, "pending", "never")
+    if profile is not None and profile not in profiles:
+        raise ValueError
+    raw_overrides = data.get("overrides", {})
+    if not isinstance(raw_overrides, dict) or len(raw_overrides) > MAX_TCX_ACTIVITIES:
+        raise ValueError
+    overrides: dict[int, dict[str, str | None]] = {}
+    for key, choice in raw_overrides.items():
+        if (
+            not key.isascii()
+            or not key.isdecimal()
+            or len(key) > 2
+            or int(key) >= MAX_TCX_ACTIVITIES
+            or key != str(int(key))
+            or not isinstance(choice, dict)
+            or choice.keys() - {"category", "profile"}
+            or (
+                "category" in choice
+                and choice["category"] is not None
+                and _activity_id(choice["category"]) is None
+            )
+            or ("profile" in choice and choice["profile"] not in profiles)
+        ):
+            raise ValueError
+        overrides[int(key)] = choice
+    return ImportChoices(category, new_name, profile, overrides)
+
+
 class GPXImportView(HomeAssistantView):
     """Accept one bounded GPX body for a preview or an encrypted import."""
 
@@ -522,13 +578,25 @@ class GPXImportView(HomeAssistantView):
                 or not display_name.isprintable()
             ):
                 return _response({"error": "invalid_request"}, 400)
+        choices = None
+        if (
+            encoded_choices := request.headers.get("X-TrackAtlas-Import-Choices")
+        ) is not None:
+            if request.path == self._preview_url:
+                return _response({"error": "invalid_request"}, 400)
+            try:
+                choices = _import_choices(encoded_choices)
+            except ValueError, RecursionError:
+                return _response({"error": "invalid_request"}, 400)
         if self._active_uploads >= MAX_ACTIVE_UPLOADS:
             return _response({"error": "import_busy"}, 429)
         self._active_uploads += 1
         # The HA-owned task keeps the DB operation and its lock alive if the
         # browser disconnects during the executor job.
         task = request.app[KEY_HASS].async_create_task(
-            self._upload(request, filename, length, year_tag == "true", display_name)
+            self._upload(
+                request, filename, length, year_tag == "true", display_name, choices
+            )
         )
         return await asyncio.shield(task)
 
@@ -539,11 +607,15 @@ class GPXImportView(HomeAssistantView):
         length: int,
         tag_by_year: bool,
         display_name: str | None,
+        choices: ImportChoices | None,
     ) -> web.Response:
         async def read_body() -> bytes:
             async with asyncio.timeout(15):
                 return await request.content.readexactly(length)
 
+        imported: list[str] | None = (
+            [] if choices is not None or filename.casefold().endswith(".tcx") else None
+        )
         try:
             vault = await _vault(request)
             result = await vault.async_upload_gpx(
@@ -554,6 +626,8 @@ class GPXImportView(HomeAssistantView):
                 preview=request.path == self._preview_url,
                 tag_by_year=tag_by_year,
                 display_name=display_name,
+                choices=choices,
+                imported=imported,
             )
         except VaultError as error:
             return _response({"error": error.code}, error.status)
@@ -563,7 +637,11 @@ class GPXImportView(HomeAssistantView):
             self._active_uploads -= 1
         if isinstance(result, ImportResult):
             return _response(
-                {"result": result}, 201 if result == ImportResult.IMPORTED else 200
+                {
+                    "result": result,
+                    **({"activity_ids": imported} if imported is not None else {}),
+                },
+                201 if result == ImportResult.IMPORTED else 200,
             )
         return _response({"preview": result})
 
@@ -1529,6 +1607,68 @@ class RoadMatchingView(HomeAssistantView):
     url = "/api/trackatlas/road-match"
     name = "api:trackatlas:road-match"
     requires_auth = True
+
+    async def get(self, request: web.Request) -> web.Response:
+        if set(request.query) - {"after", "id"}:
+            return _response({"error": "invalid_request"}, 400)
+        after = request.query.get("after", "")
+        activity_id = request.query.get("id")
+        if (after and not _activity_id(after)) or (
+            activity_id is not None and (after or not _activity_id(activity_id))
+        ):
+            return _response({"error": "invalid_request"}, 400)
+        task = request.app[KEY_HASS].async_create_task(
+            self._read_queue(request, after, activity_id)
+        )
+        return await asyncio.shield(task)
+
+    async def _read_queue(
+        self, request: web.Request, after: str, activity_id: str | None
+    ) -> web.Response:
+        try:
+            vault = await _vault(request)
+            owner, transport = request[KEY_HASS_USER].id, _classify_transport(request)
+            if activity_id:
+                result = await vault.async_road_preference(
+                    owner, transport, activity_id
+                )
+                return _response({"profile": result})
+            return _response(await vault.async_road_queue(owner, transport, after))
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
+
+    async def put(self, request: web.Request) -> web.Response:
+        data = await _read_json(request, 48_000)
+        if (
+            data is None
+            or data.keys() != {"ids", "profile"}
+            or not isinstance(ids := data["ids"], list)
+            or not 1 <= len(ids) <= 1000
+            or not isinstance(profile := data["profile"], str)
+            or profile not in (*ROAD_PROFILES, "pending", "never")
+        ):
+            return _response({"error": "invalid_request"}, 400)
+        parsed_ids = [_activity_id(value) for value in ids]
+        if None in parsed_ids or len(set(parsed_ids)) != len(parsed_ids):
+            return _response({"error": "invalid_request"}, 400)
+        task = request.app[KEY_HASS].async_create_task(
+            self._set_profiles(
+                request, [value for value in parsed_ids if value], profile
+            )
+        )
+        return await asyncio.shield(task)
+
+    async def _set_profiles(
+        self, request: web.Request, ids: list[str], profile: str
+    ) -> web.Response:
+        try:
+            vault = await _vault(request)
+            await vault.async_set_road_preferences(
+                request[KEY_HASS_USER].id, _classify_transport(request), ids, profile
+            )
+            return _response({"result": "saved"})
+        except VaultError as error:
+            return _response({"error": error.code}, error.status)
 
     async def post(self, request: web.Request) -> web.Response:
         data = await _read_json(request, MAX_REQUEST_BYTES)
