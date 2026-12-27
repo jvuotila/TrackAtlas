@@ -339,7 +339,7 @@
     "metadata_failed": "Kunne ikke læse eller gemme denne aktivitet.",
     "metadata_invalid": "Indtast et navn og tjek notater, vurdering og dato.",
     "metadata_stale": "Denne aktivitet er ændret et andet sted. Annuller og åbn den igen for at se de seneste værdier.",
-    "exportOriginal": "Download original",
+    "exportOriginal": "Download {format}",
     "deleteActivity": "Slet aktivitet",
     "deleteExplanation": "Aktiviteten fjernes fra arkivet. En originalfil, der deles af flere aktiviteter, beholdes, indtil den sidste aktivitet slettes. Eksisterende sikkerhedskopier og downloadede filer bevares. Fysisk sletning fra enheden kan ikke garanteres.",
     "confirmActivityDelete": "Jeg bekræfter, at jeg vil slette denne aktivitet",

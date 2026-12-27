@@ -339,7 +339,7 @@
     "metadata_failed": "Nie udało się odczytać ani zapisać tej aktywności.",
     "metadata_invalid": "Wprowadź nazwę i sprawdź notatki, ocenę oraz datę.",
     "metadata_stale": "Ta aktywność zmieniła się w innym miejscu. Anuluj i otwórz ponownie, aby zobaczyć najnowsze wartości.",
-    "exportOriginal": "Pobierz oryginał",
+    "exportOriginal": "Pobierz {format}",
     "deleteActivity": "Usuń aktywność",
     "deleteExplanation": "Aktywność zostanie usunięta z sejfu. Wspólny plik źródłowy pozostaje do czasu usunięcia ostatniej korzystającej z niego aktywności. Istniejące kopie zapasowe i pobrane pliki zostają zachowane. Fizyczne usunięcie danych z urządzenia nie jest gwarantowane.",
     "confirmActivityDelete": "Potwierdzam, że chcę usunąć tę aktywność",

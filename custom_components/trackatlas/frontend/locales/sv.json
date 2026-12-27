@@ -339,7 +339,7 @@
     "metadata_failed": "Kunde inte läsa eller spara denna aktivitet.",
     "metadata_invalid": "Ange ett namn och kontrollera anteckningar, betyg och datum.",
     "metadata_stale": "Denna aktivitet har ändrats på annat ställe. Avbryt och öppna den igen för att se de senaste värdena.",
-    "exportOriginal": "Ladda ner original",
+    "exportOriginal": "Ladda ner {format}",
     "deleteActivity": "Ta bort aktivitet",
     "deleteExplanation": "Aktiviteten tas bort från valvet. En originalfil som delas av flera aktiviteter finns kvar tills den sista aktiviteten tas bort. Befintliga säkerhetskopior och nedladdade filer behålls. Fysisk radering från enheten kan inte garanteras.",
     "confirmActivityDelete": "Jag bekräftar att jag vill ta bort denna aktivitet",

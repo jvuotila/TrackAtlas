@@ -339,7 +339,7 @@
     "metadata_failed": "Aktiviteettia ei voitu lukea tai tallentaa.",
     "metadata_invalid": "Anna nimi ja tarkista muistiinpanot, arvosana ja päivämäärä.",
     "metadata_stale": "Aktiviteettia muutettiin muualla. Peruuta ja avaa se uudelleen nähdäksesi uusimmat tiedot.",
-    "exportOriginal": "Lataa GPX",
+    "exportOriginal": "Lataa {format}",
     "deleteActivity": "Poista aktiviteetti",
     "deleteExplanation": "Aktiviteetti poistetaan holvista. Usean aktiviteetin yhteinen alkuperäistiedosto säilyy, kunnes viimeinenkin aktiviteetti poistetaan. Aiemmat varmuuskopiot ja ladatut tiedostot säilyvät. Tietojen fyysistä poistumista laitteelta ei voida taata.",
     "confirmActivityDelete": "Vahvistan, että haluan poistaa tämän aktiviteetin",

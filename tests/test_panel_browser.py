@@ -1725,11 +1725,14 @@ def test_map_activity_opens_single_activity_poster(chromium, width):
     assert not unexpected
 
 
-@pytest.mark.parametrize("width", [320, 1440])
-def test_map_activity_downloads_original_after_plaintext_confirmation(chromium, width):
+@pytest.mark.parametrize(("width", "file_format"), [(320, "GPX"), (1440, "TCX")])
+def test_map_activity_downloads_original_after_plaintext_confirmation(
+    chromium, width, file_format
+):
     page = chromium.new_page(viewport={"width": 800, "height": 800})
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    tcx_fixture = "&tcxDownload" if file_format == "TCX" else ""
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack{tcx_fixture}")
     page.get_by_label("Vault passphrase").fill("synthetic original download")
     page.get_by_role("button", name="Unlock vault").click()
     expect(page.locator(".map-summary dd").first).to_have_text("2")
@@ -1747,7 +1750,7 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(chromium, 
     detail = page.locator(".map-track-detail")
     expect(detail).to_be_visible()
     page.set_viewport_size({"width": width, "height": 800})
-    download_button = detail.get_by_role("button", name="Download original")
+    download_button = detail.get_by_role("button", name=f"Download {file_format}")
     prompts = []
 
     def dismiss(dialog):
@@ -1764,7 +1767,8 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(chromium, 
     page.once("dialog", lambda dialog: dialog.accept())
     with page.expect_download() as downloading:
         download_button.click()
-    assert downloading.value.suggested_filename == "previously-imported.gpx"
+    extension = "TCX" if file_format == "TCX" else "gpx"
+    assert downloading.value.suggested_filename == f"previously-imported.{extension}"
     assert downloading.value.path().read_bytes() == b"seeded"
     assert page.evaluate("window.exportRequests") == ["seeded"]
     detail.get_by_role("button", name="Edit activity").click()
@@ -1793,7 +1797,7 @@ def test_report_activity_downloads_selected_original_outside_map_filter(chromium
     expect(detail).to_be_visible()
     page.once("dialog", lambda dialog: dialog.accept())
     with page.expect_download() as downloading:
-        detail.get_by_role("button", name="Download original").click()
+        detail.get_by_role("button", name="Download GPX").click()
     assert downloading.value.suggested_filename == "previously-imported.gpx"
     assert downloading.value.path().read_bytes() == b"seeded"
     assert page.evaluate("window.exportRequests") == ["seeded"]
@@ -1812,7 +1816,7 @@ def test_map_activity_download_failure_is_visible(chromium):
     page.get_by_role("button", name="previously-imported.gpx").click()
     detail = page.locator(".map-track-detail")
     page.once("dialog", lambda dialog: dialog.accept())
-    detail.get_by_role("button", name="Download original").click()
+    detail.get_by_role("button", name="Download GPX").click()
     expect(
         detail.get_by_text("Could not download the original GPX/TCX.")
     ).to_be_visible()
@@ -4866,7 +4870,7 @@ def test_batch_reports_each_result_and_clears_on_lock(chromium):
     expect(page.get_by_text("GPX downloads are plaintext.", exact=False)).to_have_count(
         0
     )
-    export = page.get_by_role("button", name="Download original", exact=True)
+    export = page.get_by_role("button", name="Download GPX", exact=True)
     prompts = []
 
     def dismiss_export(dialog):
@@ -5937,7 +5941,7 @@ def test_activity_workspace_navigation_and_detail_layout(
         ["Equipment", "Tags", "Rating", "Original file"]
     )
     expect(
-        detail.get_by_role("button", name="Download original", exact=True)
+        detail.get_by_role("button", name="Download GPX", exact=True)
     ).to_be_visible()
     if split:
         expect(activity_list).to_be_visible()
@@ -8573,7 +8577,9 @@ def test_category_icon_picker_updates_activity_and_filter(chromium):
 def test_mixed_import_preview_has_tcx_members_and_confirms_matching_choices(
     chromium, width
 ):
-    page = chromium.new_page(viewport={"width": width, "height": 900})
+    page = chromium.new_page(
+        viewport={"width": width, "height": 900}, has_touch=width < 768
+    )
     unexpected = serve_panel(page)
     page.goto(f"{ORIGIN}/?locked&roadMatching")
     page.get_by_label("Vault passphrase").fill("synthetic mixed import")
@@ -8595,6 +8601,24 @@ def test_mixed_import_preview_has_tcx_members_and_confirms_matching_choices(
     options = page.locator(".import-options")
     rows = page.locator(".import-file")
     expect(rows).to_have_count(3)
+    match_checkbox = options.get_by_label("Match routes after import")
+    year_checkbox = options.get_by_label("Tag tracks by GPX/TCX year")
+    expect(match_checkbox).to_be_visible()
+    expect(year_checkbox).to_be_visible()
+    match_box = match_checkbox.bounding_box()
+    year_box = year_checkbox.bounding_box()
+    assert match_box and year_box
+    assert match_box["x"] == pytest.approx(year_box["x"], abs=1)
+    assert year_box["y"] - match_box["y"] == pytest.approx(
+        44 if width < 768 else 28, abs=1
+    )
+    for dropdown in (
+        options.get_by_role("combobox").all()
+        + rows.nth(1).get_by_role("combobox").all()
+    ):
+        expect(dropdown).to_have_css(
+            "background-position", "calc(100% - 16px) 50%, calc(100% - 12px) 50%"
+        )
     expect(rows.nth(1)).to_contain_text("Cadence")
     expect(rows.nth(2)).to_contain_text("No GPS route")
     expect(rows.nth(2).get_by_label("Travel profile")).to_have_count(0)
@@ -8610,5 +8634,40 @@ def test_mixed_import_preview_has_tcx_members_and_confirms_matching_choices(
         "category": None,
         "new_category": "Synthetic category",
         "overrides": {"0": {"profile": "bicycle"}, "1": {"profile": "never"}},
+    }
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    page.locator(".activity-search").fill("workout (1)")
+    page.get_by_role("button", name="View activity workout.tcx", exact=True).click()
+    expect(page.get_by_role("button", name="Download TCX", exact=True)).to_be_visible()
+    assert not unexpected
+
+
+def test_tcx_import_without_valhalla_configuration(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic TCX import")
+    page.get_by_role("button", name="Unlock vault", exact=True).click()
+    open_import(page)
+    expect(page.get_by_text("Drop your GPX/TCX files here")).to_be_visible()
+    picker = page.locator('#import-controls input[type="file"]')
+    expect(picker).to_have_attribute("accept", ".gpx,.tcx")
+    picker.set_input_files(HARNESS.parent / "fixtures" / "synthetic.tcx")
+    expect(page.locator(".import-file")).to_have_count(2)
+    expect(page.get_by_label("Match routes after import")).to_be_hidden()
+    expect(page.get_by_role("combobox", name="Travel profile")).to_have_count(0)
+    expect(
+        page.locator(".import-file").first.get_by_label("Categories")
+    ).to_be_visible()
+    page.get_by_role("button", name="Import files", exact=True).click()
+    expect(page.get_by_text("File saved to the encrypted vault.")).to_be_visible()
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    page.locator(".activity-search").fill("synthetic (1)")
+    page.get_by_role("button", name="View activity synthetic.tcx", exact=True).click()
+    expect(page.get_by_role("region", name="synthetic (1)")).to_be_visible()
+    assert page.evaluate("window.roadProfiles") == []
+    assert page.evaluate("window.importChoices.at(-1).overrides") == {
+        "0": {"profile": "pending", "category": None},
+        "1": {"profile": "never", "category": None},
     }
     assert not unexpected

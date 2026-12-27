@@ -339,7 +339,7 @@
     "metadata_failed": "Impossibile leggere o salvare questa attività.",
     "metadata_invalid": "Inserisci un nome e verifica le note, la valutazione e la data.",
     "metadata_stale": "Questa attività è stata modificata altrove. Annulla e riaprila per visualizzare i valori più recenti.",
-    "exportOriginal": "Scarica originale",
+    "exportOriginal": "Scarica {format}",
     "deleteActivity": "Elimina attività",
     "deleteExplanation": "L’attività viene rimossa dall’archivio. Un file originale condiviso rimane finché non viene eliminata l’ultima attività che lo usa. I backup esistenti e i file scaricati vengono conservati. La cancellazione fisica dal dispositivo non è garantita.",
     "confirmActivityDelete": "Confermo di voler eliminare questa attività",

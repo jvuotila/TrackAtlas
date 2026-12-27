@@ -339,7 +339,7 @@
     "metadata_failed": "No se pudo leer ni guardar esta actividad.",
     "metadata_invalid": "Introduce un nombre y comprueba las notas, la valoración y la fecha.",
     "metadata_stale": "Esta actividad ha cambiado en otro lugar. Cancela y vuelve a abrirla para ver los valores más recientes.",
-    "exportOriginal": "Descargar original",
+    "exportOriginal": "Descargar {format}",
     "deleteActivity": "Eliminar actividad",
     "deleteExplanation": "La actividad se elimina de la bóveda. Un archivo original compartido se conserva hasta que se elimina la última actividad que lo usa. Se conservan las copias de seguridad existentes y los archivos descargados. No se garantiza el borrado físico del dispositivo.",
     "confirmActivityDelete": "Confirmo que quiero eliminar esta actividad",

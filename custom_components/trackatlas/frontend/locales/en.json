@@ -339,7 +339,7 @@
     "metadata_failed": "Could not read or save this activity.",
     "metadata_invalid": "Enter a name and check the notes, rating, and date.",
     "metadata_stale": "This activity changed elsewhere. Cancel and reopen it to see the latest values.",
-    "exportOriginal": "Download original",
+    "exportOriginal": "Download {format}",
     "deleteActivity": "Delete activity",
     "deleteExplanation": "The activity is removed from the vault. An original file shared by several activities stays until the last activity is deleted. This cannot remove existing backups or downloaded copies. Physical erasure from the device is not guaranteed.",
     "confirmActivityDelete": "I confirm that I want to delete this activity",
