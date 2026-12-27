@@ -1,6 +1,8 @@
 """TCX preview, authenticated import and original export through the real vault."""
 
 import json
+from datetime import UTC, datetime, timedelta
+from importlib import import_module
 from pathlib import Path
 from urllib.parse import quote
 
@@ -83,9 +85,36 @@ async def test_tcx_preview_and_multiactivity_import_preserve_original(
     routes = (await map_result.json())["routes"]
     assert ride_id in routes and run_id not in routes
     detail = await client.post(
-        "/api/trackatlas/files", json={"id": run_id, "speed": True}
+        FILES_URL, json={"id": run_id, "speed": True, "gradient": True}
     )
     assert detail.status == 200
+    indoor = (await detail.json())["tcx"]
+    assert "device_name" not in indoor
+    assert indoor["sensors"] == {
+        "heartRate": {"average": 145, "maximum": 145, "paths": [[[0, 145]]]}
+    }
+    assert indoor["laps"] == [
+        {
+            "number": 1,
+            "distance_m": 900,
+            "elapsed_us": 570_000_000,
+            "averages": {"heartRate": 145},
+        }
+    ]
+    detail = await client.post(
+        FILES_URL, json={"id": ride_id, "speed": True, "gradient": True}
+    )
+    ride_details = (await detail.json())["tcx"]
+    assert ride_details["device_name"] == "Edge 1030"
+    assert "1234" not in json.dumps(ride_details)
+    assert ride_details["sensors"] == {
+        "cadence": {
+            "average": 80,
+            "maximum": 80,
+            "paths": [[[0, 80]]],
+            "coordinates": [[[60, 24]]],
+        }
+    }
     assert (await tcx_upload(client)).status == 200
     assert len(await saved_activities(client)) == 2
     deleted = await client.delete(
@@ -101,6 +130,11 @@ async def test_tcx_preview_and_multiactivity_import_preserve_original(
     assert await response.read() == TCX
     await client.post(VAULT_URL, json={"action": "lock"})
     assert (await client.post(EXPORT_URL, json={"id": run_id})).status == 409
+    locked = await client.post(
+        FILES_URL, json={"id": run_id, "speed": True, "gradient": True}
+    )
+    assert locked.status == 409
+    assert "tcx" not in await locked.json()
 
 
 async def test_tcx_rejects_bad_choices_without_creating_any_members(entry, hass_client):
@@ -138,3 +172,109 @@ async def test_tcx_rejects_invalid_recordings(entry, hass_client, payload, outco
     assert response.status == 400
     assert (await response.json())["error"] == outcome
     assert await saved_activities(client) == []
+
+
+@pytest.mark.usefixtures("hass", "enable_custom_integrations")
+def test_tcx_power_gaps_and_summary_only_lap_values():
+    tcx_details = import_module("custom_components.trackatlas.tcx").tcx_details
+    source = (
+        _TCX_START
+        + b"""
+    <Activities><Activity Sport="Biking"><Id>2025-01-01T10:00:00Z</Id>
+    <Lap StartTime="2025-01-01T10:00:00Z">
+    <Cadence>85</Cadence>
+    <Track xmlns:ax="http://www.garmin.com/xmlschemas/ActivityExtension/v2">
+      <Trackpoint><Time>2025-01-01T10:00:00Z</Time><Extensions>
+        <ax:TPX><ax:Watts>0</ax:Watts></ax:TPX>
+      </Extensions></Trackpoint>
+      <Trackpoint><Time>2025-01-01T10:00:01Z</Time></Trackpoint>
+      <Trackpoint><Time>2025-01-01T10:00:02Z</Time><Extensions>
+        <ax:TPX><ax:Watts>220</ax:Watts></ax:TPX>
+      </Extensions></Trackpoint>
+      <Trackpoint><Time>2025-01-01T10:00:03Z</Time><Extensions>
+        <ax:TPX><ax:Watts>260</ax:Watts></ax:TPX>
+      </Extensions></Trackpoint>
+    </Track></Lap></Activity></Activities>
+    """
+        + _TCX_END
+    )
+    result = tcx_details(source, 0)
+    assert result["sensors"]["power"] == {
+        "average": 160,
+        "maximum": 260,
+        "paths": [[(0, 0)], [(2, 220), (3, 260)]],
+    }
+    assert result["sensors"]["cadence"] == {"average": 85, "paths": []}
+    assert "heartRate" not in result["sensors"]
+    assert result["laps"] == [{"number": 1, "averages": {"cadence": 85, "power": 160}}]
+
+
+@pytest.mark.usefixtures("hass", "enable_custom_integrations")
+def test_tcx_chart_reduction_keeps_endpoints_peaks_and_recording_gaps():
+    tcx_details = import_module("custom_components.trackatlas.tcx").tcx_details
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    samples = []
+    for index in range(900):
+        seconds = index if index < 450 else index + 90
+        timestamp = (start + timedelta(seconds=seconds)).isoformat()
+        cadence = 110 if index == 220 else 80
+        samples.append(
+            f"<Trackpoint><Time>{timestamp}</Time>"
+            f"<Cadence>{cadence}</Cadence></Trackpoint>"
+        )
+    source = (
+        _TCX_START
+        + b'<Activities><Activity Sport="Biking"><Lap><Track>'
+        + "".join(samples).encode()
+        + b"</Track></Lap></Activity></Activities>"
+        + _TCX_END
+    )
+    series = tcx_details(source, 0)["sensors"]["cadence"]
+    first, second = series["paths"]
+    assert series["average"] == pytest.approx((899 * 80 + 110) / 900)
+    assert series["maximum"] == 110
+    assert len(first) + len(second) <= 600
+    assert first[0] == (0, 80) and second[-1] == (989, 80)
+    assert first[-1][0] <= 449 and second[0][0] >= 540
+    assert (220, 110) in first
+
+
+@pytest.mark.usefixtures("hass", "enable_custom_integrations")
+def test_tcx_energy_totals_and_signed_temperature_samples():
+    tcx_details = import_module("custom_components.trackatlas.tcx").tcx_details
+    before_laps = b'<Activities><Activity Sport="Biking">'
+    after_laps = b"</Activity></Activities>"
+    first_lap = b"""
+    <Lap><Calories>200</Calories><Extensions xmlns:ex="urn:synthetic">
+      <ex:ActiveCalories>150</ex:ActiveCalories>
+    </Extensions><Track>
+      <Trackpoint><Time>2025-01-01T10:00:00Z</Time><Extensions xmlns:ex="urn:synthetic">
+        <ex:TemperatureCelsius>-6</ex:TemperatureCelsius>
+      </Extensions></Trackpoint>
+    </Track></Lap>
+    """
+    second_lap = b"""
+    <Lap><Calories>0</Calories><Track>
+      <Trackpoint><Time>2025-01-01T10:05:00Z</Time>
+      <Extensions xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1">
+        <gpxtpx:TrackPointExtension><gpxtpx:atemp>2</gpxtpx:atemp></gpxtpx:TrackPointExtension>
+      </Extensions></Trackpoint>
+    </Track></Lap>
+    """
+    summary = (
+        b'<Extensions xmlns:ex="urn:synthetic">'
+        b"<ex:ActiveCalories>150</ex:ActiveCalories></Extensions>"
+    )
+    document = _TCX_START + before_laps + first_lap + second_lap
+    result = tcx_details(document + summary + after_laps + _TCX_END, 0)
+    assert result["total_calories"] == 200
+    assert result["active_calories"] == 150
+    assert result["average_temperature_c"] == -2
+    assert result["sensors"]["temperature"]["paths"] == [[(0, -6)], [(300, 2)]]
+
+    result = tcx_details(document + after_laps + _TCX_END, 0)
+    assert result["total_calories"] == 200
+    assert "active_calories" not in result
+
+    incomplete = document.replace(b"<Calories>0</Calories>", b"")
+    assert "total_calories" not in tcx_details(incomplete + after_laps + _TCX_END, 0)

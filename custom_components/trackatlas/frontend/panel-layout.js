@@ -7,6 +7,8 @@ export const PANEL_LAYOUT_STYLES = `
    tints and borders are derived from them so light and dark themes both work.
    See docs/LAYOUT_PATTERNS.md before changing or adding a token. */
 :host {
+  --map-activity-detail-width: 560px;
+  --tcx-activity-detail-width: calc(1.5 * var(--map-activity-detail-width));
   --ta-surface: var(--card-background-color, Canvas);
   --ta-text: var(--primary-text-color, CanvasText);
   --ta-muted: color-mix(in oklab, var(--ta-text) 62%, var(--ta-surface));
@@ -130,6 +132,27 @@ export const PANEL_LAYOUT_STYLES = `
 .workspace[data-area="activities"]:has(.activity-grid[data-detail]) {
   width: min(1040px, calc(100% - 40px));
   max-width: 1040px;
+}
+.workspace[data-area="activities"]:has(.activity-grid[data-detail][data-tcx]) {
+  width: min(
+    calc(var(--activity-list-width) + 24px + var(--tcx-activity-detail-width) + 2 * var(--workspace-padding) + 2px),
+    calc(100% - 40px)
+  );
+  max-width: none;
+}
+.map-track-detail[data-tcx] { width: min(var(--tcx-activity-detail-width), calc(100% - 24px)); }
+:is(.map-track-detail[data-tcx], .activity-grid[data-tcx] .activity-detail) { container: tcx-detail / inline-size; }
+:is(.map-track-detail[data-tcx], .activity-grid[data-tcx] .activity-detail) .detail-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+  gap: 10px;
+}
+@container tcx-detail (min-width: 720px) {
+  :is(.map-track-detail[data-tcx], .activity-grid[data-tcx] .activity-detail) .detail-metrics {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+:is(.elevation-profile, .tcx-sensor) svg[data-compact-profile] {
+  block-size: clamp(72px, 17.1875cqi, 92px);
 }
 .workspace[data-area="activities"]:not([hidden]) { display: flex; }
 .workspace[data-area="activities"] > .drawer-header,
@@ -294,6 +317,24 @@ export const PANEL_LAYOUT_STYLES = `
 .workspace .gpx-drop:focus-within { border-color: var(--ta-primary); background: var(--ta-inset); }
 .workspace .gpx-drop[data-dragging] { border-color: var(--ta-primary); background: var(--ta-tint); }
 .workspace #gpx-help { display: block; margin-block: 12px 4px; line-height: 1.6; font-size: 11px; }
+[data-tcx-details]:not([hidden]) { display: grid; gap: 12px; min-width: 0; margin-block: 12px; }
+[data-tcx-details] h3, .tcx-sensor p { margin: 0; }
+[data-tcx-details] h3, .tcx-laps caption { font-size: .9rem; font-weight: 600; }
+.tcx-sensor p { font-size: .75rem; color: var(--ta-muted); }
+.tcx-sensor[data-sensor="heartRate"] { --profile-line: #c93745; --profile-fill: rgb(201 55 69 / 14%); }
+.tcx-sensor[data-sensor="cadence"] { --profile-line: #c56719; --profile-fill: rgb(197 103 25 / 15%); }
+.tcx-sensor[data-sensor="power"] { --profile-line: light-dark(#114626, #62a879); --profile-fill: rgb(17 70 38 / 18%); }
+.tcx-sensor[data-sensor="temperature"] { --profile-line: #8b3fa5; --profile-fill: rgb(139 63 165 / 15%); }
+[data-recording-device] .detail-badges > span {
+  background: light-dark(#ffead2, #5c3415);
+  color: light-dark(#733705, #ffd6af);
+  overflow-wrap: anywhere;
+}
+.tcx-lap-scroll { min-width: 0; overflow-x: auto; }
+.tcx-laps { width: 100%; border-collapse: collapse; font-size: .8rem; }
+.tcx-laps caption { text-align: start; padding-block-end: 6px; }
+.tcx-laps :is(th, td) { padding: 6px 8px; text-align: start; border-block-end: 1px solid var(--ta-border); }
+.tcx-laps td { white-space: nowrap; }
 .workspace .import-options:not([hidden]) { display: grid; gap: 10px; padding: 16px; margin-block: 20px; border: 1px solid var(--ta-border); border-radius: 12px; background: var(--ta-page); }
 .workspace .import-options .import-section-heading { margin: 0 0 2px; }
 /* The help bubble hangs below its own row, so content above the row cannot shift it over the button. */
@@ -403,6 +444,7 @@ export const PANEL_LAYOUT_STYLES = `
   :host .poster-dialog .poster-fields { grid-template-columns: minmax(0, 1fr); }
   :host .poster-dialog .poster-inclusions { border-inline-start: 0; border-block-start: 1px solid var(--ta-divider); padding: 16px 0 0; }
   .workspace, .workspace[data-side="left"] { inset-inline: 12px; width: calc(100% - 24px); }
+  .workspace[data-area="activities"]:has(.activity-grid[data-detail][data-tcx]),
   .workspace[data-area="activities"], .workspace[data-area="activities"]:has(.activity-grid[data-detail]), .workspace[data-area="settings"], .workspace[data-area="import"] { width: calc(100% - 24px); }
   .workspace #bulk-editor:not([hidden]) { padding: 12px; }
 }

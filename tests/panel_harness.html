@@ -78,6 +78,35 @@
     window.lastMapActivityIds = [];
     window.lastListActivityIds = [];
     window.activityRoutes = {};
+    const sampleTcxDetails = {
+      duration_s: 720, device_name: "Edge 1030",
+      active_calories: 238, total_calories: 275, average_temperature_c: 14.5,
+      sensors: {
+        heartRate: {average: 139, maximum: 158,
+          paths: [[[0, 110], [60, 124], [120, 138], [180, 146], [240, 138]],
+            [[300, 127], [360, 140], [420, 158], [480, 151], [540, 148], [600, 144], [720, 135]]]},
+        cadence: {average: 82, maximum: 96,
+          paths: [[[0, 74], [60, 80], [120, 82], [180, 88], [240, 72], [300, 75],
+            [360, 84], [420, 96], [480, 91], [540, 80], [600, 86], [720, 78]]]},
+        power: {average: 181, maximum: 285,
+          paths: [[[0, 118], [60, 149], [120, 176], [180, 217], [240, 110], [300, 139],
+            [360, 188], [420, 285], [480, 228], [540, 173], [600, 201], [720, 159]]]},
+        temperature: {average: 14.5, maximum: 17,
+          paths: [[[0, 12], [60, 12.4], [120, 13.1], [180, 13.7], [240, 14.8],
+            [300, 14.2], [360, 15.1], [420, 16.4], [480, 17], [540, 15.7], [600, 15.2], [720, 14.7]]]},
+      },
+      laps: [
+        {number: 1, elapsed_us: 300000000, distance_m: 2300,
+          averages: {heartRate: 131, cadence: 79, power: 152}},
+        {number: 2, elapsed_us: 420000000, distance_m: 3480,
+          averages: {heartRate: 146, cadence: 84, power: 202}},
+      ],
+    };
+    const indoorTcxDetails = {
+      duration_s: 60,
+      sensors: {heartRate: {average: 145, maximum: 150, paths: [[[0, 140], [60, 150]]]}},
+      laps: [{number: 1, elapsed_us: 60000000, averages: {heartRate: 145}}],
+    };
     const importedSources = new Map();
     const savedPosterStyles = new Map();
     if (params.has("delayFiles") || params.has("legacyMetrics") || params.has("metadata") || params.has("bulk")) {
@@ -596,21 +625,40 @@
               const route = window.activityRoutes[id] ?? [[[0, 0.02], [0, 0.05]]];
               const start = route[0][0];
               const end = route[0].at(-1);
-              const coordinates = [0, 1, 2, 3].map((index) => [
-                start[0] + (end[0] - start[0]) * index / 3,
-                start[1] + (end[1] - start[1]) * index / 3,
+              const previewRide = params.has("roadPreview") && id === "other";
+              const profile = previewRide
+                ? [[0, 88], [400, 91], [1100, 109], [1400, 103], [2000, 93],
+                  [2700, 84], [3100, 90], [4100, 115], [4850, 104], [5780, 92]]
+                : [[0, 100], [1000, 300], [2000, 150], [3000, 250]];
+              const distance = profile.at(-1)[0];
+              const coordinates = profile.map(([meters]) => [
+                start[0] + (end[0] - start[0]) * meters / distance,
+                start[1] + (end[1] - start[1]) * meters / distance,
               ]);
-              const profile = [[0, 100], [1000, 300], [2000, 150], [3000, 250]];
-              const elevation = params.has("elevation") && gradient ? {
+              const elevation = gradient && (previewRide || params.has("elevation")) ? {
                 elevation: {
-                  gain_m: 1121.4,
-                  loss_m: 1124.2,
-                  distance_m: 3000,
+                  gain_m: previewRide ? 52 : 1121.4,
+                  loss_m: previewRide ? 48 : 1124.2,
+                  distance_m: distance,
                   profile: params.has("elevationGap") ? [profile.slice(0, 2), profile.slice(2)] : [profile],
                   coordinates: params.has("elevationGap")
                     ? [coordinates.slice(0, 2), coordinates.slice(2)] : [coordinates],
                 },
               } : {};
+              const tcx = {};
+              if (gradient && id === "tcx-1") {
+                tcx.tcx = indoorTcxDetails;
+              } else if (gradient && (id === "tcx-0" || (file.filename.toLowerCase().endsWith(".tcx") &&
+                    (params.has("tcxDownload") || params.has("roadPreview"))))) {
+                const details = structuredClone(sampleTcxDetails);
+                for (const sensor of Object.values(details.sensors)) {
+                  sensor.coordinates = sensor.paths.map(path => path.map(([seconds]) => [
+                    start[0] + (end[0] - start[0]) * (seconds / details.duration_s),
+                    start[1] + (end[1] - start[1]) * (seconds / details.duration_s),
+                  ]));
+                }
+                tcx.tcx = details;
+              }
               if (params.has("highSpeed")) {
                 resolve(Response.json({
                   moving_average_kmh: 135.4,
@@ -621,6 +669,7 @@
                     ]],
                   }),
                   ...elevation,
+                  ...tcx,
                 }));
                 return;
               }
@@ -633,6 +682,7 @@
                   ]],
                 }),
                 ...elevation,
+                ...tcx,
               }));
               return;
             }

@@ -46,6 +46,7 @@ from .storage import (
     read_activity_segments,
     read_original_gpx,
 )
+from .tcx import TCXDetails, tcx_details
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -836,6 +837,28 @@ class ActivitySpeeds(TypedDict):
     moving_time_s: NotRequired[float | None]
     speed_legs: NotRequired[list[tuple[float, float, float, float, float, float]]]
     elevation: NotRequired[ElevationResult | None]
+    tcx: NotRequired[TCXDetails]
+
+
+def activity_detail_metrics(
+    connection: Connection, activity_id: str, *, include_gradient: bool
+) -> ActivitySpeeds | None:
+    """Load the selected activity's metrics and any recorded TCX sensor data."""
+    result = activity_speeds(connection, activity_id, include_gradient=include_gradient)
+    if result is None or not include_gradient:
+        return result
+    member = connection.execute(
+        """
+        SELECT document.content, member.ordinal
+        FROM activity_tcx_member AS member
+        JOIN activity_tcx_document AS document USING (digest)
+        WHERE member.activity_id = ?
+        """,
+        (activity_id,),
+    ).fetchone()
+    if member is not None:
+        result["tcx"] = tcx_details(*member)
+    return result
 
 
 def _activity_elevation(
