@@ -102,6 +102,18 @@ const gearIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 const speedometerIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
   <path d="M4 19a9 9 0 1 1 16 0M12 14l4-4M7 14H6m6-6V7m5 7h1"/><circle cx="12" cy="15" r="1"/>
 </svg>`;
+const caloriesIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
+  <path d="M12 22c4 0 7-3 7-7 0-3-1-5-3-7 0 3-2 4-2 4 0-5-2-8-4-10 0 6-5 8-5 13 0 4 3 7 7 7z"/>
+</svg>`;
+const pulseIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
+  <path d="M2 12h5l3-7 4 14 3-7h5"/>
+</svg>`;
+const powerIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
+  <path d="M13 2 4 14h7l-1 8 10-12h-7l1-8z"/>
+</svg>`;
+const temperatureIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
+  <path d="M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0zM12 9v8"/><circle cx="12" cy="17" r="1"/>
+</svg>`;
 const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
   <path d="m18 3-7 9m-3 0 4 3m-4-3c-2 0-4 3-6 7l7 2c2-2 4-5 3-6ZM5 20l2-4m1 5 2-3"/>
 </svg>`;
@@ -115,9 +127,15 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 /** @typedef {[number, number]} ElevationProfilePoint */
 /** @typedef {ElevationProfilePoint[]} ElevationProfilePath */
 /** @typedef {{gain_m: number, loss_m: number, distance_m: number | null,
- * profile: ElevationProfilePath[], coordinates?: [number, number][][]}} ElevationResult */
+ * profile: ElevationProfilePath[], coordinates?: [number, number][][],
+ * times?: ([number, number] | null)[][]}} ElevationResult */
+/** @typedef {{average?: number, maximum?: number, paths: [number, number][][], coordinates?: ([number, number] | null)[][]}} TCXSensor */
+/** @typedef {{position: number, value: number, coordinate?: [number, number], instant?: number, timeRun?: number}} ProfileSample */
+/** @typedef {{number: number, distance_m?: number, elapsed_us?: number, averages?: Record<string, number>}} TCXLap */
+/** @typedef {{duration_s: number, sensors: Record<string, TCXSensor>, laps: TCXLap[],
+ * active_calories?: number, total_calories?: number, average_temperature_c?: number, device_name?: string, time_origin_us?: number}} TCXDetails */
 /** @typedef {{moving_average_kmh: number | null, top_speed_kmh: number | null,
- * speed_legs?: SpeedGradientLeg[], elevation?: ElevationResult | null}} ActivitySpeeds */
+ * speed_legs?: SpeedGradientLeg[], elevation?: ElevationResult | null, tcx?: TCXDetails}} ActivitySpeeds */
 /** @typedef {"routes" | "heatmap"} MapMode */
 /** @typedef {{files: GPXFile[], activity_count: number, library_count?: number, activities_limited: boolean,
  * distance_m: number | null, elapsed_us: number | null, truncated: boolean,
@@ -350,6 +368,11 @@ function appearancePreview(parent, stroke) {
   return draw;
 }
 
+/** @param {GPXFile | undefined} file */
+function isTcxActivity(file) {
+  return file?.filename.toLowerCase().endsWith(".tcx") === true;
+}
+
 /** @param {string} template @param {string} filename */
 function originalDownloadLabel(template, filename) {
   const format = filename.toLowerCase().endsWith(".tcx") ? "TCX" : "GPX";
@@ -564,7 +587,9 @@ class TrackAtlasPanel extends HTMLElement {
   /** @type {{id: string, revision: number, controller: AbortController, notes?: string | null, failed?: boolean} | undefined} */
   #detailNotes;
   /** @type {HTMLElement | undefined} */
-  #elevationHoverFigure;
+  #profileHoverFigure;
+  /** @type {WeakMap<Element, (instant?: number) => void>} */
+  #profileCursors = new WeakMap();
   #mapTrackClose;
   #detailContent;
   #detailClose;
@@ -1177,7 +1202,7 @@ class TrackAtlasPanel extends HTMLElement {
         .workspace[data-area="settings"] { width: min(520px, calc(100% - 24px)); }
         .map-track-detail {
           position: absolute; inset: var(--map-panel-top, 76px) 12px auto auto; z-index: 2;
-          box-sizing: border-box; width: min(560px, calc(100% - 24px));
+          box-sizing: border-box; width: min(var(--map-activity-detail-width), calc(100% - 24px));
           max-height: calc(100% - var(--map-panel-top, 76px) - 12px);
           overflow: auto; overscroll-behavior: contain; padding: 16px;
           background: var(--card-background-color, Canvas);
@@ -1770,12 +1795,12 @@ class TrackAtlasPanel extends HTMLElement {
         .speed-gradient-labels span:first-child { text-align: start; }
         .speed-gradient-labels span:nth-child(2) { position: absolute; left: 37.5%; transform: translateX(-50%); }
         .speed-gradient-labels span:last-child { text-align: end; }
-        .elevation-profile { position: relative; grid-column: 1 / -1; min-width: 0; margin: 0; }
-        .elevation-profile figcaption {
+        :is(.elevation-profile, .tcx-sensor) { position: relative; grid-column: 1 / -1; min-width: 0; margin: 0; }
+        :is(.elevation-profile, .tcx-sensor) figcaption {
           margin-block-end: 6px; color: var(--secondary-text-color, CanvasText); font-size: .82rem;
         }
-        .elevation-profile svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
-        .elevation-profile svg:focus-visible { outline: 2px solid var(--primary-color, Highlight); outline-offset: 3px; }
+        :is(.elevation-profile, .tcx-sensor) svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+        :is(.elevation-profile, .tcx-sensor) svg:focus-visible { outline: 2px solid var(--primary-color, Highlight); outline-offset: 3px; }
         .elevation-tooltip {
           position: absolute; inset-block-start: 0; inset-inline-end: 0; z-index: 1;
           padding: 3px 7px; border-radius: 6px; background: var(--primary-text-color, CanvasText);
@@ -1786,8 +1811,9 @@ class TrackAtlasPanel extends HTMLElement {
           fill: var(--secondary-text-color, CanvasText); font-size: 11px;
           font-variant-numeric: tabular-nums;
         }
-        .elevation-area { fill: rgb(27 138 42 / 12%); }
-        .elevation-line { fill: none; stroke: #1b8a2a; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.5; }
+        .elevation-area { fill: var(--profile-fill, rgb(27 138 42 / 12%)); }
+        .elevation-dot { fill: var(--profile-line, #1b8a2a); }
+        .elevation-line { fill: none; stroke: var(--profile-line, #1b8a2a); stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.5; }
         .detail-metrics [data-speed="top"] { min-block-size: 1lh; }
         .detail-metrics > .top-speed-interactive { position: relative; }
         .detail-metrics .top-speed-toggle {
@@ -6951,6 +6977,7 @@ class TrackAtlasPanel extends HTMLElement {
       : unlocked && !this.#drawerSide && this.#mapMode === "routes"
         ? this.#findActivity(this.#map.selection) : undefined;
     this.#mapTrackDetail.hidden = !selected;
+    this.#mapTrackDetail.toggleAttribute("data-tcx", isTcxActivity(selected));
     this.#mapTrackClose.setAttribute("aria-label", text.closeTrackDetails);
     this.#mapTrackClose.disabled = Boolean(this.#metadataAbort);
     const mapEditorOpen = this.#mapTrackDetail.contains(this.#metadataForm) && !this.#metadataForm.hidden;
@@ -6976,9 +7003,9 @@ class TrackAtlasPanel extends HTMLElement {
     // Viewport responses can arrive while a reveal is turning on the same activity.
     if (!selected || this.#detailSpeeds?.id !== selected.id ||
         (!this.#mapTrackFacts.querySelector("[data-top-speed-flipping]") &&
-         !this.#hasActiveElevationProfile(this.#mapTrackFacts, language))) {
-      if (this.#elevationHoverFigure && this.#mapTrackFacts.contains(this.#elevationHoverFigure)) {
-        this.#clearElevationHover();
+         !this.#hasActiveProfile(this.#mapTrackFacts, language))) {
+      if (this.#profileHoverFigure && this.#mapTrackFacts.contains(this.#profileHoverFigure)) {
+        this.#clearProfileHover();
       }
       this.#mapTrackFacts.replaceChildren(
         ...(selected ? this.#activityFacts(selected, text, language, false) : []),
@@ -7145,6 +7172,7 @@ class TrackAtlasPanel extends HTMLElement {
     );
     this.#filesSection.hidden = this.#area !== "activities";
     this.#filesSection.toggleAttribute("data-detail", Boolean(selected));
+    this.#filesSection.toggleAttribute("data-tcx", isTcxActivity(selected));
     this.#importArea.hidden = this.#area !== "import";
     this.#classificationArea.hidden = this.#area !== "classifications";
     this.#settingsArea.hidden = this.#area !== "settings";
@@ -7615,6 +7643,7 @@ class TrackAtlasPanel extends HTMLElement {
           top_speed_kmh: Number.isFinite(result?.top_speed_kmh) ? result.top_speed_kmh : null,
           speed_legs: speedLegs,
           elevation: isElevationResult(result?.elevation) ? result.elevation : null,
+          tcx: result?.tcx,
         };
       }
     } catch {
@@ -7629,6 +7658,14 @@ class TrackAtlasPanel extends HTMLElement {
       if (average) average.textContent = formatActivitySpeed(speeds.moving_average_kmh, text, language);
       if (top instanceof HTMLElement) this.#renderTopSpeed(top, speeds.top_speed_kmh, text, language);
       this.#updateActivityElevation(host, id, speeds.elevation ?? null, text, language);
+      const metrics = host.querySelector(".detail-metrics");
+      metrics?.querySelectorAll("[data-tcx-metric]").forEach(tile => tile.remove());
+      metrics?.append(...this.#tcxMetricTiles(speeds.tcx, text, language));
+      const equipment = host.querySelector("[data-activity-equipment]");
+      if (equipment) this.#renderRecordingDevice(equipment, speeds.tcx?.device_name, text);
+      host.querySelector("[data-tcx-details]")?.replaceWith(
+        this.#recordedTcxDetails(id, speeds.tcx, text, language),
+      );
     }
   }
 
@@ -7800,33 +7837,35 @@ class TrackAtlasPanel extends HTMLElement {
     if (elevation) metrics.append(...this.#elevationMetricTiles(elevation, text, language));
     const profile = host.querySelector("[data-elevation-profile]");
     if (profile instanceof HTMLElement) {
-      if (profile === this.#elevationHoverFigure) this.#clearElevationHover();
-      profile.replaceWith(this.#elevationProfile(id, elevation, text, language));
+      if (profile === this.#profileHoverFigure) this.#clearProfileHover();
+      profile.replaceWith(this.#elevationProfile(
+        id, elevation, text, language, host.closest("[data-tcx]") !== null,
+      ));
     }
   }
 
   /** @param {HTMLElement} [figure] */
-  #clearElevationHover(figure) {
-    if (figure && figure !== this.#elevationHoverFigure) return;
-    const tooltip = this.#elevationHoverFigure?.querySelector(".elevation-tooltip");
+  #clearProfileHover(figure) {
+    if (figure && figure !== this.#profileHoverFigure) return;
+    const tooltip = this.#profileHoverFigure?.querySelector(".elevation-tooltip");
     if (tooltip instanceof HTMLElement) tooltip.hidden = true;
-    this.#elevationHoverFigure = undefined;
+    if (this.#profileHoverFigure) this.#updateProfileCursors(this.#profileHoverFigure);
+    this.#profileHoverFigure = undefined;
     this.#map.setProfileMarker(undefined);
   }
 
   /** @param {HTMLElement} host @param {string} language */
-  #hasActiveElevationProfile(host, language) {
-    const figure = host.querySelector(".elevation-profile");
-    if (!(figure instanceof HTMLElement) || figure.lang !== language) return false;
+  #hasActiveProfile(host, language) {
     const focused = this.shadowRoot?.activeElement;
-    return Boolean(
-      figure === this.#elevationHoverFigure || (focused && figure.contains(focused))
+    return [...host.querySelectorAll("figure[data-map-profile]")].some(figure =>
+      figure.getAttribute("lang") === language &&
+      (figure === this.#profileHoverFigure || (focused && figure.contains(focused))),
     );
   }
 
   /** @param {string} id @param {ElevationResult | null | undefined} elevation
-   * @param {typeof messages.en} text @param {string} language */
-  #elevationProfile(id, elevation, text, language) {
+   * @param {typeof messages.en} text @param {string} language @param {boolean} compact */
+  #elevationProfile(id, elevation, text, language, compact) {
     const figure = document.createElement("figure");
     figure.className = "elevation-profile";
     figure.lang = language;
@@ -7835,42 +7874,119 @@ class TrackAtlasPanel extends HTMLElement {
     if (!elevation) return figure;
 
     const caption = document.createElement("figcaption");
-    caption.textContent = text.elevationProfile;
+    caption.textContent = `${text.elevationProfile} (m)`;
+    const positions = elevation.profile.flat().map(([position]) => position);
+    const positionMaximum = elevation.distance_m ?? Math.max(...positions);
+    const distance = new Intl.NumberFormat(language, {maximumFractionDigits: 2});
+    const plot = this.#drawActivityProfile(elevation.profile, language, {
+      label: text.elevationProfile,
+      positionMaximum,
+      startLabel: elevation.distance_m === null ? "1" : "0 km",
+      endLabel: elevation.distance_m === null
+        ? String(Math.round(positionMaximum) + 1)
+        : `${new Intl.NumberFormat(language, {maximumFractionDigits: 1})
+          .format(positionMaximum / 1000)} km`,
+      minimumPadding: 2,
+      compact,
+    });
+    const samples = elevation.profile.map((path, pathIndex) =>
+      path.map(([position, value], index) => ({
+        position, value, coordinate: elevation.coordinates?.[pathIndex]?.[index],
+        instant: elevation.times?.[pathIndex]?.[index]?.[0],
+        timeRun: elevation.times?.[pathIndex]?.[index]?.[1],
+      })));
+    const height = new Intl.NumberFormat(language, {
+      style: "unit", unit: "meter", maximumFractionDigits: 1,
+    });
+    figure.append(caption, plot.element);
+    this.#bindProfileHover(figure, plot.svg, id, samples, {
+      ...plot,
+      describe: (sample) => {
+        const distanceText = elevation.distance_m === null
+          ? `${text.elevationPoint} ${Math.round(sample.position) + 1}`
+          : `${text.elevationDistance}: ${distance.format(sample.position / 1000)} km`;
+        return `${distanceText} · ${text.elevationHeight}: ${height.format(sample.value)}`;
+      },
+    });
+    return figure;
+  }
+
+  /** @param {[number, number][][]} paths @param {string} language
+   * @param {{label: string, positionMaximum: number, startLabel: string, endLabel: string, minimumPadding: number, compact: boolean}} options */
+  #drawActivityProfile(paths, language, {label, positionMaximum, startLabel: startText, endLabel: endText, minimumPadding, compact}) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 640 220");
-    svg.setAttribute("role", "slider");
-    svg.setAttribute("aria-label", text.elevationProfile);
-    svg.setAttribute("tabindex", "0");
+    const chartHeight = compact ? 110 : 220;
+    svg.setAttribute("viewBox", `0 0 640 ${chartHeight}`);
+    if (compact) {
+      svg.dataset.compactProfile = "";
+      svg.setAttribute("preserveAspectRatio", "none");
+    }
+    svg.setAttribute("aria-label", label);
     const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
-    title.textContent = text.elevationProfile;
+    title.textContent = label;
     svg.append(title);
 
-    const points = elevation.profile.flat();
-    const positions = points.map(([position]) => position);
-    const heights = points.map(([, height]) => height);
-    const positionMaximum = elevation.distance_m ?? Math.max(...positions);
+    const heights = paths.flat().map(([, value]) => value);
     const positionRange = positionMaximum > 0 ? positionMaximum : 1;
     let minimumHeight = Math.min(...heights);
     let maximumHeight = Math.max(...heights);
     if (minimumHeight === maximumHeight) {
-      const padding = Math.max(2, Math.abs(minimumHeight) * 0.02);
+      const padding = Math.max(minimumPadding, Math.abs(minimumHeight) * 0.02);
       minimumHeight -= padding;
       maximumHeight += padding;
     }
     const heightRange = maximumHeight - minimumHeight;
     const left = 54;
     const right = 12;
-    const top = 12;
-    const bottom = 178;
+    const top = compact ? 8 : 12;
+    const bottom = compact ? 86 : 178;
     const plotWidth = 640 - left - right;
     const plotHeight = bottom - top;
     /** @param {number} position */
-    const x = (position) => left + position / positionRange * plotWidth;
+    const x = (position) => left + (positionMaximum > 0 ? position / positionRange : 0.5) * plotWidth;
     /** @param {number} height */
     const y = (height) => bottom - (height - minimumHeight) / heightRange * plotHeight;
     const grid = document.createElementNS("http://www.w3.org/2000/svg", "g");
     const fills = document.createElementNS("http://www.w3.org/2000/svg", "g");
     const lines = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    const element = document.createElement("div");
+    element.className = "profile-plot";
+    element.append(svg);
+    const cursor = document.createElement("span");
+    cursor.className = "profile-cursor";
+    cursor.hidden = true;
+    cursor.setAttribute("aria-hidden", "true");
+    element.append(cursor);
+    /** @param {ProfileSample} [sample] */
+    const drawCursor = (sample) => {
+      cursor.hidden = !sample;
+      if (!sample) return;
+      cursor.style.left = `${100 * x(sample.position) / 640}%`;
+      cursor.style.top = `${100 * y(sample.value) / chartHeight}%`;
+    };
+    /** @param {string} value @param {number} x @param {number} y
+     * @param {SVGElement} parent @param {boolean} [endAligned] */
+    const addAxisLabel = (value, x, y, parent, endAligned = false) => {
+      if (compact) {
+        const tick = document.createElement("span");
+        tick.className = "compact-profile-label";
+        tick.toggleAttribute("data-end", endAligned);
+        tick.setAttribute("aria-hidden", "true");
+        tick.style.left = `${100 * x / 640}%`;
+        tick.style.top = `${100 * y / chartHeight}%`;
+        tick.textContent = value;
+        element.append(tick);
+        return;
+      }
+      const tick = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      tick.setAttribute("x", String(x));
+      tick.setAttribute("y", String(y));
+      tick.setAttribute("class", "elevation-axis-label");
+      if (endAligned) tick.setAttribute("text-anchor", "end");
+      tick.textContent = value;
+      parent.append(tick);
+    };
+    const axisNumber = new Intl.NumberFormat(language, {maximumFractionDigits: minimumPadding < 1 ? 1 : 0});
     for (let index = 0; index <= 4; index += 1) {
       const elevationValue = maximumHeight - heightRange * index / 4;
       const gridY = y(elevationValue);
@@ -7881,15 +7997,18 @@ class TrackAtlasPanel extends HTMLElement {
       line.setAttribute("y2", String(gridY));
       line.setAttribute("class", "elevation-grid");
       grid.append(line);
-      const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
-      label.setAttribute("x", "0");
-      label.setAttribute("y", String(gridY + 4));
-      label.setAttribute("class", "elevation-axis-label");
-      label.textContent = new Intl.NumberFormat(language, {maximumFractionDigits: 0})
-        .format(elevationValue);
-      grid.append(label);
+      addAxisLabel(axisNumber.format(elevationValue), 0, compact ? gridY : gridY + 4, grid);
     }
-    for (const path of elevation.profile) {
+    for (const path of paths) {
+      if (path.length === 1) {
+        const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        dot.setAttribute("cx", String(x(path[0][0])));
+        dot.setAttribute("cy", String(y(path[0][1])));
+        dot.setAttribute("r", "3");
+        dot.setAttribute("class", "elevation-dot");
+        lines.append(dot);
+        continue;
+      }
       const linePath = document.createElementNS("http://www.w3.org/2000/svg", "path");
       const linePoints = path.map(([position, height]) => `${x(position)} ${y(height)}`);
       const lineCommands = linePoints.map((point, index) =>
@@ -7910,98 +8029,117 @@ class TrackAtlasPanel extends HTMLElement {
     }
     svg.append(fills, grid, lines);
 
-    const startLabel = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    startLabel.setAttribute("x", String(left));
-    startLabel.setAttribute("y", "207");
-    startLabel.setAttribute("class", "elevation-axis-label");
-    startLabel.textContent = elevation.distance_m === null ? "1" : "0 km";
-    const endLabel = document.createElementNS("http://www.w3.org/2000/svg", "text");
-    endLabel.setAttribute("x", String(640 - right));
-    endLabel.setAttribute("y", "207");
-    endLabel.setAttribute("text-anchor", "end");
-    endLabel.setAttribute("class", "elevation-axis-label");
-    endLabel.textContent = elevation.distance_m === null
-      ? String(Math.round(Math.max(...positions)) + 1)
-      : `${new Intl.NumberFormat(language, {maximumFractionDigits: 1})
-        .format(elevation.distance_m / 1000)} km`;
-    svg.append(startLabel, endLabel);
+    addAxisLabel(startText, left, compact ? 102 : 207, svg);
+    addAxisLabel(endText, 640 - right, compact ? 102 : 207, svg, true);
+    return {
+      svg,
+      element,
+      drawCursor,
+      plotStart: positionMaximum > 0 ? left / 640 : (left + plotWidth / 2) / 640,
+      plotEnd: (left + plotWidth) / 640,
+      range: positionRange,
+    };
+  }
+
+  /** @param {HTMLElement} source @param {number} [instant] */
+  #updateProfileCursors(source, instant) {
+    const detail = source.closest(".activity-detail, .map-track-detail");
+    for (const figure of detail?.querySelectorAll("figure[data-map-profile]") ?? []) {
+      if (instant === undefined || figure !== source) this.#profileCursors.get(figure)?.(instant);
+    }
+  }
+
+  /** @param {ProfileSample[][]} paths @param {number} instant */
+  #sampleProfileAtTime(paths, instant) {
+    for (const path of paths) {
+      for (const [index, sample] of path.entries()) {
+        if (sample.instant === instant) return sample;
+        const previous = path[index - 1];
+        if (sample.instant === undefined || previous?.instant === undefined ||
+            sample.timeRun !== previous.timeRun ||
+            instant <= previous.instant || instant >= sample.instant) continue;
+        const fraction = (instant - previous.instant) / (sample.instant - previous.instant);
+        return {
+          position: previous.position + (sample.position - previous.position) * fraction,
+          value: previous.value + (sample.value - previous.value) * fraction,
+        };
+      }
+    }
+    return undefined;
+  }
+
+  /** @param {HTMLElement} figure @param {SVGSVGElement} svg @param {string} id
+   * @param {ProfileSample[][]} paths
+   * @param {{plotStart: number, plotEnd: number, range: number, drawCursor: (sample?: ProfileSample) => void,
+   * describe: (sample: ProfileSample) => string}} options */
+  #bindProfileHover(figure, svg, id, paths, {plotStart, plotEnd, range, drawCursor, describe}) {
+    figure.dataset.mapProfile = "";
+    this.#profileCursors.set(figure, instant => drawCursor(
+      instant === undefined ? undefined : this.#sampleProfileAtTime(paths, instant),
+    ));
     const tooltip = document.createElement("span");
     tooltip.className = "elevation-tooltip";
     tooltip.hidden = true;
     tooltip.setAttribute("aria-hidden", "true");
-    const samples = elevation.profile.flatMap((path, pathIndex) =>
-      path.map(([position, height], index) => ({
-        position, height, coordinate: elevation.coordinates?.[pathIndex]?.[index],
-      })));
-    let activeIndex = 0;
-    svg.setAttribute("aria-valuemin", String(samples[0].position));
-    svg.setAttribute("aria-valuemax", String(samples[samples.length - 1].position));
-    /** @param {number} index */
-    const showSample = (index) => {
-      if (this.#elevationHoverFigure === figure && activeIndex === index) return;
-      if (this.#elevationHoverFigure && this.#elevationHoverFigure !== figure) {
-        this.#clearElevationHover();
-      }
-      activeIndex = index;
-      const sample = samples[index];
-      const distanceText = elevation.distance_m === null
-        ? `${text.elevationPoint} ${Math.round(sample.position) + 1}`
-        : `${text.elevationDistance}: ${new Intl.NumberFormat(language, {
-          maximumFractionDigits: 2,
-        }).format(sample.position / 1000)} km`;
-      const heightText = new Intl.NumberFormat(language, {
-        style: "unit", unit: "meter", maximumFractionDigits: 1,
-      }).format(sample.height);
-      const description = `${distanceText} · ${text.elevationHeight}: ${heightText}`;
+    figure.append(tooltip);
+    const samples = paths.flat();
+    let active = samples[0];
+    const positions = samples.map(sample => sample.position);
+    svg.setAttribute("role", "slider");
+    svg.setAttribute("tabindex", "0");
+    svg.setAttribute("aria-valuemin", String(Math.min(...positions)));
+    svg.setAttribute("aria-valuemax", String(Math.max(...positions)));
+    svg.setAttribute("aria-valuenow", String(active.position));
+
+    /** @param {ProfileSample} sample */
+    const show = (sample) => {
+      if (this.#profileHoverFigure === figure && active === sample) return;
+      if (this.#profileHoverFigure !== figure) this.#clearProfileHover();
+      active = sample;
+      const description = describe(sample);
       svg.setAttribute("aria-valuenow", String(sample.position));
       svg.setAttribute("aria-valuetext", description);
       tooltip.textContent = description;
       tooltip.hidden = false;
-      this.#elevationHoverFigure = figure;
+      this.#profileHoverFigure = figure;
+      this.#updateProfileCursors(figure, sample.instant);
+      drawCursor(sample);
       this.#map.setProfileMarker(id, sample.coordinate);
     };
-    /** @param {number} clientX */
-    const showPosition = (clientX) => {
+    svg.addEventListener("pointermove", (event) => {
+      if (event.pointerType !== "mouse" && event.pointerType !== "pen") return;
       const bounds = svg.getBoundingClientRect();
       if (!bounds.width) return;
-      const position = ((clientX - bounds.left) * 640 / bounds.width - left) / plotWidth * positionRange;
-      const pathIndex = elevation.profile.findIndex((path) =>
-        position >= path[0][0] && position <= path[path.length - 1][0]);
-      if (pathIndex < 0) {
-        this.#clearElevationHover(figure);
+      const fraction = (event.clientX - bounds.left) / bounds.width;
+      const position = (fraction - plotStart) / (plotEnd - plotStart) * range;
+      const tolerance = 5 * range / (bounds.width * (plotEnd - plotStart));
+      const path = paths.find(points => points.length === 1
+        ? Math.abs(points[0].position - position) <= tolerance
+        : position >= points[0].position && position <= points[points.length - 1].position);
+      if (!path) {
+        this.#clearProfileHover(figure);
         return;
       }
-      const path = elevation.profile[pathIndex];
-      let nearest = 0;
-      for (let index = 1; index < path.length; index += 1) {
-        if (Math.abs(path[index][0] - position) < Math.abs(path[nearest][0] - position)) nearest = index;
-      }
-      const offset = elevation.profile.slice(0, pathIndex).reduce((sum, item) => sum + item.length, 0);
-      showSample(offset + nearest);
-    };
-    svg.addEventListener("pointermove", (event) => {
-      if (event.pointerType === "mouse" || event.pointerType === "pen") {
-        showPosition(event.clientX);
-      }
+      const nearest = path.reduce((best, sample) =>
+        Math.abs(sample.position - position) < Math.abs(best.position - position) ? sample : best,
+      );
+      show(nearest);
     });
-    svg.addEventListener("pointerleave", () => this.#clearElevationHover(figure));
-    svg.addEventListener("focus", () => showSample(activeIndex));
-    svg.addEventListener("blur", () => this.#clearElevationHover(figure));
+    svg.addEventListener("pointerleave", () => this.#clearProfileHover(figure));
+    svg.addEventListener("focus", () => show(active));
+    svg.addEventListener("blur", () => this.#clearProfileHover(figure));
     svg.addEventListener("keydown", (event) => {
-      let nextIndex = activeIndex;
+      let nextIndex = samples.indexOf(active);
       if (event.key === "ArrowRight" || event.key === "ArrowUp") {
-        nextIndex = Math.min(samples.length - 1, activeIndex + 1);
+        nextIndex = Math.min(samples.length - 1, nextIndex + 1);
       } else if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
-        nextIndex = Math.max(0, activeIndex - 1);
+        nextIndex = Math.max(0, nextIndex - 1);
       } else if (event.key === "Home") nextIndex = 0;
       else if (event.key === "End") nextIndex = samples.length - 1;
       else return;
       event.preventDefault();
-      showSample(nextIndex);
+      show(samples[nextIndex]);
     });
-    svg.setAttribute("aria-valuenow", String(samples[0].position));
-    figure.append(caption, svg, tooltip);
-    return figure;
   }
 
   /** @param {GPXFile | undefined} file @param {typeof messages.en} text
@@ -8009,9 +8147,9 @@ class TrackAtlasPanel extends HTMLElement {
   #renderDetail(file, text, language, disabled) {
     if (file && this.#detailSpeeds?.id === file.id && this.#metadataForm.hidden && this.#deleteForm.hidden &&
         (this.#detailContent.querySelector("[data-top-speed-flipping]") ||
-         this.#hasActiveElevationProfile(this.#detailContent, language))) return;
-    if (this.#elevationHoverFigure && this.#detailContent.contains(this.#elevationHoverFigure)) {
-      this.#clearElevationHover();
+         this.#hasActiveProfile(this.#detailContent, language))) return;
+    if (this.#profileHoverFigure && this.#detailContent.contains(this.#profileHoverFigure)) {
+      this.#clearProfileHover();
     }
     this.#detailContent.replaceChildren();
     this.#renderActivityHeading(file, this.#detailHeading, this.#detailCategory, this.#detailDate, text);
@@ -8083,6 +8221,25 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
+  /** @param {Element} equipment @param {string | undefined} name @param {typeof messages.en} text */
+  #renderRecordingDevice(equipment, name, text) {
+    const previous = equipment.nextElementSibling;
+    if (previous?.hasAttribute("data-recording-device")) previous.remove();
+    if (!name) return;
+    const field = document.createElement("div");
+    field.className = "detail-labels";
+    field.dataset.recordingDevice = "";
+    const term = document.createElement("dt");
+    term.textContent = text.tcxRecordingDevice;
+    const description = document.createElement("dd");
+    description.className = "detail-badges";
+    const badge = document.createElement("span");
+    badge.textContent = name;
+    description.append(badge);
+    field.append(term, description);
+    equipment.after(field);
+  }
+
   /** @param {GPXFile} file @param {typeof messages.en} text @param {string} language
    * @param {boolean} [includeCategoryAndDate] */
   #activityFacts(file, text, language, includeCategoryAndDate = true) {
@@ -8127,11 +8284,13 @@ class TrackAtlasPanel extends HTMLElement {
         file.category_icons ?? {},
       );
     }
-    const emptyLabels = {equipment: text.noEquipment, tag: text.noTag};
-    for (const kind of /** @type {const} */ (["equipment", "tag"])) {
-      const labels = file.labels?.[kind] ?? [];
-      addDetail(text[kind], labels.length ? labels : emptyLabels[kind], true);
-    }
+    const speeds = this.#detailSpeeds?.id === file.id ? this.#detailSpeeds.values : undefined;
+    const equipment = file.labels?.equipment ?? [];
+    const equipmentField = addDetail(text.equipment, equipment.length ? equipment : text.noEquipment, true);
+    equipmentField.dataset.activityEquipment = "";
+    this.#renderRecordingDevice(equipmentField, speeds?.tcx?.device_name, text);
+    const tags = file.labels?.tag ?? [];
+    addDetail(text.tag, tags.length ? tags : text.noTag, true);
     if (file.rating) {
       const stars = starRow(file.rating);
       stars.setAttribute("role", "img");
@@ -8149,7 +8308,6 @@ class TrackAtlasPanel extends HTMLElement {
     metrics.className = "detail-metrics";
     const distance = file.distance_m === null ? text.unknown : formatDistance(file.distance_m, language);
     const duration = file.elapsed_us === null ? text.unknown : formatDuration(file.elapsed_us);
-    const speeds = this.#detailSpeeds?.id === file.id ? this.#detailSpeeds.values : undefined;
     for (const [label, value, icon, speed] of [
       ...(file.metrics_ready ? [[text.distance, distance, routeIcon], [text.elapsedDuration, duration, clockIcon]] : []),
       [text.movingAverageSpeed, formatActivitySpeed(speeds?.moving_average_kmh, text, language), speedometerIcon, "average"],
@@ -8169,12 +8327,163 @@ class TrackAtlasPanel extends HTMLElement {
     if (speeds?.elevation) {
       metrics.append(...this.#elevationMetricTiles(speeds.elevation, text, language));
     }
+    metrics.append(...this.#tcxMetricTiles(speeds?.tcx, text, language));
     return [
       metrics,
-      this.#elevationProfile(file.id, speeds?.elevation, text, language),
+      this.#elevationProfile(file.id, speeds?.elevation, text, language, isTcxActivity(file)),
+      this.#recordedTcxDetails(file.id, speeds?.tcx, text, language),
       this.#speedGradientLegend(text, language),
       details,
     ];
+  }
+
+  /** @param {TCXDetails | undefined} details @param {typeof messages.en} text @param {string} language */
+  #tcxMetricTiles(details, text, language) {
+    if (!details) return [];
+    const heartRate = details.sensors.heartRate;
+    const cadence = details.sensors.cadence;
+    const power = details.sensors.power;
+    const integer = new Intl.NumberFormat(language, {maximumFractionDigits: 0});
+    const temperature = new Intl.NumberFormat(language, {style: "unit", unit: "celsius", maximumFractionDigits: 1});
+    /** @type {{label: string, value: number | undefined, icon: string, unit: string}[]} */
+    const measurements = [
+      {label: text.tcxActiveCalories, value: details.active_calories, icon: caloriesIcon, unit: "kcal"},
+      {label: text.tcxTotalCalories, value: details.total_calories, icon: caloriesIcon, unit: "kcal"},
+      {label: text.tcxAverageHeartRate, value: heartRate?.average, icon: pulseIcon, unit: "/min"},
+      {label: text.tcxMaxHeartRate, value: heartRate?.maximum, icon: pulseIcon, unit: "/min"},
+      {label: text.tcxAverageCadence, value: cadence?.average, icon: speedometerIcon, unit: "/min"},
+      {label: text.tcxMaxCadence, value: cadence?.maximum, icon: speedometerIcon, unit: "/min"},
+      {label: text.tcxAveragePower, value: power?.average, icon: powerIcon, unit: "W"},
+      {label: text.tcxMaxPower, value: power?.maximum, icon: powerIcon, unit: "W"},
+      {label: text.tcxAverageTemperature, value: details.average_temperature_c, icon: temperatureIcon, unit: "°C"},
+    ];
+    const tiles = [];
+    for (const {label, value, icon, unit} of measurements) {
+      if (value === undefined || !Number.isFinite(value)) continue;
+      const tile = document.createElement("div");
+      tile.dataset.tcxMetric = "";
+      tile.innerHTML = icon;
+      const term = document.createElement("dt");
+      term.textContent = label;
+      const description = document.createElement("dd");
+      description.textContent = unit === "°C" ? temperature.format(value) : `${integer.format(value)} ${unit}`;
+      tile.append(term, description);
+      tiles.push(tile);
+    }
+    return tiles;
+  }
+
+  /** @param {string} id @param {TCXDetails | undefined} details @param {typeof messages.en} text @param {string} language */
+  #recordedTcxDetails(id, details, text, language) {
+    const section = document.createElement("section");
+    section.dataset.tcxDetails = "";
+    section.hidden = !details;
+    if (!details) return section;
+    const number = new Intl.NumberFormat(language, {maximumFractionDigits: 0});
+    const sensors = [
+      {key: "heartRate", label: text.importHeartRate, unit: "/min", chartUnit: text.tcxHeartRateChartUnit},
+      {key: "cadence", label: text.importCadence, unit: "/min", chartUnit: "rpm"},
+      {key: "power", label: text.importPower, unit: "W"},
+      {key: "temperature", label: text.tcxTemperature, unit: "°C"},
+    ];
+    /** @param {number} value @param {string} unit */
+    const measurement = (value, unit) => `${number.format(value)} ${unit}`;
+    const available = sensors.filter(({key}) => details.sensors[key]);
+    if (available.some(({key}) => key === "power" || details.sensors[key].paths.length)) {
+      const heading = document.createElement("h3");
+      heading.textContent = text.tcxMeasurements;
+      section.append(heading);
+    }
+    for (const {key, label, unit, chartUnit = unit} of available) {
+      const sensor = details.sensors[key];
+      if (!sensor.paths.length && key !== "power") continue;
+      const figure = document.createElement("figure");
+      figure.className = "tcx-sensor";
+      figure.dataset.sensor = key;
+      figure.lang = language;
+      const caption = document.createElement("figcaption");
+      caption.textContent = `${label} (${chartUnit})`;
+      const summary = document.createElement("p");
+      summary.textContent = [
+        sensor.average === undefined ? "" : `${text.tcxAverage} ${measurement(sensor.average, unit)}`,
+        sensor.maximum === undefined ? "" : `${text.tcxMaximum} ${measurement(sensor.maximum, unit)}`,
+      ].filter(Boolean).join(" · ");
+      figure.append(caption);
+      if (key === "power") figure.append(summary);
+      if (sensor.paths.length) {
+        figure.append(this.#tcxChart(figure, id, sensor, details, label, chartUnit, language));
+      }
+      section.append(figure);
+    }
+
+    if (!details.laps.length) return section;
+    const table = document.createElement("table");
+    table.className = "tcx-laps";
+    table.createCaption().textContent = text.importLaps;
+    const hasDistance = details.laps.some(lap => lap.distance_m !== undefined);
+    const hasDuration = details.laps.some(lap => lap.elapsed_us !== undefined);
+    const lapSensors = sensors.filter(({key}) => details.laps.some(lap => lap.averages?.[key] !== undefined));
+    const head = table.createTHead().insertRow();
+    for (const label of [
+      text.tcxLap,
+      ...(hasDistance ? [text.distance] : []),
+      ...(hasDuration ? [text.elapsedDuration] : []),
+      ...lapSensors.map(({label}) => `${label} (${text.tcxAverage.toLocaleLowerCase(language)})`),
+    ]) {
+      const cell = document.createElement("th");
+      cell.scope = "col";
+      cell.textContent = label;
+      head.append(cell);
+    }
+    const body = table.createTBody();
+    for (const lap of details.laps) {
+      const row = body.insertRow();
+      const ordinal = document.createElement("th");
+      ordinal.scope = "row";
+      ordinal.textContent = number.format(lap.number);
+      row.append(ordinal);
+      if (hasDistance) row.insertCell().textContent = lap.distance_m === undefined ? "–" : formatDistance(lap.distance_m, language);
+      if (hasDuration) row.insertCell().textContent = lap.elapsed_us === undefined ? "–" : formatDuration(lap.elapsed_us);
+      for (const {key, unit} of lapSensors) {
+        const value = lap.averages?.[key];
+        row.insertCell().textContent = value === undefined ? "–" : measurement(value, unit);
+      }
+    }
+    const scroll = document.createElement("div");
+    scroll.className = "tcx-lap-scroll";
+    scroll.tabIndex = 0;
+    scroll.setAttribute("role", "region");
+    scroll.setAttribute("aria-label", text.importLaps);
+    scroll.append(table);
+    section.append(scroll);
+    return section;
+  }
+
+  /** @param {HTMLElement} figure @param {string} id @param {TCXSensor} sensor
+   * @param {TCXDetails} details @param {string} label @param {string} unit @param {string} language */
+  #tcxChart(figure, id, {paths, coordinates}, {duration_s: duration, time_origin_us: origin}, label, unit, language) {
+    const number = new Intl.NumberFormat(language, {maximumFractionDigits: unit === "°C" ? 1 : 0});
+    const plot = this.#drawActivityProfile(paths, language, {
+      label: `${label} (${unit})`,
+      positionMaximum: duration,
+      startLabel: duration ? "00:00:00" : "",
+      endLabel: duration ? formatDuration(Math.round(duration * 1e6)) : "",
+      minimumPadding: unit === "°C" ? 0.5 : 2,
+      compact: true,
+    });
+    plot.svg.setAttribute("aria-label", label);
+    const samples = paths.map((path, pathIndex) => path.map(([position, value], index) => ({
+      position, value, coordinate: coordinates?.[pathIndex]?.[index] ?? undefined,
+      instant: origin === undefined ? undefined : origin + Math.round(position * 1e6),
+    })));
+    this.#bindProfileHover(figure, plot.svg, id, samples, {
+      ...plot,
+      describe: (sample) => {
+        const value = `${number.format(sample.value)} ${unit}`;
+        return duration ? `${formatDuration(Math.round(sample.position * 1e6))} · ${value}` : value;
+      },
+    });
+    return plot.element;
   }
 
   /** @param {GPXPreview | TCXPreview | undefined} preview */

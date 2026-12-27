@@ -172,3 +172,16 @@ def test_old_elevation_cache_is_rebuilt_with_coordinates(
     assert len(result["coordinates"][0]) == len(result["profile"][0])
     assert version == elevation.ELEVATION_ALGORITHM_VERSION
     assert json.loads(cached)["coordinates"]
+
+
+def test_profile_timestamps_keep_recording_pauses(calculate_elevation):
+    Point = import_module("custom_components.trackatlas.gpx").Point
+    stamps = [0, 1_000_000, 70_000_000, 71_000_000]
+    points = [
+        Point(0.0, index * 0.001, 100, stamp) for index, stamp in enumerate(stamps)
+    ]
+    result = calculate_elevation([points])
+    assert result is not None
+    assert result["times"] == [
+        [(0, 1), (1_000_000, 1), (70_000_000, 2), (71_000_000, 2)]
+    ]

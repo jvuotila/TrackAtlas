@@ -1,5 +1,36 @@
 # TrackAtlas — development progress
 
+### TCX measurements in activity details
+
+- Both activity detail views show available heart rate, cadence, and power
+  summaries, elapsed-time charts, and lap rows. Indoor recordings show
+  sensor data without requiring a GPS position. Missing measurements
+  leave chart gaps and absent lap columns are omitted.
+- The detail request reads the selected recording from its original TCX
+  inside the unlocked encrypted vault. Existing imports work without a
+  migration or reimport. Charts retain extrema in a bounded payload and
+  summary values use the full recorded samples when present.
+- The detail metric grid includes the available active and total calories,
+  average and maximum heart rate, cadence, and power, and average temperature.
+  Lap calories are summed only with complete coverage. Active calories
+  and Celsius temperature require corresponding recorded fields.
+- The TCX recording device name appears below equipment in a separate
+  badge. The device identifier is excluded from the detail response.
+- Sensor charts share the elevation profile renderer and map marker.
+  The marker uses the original position of each timed sample and clears
+  over gaps or samples without coordinates. Temperature has its own
+  chart when timed Celsius samples are available.
+- Each chart shows a hover and keyboard-focus cursor. The other charts
+  in that activity use the same recorded instant and leave gaps clear.
+- TCX details use the same 840 px target in the map and library, with six
+  metric columns when space permits. The library keeps its list width
+  when split. TCX charts use a compact height. GPX elevation retains
+  its original height.
+- The standalone TCX ride shows all four sensor charts, the elevation
+  profile, and two laps. Verified all five profiles and summary tiles on
+  Finnish mobile and English desktop previews. The 25 focused tests,
+  frontend type and syntax checks, and 11 JavaScript tests passed.
+
 ### Shared GPX and TCX import
 
 - The existing preview accepts mixed GPX and Garmin TCX v2 files and expands

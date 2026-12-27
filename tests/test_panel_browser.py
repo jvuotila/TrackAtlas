@@ -1732,7 +1732,7 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
     page = chromium.new_page(viewport={"width": 800, "height": 800})
     unexpected = serve_panel(page)
     tcx_fixture = "&tcxDownload" if file_format == "TCX" else ""
-    page.goto(f"{ORIGIN}/?locked&bulk&farTrack{tcx_fixture}")
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack&elevation{tcx_fixture}")
     page.get_by_label("Vault passphrase").fill("synthetic original download")
     page.get_by_role("button", name="Unlock vault").click()
     expect(page.locator(".map-summary dd").first).to_have_text("2")
@@ -1750,6 +1750,98 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
     detail = page.locator(".map-track-detail")
     expect(detail).to_be_visible()
     page.set_viewport_size({"width": width, "height": 800})
+    if file_format == "TCX":
+        assert detail.bounding_box()["width"] == pytest.approx(840, abs=1)
+        columns = detail.locator(".detail-metrics").evaluate(
+            "grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length"
+        )
+        assert columns == 6
+        expect(detail.locator("svg[data-compact-profile]")).to_have_count(5)
+        expect(detail.locator("svg[data-compact-profile] text")).to_have_count(0)
+        expect(detail.locator(".compact-profile-label").first).to_have_css(
+            "font-size", "11px"
+        )
+        assert detail.locator(".elevation-profile svg").bounding_box()["height"] <= 92
+        expect(
+            detail.get_by_role("heading", name="Recorded measurements")
+        ).to_be_visible()
+        expect(detail.get_by_role("slider", name="Heart rate")).to_be_visible()
+        expect(detail.get_by_role("slider", name="Cadence")).to_be_visible()
+        expect(detail.get_by_role("slider", name="Power")).to_be_visible()
+        expect(detail.get_by_role("slider", name="Temperature")).to_be_visible()
+        strokes = detail.locator(".tcx-sensor .elevation-line").evaluate_all(
+            "lines => [...new Set(lines.map(line => getComputedStyle(line).stroke))]"
+        )
+        assert len(strokes) == 4
+        expect(detail.locator("[data-tcx-metric] dd")).to_have_text(
+            [
+                "238 kcal",
+                "275 kcal",
+                "139 /min",
+                "158 /min",
+                "82 /min",
+                "96 /min",
+                "181 W",
+                "285 W",
+                "14.5°C",
+            ]
+        )
+        marker = page.locator(".map-profile-marker")
+        for label in ("Heart rate", "Cadence", "Power", "Temperature"):
+            profile = detail.get_by_role("slider", name=label)
+            expect(profile.locator(".elevation-area").first).to_be_visible()
+            expect(profile.locator(".elevation-grid")).to_have_count(5)
+            bounds = profile.bounding_box()
+            assert bounds is not None
+            for fraction in (0.25, 0.75):
+                x = bounds["x"] + bounds["width"] * (54 + 574 * fraction) / 640
+                profile.dispatch_event(
+                    "pointermove", {"clientX": x, "pointerType": "mouse"}
+                )
+                expect(marker).to_be_visible()
+                expect(detail.locator(".profile-cursor:not([hidden])")).to_have_count(5)
+                position = marker.evaluate("marker => marker.offsetLeft")
+                if fraction == 0.25:
+                    first = position
+                else:
+                    assert first != position
+            if label == "Heart rate":
+                x = bounds["x"] + bounds["width"] * (54 + 574 * 0.375) / 640
+                profile.dispatch_event(
+                    "pointermove", {"clientX": x, "pointerType": "mouse"}
+                )
+                expect(marker).to_be_hidden()
+                expect(detail.locator(".profile-cursor:not([hidden])")).to_have_count(0)
+            if label == "Cadence":
+                x = bounds["x"] + bounds["width"] * (54 + 574 * 0.375) / 640
+                profile.dispatch_event(
+                    "pointermove", {"clientX": x, "pointerType": "mouse"}
+                )
+                expect(detail.locator(".profile-cursor:not([hidden])")).to_have_count(4)
+                expect(
+                    detail.locator('[data-sensor="heartRate"] .profile-cursor')
+                ).to_be_hidden()
+            profile.dispatch_event("pointerleave", {"pointerType": "mouse"})
+            expect(marker).to_be_hidden()
+            expect(detail.locator(".profile-cursor:not([hidden])")).to_have_count(0)
+
+        expect(
+            detail.get_by_role("table", name="Laps").get_by_role("row")
+        ).to_have_count(3)
+    else:
+        expect(detail.locator(".elevation-profile svg")).to_have_attribute(
+            "viewBox", "0 0 640 220"
+        )
+        expect(
+            detail.get_by_role("heading", name="Recorded measurements")
+        ).to_have_count(0)
+    expect(
+        detail.locator(".speed-gradient-legend + .detail-data dt").first
+    ).to_have_text("Equipment")
+    if file_format == "TCX":
+        expect(
+            detail.locator("[data-tcx-details]:not([hidden]) + .speed-gradient-legend")
+        ).to_be_visible()
     download_button = detail.get_by_role("button", name=f"Download {file_format}")
     prompts = []
 
@@ -5996,19 +6088,31 @@ def test_activity_workspace_navigation_and_detail_layout(
     assert not unexpected
 
 
-@pytest.mark.parametrize("width", [940, 1034, 1280, 1440, 1920, 2560])
-def test_activity_list_and_toolbar_keep_width_with_details_open(chromium, width):
+@pytest.mark.parametrize(
+    ("width", "tcx"),
+    [
+        (940, False),
+        (1034, False),
+        (1280, False),
+        (1440, False),
+        (1920, False),
+        (2560, False),
+        (940, True),
+        (1440, True),
+    ],
+)
+def test_activity_list_and_toolbar_keep_width_with_details_open(chromium, width, tcx):
     page = chromium.new_page(
         viewport={"width": width, "height": 900}, reduced_motion="reduce"
     )
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&bulk&language=fi")
+    tcx_fixture = "&tcxDownload&elevation" if tcx else ""
+    filename = "previously-imported.TCX" if tcx else "previously-imported.gpx"
+    page.goto(f"{ORIGIN}/?locked&bulk&language=fi{tcx_fixture}")
     page.get_by_label("Holvin tunnuslause").fill("synthetic activity layout test")
     page.get_by_role("button", name="Avaa holvin lukitus").click()
     page.get_by_role("button", name="Aktiviteettiluettelo", exact=True).click()
-    page.get_by_role(
-        "checkbox", name="Valitse aktiviteetti previously-imported.gpx"
-    ).check()
+    page.get_by_role("checkbox", name=f"Valitse aktiviteetti {filename}").check()
     index = page.locator(".activity-index")
     before_width = index.bounding_box()["width"]
     toolbar = page.locator(".list-toolbar")
@@ -6019,7 +6123,7 @@ def test_activity_list_and_toolbar_keep_width_with_details_open(chromium, width)
     assert toolbar.evaluate("element => element.scrollWidth <= element.clientWidth")
 
     page.get_by_role(
-        "button", name="Näytä aktiviteetti previously-imported.gpx", exact=True
+        "button", name=f"Näytä aktiviteetti {filename}", exact=True
     ).click()
     expect(page.locator(".activity-detail")).to_be_visible()
     expect(index).to_be_visible()
@@ -6033,7 +6137,15 @@ def test_activity_list_and_toolbar_keep_width_with_details_open(chromium, width)
     assert page.locator(".activity-detail").evaluate(
         "element => element.scrollWidth <= element.clientWidth"
     )
-    if width >= 1034:
+    if tcx and width >= 1440:
+        details = page.locator(".activity-detail")
+        assert details.bounding_box()["width"] == pytest.approx(840, abs=1)
+        columns = details.locator(".detail-metrics").evaluate(
+            "grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length"
+        )
+        assert columns == 6
+        expect(details.locator("svg[data-compact-profile]")).to_have_count(5)
+    elif width >= 1034:
         assert page.locator(".activity-detail").bounding_box()["width"] >= 500
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     assert not unexpected
@@ -6742,11 +6854,13 @@ def test_elevation_profile_tracks_original_samples_and_hides_at_gaps(chromium, o
 
     move_to_fraction(0.2)
     expect(marker).to_be_visible()
+    expect(detail.locator(".profile-cursor")).to_be_visible()
     expect(tooltip).to_contain_text("Distance:")
     first = marker.evaluate("marker => [marker.offsetLeft, marker.offsetTop]")
     move_to_fraction(0.5)
     expect(marker).to_be_hidden()
     expect(tooltip).to_be_hidden()
+    expect(detail.locator(".profile-cursor")).to_be_hidden()
     move_to_fraction(0.8)
     expect(marker).to_be_visible()
     second = marker.evaluate("marker => [marker.offsetLeft, marker.offsetTop]")
@@ -8664,7 +8778,37 @@ def test_tcx_import_without_valhalla_configuration(chromium):
     page.get_by_role("button", name="Activity list", exact=True).click()
     page.locator(".activity-search").fill("synthetic (1)")
     page.get_by_role("button", name="View activity synthetic.tcx", exact=True).click()
-    expect(page.get_by_role("region", name="synthetic (1)")).to_be_visible()
+    activity = page.get_by_role("region", name="synthetic (1)")
+    expect(activity.get_by_role("slider", name="Cadence")).to_be_visible()
+    equipment = activity.locator("[data-activity-equipment]")
+    expect(equipment).to_contain_text("No equipment")
+    device = activity.locator("[data-activity-equipment] + [data-recording-device]")
+    expect(device.locator("dt")).to_have_text("Recording device")
+    expect(device.locator("dd > span")).to_have_text("Edge 1030")
+    expect(activity.get_by_text("Average 181 W · Maximum 285 W")).to_be_visible()
+    expect(activity.get_by_role("table", name="Laps").get_by_role("row")).to_have_count(
+        3
+    )
+    expect(
+        activity.locator(
+            "[data-tcx-details] + .speed-gradient-legend + .detail-data dt"
+        ).first
+    ).to_have_text("Equipment")
+
+    page.locator(".activity-search").fill("synthetic (2)")
+    page.get_by_role("button", name="View activity synthetic.tcx", exact=True).click()
+    indoor = page.get_by_role("region", name="synthetic (2)")
+    expect(indoor.get_by_role("slider", name="Heart rate")).to_be_visible()
+    expect(indoor.locator("[data-recording-device]")).to_have_count(0)
+    expect(indoor.get_by_role("slider", name="Cadence")).to_have_count(0)
+    expect(indoor.get_by_role("slider", name="Power")).to_have_count(0)
+    expect(indoor.get_by_role("columnheader", name="Distance")).to_have_count(0)
+    expect(indoor.locator("[data-tcx-metric] dt")).to_have_text(
+        ["Average heart rate", "Max heart rate"]
+    )
+    indoor.get_by_role("slider", name="Heart rate").focus()
+    expect(indoor.locator(".elevation-tooltip")).to_be_visible()
+    expect(page.locator(".map-profile-marker")).to_be_hidden()
     assert page.evaluate("window.roadProfiles") == []
     assert page.evaluate("window.importChoices.at(-1).overrides") == {
         "0": {"profile": "pending", "category": None},

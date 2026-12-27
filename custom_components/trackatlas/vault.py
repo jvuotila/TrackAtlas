@@ -36,7 +36,7 @@ from .activity_query import (
     MapDetail,
     MapResultCache,
     activity_detail,
-    activity_speeds,
+    activity_detail_metrics,
     bulk_delete_activities,
     library_map,
     list_activities,
@@ -1660,7 +1660,7 @@ class Vault:
         *,
         include_gradient: bool = False,
     ) -> ActivitySpeeds:
-        """Read speed statistics for one saved GPX activity."""
+        """Read detail metrics for one saved activity."""
         async with self._mutex:
             await self._authorize(user_id)
             self._require_transport(transport)
@@ -1669,7 +1669,7 @@ class Vault:
             try:
                 speeds = await self.hass.async_add_executor_job(
                     partial(
-                        activity_speeds,
+                        activity_detail_metrics,
                         self._database,
                         activity_id,
                         include_gradient=include_gradient,

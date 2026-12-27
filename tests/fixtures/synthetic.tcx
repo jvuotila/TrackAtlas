@@ -12,6 +12,9 @@
     </Position><AltitudeMeters>19</AltitudeMeters></Trackpoint>
    </Track>
   </Lap>
+  <Creator xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="Device_t">
+   <Name>Edge 1030</Name><UnitId>1234</UnitId><ProductID>2713</ProductID>
+  </Creator>
  </Activity>
  <Activity Sport="Running"><Id>2025-05-02T10:00:00Z</Id>
   <Lap StartTime="2025-05-02T10:00:00Z">
@@ -20,6 +23,9 @@
     <HeartRateBpm><Value>145</Value></HeartRateBpm>
    </Trackpoint></Track>
   </Lap>
+  <Creator xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="Application_t">
+   <Name>Synthetic export application</Name>
+  </Creator>
  </Activity>
 </Activities>
 </TrainingCenterDatabase>
