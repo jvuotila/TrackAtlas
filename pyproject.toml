@@ -9,6 +9,7 @@ environments = ["sys_platform == 'linux'", "sys_platform == 'darwin'"]
 
 [dependency-groups]
 dev = [
+    "fitdecode==0.11.0",
     "home-assistant-frontend==20260325.5",
     "mypy==2.5.0",
     "playwright==1.66.0",
@@ -36,5 +37,5 @@ relative_files = true
 source = ["custom_components/trackatlas", "*/custom_components/trackatlas"]
 
 [[tool.mypy.overrides]]
-module = ["sqlcipher3", "sqlcipher3.*"]
+module = ["sqlcipher3", "sqlcipher3.*", "fitdecode", "fitdecode.*"]
 ignore_missing_imports = true

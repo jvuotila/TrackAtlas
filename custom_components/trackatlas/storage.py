@@ -45,6 +45,7 @@ from .classifications import (
     attach_year_tag,
     replace_activity_links,
 )
+from .fit import parse_fit
 from .gpx import MAX_GPX_BYTES, Point, parse_gpx, recorded_date
 from .gpx_fingerprint import FINGERPRINT_VERSION, IndexedPoint, fingerprint_gpx
 from .map_geometry import (
@@ -753,7 +754,7 @@ def _apply_import_choices(
             )
 
 
-def import_tcx(
+def import_recording(
     connection: Connection,
     filename: str,
     content: bytes,
@@ -761,13 +762,14 @@ def import_tcx(
     display_name: str | None,
     choices: ImportChoices | None,
     imported: list[str],
+    source_format: Literal["tcx", "fit"],
 ) -> ImportResult:
     """Store all members atomically and retain one copy of the exact source."""
     digest = sha256(content).digest()
     duplicate_query = "SELECT 1 FROM activity_tcx_document WHERE digest = ?"
     if connection.execute(duplicate_query, (digest,)).fetchone():
         return ImportResult.DUPLICATE
-    activities = parse_tcx(content)
+    activities = parse_fit(content) if source_format == "fit" else parse_tcx(content)
     if choices and any(ordinal >= len(activities) for ordinal in choices.overrides):
         raise ClassificationError("invalid_request")
     ids: list[str] = []
@@ -787,13 +789,16 @@ def import_tcx(
                 "INSERT INTO activity (id, name) VALUES (?, ?)", (activity_id, name)
             )
             # Existing source-dependent foreign keys and row IDs are kept.
-            # TCX source rows store the document reference, never a second XML copy.
+            # The existing TCX document tables also hold FIT files. Keep the
+            # original identity for TCX imports and one encrypted copy per source.
             identity = sha256(
-                b"TrackAtlas TCX member\0" + digest + ordinal.to_bytes(4)
+                f"TrackAtlas {source_format.upper()} member\0".encode()
+                + digest
+                + ordinal.to_bytes(4)
             ).digest()
             connection.execute(
-                "INSERT INTO activity_source VALUES (?, 'tcx', ?, ?, ?)",
-                (activity_id, filename, digest, identity),
+                "INSERT INTO activity_source VALUES (?, ?, ?, ?, ?)",
+                (activity_id, source_format, filename, digest, identity),
             )
             connection.execute(
                 "INSERT INTO activity_tcx_member VALUES (?, ?, ?)",
@@ -845,13 +850,13 @@ def read_original_activity(connection: Connection, activity_id: str) -> bytes | 
     """Export the exact original bytes, including all members of a TCX document."""
     row = connection.execute(
         """
-        SELECT CASE WHEN source.format = 'tcx' THEN document.content
+        SELECT CASE WHEN source.format IN ('tcx', 'fit') THEN document.content
                     ELSE source.content END
         FROM activity_source AS source
         LEFT JOIN activity_tcx_member AS member USING (activity_id)
         LEFT JOIN activity_tcx_document AS document ON document.digest = member.digest
-        WHERE source.activity_id = ? AND source.format IN ('gpx', 'tcx')
-            AND length(CASE WHEN source.format = 'tcx' THEN document.content
+        WHERE source.activity_id = ? AND source.format IN ('gpx', 'tcx', 'fit')
+            AND length(CASE WHEN source.format IN ('tcx', 'fit') THEN document.content
                             ELSE source.content END) <= ?
         """,
         (activity_id, MAX_GPX_BYTES),
@@ -1115,7 +1120,7 @@ def list_gpx_files(connection: Connection, before: int | None) -> GPXFilePage:
         JOIN activity ON activity.id = source.activity_id
         LEFT JOIN activity_metrics AS metrics
             ON metrics.activity_id = source.activity_id
-        WHERE source.format IN ('gpx', 'tcx') AND source.rowid <= ?
+        WHERE source.format IN ('gpx', 'tcx', 'fit') AND source.rowid <= ?
         ORDER BY source.rowid DESC
         LIMIT ?
         """,

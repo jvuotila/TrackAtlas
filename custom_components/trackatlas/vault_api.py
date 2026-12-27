@@ -33,6 +33,7 @@ from .classifications import (
     category_icon,
 )
 from .gpx import MAX_GPX_BYTES
+from .import_archive import MAX_ARCHIVE_BYTES
 from .poster_styles import MAX_NAME_LENGTH, valid_settings
 from .reports import HighlightMetric, ReportKind, ReportMode
 from .road_matching import ROAD_PROFILES
@@ -542,8 +543,6 @@ class GPXImportView(HomeAssistantView):
             or "Content-Encoding" in request.headers
         ):
             return _response({"error": "invalid_gpx"}, 400)
-        if length > MAX_GPX_BYTES:
-            return _response({"error": "import_too_large"}, 413)
         try:
             filename = unquote(
                 request.headers.get("X-TrackAtlas-Filename", ""), errors="strict"
@@ -558,6 +557,14 @@ class GPXImportView(HomeAssistantView):
             or "\\" in filename
         ):
             return _response({"error": "invalid_gpx"}, 400)
+        archive = (
+            filename.casefold().endswith(".zip") and request.path == self._preview_url
+        )
+        max_bytes = MAX_ARCHIVE_BYTES if archive else MAX_GPX_BYTES
+        if length > max_bytes:
+            return _response(
+                {"error": "archiveTooLarge" if archive else "import_too_large"}, 413
+            )
         year_tag = request.headers.get("X-TrackAtlas-Tag-By-Year")
         if year_tag is not None and (
             year_tag != "true" or request.path == self._preview_url
@@ -614,7 +621,9 @@ class GPXImportView(HomeAssistantView):
                 return await request.content.readexactly(length)
 
         imported: list[str] | None = (
-            [] if choices is not None or filename.casefold().endswith(".tcx") else None
+            []
+            if choices is not None or filename.casefold().endswith((".tcx", ".fit"))
+            else None
         )
         try:
             vault = await _vault(request)

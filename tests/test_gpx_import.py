@@ -3013,7 +3013,14 @@ async def test_activity_detail_returns_smoothed_elevation_profile(entry, hass_cl
         FILES_URL, json={"id": file["id"], "speed": True, "gradient": True}
     )
     assert response.status == 200
-    elevation = (await response.json())["elevation"]
+    details = await response.json()
+    elevation = details["elevation"]
+    speed = details["speed_profile"]
+    assert speed["duration_s"] == 30
+    assert [point[0] for point in speed["paths"][0]] == [0, 10, 20, 30]
+    assert [point[1] for point in speed["paths"][0]] == pytest.approx(
+        [details["moving_average_kmh"]] * 4
+    )
     assert elevation["gain_m"] == 12
     assert elevation["loss_m"] == 0
     assert elevation["distance_m"] > 0

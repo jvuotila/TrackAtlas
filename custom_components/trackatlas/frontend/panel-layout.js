@@ -151,7 +151,7 @@ export const PANEL_LAYOUT_STYLES = `
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
-:is(.elevation-profile, .tcx-sensor) svg[data-compact-profile] {
+:is(.elevation-profile, .speed-profile, .tcx-sensor) svg[data-compact-profile] {
   block-size: clamp(72px, 17.1875cqi, 92px);
 }
 .profile-plot { position: relative; }

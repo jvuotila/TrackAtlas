@@ -15,6 +15,7 @@ SPEED_ALGORITHM_VERSION = 3
 
 # Bump when display-gap screening or its thresholds change.
 DISPLAY_PATH_ALGORITHM_VERSION = 1
+_SPEED_PROFILE_SAMPLE_TARGET = 800
 
 # Above terrestrial travel, including commercial aircraft and orbital ground tracks.
 _EXTREME_SPEED_MPS = 12_000.0
@@ -129,37 +130,67 @@ def _legs(points: list[Point]) -> list[_Leg]:
     return edges
 
 
+type GradientLeg = tuple[float, float, float, float, float, float]
+
+
+class SpeedProfile(TypedDict):
+    """Bounded speed samples and corresponding original route positions."""
+
+    time_origin_us: int
+    duration_s: float
+    paths: list[list[tuple[float, float]]]
+    coordinates: list[list[tuple[float, float]]]
+
+
 def speed_gradient_legs(
     segments: Iterable[Iterable[Point]],
     average_mps: float | None,
     config: SpeedConfig = SpeedConfig(),
-) -> list[tuple[float, float, float, float, float, float]]:
-    """Return accepted original GPX legs with speed ratios for map rendering."""
-    if average_mps is None or not isfinite(average_mps) or average_mps <= 0:
-        return []
+) -> list[GradientLeg]:
+    """Return original legs with speed ratios for map and poster rendering."""
+    return speed_visualizations(segments, average_mps, config)[0]
 
-    gradient_legs = []
-    for segment in segments:
-        for points in _timed_segments([segment], config.max_gap_s):
-            original_edges = {
-                (id(first), id(second)) for first, second in pairwise(points)
-            }
-            legs = _legs(points)
-            cadence = median(leg.seconds for leg in legs)
-            cleaned, excursions = _remove_excursions(points, legs, cadence)
-            if excursions:
-                legs = _legs(cleaned)
-            runs, _ = _screen_speeds(legs, config.max_gap_s)
-            for run in runs:
-                for leg in run:
-                    if (
-                        id(leg.first),
-                        id(leg.second),
-                    ) not in original_edges or leg.speed < _MOVING_SPEED_MPS:
-                        continue
-                    ratio = leg.speed / average_mps
-                    if not isfinite(ratio):
-                        continue
+
+def speed_visualizations(
+    segments: Iterable[Iterable[Point]],
+    average_mps: float | None,
+    config: SpeedConfig,
+    *,
+    include_profile: bool = False,
+) -> tuple[list[GradientLeg], SpeedProfile | None]:
+    """Use the same accepted legs for the map gradient and speed chart."""
+    has_average = average_mps is not None and isfinite(average_mps) and average_mps > 0
+    if not has_average and not include_profile:
+        return [], None
+
+    gradient_legs: list[GradientLeg] = []
+    profile_runs: list[list[_Leg]] = []
+    for points in _timed_segments(segments, config.max_gap_s):
+        original_edges = {(id(first), id(second)) for first, second in pairwise(points)}
+        legs = _legs(points)
+        cadence = median(leg.seconds for leg in legs)
+        cleaned, excursions = _remove_excursions(points, legs, cadence)
+        if excursions:
+            legs = _legs(cleaned)
+        runs, _ = _screen_speeds(legs, config.max_gap_s)
+        for run in runs:
+            profile_run: list[_Leg] = []
+            for leg in run:
+                if (id(leg.first), id(leg.second)) not in original_edges:
+                    profile_run = []
+                    continue
+                if include_profile:
+                    if not profile_run:
+                        profile_runs.append(profile_run)
+                    profile_run.append(leg)
+                if (
+                    average_mps is None
+                    or not has_average
+                    or leg.speed < _MOVING_SPEED_MPS
+                ):
+                    continue
+                ratio = leg.speed / average_mps
+                if isfinite(ratio):
                     gradient_legs.append(
                         (
                             leg.first.latitude,
@@ -170,7 +201,47 @@ def speed_gradient_legs(
                             leg.speed * 3.6,
                         )
                     )
-    return gradient_legs
+    return gradient_legs, _sample_speed_profile(profile_runs) if profile_runs else None
+
+
+def _sample_speed_profile(runs: list[list[_Leg]]) -> SpeedProfile:
+    origin = min(
+        run[0].first.recorded_at_us
+        for run in runs
+        if run[0].first.recorded_at_us is not None
+    )
+    end = max(
+        run[-1].second.recorded_at_us
+        for run in runs
+        if run[-1].second.recorded_at_us is not None
+    )
+    stride = ceil(sum(map(len, runs)) / _SPEED_PROFILE_SAMPLE_TARGET)
+    result: SpeedProfile = {
+        "time_origin_us": origin,
+        "duration_s": (end - origin) / 1e6,
+        "paths": [],
+        "coordinates": [],
+    }
+    offset = 0
+    for run in runs:
+        sampled = run[(-offset % stride) :: stride]
+        offset += len(run)
+        if not sampled:
+            continue
+        first = run[0].first
+        assert first.recorded_at_us is not None
+        values = [((first.recorded_at_us - origin) / 1e6, run[0].speed * 3.6)]
+        coordinates = [(first.latitude, first.longitude)]
+        if sampled[-1] != run[-1]:
+            sampled.append(run[-1])
+        for leg in sampled:
+            point = leg.second
+            assert point.recorded_at_us is not None
+            values.append(((point.recorded_at_us - origin) / 1e6, leg.speed * 3.6))
+            coordinates.append((point.latitude, point.longitude))
+        result["paths"].append(values)
+        result["coordinates"].append(coordinates)
+    return result
 
 
 def _in_unstable_long_leg_cluster(legs: list[_Leg], index: int) -> bool:

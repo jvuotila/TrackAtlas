@@ -625,7 +625,8 @@
               const route = window.activityRoutes[id] ?? [[[0, 0.02], [0, 0.05]]];
               const start = route[0][0];
               const end = route[0].at(-1);
-              const previewRide = params.has("roadPreview") && id === "other";
+              const previewRide = params.has("roadPreview") && (id === "other" || id === "demo-fit");
+              const fitRide = file.filename.toLowerCase().endsWith(".fit");
               const profile = previewRide
                 ? [[0, 88], [400, 91], [1100, 109], [1400, 103], [2000, 93],
                   [2700, 84], [3100, 90], [4100, 115], [4850, 104], [5780, 92]]
@@ -652,9 +653,14 @@
               const tcx = {};
               if (gradient && id === "tcx-1") {
                 tcx.tcx = indoorTcxDetails;
-              } else if (gradient && (id === "tcx-0" || (file.filename.toLowerCase().endsWith(".tcx") &&
+              } else if (gradient && (fitRide || id === "tcx-0" || (file.filename.toLowerCase().endsWith(".tcx") &&
                     (params.has("tcxDownload") || params.has("roadPreview"))))) {
                 const details = structuredClone(sampleTcxDetails);
+                if (fitRide) {
+                  const origin = details.time_origin_us;
+                  details.timer_intervals_us = [[origin, origin + 240e6], [origin + 300e6, origin + 720e6]];
+                  details.timer_duration_s = 660;
+                }
                 for (const sensor of Object.values(details.sensors)) {
                   sensor.coordinates = sensor.paths.map(path => path.map(([seconds]) => [
                     start[0] + (end[0] - start[0]) * (seconds / details.duration_s),
@@ -663,6 +669,19 @@
                 }
                 tcx.tcx = details;
               }
+              const speedProfile = gradient && (params.has("roadPreview") || params.has("speedProfile")) ? {
+                speed_profile: {
+                  time_origin_us: sampleTcxDetails.time_origin_us,
+                  duration_s: 720,
+                  paths: [[[0, 0], [42, 34], [105, 54], [165, 79], [226, 51]],
+                    [[318, 44], [425, 60], [553, 39], [623, 61], [720, 20]]],
+                  coordinates: [[0, 42, 105, 165, 226], [318, 425, 553, 623, 720]].map(path =>
+                    path.map(seconds => [
+                      start[0] + (end[0] - start[0]) * seconds / 720,
+                      start[1] + (end[1] - start[1]) * seconds / 720,
+                    ])),
+                },
+              } : {};
               if (params.has("highSpeed")) {
                 resolve(Response.json({
                   moving_average_kmh: 135.4,
@@ -673,6 +692,7 @@
                     ]],
                   }),
                   ...elevation,
+                  ...speedProfile,
                   ...tcx,
                 }));
                 return;
@@ -686,6 +706,7 @@
                   ]],
                 }),
                 ...elevation,
+                ...speedProfile,
                 ...tcx,
               }));
               return;
@@ -922,8 +943,34 @@
             distance_m: 900, elapsed_us: 570000000, gpx_year: "2025",
             measurements: ["heartRate"], has_route: false},
         ];
+        const uploadFilename = decodeURIComponent(((path === "/api/trackatlas/preview" || path === "/api/trackatlas/import")
+          ? options.headers?.["X-TrackAtlas-Filename"] : "") ?? "");
+        const fitMember = {...tcxMembers[0], measurements: ["cadence", "temperature", "elevation", "heartRate"]};
         if (path === "/api/trackatlas/preview") {
           void options.body.text().then((source) => {
+            if (/\.zip$/i.test(uploadFilename)) {
+              if (!source.startsWith("PK") || !params.has("zipImport")) {
+                resolve(Response.json({error: "invalidArchive"}, {status: 400}));
+                return;
+              }
+              const files = [
+                {name: "ride.fit", data: btoa("00000000.FIT")},
+                {name: "track.gpx", data: btoa("<gpx><trk></trk></gpx>")},
+                {name: "workout.tcx", data: btoa("<TrainingCenterDatabase/>")},
+                {name: "notes.txt", error: "invalid_gpx"},
+                {name: "broken.fit", data: btoa("broken")},
+              ];
+              resolve(Response.json({preview: {format: "zip",
+                file_count: params.has("oversizedZip") ? 501 : files.length,
+                files: params.has("oversizedZip") ? [] : files}}));
+              return;
+            }
+            if (/\.fit$/i.test(uploadFilename)) {
+              resolve(source.includes(".FIT")
+                ? Response.json({preview: {format: "fit", activities: [fitMember]}})
+                : Response.json({error: "invalid_gpx"}, {status: 400}));
+              return;
+            }
             if (source.includes("<TrainingCenterDatabase")) {
               resolve(Response.json({preview: {format: "tcx", activities: tcxMembers}}));
               return;
@@ -945,6 +992,15 @@
           void options.body.text().then((source) => {
             const choices = JSON.parse(decodeURIComponent(options.headers["X-TrackAtlas-Import-Choices"] ?? "%7B%7D"));
             (window.importChoices ??= []).push(choices);
+            if (/\.fit$/i.test(uploadFilename) && source.includes(".FIT")) {
+              const id = "fit-" + (importedSources.size + 1);
+              importedSources.set(source, {...fitMember, id, revision: 1,
+                filename: uploadFilename, name: uploadFilename.replace(/\.fit$/i, ""),
+                metrics_ready: true, gpx_date: "2025-05-01"});
+              roadChoices.set(id, choices.overrides?.["0"]?.profile ?? "pending");
+              resolve(Response.json({result: "imported", activity_ids: [id]}, {status: 201}));
+              return;
+            }
             if (source.includes("<TrainingCenterDatabase")) {
               const filename = decodeURIComponent(options.headers["X-TrackAtlas-Filename"]);
               const ids = tcxMembers.map((member, ordinal) => {

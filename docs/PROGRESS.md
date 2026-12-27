@@ -1,5 +1,33 @@
 # TrackAtlas — development progress
 
+### Activity detail layout
+
+- Activity metadata uses two columns in the map and library detail views.
+  The recording device, equipment and tags appear on the left. The rating
+  and original filename appear on the right. Notes span both columns.
+- All three speed legend labels show the multiplier unit.
+- In both activity detail views, the title and close button stay visible
+  while scrolling through the details. Closing the activity list clears its
+  map selection and returns directly to the map.
+
+### FIT and mixed ZIP import
+
+- FIT activity files use the same import preview, categories, original
+  download and map pipeline as GPX and TCX. Original FIT bytes are
+  retained in the encrypted vault. Existing vaults need no schema migration.
+- ZIP contents are previewed as individual files. A selection can contain
+  at most 500 files after counting ZIP members. Each activity file is
+  limited to 16 MiB and each compressed archive or expanded ZIP selection
+  to 64 MiB. Invalid files are reported without saving them.
+- FIT sensor and elevation charts use the recorded timer intervals when
+  those events describe the session. They use the recorded Celsius
+  measurements and synchronize the cursors using original timestamps.
+- The standalone preview includes a synthetic FIT ride with a timer pause.
+- Activity details plot speed from screened GPS legs in both map and library
+  views. The speed chart follows the moving average. Heart rate, cadence, and power
+  also show their averages. Chart cursors remain synchronized.
+  Elevation and speed use the taller layout when they are the only charts.
+
 ### TCX measurements in activity details
 
 - Both activity detail views show available heart rate, cadence, and power

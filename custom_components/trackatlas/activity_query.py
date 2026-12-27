@@ -16,6 +16,7 @@ from .classifications import (
     category_icon,
 )
 from .elevation import ELEVATION_ALGORITHM_VERSION, ElevationResult, calculate_elevation
+from .fit import parse_fit
 from .gpx import Point, recorded_date
 from .heatmap import Coordinate, leg_m
 from .map_geometry import (
@@ -34,10 +35,11 @@ from .speed_analysis import (
     SPEED_ALGORITHM_VERSION,
     SpeedConfig,
     SpeedDiagnostics,
+    SpeedProfile,
     analyze_gpx_speed,
     analyze_speed,
     reliable_display_paths,
-    speed_gradient_legs,
+    speed_visualizations,
 )
 from .storage import (
     GPX_PAGE_SIZE,
@@ -46,7 +48,7 @@ from .storage import (
     read_activity_segments,
     read_original_gpx,
 )
-from .tcx import TCXDetails, tcx_details
+from .tcx import TCXDetails, recording_details, tcx_details
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -226,7 +228,7 @@ def _select_activities(
     """Share the complete activity predicate between the list and both map modes."""
     start, end, calendar = _calendar_window(filters, today)
     clauses, values = _predicates(filters)
-    inner_where = " AND ".join(["source.format IN ('gpx', 'tcx')", *clauses])
+    inner_where = " AND ".join(["source.format IN ('gpx', 'tcx', 'fit')", *clauses])
     conditions: list[str] = []
     if filters["period"] == "undated":
         conditions.append("dated = 0")
@@ -578,7 +580,7 @@ def _library_summary(
                    END AS recorded,
                 activity.date_override
             {_ACTIVITY_SOURCE_JOINS}
-            WHERE source.format IN ('gpx', 'tcx')
+            WHERE source.format IN ('gpx', 'tcx', 'fit')
         )
         """
     ).fetchone()
@@ -594,7 +596,7 @@ def _map_date_months(
 ) -> list[str]:
     """List effective months before applying the date range or geometry limit."""
     clauses, values = _predicates(filters)
-    where = " AND ".join(["source.format IN ('gpx', 'tcx')", *clauses])
+    where = " AND ".join(["source.format IN ('gpx', 'tcx', 'fit')", *clauses])
     months: set[str] = set()
     connection.create_function(
         "trackatlas_contains", 3, _activity_contains, deterministic=True
@@ -836,6 +838,7 @@ class ActivitySpeeds(TypedDict):
     diagnostics: SpeedDiagnostics
     moving_time_s: NotRequired[float | None]
     speed_legs: NotRequired[list[tuple[float, float, float, float, float, float]]]
+    speed_profile: NotRequired[SpeedProfile | None]
     elevation: NotRequired[ElevationResult | None]
     tcx: NotRequired[TCXDetails]
 
@@ -849,15 +852,21 @@ def activity_detail_metrics(
         return result
     member = connection.execute(
         """
-        SELECT document.content, member.ordinal
+        SELECT document.content, member.ordinal, source.format
         FROM activity_tcx_member AS member
         JOIN activity_tcx_document AS document USING (digest)
+        JOIN activity_source AS source USING (activity_id)
         WHERE member.activity_id = ?
         """,
         (activity_id,),
     ).fetchone()
     if member is not None:
-        result["tcx"] = tcx_details(*member)
+        content, ordinal, source_format = member
+        if source_format == "fit":
+            activity = parse_fit(content, sensor_ordinal=ordinal)[ordinal]
+            result["tcx"] = recording_details(activity)
+        else:
+            result["tcx"] = tcx_details(content, ordinal)
     return result
 
 
@@ -931,10 +940,13 @@ def activity_speeds(
         if segments is None:
             return None
         average = cached_speeds["moving_average_kmh"]
-        cached_speeds["speed_legs"] = speed_gradient_legs(
-            segments,
-            average / 3.6 if average is not None else None,
-            config,
+        cached_speeds["speed_legs"], cached_speeds["speed_profile"] = (
+            speed_visualizations(
+                segments,
+                average / 3.6 if average is not None else None,
+                config,
+                include_profile=True,
+            )
         )
         cached_speeds["elevation"] = _activity_elevation(
             connection,
@@ -966,10 +978,11 @@ def activity_speeds(
     if include_moving_time:
         result["moving_time_s"] = moving_time
     if gradient_segments is not None:
-        result["speed_legs"] = speed_gradient_legs(
+        result["speed_legs"], result["speed_profile"] = speed_visualizations(
             gradient_segments,
             average,
             config,
+            include_profile=True,
         )
         result["elevation"] = _activity_elevation(
             connection,
