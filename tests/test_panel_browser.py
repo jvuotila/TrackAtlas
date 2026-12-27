@@ -1838,9 +1838,12 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
         expect(
             detail.get_by_role("heading", name="Recorded measurements")
         ).to_have_count(0)
-    expect(
-        detail.locator(".speed-gradient-legend + .detail-data dt").first
-    ).to_have_text("Equipment")
+    metadata = detail.locator(".speed-gradient-legend + .detail-data")
+    left_column = metadata.locator("dl").first
+    expected_left_fields = ["Equipment", "Tags"]
+    if file_format == "TCX":
+        expected_left_fields.insert(0, "Recording device")
+    expect(left_column.locator("dt")).to_have_text(expected_left_fields)
     if file_format == "TCX":
         expect(
             detail.locator("[data-tcx-details]:not([hidden]) + .speed-gradient-legend")
