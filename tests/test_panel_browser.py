@@ -1799,6 +1799,7 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
                     "pointermove", {"clientX": x, "pointerType": "mouse"}
                 )
                 expect(marker).to_be_visible()
+                expect(detail.locator(".profile-cursor:not([hidden])")).to_have_count(5)
                 position = marker.evaluate("marker => marker.offsetLeft")
                 if fraction == 0.25:
                     first = position
@@ -1810,8 +1811,19 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
                     "pointermove", {"clientX": x, "pointerType": "mouse"}
                 )
                 expect(marker).to_be_hidden()
+                expect(detail.locator(".profile-cursor:not([hidden])")).to_have_count(0)
+            if label == "Cadence":
+                x = bounds["x"] + bounds["width"] * (54 + 574 * 0.375) / 640
+                profile.dispatch_event(
+                    "pointermove", {"clientX": x, "pointerType": "mouse"}
+                )
+                expect(detail.locator(".profile-cursor:not([hidden])")).to_have_count(4)
+                expect(
+                    detail.locator('[data-sensor="heartRate"] .profile-cursor')
+                ).to_be_hidden()
             profile.dispatch_event("pointerleave", {"pointerType": "mouse"})
             expect(marker).to_be_hidden()
+            expect(detail.locator(".profile-cursor:not([hidden])")).to_have_count(0)
 
         expect(
             detail.get_by_role("table", name="Laps").get_by_role("row")
@@ -6842,11 +6854,13 @@ def test_elevation_profile_tracks_original_samples_and_hides_at_gaps(chromium, o
 
     move_to_fraction(0.2)
     expect(marker).to_be_visible()
+    expect(detail.locator(".profile-cursor")).to_be_visible()
     expect(tooltip).to_contain_text("Distance:")
     first = marker.evaluate("marker => [marker.offsetLeft, marker.offsetTop]")
     move_to_fraction(0.5)
     expect(marker).to_be_hidden()
     expect(tooltip).to_be_hidden()
+    expect(detail.locator(".profile-cursor")).to_be_hidden()
     move_to_fraction(0.8)
     expect(marker).to_be_visible()
     second = marker.evaluate("marker => [marker.offsetLeft, marker.offsetTop]")

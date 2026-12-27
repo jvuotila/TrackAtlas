@@ -81,6 +81,7 @@ class LapDetails(TypedDict):
 
 class TCXDetails(TypedDict):
     duration_s: float
+    time_origin_us: NotRequired[int]
     sensors: dict[str, SensorSeries]
     laps: list[LapDetails]
     active_calories: NotRequired[float]
@@ -536,6 +537,8 @@ def tcx_details(content: bytes, ordinal: int) -> TCXDetails:
         "sensors": sensors,
         "laps": laps,
     }
+    if instants:
+        details["time_origin_us"] = origin
     if activity.device_name:
         details["device_name"] = activity.device_name
     if (active := _calorie_total(activity, "active_calories")) is not None:

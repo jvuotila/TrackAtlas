@@ -20,6 +20,8 @@
   The marker uses the original position of each timed sample and clears
   over gaps or samples without coordinates. Temperature has its own
   chart when timed Celsius samples are available.
+- Each chart shows a hover and keyboard-focus cursor. The other charts
+  in that activity use the same recorded instant and leave gaps clear.
 - TCX details use the same 840 px target in the map and library, with six
   metric columns when space permits. The library keeps its list width
   when split. TCX charts use a compact height. GPX elevation retains

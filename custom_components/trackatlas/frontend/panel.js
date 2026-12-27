@@ -127,12 +127,13 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 /** @typedef {[number, number]} ElevationProfilePoint */
 /** @typedef {ElevationProfilePoint[]} ElevationProfilePath */
 /** @typedef {{gain_m: number, loss_m: number, distance_m: number | null,
- * profile: ElevationProfilePath[], coordinates?: [number, number][][]}} ElevationResult */
+ * profile: ElevationProfilePath[], coordinates?: [number, number][][],
+ * times?: ([number, number] | null)[][]}} ElevationResult */
 /** @typedef {{average?: number, maximum?: number, paths: [number, number][][], coordinates?: ([number, number] | null)[][]}} TCXSensor */
-/** @typedef {{position: number, value: number, coordinate?: [number, number]}} ProfileSample */
+/** @typedef {{position: number, value: number, coordinate?: [number, number], instant?: number, timeRun?: number}} ProfileSample */
 /** @typedef {{number: number, distance_m?: number, elapsed_us?: number, averages?: Record<string, number>}} TCXLap */
 /** @typedef {{duration_s: number, sensors: Record<string, TCXSensor>, laps: TCXLap[],
- * active_calories?: number, total_calories?: number, average_temperature_c?: number, device_name?: string}} TCXDetails */
+ * active_calories?: number, total_calories?: number, average_temperature_c?: number, device_name?: string, time_origin_us?: number}} TCXDetails */
 /** @typedef {{moving_average_kmh: number | null, top_speed_kmh: number | null,
  * speed_legs?: SpeedGradientLeg[], elevation?: ElevationResult | null, tcx?: TCXDetails}} ActivitySpeeds */
 /** @typedef {"routes" | "heatmap"} MapMode */
@@ -587,6 +588,8 @@ class TrackAtlasPanel extends HTMLElement {
   #detailNotes;
   /** @type {HTMLElement | undefined} */
   #profileHoverFigure;
+  /** @type {WeakMap<Element, (instant?: number) => void>} */
+  #profileCursors = new WeakMap();
   #mapTrackClose;
   #detailContent;
   #detailClose;
@@ -7846,6 +7849,7 @@ class TrackAtlasPanel extends HTMLElement {
     if (figure && figure !== this.#profileHoverFigure) return;
     const tooltip = this.#profileHoverFigure?.querySelector(".elevation-tooltip");
     if (tooltip instanceof HTMLElement) tooltip.hidden = true;
+    if (this.#profileHoverFigure) this.#updateProfileCursors(this.#profileHoverFigure);
     this.#profileHoverFigure = undefined;
     this.#map.setProfileMarker(undefined);
   }
@@ -7888,6 +7892,8 @@ class TrackAtlasPanel extends HTMLElement {
     const samples = elevation.profile.map((path, pathIndex) =>
       path.map(([position, value], index) => ({
         position, value, coordinate: elevation.coordinates?.[pathIndex]?.[index],
+        instant: elevation.times?.[pathIndex]?.[index]?.[0],
+        timeRun: elevation.times?.[pathIndex]?.[index]?.[1],
       })));
     const height = new Intl.NumberFormat(language, {
       style: "unit", unit: "meter", maximumFractionDigits: 1,
@@ -7943,11 +7949,21 @@ class TrackAtlasPanel extends HTMLElement {
     const grid = document.createElementNS("http://www.w3.org/2000/svg", "g");
     const fills = document.createElementNS("http://www.w3.org/2000/svg", "g");
     const lines = document.createElementNS("http://www.w3.org/2000/svg", "g");
-    const element = compact ? document.createElement("div") : svg;
-    if (compact) {
-      element.classList.add("compact-profile-plot");
-      element.append(svg);
-    }
+    const element = document.createElement("div");
+    element.className = "profile-plot";
+    element.append(svg);
+    const cursor = document.createElement("span");
+    cursor.className = "profile-cursor";
+    cursor.hidden = true;
+    cursor.setAttribute("aria-hidden", "true");
+    element.append(cursor);
+    /** @param {ProfileSample} [sample] */
+    const drawCursor = (sample) => {
+      cursor.hidden = !sample;
+      if (!sample) return;
+      cursor.style.left = `${100 * x(sample.position) / 640}%`;
+      cursor.style.top = `${100 * y(sample.value) / chartHeight}%`;
+    };
     /** @param {string} value @param {number} x @param {number} y
      * @param {SVGElement} parent @param {boolean} [endAligned] */
     const addAxisLabel = (value, x, y, parent, endAligned = false) => {
@@ -8018,17 +8034,49 @@ class TrackAtlasPanel extends HTMLElement {
     return {
       svg,
       element,
+      drawCursor,
       plotStart: positionMaximum > 0 ? left / 640 : (left + plotWidth / 2) / 640,
       plotEnd: (left + plotWidth) / 640,
       range: positionRange,
     };
   }
 
+  /** @param {HTMLElement} source @param {number} [instant] */
+  #updateProfileCursors(source, instant) {
+    const detail = source.closest(".activity-detail, .map-track-detail");
+    for (const figure of detail?.querySelectorAll("figure[data-map-profile]") ?? []) {
+      if (instant === undefined || figure !== source) this.#profileCursors.get(figure)?.(instant);
+    }
+  }
+
+  /** @param {ProfileSample[][]} paths @param {number} instant */
+  #sampleProfileAtTime(paths, instant) {
+    for (const path of paths) {
+      for (const [index, sample] of path.entries()) {
+        if (sample.instant === instant) return sample;
+        const previous = path[index - 1];
+        if (sample.instant === undefined || previous?.instant === undefined ||
+            sample.timeRun !== previous.timeRun ||
+            instant <= previous.instant || instant >= sample.instant) continue;
+        const fraction = (instant - previous.instant) / (sample.instant - previous.instant);
+        return {
+          position: previous.position + (sample.position - previous.position) * fraction,
+          value: previous.value + (sample.value - previous.value) * fraction,
+        };
+      }
+    }
+    return undefined;
+  }
+
   /** @param {HTMLElement} figure @param {SVGSVGElement} svg @param {string} id
    * @param {ProfileSample[][]} paths
-   * @param {{plotStart: number, plotEnd: number, range: number, describe: (sample: ProfileSample) => string}} options */
-  #bindProfileHover(figure, svg, id, paths, {plotStart, plotEnd, range, describe}) {
+   * @param {{plotStart: number, plotEnd: number, range: number, drawCursor: (sample?: ProfileSample) => void,
+   * describe: (sample: ProfileSample) => string}} options */
+  #bindProfileHover(figure, svg, id, paths, {plotStart, plotEnd, range, drawCursor, describe}) {
     figure.dataset.mapProfile = "";
+    this.#profileCursors.set(figure, instant => drawCursor(
+      instant === undefined ? undefined : this.#sampleProfileAtTime(paths, instant),
+    ));
     const tooltip = document.createElement("span");
     tooltip.className = "elevation-tooltip";
     tooltip.hidden = true;
@@ -8054,6 +8102,8 @@ class TrackAtlasPanel extends HTMLElement {
       tooltip.textContent = description;
       tooltip.hidden = false;
       this.#profileHoverFigure = figure;
+      this.#updateProfileCursors(figure, sample.instant);
+      drawCursor(sample);
       this.#map.setProfileMarker(id, sample.coordinate);
     };
     svg.addEventListener("pointermove", (event) => {
@@ -8361,7 +8411,7 @@ class TrackAtlasPanel extends HTMLElement {
       figure.append(caption);
       if (key === "power") figure.append(summary);
       if (sensor.paths.length) {
-        figure.append(this.#tcxChart(figure, id, sensor, details.duration_s, label, chartUnit, language));
+        figure.append(this.#tcxChart(figure, id, sensor, details, label, chartUnit, language));
       }
       section.append(figure);
     }
@@ -8410,8 +8460,8 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   /** @param {HTMLElement} figure @param {string} id @param {TCXSensor} sensor
-   * @param {number} duration @param {string} label @param {string} unit @param {string} language */
-  #tcxChart(figure, id, {paths, coordinates}, duration, label, unit, language) {
+   * @param {TCXDetails} details @param {string} label @param {string} unit @param {string} language */
+  #tcxChart(figure, id, {paths, coordinates}, {duration_s: duration, time_origin_us: origin}, label, unit, language) {
     const number = new Intl.NumberFormat(language, {maximumFractionDigits: unit === "°C" ? 1 : 0});
     const plot = this.#drawActivityProfile(paths, language, {
       label: `${label} (${unit})`,
@@ -8424,6 +8474,7 @@ class TrackAtlasPanel extends HTMLElement {
     plot.svg.setAttribute("aria-label", label);
     const samples = paths.map((path, pathIndex) => path.map(([position, value], index) => ({
       position, value, coordinate: coordinates?.[pathIndex]?.[index] ?? undefined,
+      instant: origin === undefined ? undefined : origin + Math.round(position * 1e6),
     })));
     this.#bindProfileHover(figure, plot.svg, id, samples, {
       ...plot,

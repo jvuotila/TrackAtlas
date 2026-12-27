@@ -9,7 +9,7 @@ from homeassistant.util.location import vincenty
 
 from .gpx import Point
 
-ELEVATION_ALGORITHM_VERSION = 2
+ELEVATION_ALGORITHM_VERSION = 3
 
 _MIN_COVERAGE = 0.8
 _MIN_ELEVATION_POINTS = 3
@@ -18,9 +18,12 @@ _MAX_ELEVATION_M = 12_000.0
 _NOISE_THRESHOLD_M = 3.0
 _MAX_PROFILE_POINTS = 700
 _MAX_PROFILE_PATHS = 250
+_MAX_TIMING_GAP_US = 60_000_000
 
 type ElevationProfilePoint = tuple[float, float]
 type ElevationProfilePath = list[ElevationProfilePoint]
+type ProfileTime = tuple[int, int] | None
+type _ProfileSource = tuple[float, int, float, float, float, ProfileTime]
 
 
 class ElevationResult(TypedDict):
@@ -31,6 +34,7 @@ class ElevationResult(TypedDict):
     distance_m: float | None
     profile: list[ElevationProfilePath]
     coordinates: list[list[tuple[float, float]]]
+    times: list[list[ProfileTime]]
 
 
 def _valid_elevation(value: float | None) -> float | None:
@@ -114,9 +118,10 @@ def calculate_elevation(
     distance_m = 0.0
     distance_known = True
     point_order = 0
-    profile_runs: list[list[tuple[float, int, float, float, float]]] = []
+    profile_runs: list[list[_ProfileSource]] = []
+    timing_run = 0
     for segment in source_segments:
-        run: list[tuple[float, int, float, float, float]] = []
+        run: list[_ProfileSource] = []
         previous: Point | None = None
         for point in segment:
             if previous is not None and distance_known:
@@ -129,6 +134,15 @@ def calculate_elevation(
                 else:
                     distance_m += leg_km * 1000
 
+            instant = point.recorded_at_us
+            prior_instant = previous.recorded_at_us if previous is not None else None
+            if (
+                instant is None
+                or prior_instant is None
+                or not (0 < instant - prior_instant <= _MAX_TIMING_GAP_US)
+            ):
+                timing_run += 1
+            timing = (instant, timing_run) if instant is not None else None
             elevation = _valid_elevation(point.elevation_m)
             if elevation is None:
                 if len(run) > 1:
@@ -142,6 +156,7 @@ def calculate_elevation(
                         elevation,
                         point.latitude,
                         point.longitude,
+                        timing,
                     )
                 )
             point_order += 1
@@ -157,7 +172,7 @@ def calculate_elevation(
         return None
 
     gain_m = loss_m = 0.0
-    smoothed_runs: list[list[tuple[float, float, float, float]]] = []
+    smoothed_runs: list[list[tuple[float, float, float, float, ProfileTime]]] = []
     for run in profile_runs:
         elevations = _smooth_elevations([point[2] for point in run])
         run_gain, run_loss = _elevation_totals(elevations)
@@ -165,8 +180,14 @@ def calculate_elevation(
         loss_m += run_loss
         smoothed_runs.append(
             [
-                (distance if distance_known else float(order), elevation, lat, lon)
-                for (distance, order, _, lat, lon), elevation in zip(
+                (
+                    distance if distance_known else float(order),
+                    elevation,
+                    lat,
+                    lon,
+                    timing,
+                )
+                for (distance, order, _, lat, lon, timing), elevation in zip(
                     run, elevations, strict=True
                 )
             ]
@@ -175,12 +196,14 @@ def calculate_elevation(
     stride = max(1, ceil(usable_points / _MAX_PROFILE_POINTS))
     profile: list[ElevationProfilePath] = []
     coordinates: list[list[tuple[float, float]]] = []
+    times: list[list[ProfileTime]] = []
     for smoothed_run in smoothed_runs:
         sampled = smoothed_run[::stride]
         if sampled[-1] != smoothed_run[-1]:
             sampled.append(smoothed_run[-1])
-        profile.append([(position, height) for position, height, _, _ in sampled])
-        coordinates.append([(lat, lon) for _, _, lat, lon in sampled])
+        profile.append([(position, height) for position, height, _, _, _ in sampled])
+        coordinates.append([(lat, lon) for _, _, lat, lon, _ in sampled])
+        times.append([timing for _, _, _, _, timing in sampled])
 
     return {
         "gain_m": gain_m,
@@ -188,4 +211,5 @@ def calculate_elevation(
         "distance_m": distance_m if distance_known else None,
         "profile": profile,
         "coordinates": coordinates,
+        "times": times,
     }

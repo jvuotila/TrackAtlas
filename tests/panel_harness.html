@@ -79,14 +79,14 @@
     window.lastListActivityIds = [];
     window.activityRoutes = {};
     const sampleTcxDetails = {
-      duration_s: 720, device_name: "Edge 1030",
+      duration_s: 720, time_origin_us: 1746093600000000, device_name: "Edge 1030",
       active_calories: 238, total_calories: 275, average_temperature_c: 14.5,
       sensors: {
         heartRate: {average: 139, maximum: 158,
           paths: [[[0, 110], [60, 124], [120, 138], [180, 146], [240, 138]],
             [[300, 127], [360, 140], [420, 158], [480, 151], [540, 148], [600, 144], [720, 135]]]},
         cadence: {average: 82, maximum: 96,
-          paths: [[[0, 74], [60, 80], [120, 82], [180, 88], [240, 72], [300, 75],
+          paths: [[[0, 74], [60, 80], [120, 82], [180, 88], [240, 72], [270, 73], [300, 75],
             [360, 84], [420, 96], [480, 91], [540, 80], [600, 86], [720, 78]]]},
         power: {average: 181, maximum: 285,
           paths: [[[0, 118], [60, 149], [120, 176], [180, 217], [240, 110], [300, 139],
@@ -631,6 +631,9 @@
                   [2700, 84], [3100, 90], [4100, 115], [4850, 104], [5780, 92]]
                 : [[0, 100], [1000, 300], [2000, 150], [3000, 250]];
               const distance = profile.at(-1)[0];
+              const elapsed = previewRide
+                ? [0, 42, 105, 165, 226, 318, 425, 553, 623, 720] : [0, 120, 420, 720];
+              const times = elapsed.map(seconds => [sampleTcxDetails.time_origin_us + seconds * 1e6, 1]);
               const coordinates = profile.map(([meters]) => [
                 start[0] + (end[0] - start[0]) * meters / distance,
                 start[1] + (end[1] - start[1]) * meters / distance,
@@ -643,6 +646,7 @@
                   profile: params.has("elevationGap") ? [profile.slice(0, 2), profile.slice(2)] : [profile],
                   coordinates: params.has("elevationGap")
                     ? [coordinates.slice(0, 2), coordinates.slice(2)] : [coordinates],
+                  times: params.has("elevationGap") ? [times.slice(0, 2), times.slice(2)] : [times],
                 },
               } : {};
               const tcx = {};

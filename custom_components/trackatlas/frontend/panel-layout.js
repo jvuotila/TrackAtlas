@@ -154,7 +154,13 @@ export const PANEL_LAYOUT_STYLES = `
 :is(.elevation-profile, .tcx-sensor) svg[data-compact-profile] {
   block-size: clamp(72px, 17.1875cqi, 92px);
 }
-.compact-profile-plot { position: relative; }
+.profile-plot { position: relative; }
+.profile-cursor:not([hidden]) {
+  position: absolute; transform: translate(-50%, -50%); pointer-events: none;
+  width: 10px; height: 10px; box-sizing: border-box; border-radius: 50%;
+  border: 2px solid var(--ta-surface); background: var(--profile-line, #1b8a2a);
+  box-shadow: 0 0 0 1px var(--profile-line, #1b8a2a);
+}
 .compact-profile-label {
   position: absolute; transform: translateY(-50%); pointer-events: none;
   color: var(--secondary-text-color, CanvasText); font-size: .6875rem;
