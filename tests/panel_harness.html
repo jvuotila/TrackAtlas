@@ -414,6 +414,9 @@
             }
             let routes = Object.fromEntries(files.map((file, index) => {
               const longitude = params.has("farTrack") && file.id === "seeded" ? 6 : 0;
+              if (params.has("roadPreview") && file.id === "demo-fit") {
+                return [file.id, [[[0, 0.02], [0.002, 0.025], [0, 0.03]]]];
+              }
               return [file.id, [[[0.001 * index, longitude + 0.02], [0.001 * index, longitude + (longitude ? 0.2 : 0.05)]]]];
             }));
             window.activityRoutes = routes;
@@ -635,6 +638,8 @@
               const pauseFreeCharts = params.has("pauseFreeCharts") || params.has("roadPreview");
               const origin = sampleTcxDetails.time_origin_us;
               const fitRide = file.filename.toLowerCase().endsWith(".fit");
+              const recordedStart = previewRide && fitRide ? [-0.0004, start[1]] : start;
+              const recordedEnd = previewRide && fitRide ? [-0.0004, end[1]] : route[0][1];
               const profile = previewRide
                 ? [[0, 88], [400, 91], [1100, 109], [1400, 103], [2000, 93],
                   [2700, 84], [3100, 90], [4100, 115], [4850, 104], [5780, 92]]
@@ -733,7 +738,7 @@
                 ...((params.has("detailMovingTime") || params.has("roadPreview")) && {moving_time_s: 612}),
                 ...(gradient && {
                   speed_legs: params.has("noSpeedLegs") ? [] : [[
-                    ...route[0][0], ...route[0][1], 1, 57.2,
+                    ...recordedStart, ...recordedEnd, previewRide && fitRide ? 1.65 : 1, 57.2,
                   ]],
                 }),
                 ...elevation,
