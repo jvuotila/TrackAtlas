@@ -1,5 +1,14 @@
 # TrackAtlas — development progress
 
+### Backup download and restore layout
+
+- Use the same themed card, encryption notice, input treatments and
+  divided action row in the download and restore dialogs. Highlight
+  recovery-key selection as a separate field in the restore dialog.
+- The standalone synthetic preview opens either dialog without saving or
+  restoring a vault. Existing localized strings and backup behavior
+  remain in use.
+
 ### Archived-vault management layout
 
 - Show archives newest-first with the selected archive's date and ID next

@@ -1520,8 +1520,6 @@ class TrackAtlasPanel extends HTMLElement {
         .recovery-dialog label.recovery-confirmation:not([hidden]) { display: flex; align-items: flex-start; }
         .recovery-confirmation input { flex: none; margin: 3px 0 0; }
         .recovery-setup { margin-block-start: 16px; }
-        .backup-dialog label.backup-use-recovery:not([hidden]) { display: flex; align-items: flex-start; gap: 10px; }
-        .backup-use-recovery input { flex: none; margin: 3px 0 0; }
         dialog.archives-dialog {
           box-sizing: border-box; inline-size: min(72rem, calc(100% - 24px));
           max-block-size: calc(100dvh - 24px); padding: 0;
@@ -1626,7 +1624,61 @@ class TrackAtlasPanel extends HTMLElement {
         .archive-delete { color: var(--archive-danger); border-color: currentColor; }
         .archives-actions button:disabled { opacity: .48; }
         .archives-status { margin: 0; color: var(--archive-danger); }
-        .backup-dialog .detail-actions { justify-content: space-between; }
+        dialog.backup-dialog {
+          box-sizing: border-box; inline-size: min(32.5rem, calc(100% - 24px));
+          max-block-size: calc(100dvh - 24px); padding: clamp(16px, 4vw, 26px);
+          background: var(--workspace-surface); border: 1px solid var(--workspace-border);
+          border-radius: 18px; box-shadow: var(--workspace-shadow);
+          --primary-color: var(--workspace-accent);
+        }
+        .backup-dialog #backup-title { margin: 0 0 16px; font-size: 1.4rem; line-height: 1.25; }
+        :is(.backup-dialog, .backup-settings) .backup-description {
+          margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--workspace-border);
+          border-radius: 11px; background: var(--workspace-tint);
+          color: var(--secondary-text-color, CanvasText); font-size: .85rem; line-height: 1.5;
+        }
+        .backup-dialog label:not([hidden]) {
+          min-inline-size: 0; margin: 0 0 14px; gap: 7px;
+          font-size: .85rem; font-weight: 600;
+        }
+        .backup-dialog :is(.backup-file-label, label:focus-within) > span { color: var(--workspace-accent); }
+        .backup-dialog :is(input[type="password"], input[type="file"]) {
+          box-sizing: border-box; inline-size: 100%; min-inline-size: 0; min-block-size: 46px;
+          border: 1px solid var(--workspace-border); border-radius: 9px;
+          background: var(--workspace-inset); color: var(--primary-text-color, CanvasText);
+        }
+        .backup-dialog input[type="file"] { padding: 5px; font: inherit; font-weight: 400; }
+        .backup-dialog input[type="file"]::file-selector-button {
+          min-block-size: 36px; border-color: transparent; padding: 5px 10px;
+          background: var(--workspace-tint); font-weight: 650;
+        }
+        .backup-dialog input:focus-visible { outline-offset: 2px; }
+        .backup-dialog label.backup-use-recovery:not([hidden]) {
+          display: flex; align-items: flex-start; gap: 10px; min-block-size: 44px;
+          box-sizing: border-box; margin-block: 0 14px; padding: 12px;
+          border: 1px solid var(--workspace-border); border-radius: 10px;
+          background: var(--workspace-inset);
+        }
+        .backup-use-recovery input {
+          flex: none; inline-size: 18px; block-size: 18px; margin: 0; accent-color: var(--workspace-accent);
+        }
+        #backup-form [role="status"]:empty { margin: 0; }
+        .backup-dialog .detail-actions {
+          display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+          align-items: start; margin-block-start: 22px; padding-block-start: 16px;
+          border-block-start: 1px solid var(--workspace-border);
+        }
+        .backup-dialog .detail-actions button {
+          min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere;
+        }
+        .backup-dialog .detail-actions button[type="submit"] { justify-self: end; }
+        :is(.backup-dialog, .backup-settings) .detail-actions button {
+          min-block-size: 44px; padding-inline: 14px; font-weight: 650;
+          border-color: var(--workspace-border); border-radius: 9px;
+        }
+        :is(.backup-dialog, .backup-settings) .detail-actions button.activity-primary {
+          background: var(--workspace-action); color: white; border-color: transparent;
+        }
         .backup-progress, .recovery-progress { width: 100%; accent-color: var(--primary-color); }
         .backup-progress-wrap:not([hidden]) { margin-block-end: 16px; }
         .map-settings > :not(:first-child) {
@@ -1796,7 +1848,7 @@ class TrackAtlasPanel extends HTMLElement {
         #activity-editor .editor-actions { display: flex; flex-wrap: wrap; gap: 8px; }
         #activity-editor legend, #classification-editor legend, #bulk-editor legend, #delete-editor legend { font-weight: bold; margin-bottom: 8px; }
         .activity-name { display: block; }
-        :is(.workspace, .map-ribbon, .map-filter-popover, .map-track-detail, .map-library-controls, .archives-dialog) {
+        :is(.workspace, .map-ribbon, .map-filter-popover, .map-track-detail, .map-library-controls, .archives-dialog, .backup-dialog) {
           --workspace-surface: var(--card-background-color, Canvas);
           --workspace-accent: light-dark(#087135, #8bdb9e);
           --workspace-action: #087135;
@@ -2457,10 +2509,10 @@ class TrackAtlasPanel extends HTMLElement {
             </details>
             <details class="settings-section" name="integration-settings">
               <summary>${uploadIcon}<span data-settings-title="backupSettings"></span></summary>
-              <div class="settings-content">
+              <div class="settings-content backup-settings">
                 <p class="backup-description"></p>
                 <div class="detail-actions">
-                  <button type="button" class="backup-export"></button>
+                  <button type="button" class="backup-export activity-primary"></button>
                   <button type="button" class="backup-restore"></button>
                   <button type="button" class="settings-archives" hidden></button>
                 </div>
@@ -5496,6 +5548,7 @@ class TrackAtlasPanel extends HTMLElement {
     const percent = /** @type {HTMLElement} */ (this.#backupForm.querySelector(".backup-percent"));
     const submit = /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector('[type="submit"]'));
     this.#backupForm.reset();
+    this.#backupDialog.lang = this.#language();
     this.#backupForm.dataset.action = action;
     title.textContent = action === "export" ? text.backupExport : text.backupRestore;
     description.textContent = text.backupDescription;
