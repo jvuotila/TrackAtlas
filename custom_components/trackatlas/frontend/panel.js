@@ -1654,8 +1654,8 @@ class TrackAtlasPanel extends HTMLElement {
         }
         .backup-dialog input:focus-visible { outline-offset: 2px; }
         .backup-dialog label.backup-use-recovery:not([hidden]) {
-          display: flex; align-items: center; gap: 10px; min-block-size: 44px;
-          box-sizing: border-box; margin-block: 0 14px; padding: 8px 12px;
+          display: flex; align-items: flex-start; gap: 10px; min-block-size: 44px;
+          box-sizing: border-box; margin-block: 0 14px; padding: 12px;
           border: 1px solid var(--workspace-border); border-radius: 10px;
           background: var(--workspace-inset);
         }
@@ -1664,9 +1664,14 @@ class TrackAtlasPanel extends HTMLElement {
         }
         #backup-form [role="status"]:empty { margin: 0; }
         .backup-dialog .detail-actions {
-          justify-content: space-between; margin-block-start: 22px; padding-block-start: 16px;
+          display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+          align-items: start; margin-block-start: 22px; padding-block-start: 16px;
           border-block-start: 1px solid var(--workspace-border);
         }
+        .backup-dialog .detail-actions button {
+          min-inline-size: 0; max-inline-size: 100%; overflow-wrap: anywhere;
+        }
+        .backup-dialog .detail-actions button[type="submit"] { justify-self: end; }
         :is(.backup-dialog, .backup-settings) .detail-actions button {
           min-block-size: 44px; padding-inline: 14px; font-weight: 650;
           border-color: var(--workspace-border); border-radius: 9px;

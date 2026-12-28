@@ -934,6 +934,8 @@ def test_backup_settings_export_and_confirm_replacement(chromium, width):
         -1
     ].strip() == ("Backup and restore")
     page.get_by_text("Backup and restore", exact=True).click()
+    if width == 320:
+        page.add_style_tag(content="html { font-size: 125%; }")
     page.get_by_role("button", name="Download backup").click()
     dialog = page.locator(".backup-dialog")
     expect(dialog.locator(".backup-file-label")).to_be_hidden()
