@@ -1,5 +1,38 @@
 # TrackAtlas — development progress
 
+### FIT calorie estimates and source-reported top speed
+
+- Estimate FIT active calories from reported total calories and the FIT
+  profile when the device did not provide an active value. The estimate
+  uses Mifflin–St Jeor scaled by 1.2 and by recorded timer duration.
+  Profile inputs remain inside the FIT detail parser. Both activity detail
+  views identify calculated active calories as an estimate.
+- FIT and TCX reported maximum speeds have a separate tile and source
+  format. Both speed tiles use the existing display limit and can be
+  revealed independently. Route analytics use the existing GPS analysis.
+- The standalone preview has a synthetic FIT calorie estimate and reported
+  speed. All 12 language resources include both new labels.
+
+### Moving time in activity details
+
+- Both activity detail views show moving time after elapsed duration when
+  the existing GPS speed analysis can determine it. This is the same moving
+  time used by the usage reports. Unknown moving time is omitted.
+- Verified that active and total calories show in separate tiles when
+  both are present. A total alone leaves the active-calories tile hidden.
+
+### Shared activity chart time
+
+- Both activity detail views align timed charts on active recording time.
+  FIT timer events define pauses when available. Timed GPS tracks skip
+  recording gaps and stops of at least 30 seconds. Indoor TCX uses gaps
+  in the full recorded observation stream.
+- Heart-rate charts join measured endpoints across dropouts of up to
+  10 seconds within a recording section. Longer dropouts stay visible.
+  Chart changes require no migration or reimport.
+- Passed 127 Python tests, 13 targeted Chromium tests, and 11 JavaScript
+  tests. Verified the offline preview at phone and desktop widths.
+
 ### Map framing after filtering or selection
 
 - Changing shared filters fits the filtered routes or heatmap tracks from
@@ -22,8 +55,10 @@
 - GPX, TCX and FIT previews suggest existing activities from another format
   using recorded start time, duration, distance and track endpoints. A file
   with a suggestion is skipped by default and can be imported separately.
-  Multi-activity files are still imported together. Attaching measurements to
-  an existing activity is a separate step.
+  A matching source can also be attached. All members of a multi-activity
+  document require distinct matching targets for an atomic attachment.
+  Activity details show downloadable attached originals and the filename
+  on supplemental charts.
 - Chart traces use a thinner stroke while retaining the existing average lines.
 
 ### FIT and mixed ZIP import

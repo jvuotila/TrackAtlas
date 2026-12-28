@@ -1497,3 +1497,51 @@ Superseded for Tracks mode by ADR-055.
 - Review skips a suggested file by default. Importing it separately requires
   including the file explicitly. Review preserves the existing whole-file
   transaction for recordings with multiple activities.
+
+
+### Attached originals and measurement precedence
+
+- Vault schema v12 stores additional originals once in SQLCipher, with
+  member links to the existing activities. A primary activity can have
+  one attached source per other supported format. Preview suggestions are
+  revalidated in the attachment transaction. For a multi-activity document
+  each member needs a distinct target, and all links are saved together.
+- The primary source continues to own map geometry and derived analytics.
+  The primary recording's measurements take precedence. Attached FIT then
+  TCX can fill missing sensor series and summaries. Supplemental charts
+  retain their original sample timestamps and display their source filenames.
+- Attached files can be downloaded independently. Deleting the final
+  linked activity removes its attached document from the active vault.
+
+
+### Shared chart time across activity measurements
+
+- Choose a single clock for timed elevation, speed and sensor charts.
+  Prefer explicit FIT timer events, including those from an attached source.
+  Otherwise use timestamp gaps and stationary runs of at least 30 seconds
+  in the unsimplified GPS track. Detect stationary runs with the existing
+  moving-speed threshold. Indoor recordings use gaps in their full
+  observation stream, independent of individual sensors.
+- Project original timestamps onto the shared clock. Synchronized cursors
+  still use the original timestamps and recorded positions. Untimed
+  elevation retains its distance or sample-order axis.
+- Use straight lines between measured heart-rate endpoints across dropouts
+  of up to 10 seconds within a recording section. Keep longer dropouts
+  and recording breaks visible. The displayed clock and lines leave
+  the original files, summary durations and analytics unchanged.
+
+
+### Source speed and FIT active calorie estimates
+
+- Keep reported speed separate from GPS speed analysis. Use the FIT
+  session maximum when available, otherwise the maximum of a complete
+  set of reported lap values. TCX uses the reported lap MaximumSpeed.
+  The selected file format identifies the source in activity details.
+- A FIT estimate subtracts resting energy for the device's timer
+  duration from reported total calories. Resting energy uses the
+  Mifflin–St Jeor formula with a 1.2 factor. Require a complete FIT
+  profile and a valid timer duration. Prefer explicitly recorded active
+  calories. Omit an estimate that would be negative.
+- Evaluate the estimate while reading the retained encrypted original
+  for activity details. Profile inputs are transient. Only the derived
+  estimate is returned, with its source identified as an estimate.

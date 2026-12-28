@@ -5112,10 +5112,11 @@ def test_calculate_metrics_for_a_previously_imported_file(chromium):
     calculate.click()
 
     metrics = page.locator(".activity-detail .detail-metrics")
-    expect(metrics.locator("dt")).to_have_text(
+    visible_tiles = metrics.locator(":scope > div:visible")
+    expect(visible_tiles.locator("dt")).to_have_text(
         ["Distance", "Elapsed duration", "Moving average speed", "Top speed"]
     )
-    expect(metrics.locator("dd")).to_have_text(
+    expect(visible_tiles.locator("dd")).to_have_text(
         ["1.2 km", "00:01:05", "57.2 km/h", "100.1 km/h"]
     )
     expect(calculate).to_have_count(0)
@@ -6937,6 +6938,64 @@ def test_activity_details_keep_close_visible_while_scrolling(chromium, from_map)
     assert not unexpected
 
 
+@pytest.mark.parametrize("from_map", [False, True])
+def test_activity_details_show_moving_time_and_separate_calorie_tiles(
+    chromium, from_map
+):
+    page = chromium.new_page(viewport={"width": 1200, "height": 800})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack&tcxDownload&detailMovingTime")
+    page.get_by_label("Vault passphrase").fill("synthetic details test")
+    page.get_by_role("button", name="Unlock vault", exact=True).click()
+    if from_map:
+        page.get_by_role("button", name="Reports", exact=True).click()
+        report = page.locator(".workspace")
+        report.get_by_role("button", name="Season highlights").click()
+        report.get_by_role("button", name="previously-imported.gpx").click()
+        detail = page.locator(".map-track-detail")
+    else:
+        page.get_by_role("button", name="Activity list", exact=True).click()
+        open_activity(page, "previously-imported.TCX")
+        detail = page.locator(".activity-detail")
+    metrics = detail.locator(".detail-metrics")
+    expect(metrics.get_by_text("Elapsed duration", exact=True)).to_be_visible()
+    expect(metrics.get_by_text("00:12:00", exact=True)).to_be_visible()
+    expect(metrics.get_by_text("Moving time", exact=True)).to_be_visible()
+    expect(metrics.get_by_text("00:10:12", exact=True)).to_be_visible()
+    expect(metrics.get_by_text("Active calories", exact=True)).to_be_visible()
+    expect(metrics.get_by_text("238 kcal", exact=True)).to_be_visible()
+    expect(metrics.get_by_text("Total calories", exact=True)).to_be_visible()
+    expect(metrics.get_by_text("275 kcal", exact=True)).to_be_visible()
+    assert not unexpected
+
+
+@pytest.mark.parametrize(
+    "filename", ["previously-imported.gpx", "previously-imported.TCX"]
+)
+def test_activity_charts_share_a_pause_free_axis(chromium, filename):
+    page = chromium.new_page(viewport={"width": 1200, "height": 800})
+    unexpected = serve_panel(page)
+    tcx = filename.endswith(".TCX")
+    flag = "&tcxDownload" if tcx else ""
+    page.goto(f"{ORIGIN}/?locked&bulk&elevation&speedProfile&pauseFreeCharts{flag}")
+    page.get_by_label("Vault passphrase").fill("synthetic profile test")
+    unlock_and_open_activities(page)
+    open_activity(page, filename)
+
+    detail = page.locator(".activity-detail")
+    for label in ["Elevation profile", "Speed"] + (
+        ["Heart rate", "Cadence"] if tcx else []
+    ):
+        chart = detail.get_by_role("slider", name=label, exact=True)
+        expect(chart.locator("..")).to_contain_text("00:11:00 · Timer time")
+        expect(chart).to_have_attribute("aria-valuemax", "660")
+        if label == "Elevation profile":
+            expect(chart.locator(".elevation-line")).to_have_count(2)
+        elif label == "Heart rate":
+            expect(chart.locator(".elevation-line")).to_have_count(3)
+    assert not unexpected
+
+
 def test_speed_and_elevation_stay_tall_without_sensor_charts(chromium):
     page = chromium.new_page(viewport={"width": 1200, "height": 800})
     unexpected = serve_panel(page, [])
@@ -6947,6 +7006,8 @@ def test_speed_and_elevation_stay_tall_without_sensor_charts(chromium):
     open_activity(page, "previously-imported.gpx")
 
     detail = page.locator(".activity-detail")
+    expect(detail.get_by_text("Moving time", exact=True)).to_be_hidden()
+    expect(detail.get_by_text("Active calories", exact=True)).to_be_hidden()
     elevation = detail.get_by_role("slider", name="Elevation profile", exact=True)
     speed = detail.get_by_role("slider", name="Speed", exact=True)
     expect(elevation).to_have_attribute("viewBox", "0 0 640 220")
@@ -8978,6 +9039,54 @@ def test_tcx_import_without_valhalla_configuration(chromium):
     assert not unexpected
 
 
+def test_import_attaches_fit_to_existing_activity_and_downloads_source(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&attachImport")
+    page.get_by_label("Vault passphrase").fill("synthetic attachment")
+    page.get_by_role("button", name="Unlock vault", exact=True).click()
+    open_import(page)
+    page.locator('#import-controls input[type="file"]').set_input_files(
+        {
+            "name": "supplement.fit",
+            "mimeType": "application/octet-stream",
+            "buffer": b"00000000.FIT",
+        }
+    )
+    action = page.get_by_role("combobox", name="Action", exact=True)
+    expect(action).to_have_value("skip")
+    confirm = page.get_by_role("button", name="Import files", exact=True)
+    expect(confirm).to_be_disabled()
+    action.select_option("attach")
+    expect(
+        page.get_by_role("combobox", name="Choose an existing activity")
+    ).to_have_value("seeded")
+    expect(confirm).to_be_enabled()
+    confirm.click()
+    expect(
+        page.get_by_text("File attached to the existing activity.", exact=True)
+    ).to_be_visible()
+    assert page.evaluate("window.importChoices") == [{"attach_to": ["seeded"]}]
+    page.get_by_role("button", name="Activity list", exact=True).click()
+    open_activity(page, "previously-imported.gpx")
+    detail = page.locator(".activity-detail")
+    expect(
+        detail.get_by_role("button", name="Download GPX", exact=True)
+    ).to_be_visible()
+    expect(detail.get_by_role("slider", name="Temperature", exact=True)).to_be_visible()
+    expect(detail.locator('[data-sensor="temperature"] small')).to_have_text(
+        "supplement.fit"
+    )
+    page.once("dialog", lambda dialog: dialog.accept())
+    with page.expect_download() as downloaded:
+        detail.get_by_role(
+            "button", name="Download FIT · supplement.fit", exact=True
+        ).click()
+    assert downloaded.value.suggested_filename == "supplement.fit"
+    assert downloaded.value.path().read_bytes() == b"00000000.FIT"
+    assert not unexpected
+
+
 def test_import_suggests_skipping_existing_cross_format_activity(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
@@ -9030,7 +9139,7 @@ def test_zip_import_counts_expanded_files_and_reviews_supported_entries(
     page = chromium.new_page()
     unexpected = serve_panel(page)
     flag = "&oversizedZip" if overflow else ""
-    page.goto(f"{ORIGIN}/?locked&zipImport&speedProfile{flag}")
+    page.goto(f"{ORIGIN}/?locked&zipImport&speedProfile&estimatedFitCalories{flag}")
     page.get_by_label("Vault passphrase").fill("synthetic archive")
     page.get_by_role("button", name="Unlock vault", exact=True).click()
     open_import(page)
@@ -9065,6 +9174,20 @@ def test_zip_import_counts_expanded_files_and_reviews_supported_entries(
         speed_chart = page.get_by_role("slider", name="Speed", exact=True)
         expect(speed_chart).to_have_attribute("viewBox", "0 0 640 110")
         expect(speed_chart.locator("..")).to_contain_text("00:11:00 · Timer time")
+        expect(
+            page.get_by_text("Active calories (estimate)", exact=True)
+        ).to_be_visible()
+        expect(page.get_by_text("238 kcal", exact=True)).to_be_visible()
+        expect(page.get_by_text("Reported top speed (FIT)", exact=True)).to_be_visible()
+        reported_top = page.locator("[data-speed=reported-top]")
+        expect(reported_top).to_have_text("120 km/h")
+        page.get_by_role(
+            "button", name=re.compile(r"Show actual top speed.*FIT")
+        ).click()
+        expect(reported_top).to_have_text("180 km/h")
+        expect(page.locator("[data-speed=top]")).to_have_text("100.1 km/h")
+        page.get_by_role("button", name=re.compile(r"Show display limit.*FIT")).click()
+        expect(reported_top).to_have_text("120 km/h")
         for sensor in ("heartRate", "cadence", "power"):
             expect(
                 page.locator(f'[data-sensor="{sensor}"] .profile-average')

@@ -476,8 +476,23 @@ def _import_choices(encoded: str) -> ImportChoices:
         "new_category",
         "profile",
         "overrides",
+        "attach_to",
     }:
         raise ValueError
+    if "attach_to" in data:
+        raw_targets = data["attach_to"]
+        if (
+            data.keys() != {"attach_to"}
+            or not isinstance(raw_targets, list)
+            or not (1 <= len(raw_targets) <= MAX_TCX_ACTIVITIES)
+        ):
+            raise ValueError
+        targets = [_activity_id(target) for target in raw_targets]
+        if None in targets or len(set(targets)) != len(targets):
+            raise ValueError
+        return ImportChoices(
+            attach_to=tuple(target for target in targets if target is not None)
+        )
     category, new_name, profile = (
         data.get("category"),
         data.get("new_category"),
@@ -593,6 +608,10 @@ class GPXImportView(HomeAssistantView):
                 return _response({"error": "invalid_request"}, 400)
             try:
                 choices = _import_choices(encoded_choices)
+                if choices.attach_to and (
+                    year_tag is not None or display_name is not None
+                ):
+                    raise ValueError
             except ValueError, RecursionError:
                 return _response({"error": "invalid_request"}, 400)
         if self._active_uploads >= MAX_ACTIVE_UPLOADS:
@@ -650,7 +669,9 @@ class GPXImportView(HomeAssistantView):
                     "result": result,
                     **({"activity_ids": imported} if imported is not None else {}),
                 },
-                201 if result == ImportResult.IMPORTED else 200,
+                201
+                if result in (ImportResult.IMPORTED, ImportResult.ATTACHED)
+                else 200,
             )
         return _response({"preview": result})
 
@@ -1867,20 +1888,24 @@ class GPXExportView(HomeAssistantView):
 
     async def post(self, request: web.Request) -> web.StreamResponse:
         """Accept only a small opaque identifier in the request body."""
-        activity_id = await _read_activity_id(request)
-        if activity_id is None:
+        data = await _read_json(request, 128)
+        if data is None or data.keys() not in ({"id"}, {"id", "source_id"}):
+            return _response({"error": "invalid_request"}, 400)
+        activity_id = _activity_id(data["id"])
+        source_id = _activity_id(data.get("source_id"))
+        if activity_id is None or ("source_id" in data and source_id is None):
             return _response({"error": "invalid_request"}, 400)
         if self._active_exports >= 2:
             return _response({"error": "export_busy"}, 429)
         self._active_exports += 1
         # The task must own the connection mutex even if the request is cancelled.
         task = request.app[KEY_HASS].async_create_task(
-            self._export(request, activity_id)
+            self._export(request, activity_id, source_id)
         )
         return await asyncio.shield(task)
 
     async def _export(
-        self, request: web.Request, activity_id: str
+        self, request: web.Request, activity_id: str, source_id: str | None
     ) -> web.StreamResponse:
         stream = web.StreamResponse(
             headers={
@@ -1906,6 +1931,7 @@ class GPXExportView(HomeAssistantView):
                 _classify_transport(request),
                 activity_id,
                 send,
+                source_id,
             )
         except VaultError as error:
             return _response({"error": error.code}, error.status)

@@ -17,6 +17,7 @@ from .gpx import (
     Point,
     _instant_us,
 )
+from .speed_analysis import sensor_recording_intervals
 
 MAX_TCX_ACTIVITIES = 32
 _NS = "{http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2}"
@@ -57,10 +58,19 @@ _TEMPERATURE_PATHS = (
 )
 _MAX_CHART_POINTS = 600
 _MAX_CHART_GAP_US = 60_000_000
+_MAX_HEART_RATE_DROPOUT_US = 10_000_000
 
 type SensorCoordinate = tuple[float, float] | None
 type SensorSample = tuple[int | None, dict[str, float], SensorCoordinate]
 type ChartPoint = tuple[float, float]
+
+
+class RecordingTiming(TypedDict):
+    duration_s: float
+    time_origin_us: NotRequired[int]
+    timer_intervals_us: NotRequired[list[tuple[int, int]]]
+    timer_duration_s: NotRequired[float]
+    chart_intervals_us: NotRequired[list[tuple[int, int]]]
 
 
 class SensorSeries(TypedDict):
@@ -70,6 +80,8 @@ class SensorSeries(TypedDict):
     maximum: NotRequired[float]
     paths: list[list[ChartPoint]]
     coordinates: NotRequired[list[list[SensorCoordinate]]]
+    timing: NotRequired[RecordingTiming]
+    source_filename: NotRequired[str]
 
 
 class LapDetails(TypedDict):
@@ -79,14 +91,14 @@ class LapDetails(TypedDict):
     averages: NotRequired[dict[str, float]]
 
 
-class TCXDetails(TypedDict):
-    duration_s: float
-    time_origin_us: NotRequired[int]
-    timer_intervals_us: NotRequired[list[tuple[int, int]]]
-    timer_duration_s: NotRequired[float]
+class TCXDetails(RecordingTiming):
     sensors: dict[str, SensorSeries]
     laps: list[LapDetails]
+    measurement_sources: NotRequired[dict[str, str]]
     active_calories: NotRequired[float]
+    estimated_active_calories: NotRequired[float]
+    reported_top_speed_mps: NotRequired[float]
+    reported_top_speed_format: NotRequired[str]
     total_calories: NotRequired[float]
     average_temperature_c: NotRequired[float]
     device_name: NotRequired[str]
@@ -124,6 +136,7 @@ class TCXActivity:
     timer_duration_s: float | None = None
     recorded_elapsed_s: float | None = None
     recorded_distance_m: float | None = None
+    resting_calories_estimate: float | None = None
 
     @property
     def tracks(self) -> list[list[list[Point]]]:
@@ -150,6 +163,8 @@ def _optional_number(value: str | None, *, signed: bool = False) -> float | None
 def _detail_field(path: tuple[str, ...]) -> str | None:
     if path == (*_LAP, _NS + "Calories"):
         return "recorded_calories"
+    if path == (*_LAP, _NS + "MaximumSpeed"):
+        return "reported_top_speed_mps"
     if path[:-1] in (
         (*_ACTIVITY, _NS + "Extensions"),
         (*_LAP, _NS + "Extensions"),
@@ -401,17 +416,30 @@ def _chart_series(
     run = 0
     for track in tracks:
         previous = None
+        missing_heart_rate = False
         for instant, values, coordinate in track:
             value = values.get(key)
             if value is not None:
                 values_seen.append(value)
-            if instant is None or value is None:
+            if instant is None:
                 previous = None
                 continue
-            if previous is None or not 0 < instant - previous <= _MAX_CHART_GAP_US:
+            if value is None:
+                if key == "heartRate":
+                    missing_heart_rate = True
+                else:
+                    previous = None
+                continue
+            # A brief heart-rate dropout can join the measured endpoints.
+            # Keep the samples and summaries free of invented measurements.
+            maximum_gap = (
+                _MAX_HEART_RATE_DROPOUT_US if missing_heart_rate else _MAX_CHART_GAP_US
+            )
+            if previous is None or not 0 < instant - previous <= maximum_gap:
                 run += 1
             samples.append((run, (instant - origin_us) / 1e6, value, coordinate))
             previous = instant
+            missing_heart_rate = False
 
     if len(samples) > _MAX_CHART_POINTS:
         # Keep each bucket's extremes in recording order and retain run IDs so
@@ -501,16 +529,22 @@ def recording_details(activity: TCXActivity) -> TCXDetails:
     if activity.start_us is not None and instants:
         origin = min(origin, activity.start_us)
     sensors: dict[str, SensorSeries] = {}
+    sources: dict[str, str] = {}
     for key in _SENSOR_KEYS:
         summary = _chart_series(tracks, key, origin)
         if "average" in summary:
             sensors[key] = summary
+            sources[f"{key}.average"] = "samples"
+            sources[f"{key}.maximum"] = "samples"
             continue
         lap_averages = [
             lap.sensor_summary.get((key, "average")) for lap in activity.laps
         ]
         if (average := _lap_average(activity.laps, lap_averages)) is not None:
             summary["average"] = average
+            sources[f"{key}.average"] = (
+                "recorded" if len(activity.laps) == 1 else "lap_summaries"
+            )
         peaks = [
             lap.sensor_summary[key, "maximum"]
             for lap in activity.laps
@@ -518,6 +552,9 @@ def recording_details(activity: TCXActivity) -> TCXDetails:
         ]
         if peaks:
             summary["maximum"] = max(peaks)
+            sources[f"{key}.maximum"] = (
+                "recorded" if len(peaks) == 1 else "lap_summaries"
+            )
         if "average" in summary or "maximum" in summary:
             sensors[key] = summary
     laps: list[LapDetails] = []
@@ -556,23 +593,62 @@ def recording_details(activity: TCXActivity) -> TCXDetails:
             if activity.timer_duration_s is not None
             else sum(stop - start for start, stop in activity.timer_intervals_us) / 1e6
         )
+    elif intervals := sensor_recording_intervals(instants):
+        details["chart_intervals_us"] = intervals
     if activity.device_name:
         details["device_name"] = activity.device_name
     if (active := _calorie_total(activity, "active_calories")) is not None:
         details["active_calories"] = active
+        sources["active_calories"] = (
+            "recorded"
+            if "active_calories" in activity.detail_summary or len(activity.laps) == 1
+            else "lap_summaries"
+        )
     if (total := _calorie_total(activity, "total_calories")) is not None:
         details["total_calories"] = total
+        sources["total_calories"] = (
+            "recorded"
+            if "total_calories" in activity.detail_summary or len(activity.laps) == 1
+            else "lap_summaries"
+        )
+        resting = activity.resting_calories_estimate
+        if active is None and resting is not None and resting <= total:
+            details["estimated_active_calories"] = total - resting
+            sources["estimated_active_calories"] = "estimate"
+    reported_top_speed = activity.detail_summary.get("reported_top_speed_mps")
+    if reported_top_speed is None:
+        lap_top_speeds = [
+            lap.detail_summary["reported_top_speed_mps"]
+            for lap in activity.laps
+            if "reported_top_speed_mps" in lap.detail_summary
+        ]
+        if lap_top_speeds and len(lap_top_speeds) == len(activity.laps):
+            reported_top_speed = max(lap_top_speeds)
+    if reported_top_speed is not None:
+        details["reported_top_speed_mps"] = reported_top_speed
+        sources["reported_top_speed_mps"] = (
+            "recorded"
+            if "reported_top_speed_mps" in activity.detail_summary
+            or len(activity.laps) == 1
+            else "lap_summaries"
+        )
     temperature_series = _chart_series(tracks, "temperature", origin)
     if temperature_series["paths"]:
         sensors["temperature"] = temperature_series
-    temperature = activity.detail_summary.get(
-        "average_temperature_c", temperature_series.get("average")
-    )
+    temperature = activity.detail_summary.get("average_temperature_c")
+    temperature_source = "recorded"
+    if temperature is None:
+        temperature = temperature_series.get("average")
+        temperature_source = "samples"
     if temperature is None:
         lap_averages = [
             lap.detail_summary.get("average_temperature_c") for lap in activity.laps
         ]
         temperature = _lap_average(activity.laps, lap_averages)
+        temperature_source = "recorded" if len(activity.laps) == 1 else "lap_summaries"
     if temperature is not None:
         details["average_temperature_c"] = temperature
+        sources["average_temperature_c"] = temperature_source
+    if sources:
+        details["measurement_sources"] = sources
     return details

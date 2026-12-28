@@ -66,11 +66,13 @@ def calculate_metrics(segments: Iterable[Iterable[Point]]) -> ActivityMetrics:
 
 
 class ImportMatch(TypedDict):
+    id: str
+    can_attach: bool
     name: str
     format: str
 
 
-def _possible_import_matches(
+def possible_import_matches(
     connection: Connection,
     source_format: str,
     metrics: ActivityMetrics,
@@ -87,7 +89,10 @@ def _possible_import_matches(
     distance_tolerance = max(100.0, distance * 0.05)
     candidates = connection.execute(
         """
-        SELECT activity.id, activity.name, source.format
+        SELECT activity.id, activity.name, source.format, NOT EXISTS (
+            SELECT 1 FROM activity_attached_source AS attachment
+            WHERE attachment.activity_id = activity.id AND attachment.format = ?
+        )
         FROM activity_metrics AS metrics
         JOIN activity ON activity.id = metrics.activity_id
         JOIN activity_source AS source ON source.activity_id = activity.id
@@ -103,6 +108,7 @@ def _possible_import_matches(
         LIMIT 32
         """,
         (
+            source_format,
             source_format,
             start - start_tolerance,
             start + start_tolerance,
@@ -125,7 +131,7 @@ def _possible_import_matches(
         else []
     )
     matches: list[ImportMatch] = []
-    for activity_id, name, candidate_format in candidates:
+    for activity_id, name, candidate_format, can_attach in candidates:
         saved = []
         # The activity-point primary key supports both endpoint lookups.
         for order in ("ASC", "DESC"):
@@ -147,7 +153,14 @@ def _possible_import_matches(
             for first, second in zip(endpoints, saved, strict=True)
         ):
             continue
-        matches.append({"name": name, "format": candidate_format})
+        matches.append(
+            {
+                "id": activity_id,
+                "name": name,
+                "format": candidate_format,
+                "can_attach": bool(can_attach),
+            }
+        )
         if len(matches) == 3:
             break
     return matches
@@ -171,7 +184,7 @@ def preview_gpx(connection: Connection, content: bytes, zone: tzinfo) -> GPXPrev
     gpx = parse_gpx(content)
     segments = [segment for track in gpx.tracks for segment in track]
     metrics = calculate_metrics(segments)
-    matches = _possible_import_matches(connection, "gpx", metrics, segments)
+    matches = possible_import_matches(connection, "gpx", metrics, segments)
     summary: GPXPreview = {
         "name": gpx.name[:255] if gpx.name is not None else None,
         "tracks": len(gpx.tracks),
@@ -258,7 +271,7 @@ def preview_recording(
         tracks = activity.tracks
         segments = [segment for track in tracks for segment in track]
         metrics = tcx_metrics(activity)
-        matches = _possible_import_matches(connection, source_format, metrics, segments)
+        matches = possible_import_matches(connection, source_format, metrics, segments)
         summary: TCXActivityPreview = {
             "name": None,
             "tracks": len(tracks),

@@ -45,7 +45,12 @@ async def test_tcx_preview_and_multiactivity_import_preserve_original(
     assert (await tcx_upload(client, preview=True)).status == 409
     await unlock(client)
 
-    response = await tcx_upload(client, preview=True)
+    content = TCX.replace(
+        b"<DistanceMeters>170</DistanceMeters>",
+        b"<DistanceMeters>170</DistanceMeters><MaximumSpeed>11.5</MaximumSpeed>",
+        1,
+    )
+    response = await tcx_upload(client, content, preview=True)
     assert response.status == 200
     preview = (await response.json())["preview"]
     assert preview["format"] == "tcx"
@@ -60,6 +65,7 @@ async def test_tcx_preview_and_multiactivity_import_preserve_original(
 
     result = await tcx_upload(
         client,
+        content,
         choices={
             "new_category": "Synthetic cycling",
             "profile": "bicycle",
@@ -76,7 +82,7 @@ async def test_tcx_preview_and_multiactivity_import_preserve_original(
     assert [item["name"] for item in categories["items"]] == ["Synthetic cycling"]
     for activity_id in (ride_id, run_id):
         response = await client.post(EXPORT_URL, json={"id": activity_id})
-        assert await response.read() == TCX
+        assert await response.read() == content
 
     map_result = await client.post(
         "/api/trackatlas/activity-map",
@@ -107,6 +113,9 @@ async def test_tcx_preview_and_multiactivity_import_preserve_original(
     )
     ride_details = (await detail.json())["tcx"]
     assert ride_details["device_name"] == "Edge 1030"
+    assert ride_details["reported_top_speed_mps"] == 11.5
+    assert ride_details["reported_top_speed_format"] == "TCX"
+    assert "reported_top_speed_mps" not in indoor
     assert "1234" not in json.dumps(ride_details)
     assert ride_details["sensors"] == {
         "cadence": {
@@ -116,7 +125,7 @@ async def test_tcx_preview_and_multiactivity_import_preserve_original(
             "coordinates": [[[60, 24]]],
         }
     }
-    assert (await tcx_upload(client)).status == 200
+    assert (await tcx_upload(client, content)).status == 200
     assert len(await saved_activities(client)) == 2
     deleted = await client.delete(
         FILES_URL,
@@ -128,7 +137,7 @@ async def test_tcx_preview_and_multiactivity_import_preserve_original(
     )
     assert deleted.status == 200
     response = await client.post(EXPORT_URL, json={"id": run_id})
-    assert await response.read() == TCX
+    assert await response.read() == content
     await client.post(VAULT_URL, json={"action": "lock"})
     assert (await client.post(EXPORT_URL, json={"id": run_id})).status == 409
     locked = await client.post(
@@ -162,15 +171,74 @@ async def test_cross_format_preview_checks_route_and_recording_time(entry, hass_
     response = await tcx_upload(client, recording, preview=True)
     assert response.status == 200
     ride, run = (await response.json())["preview"]["activities"]
-    assert ride["possible_matches"] == [{"name": "saved.gpx", "format": "gpx"}]
+    (match,) = ride["possible_matches"]
+    assert match["name"] == "saved.gpx" and match["format"] == "gpx"
+    assert match["can_attach"]
     assert "possible_matches" not in run
     assert len(await saved_activities(client)) == 2
 
     assert (await tcx_upload(client, recording)).status == 201
     response = await upload(client, nearby, endpoint=PREVIEW_URL)
-    assert (await response.json())["preview"]["possible_matches"] == [
-        {"name": "synthetic (1)", "format": "tcx"}
+    (match,) = (await response.json())["preview"]["possible_matches"]
+    assert match["name"] == "synthetic (1)" and match["format"] == "tcx"
+    assert match["can_attach"]
+
+
+async def test_multiactivity_attachment_is_atomic_and_shares_original(
+    entry, hass_client
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    points = (
+        b"<trkpt lat='60' lon='24'><time>2025-05-01T10:00:00Z</time></trkpt>"
+        b"<trkpt lat='60.0015' lon='24.0015'>"
+        b"<time>2025-05-01T10:00:50Z</time></trkpt>"
+    )
+    for date in (b"2025-05-01", b"2025-05-02"):
+        assert (
+            await upload(client, timed_gpx(points.replace(b"2025-05-01", date)))
+        ).status == 201
+    ride = TCX[
+        TCX.index(b'<Activity Sport="Biking">') : TCX.index(b"</Activity>")
+        + len(b"</Activity>")
     ]
+    ride = ride.replace(b"60.0005", b"60.0015").replace(b"24.0005", b"24.0015")
+    ride = ride.replace(b"10:00:10Z", b"10:00:50Z")
+    content = (
+        _TCX_START
+        + b"<Activities>"
+        + ride
+        + ride.replace(b"2025-05-01", b"2025-05-02")
+        + b"</Activities>"
+        + _TCX_END
+    )
+    preview = await tcx_upload(client, content, preview=True)
+    members = (await preview.json())["preview"]["activities"]
+    first, second = [member["possible_matches"][0]["id"] for member in members]
+
+    assert (
+        await tcx_upload(client, content, choices={"attach_to": [first, "0" * 32]})
+    ).status == 422
+    response = await tcx_upload(client, content, choices={"attach_to": [first, second]})
+    assert response.status == 201 and (await response.json())["result"] == "attached"
+    first_detail = await client.post(
+        FILES_URL, json={"id": first, "speed": True, "gradient": True}
+    )
+    second_detail = await client.post(
+        FILES_URL, json={"id": second, "speed": True, "gradient": True}
+    )
+    source = (await first_detail.json())["attached_sources"][0]
+    assert (await second_detail.json())["attached_sources"] == [source]
+    assert (
+        await client.delete(
+            FILES_URL, json={"id": first, "revision": 1, "confirm": True}
+        )
+    ).status == 200
+    downloaded = await client.post(
+        EXPORT_URL, json={"id": second, "source_id": source["id"]}
+    )
+    assert downloaded.status == 200 and await downloaded.read() == content
 
 
 async def test_tcx_rejects_bad_choices_without_creating_any_members(entry, hass_client):
@@ -208,6 +276,53 @@ async def test_tcx_rejects_invalid_recordings(entry, hass_client, payload, outco
     assert response.status == 400
     assert (await response.json())["error"] == outcome
     assert await saved_activities(client) == []
+
+
+@pytest.mark.usefixtures("hass", "enable_custom_integrations")
+def test_tcx_heart_rate_joins_brief_dropouts_and_keeps_long_ones():
+    tcx_details = import_module("custom_components.trackatlas.tcx").tcx_details
+    start = datetime(2025, 1, 1, tzinfo=UTC)
+    samples = []
+    for seconds, heart_rate in [
+        (0, 130),
+        (1, 0),
+        (3, 140),
+        (8, None),
+        (18, 150),
+        (120, 146),
+        (125, 144),
+    ]:
+        timestamp = (start + timedelta(seconds=seconds)).isoformat()
+        heart_rate_xml = (
+            f"<HeartRateBpm><Value>{heart_rate}</Value></HeartRateBpm>"
+            if heart_rate is not None
+            else ""
+        )
+        samples.append(
+            f"<Trackpoint><Time>{timestamp}</Time>{heart_rate_xml}"
+            "<Cadence>0</Cadence></Trackpoint>"
+        )
+    source = (
+        _TCX_START
+        + b'<Activities><Activity Sport="Biking"><Lap><Track>'
+        + "".join(samples).encode()
+        + b"</Track></Lap></Activity></Activities>"
+        + _TCX_END
+    )
+
+    details = tcx_details(source, 0)
+
+    assert details["sensors"]["heartRate"] == {
+        "average": 142,
+        "maximum": 150,
+        "paths": [[(0, 130), (3, 140)], [(18, 150)], [(120, 146), (125, 144)]],
+    }
+    assert details["sensors"]["cadence"]["average"] == 0
+    origin = details["time_origin_us"]
+    assert details["chart_intervals_us"] == [
+        (origin, origin + 18_000_000),
+        (origin + 120_000_000, origin + 125_000_000),
+    ]
 
 
 @pytest.mark.usefixtures("hass", "enable_custom_integrations")

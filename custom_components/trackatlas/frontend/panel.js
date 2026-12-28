@@ -20,7 +20,7 @@ const MAX_BATCH_FILES = 500;
 const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024;
 const VISIBLE_IMPORT_FILES = 3;
 const NEUTRAL_IMPORT_OUTCOMES = new Set([
-  "importWaiting", "importSkipped", "imported", "duplicate", "normalized_duplicate",
+  "importWaiting", "importSkipped", "imported", "attached", "duplicate", "normalized_duplicate",
   "duplicate_check_pending",
 ]);
 const SPEED_FILTER_STEP_KMH = 5;
@@ -130,15 +130,18 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 /** @typedef {{gain_m: number, loss_m: number, distance_m: number | null,
  * profile: ElevationProfilePath[], coordinates?: [number, number][][],
  * times?: ([number, number] | null)[][]}} ElevationResult */
-/** @typedef {{average?: number, maximum?: number, paths: [number, number][][], coordinates?: ([number, number] | null)[][]}} TCXSensor */
+/** @typedef {{average?: number, maximum?: number, paths: [number, number][][], coordinates?: ([number, number] | null)[][], timing?: ProfileTiming, source_filename?: string}} TCXSensor */
 /** @typedef {{position: number, value: number, coordinate?: [number, number], instant?: number, timeRun?: number}} ProfileSample */
 /** @typedef {{number: number, distance_m?: number, elapsed_us?: number, averages?: Record<string, number>}} TCXLap */
 /** @typedef {{duration_s: number, sensors: Record<string, TCXSensor>, laps: TCXLap[],
- * active_calories?: number, total_calories?: number, average_temperature_c?: number, device_name?: string, time_origin_us?: number, timer_intervals_us?: [number, number][], timer_duration_s?: number}} TCXDetails */
-/** @typedef {TCXSensor & {time_origin_us: number, duration_s: number}} SpeedProfile */
-/** @typedef {Pick<TCXDetails, "time_origin_us" | "duration_s" | "timer_intervals_us" | "timer_duration_s">} ProfileTiming */
+ * reported_top_speed_mps?: number, reported_top_speed_format?: string,
+ * active_calories?: number, estimated_active_calories?: number, total_calories?: number, average_temperature_c?: number, device_name?: string, time_origin_us?: number, timer_intervals_us?: [number, number][], timer_duration_s?: number, chart_intervals_us?: [number, number][]}} TCXDetails */
+/** @typedef {TCXSensor & {time_origin_us: number, duration_s: number, chart_intervals_us?: [number, number][]}} SpeedProfile */
+/** @typedef {Pick<TCXDetails, "time_origin_us" | "duration_s" | "timer_intervals_us" | "timer_duration_s" | "chart_intervals_us">} ProfileTiming */
+/** @typedef {Pick<ProfileTiming, "timer_intervals_us" | "timer_duration_s">} ChartTimeline */
+/** @typedef {{id: string, filename: string}} AttachedSource */
 /** @typedef {{moving_average_kmh: number | null, top_speed_kmh: number | null,
- * speed_legs?: SpeedGradientLeg[], speed_profile?: SpeedProfile | null, elevation?: ElevationResult | null, tcx?: TCXDetails}} ActivitySpeeds */
+ * moving_time_s?: number, speed_legs?: SpeedGradientLeg[], speed_profile?: SpeedProfile | null, elevation?: ElevationResult | null, tcx?: TCXDetails, attached_sources?: AttachedSource[]}} ActivitySpeeds */
 /** @typedef {"routes" | "heatmap"} MapMode */
 /** @typedef {{files: GPXFile[], activity_count: number, library_count?: number, activities_limited: boolean,
  * distance_m: number | null, elapsed_us: number | null, truncated: boolean,
@@ -147,7 +150,7 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
  * road_status?: Record<string, Record<string, string>>}} LibraryMap */
 /** @typedef {{name: string | null, tracks: number, segments: number, points: number,
  * distance_m: number | null, elapsed_us: number | null, gpx_year: string | null,
- * possible_matches?: {name: string, format: string}[]}} GPXPreview */
+ * possible_matches?: {id: string, name: string, format: string, can_attach: boolean}[]}} GPXPreview */
 
 /** @typedef {{name: string, notes: string | null, rating: number | null,
  * favorite: boolean, date_override: string | null, revision: number,
@@ -303,10 +306,20 @@ function importDisplayName(filename, prefix) {
   return stem.slice(remaining.length).trim() || undefined;
 }
 
-/** @param {ProfileSample[][]} paths @param {ProfileTiming | undefined} recording */
+/** @param {ActivitySpeeds | undefined} speeds @returns {ChartTimeline | undefined} */
+function activityChartTimeline(speeds) {
+  const recording = speeds?.tcx;
+  const recordings = [recording, ...Object.values(recording?.sensors ?? {}).map(sensor => sensor.timing)];
+  const explicit = recordings.find(timing => timing?.timer_intervals_us?.length);
+  if (explicit) return explicit;
+  const inferred = [speeds?.speed_profile, ...recordings].find(timing => timing?.chart_intervals_us?.length);
+  return inferred ? {timer_intervals_us: inferred.chart_intervals_us} : undefined;
+}
+
+/** @param {ProfileSample[][]} paths @param {ChartTimeline | undefined} recording */
 function timerProfile(paths, recording) {
   const intervals = recording?.timer_intervals_us;
-  if (!intervals?.length) return undefined;
+  if (!intervals?.length || !paths.some(path => path.some(sample => sample.instant !== undefined))) return undefined;
   let elapsed = 0;
   const timer = intervals.map(([start, end]) => {
     const interval = {start, end, elapsed};
@@ -348,12 +361,7 @@ function timerProfile(paths, recording) {
       previousRun = sample.timeRun;
     }
   }
-  if (!active.length) return undefined;
-  const maximum = Math.max(...active.map(path => path[path.length - 1].position));
-  return {
-    paths: active,
-    duration: Math.max(recording?.timer_duration_s ?? elapsed / 1e6, maximum),
-  };
+  return {paths: active, duration: Math.max(recording?.timer_duration_s ?? 0, elapsed / 1e6)};
 }
 
 /** @param {number} microseconds */
@@ -478,6 +486,8 @@ class TrackAtlasPanel extends HTMLElement {
   #previewFiles = [];
   /** @type {Set<File>} */
   #skippedImportFiles = new Set();
+  /** @type {Map<File, string[]>} */
+  #importAttachments = new Map();
   /** @type {Classification[]} */
   #importCategories = [];
   /** @type {Map<File, Record<number, ImportOverride>>} */
@@ -645,7 +655,7 @@ class TrackAtlasPanel extends HTMLElement {
   #mapTrackCategory;
   #mapTrackDate;
   #mapTrackFacts;
-  /** @type {{id: string, controller: AbortController, revealed: boolean, values?: ActivitySpeeds} | undefined} */
+  /** @type {{id: string, controller: AbortController, revealed: Set<string>, values?: ActivitySpeeds} | undefined} */
   #detailSpeeds;
   /** @type {{id: string, revision: number, controller: AbortController, notes?: string | null, failed?: boolean} | undefined} */
   #detailNotes;
@@ -1257,6 +1267,7 @@ class TrackAtlasPanel extends HTMLElement {
         .import-possible-matches { display: grid; gap: 6px; padding: 8px; border-radius: 8px; background: var(--ta-inset); }
         .import-possible-matches :is(p, ul) { margin: 0; overflow-wrap: anywhere; }
         .import-possible-matches ul { padding-inline-start: 1.25em; }
+        .import-file > label select { width: 100%; }
         .import-possible-matches label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
         .import-classification-options [hidden] { display: none; }
         .import-classification-options :is(input[type="text"], select), .import-row-options select { width: 100%; }
@@ -1405,6 +1416,8 @@ class TrackAtlasPanel extends HTMLElement {
         .detail-data-wide, .detail-notes { grid-column: 1 / -1; }
         .detail-data dt { font-size: .85em; color: var(--secondary-text-color, CanvasText); }
         .detail-data dd { margin: 3px 0 0; }
+        [data-attached-sources] ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+        [data-attached-sources] button { max-width: 100%; text-align: start; overflow-wrap: anywhere; }
         .detail-notes dd { white-space: pre-wrap; overflow-wrap: anywhere; }
         .detail-actions, .list-toolbar {
           display: flex; flex-wrap: wrap; gap: 8px;
@@ -1846,7 +1859,7 @@ class TrackAtlasPanel extends HTMLElement {
           display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
           gap: 10px; margin-block: 10px 18px;
         }
-        .detail-metrics > div {
+        .detail-metrics > div:not([hidden]) {
           display: grid; justify-items: start; gap: 5px; padding: 12px; min-width: 0;
           border-radius: 14px; background: var(--workspace-inset);
         }
@@ -2621,10 +2634,7 @@ class TrackAtlasPanel extends HTMLElement {
     for (const control of [this.#importCategory, this.#importProfile, this.#importMatchNow]) {
       control.addEventListener("change", () => this.#render(false));
     }
-    this.#importNewCategory.addEventListener("input", () => {
-      this.#confirmImport.disabled = !this.#importNewCategory.value.trim() || this.#pending ||
-        this.#previewFiles.length === this.#skippedImportFiles.size;
-    });
+    this.#importNewCategory.addEventListener("input", () => this.#updateImportConfirmation());
     this.#importFooter = /** @type {HTMLElement} */ (root.querySelector(".import-footer"));
     this.#importReadyCount = /** @type {HTMLElement} */ (root.querySelector(".import-ready-count"));
     this.#importMore = /** @type {HTMLButtonElement} */ (root.querySelector(".import-more"));
@@ -3412,6 +3422,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#batchMode = undefined;
     this.#previewFiles = [];
     this.#skippedImportFiles.clear();
+    this.#importAttachments.clear();
     this.#importCategories = [];
     this.#importOverrides.clear();
     this.#importCategory.replaceChildren();
@@ -3510,6 +3521,8 @@ class TrackAtlasPanel extends HTMLElement {
     const controller = new AbortController();
     this.#uploadAbort = controller;
     this.#batchMode = mode;
+    const attachments = new Map(this.#importAttachments);
+    this.#importAttachments.clear();
     const skipped = this.#importResults
       .filter(row => row.file && this.#skippedImportFiles.has(row.file))
       .map(row => ({name: row.name, outcome: /** @type {const} */ ("importSkipped")}));
@@ -3543,9 +3556,10 @@ class TrackAtlasPanel extends HTMLElement {
 
       let stop = false;
       try {
-        const displayName = previewing ? undefined : importDisplayName(file.name, prefix);
+        const attachTo = attachments.get(file);
+        const displayName = previewing || attachTo ? undefined : importDisplayName(file.name, prefix);
         const members = this.#importMembers(options.get(file));
-        const choices = previewing ? undefined : this.#importChoices(file, members);
+        const choices = previewing ? undefined : attachTo ? {attach_to: attachTo} : this.#importChoices(file, members);
         const response = await hass.fetchWithAuth(`/api/trackatlas/${mode}`, {
           method: "POST",
           cache: "no-store",
@@ -3553,7 +3567,7 @@ class TrackAtlasPanel extends HTMLElement {
           headers: {
             "Content-Type": "application/octet-stream",
             "X-TrackAtlas-Filename": encodeURIComponent(file.name),
-            ...(!previewing && tagByYear && {"X-TrackAtlas-Tag-By-Year": "true"}),
+            ...(!previewing && !attachTo && tagByYear && {"X-TrackAtlas-Tag-By-Year": "true"}),
             ...(displayName && {"X-TrackAtlas-Activity-Name": encodeURIComponent(displayName)}),
             ...(choices && {"X-TrackAtlas-Import-Choices": encodeURIComponent(JSON.stringify(choices))}),
           },
@@ -3569,7 +3583,7 @@ class TrackAtlasPanel extends HTMLElement {
           if (this.#importMembers(row.preview).some(member => member.possible_matches?.length)) {
             this.#skippedImportFiles.add(file);
           }
-        } else if (response.ok && !previewing && (outcomeCode === "imported" || outcomeCode === "duplicate" ||
+        } else if (response.ok && !previewing && (outcomeCode === "imported" || outcomeCode === "attached" || outcomeCode === "duplicate" ||
             outcomeCode === "normalized_duplicate" || outcomeCode === "duplicate_check_pending")) {
           row.outcome = outcomeCode;
           if (matchNow && outcomeCode === "imported" && Array.isArray(result.activity_ids)) {
@@ -4848,8 +4862,8 @@ class TrackAtlasPanel extends HTMLElement {
     await mapRequest;
   }
 
-  /** @param {GPXFile} file @param {"export" | "metrics"} action */
-  async #runFileAction(file, action) {
+  /** @param {Pick<GPXFile, "id" | "filename">} file @param {"export" | "metrics"} action @param {string} [sourceId] */
+  async #runFileAction(file, action, sourceId) {
     const hass = this.#hass;
     if (!hass || !this.isConnected || this.#state !== "unlocked" ||
         !this.#transportPermitted() || this.#fileActionAbort) return;
@@ -4867,7 +4881,7 @@ class TrackAtlasPanel extends HTMLElement {
         cache: "no-store",
         signal: controller.signal,
         headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({id: file.id}),
+        body: JSON.stringify({id: file.id, ...(sourceId && {source_id: sourceId})}),
       });
       if (controller.signal.aborted) return;
       if (response.status === 409) {
@@ -7798,7 +7812,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#detailSpeeds = undefined;
     if (!id || !this.#hass) return;
     const controller = new AbortController();
-    this.#detailSpeeds = {id, controller, revealed: false};
+    this.#detailSpeeds = {id, controller, revealed: new Set()};
     /** @type {ActivitySpeeds} */
     let speeds = {moving_average_kmh: null, top_speed_kmh: null};
     try {
@@ -7823,10 +7837,12 @@ class TrackAtlasPanel extends HTMLElement {
         speeds = {
           moving_average_kmh: Number.isFinite(result?.moving_average_kmh) ? result.moving_average_kmh : null,
           top_speed_kmh: Number.isFinite(result?.top_speed_kmh) ? result.top_speed_kmh : null,
+          moving_time_s: Number.isFinite(result?.moving_time_s) ? result.moving_time_s : undefined,
           speed_legs: speedLegs,
           speed_profile: result?.speed_profile,
           elevation: isElevationResult(result?.elevation) ? result.elevation : null,
           tcx: result?.tcx,
+          attached_sources: result?.attached_sources,
         };
       }
     } catch {
@@ -7835,21 +7851,39 @@ class TrackAtlasPanel extends HTMLElement {
     if (controller.signal.aborted || this.#detailSpeeds?.controller !== controller) return;
     this.#detailSpeeds.values = speeds;
     this.#map.setSpeedGradient(id, speeds.speed_legs ?? []);
+    const timeline = activityChartTimeline(speeds);
     for (const host of [this.#detailContent, this.#mapTrackFacts]) {
+      const movingTime = host.querySelector("[data-moving-time]");
+      if (movingTime instanceof HTMLElement) this.#renderMovingTime(movingTime, speeds.moving_time_s);
       const average = host.querySelector("[data-speed=average]");
       const top = host.querySelector("[data-speed=top]");
       if (average) average.textContent = formatActivitySpeed(speeds.moving_average_kmh, text, language);
       if (top instanceof HTMLElement) this.#renderTopSpeed(top, speeds.top_speed_kmh, text, language);
-      this.#updateRouteProfiles(host, id, speeds, text, language);
+      const reportedTop = host.querySelector("[data-speed=reported-top]");
+      if (reportedTop instanceof HTMLElement) {
+        this.#renderReportedTopSpeed(reportedTop, speeds.tcx, text, language);
+      }
+      this.#updateRouteProfiles(host, id, speeds, text, language, timeline);
       const metrics = host.querySelector(".detail-metrics");
       metrics?.querySelectorAll("[data-tcx-metric]").forEach(tile => tile.remove());
       metrics?.append(...this.#tcxMetricTiles(speeds.tcx, text, language));
       const equipment = host.querySelector("[data-activity-equipment]");
       if (equipment) this.#renderRecordingDevice(equipment, speeds.tcx?.device_name, text);
+      const details = host.querySelector(".detail-data[data-activity-id]");
+      if (details instanceof HTMLElement && details.dataset.activityId === id) {
+        this.#renderAttachedSources(details, id, speeds.attached_sources, text);
+      }
       host.querySelector("[data-tcx-details]")?.replaceWith(
-        this.#recordedTcxDetails(id, speeds.tcx, text, language),
+        this.#recordedTcxDetails(id, speeds.tcx, text, language, timeline),
       );
     }
+  }
+
+  /** @param {HTMLElement} tile @param {number | undefined} seconds */
+  #renderMovingTime(tile, seconds) {
+    tile.hidden = seconds === undefined;
+    const value = tile.querySelector("dd");
+    if (value) value.textContent = seconds === undefined ? "" : formatDuration(Math.round(seconds * 1e6));
   }
 
   /** @param {HTMLElement} target @param {number | null | undefined} speed
@@ -7859,7 +7893,8 @@ class TrackAtlasPanel extends HTMLElement {
     const detail = this.#detailSpeeds;
     if (!tile) return;
     const interactive = this.#topSpeedLimitEnabled && detail && speed != null && speed > this.#topSpeedLimit;
-    const concealed = interactive && !detail.revealed;
+    const speedKind = target.dataset.speed ?? "top";
+    const concealed = interactive && !detail.revealed.has(speedKind);
     tile.querySelector(".top-speed-toggle")?.remove();
     tile.classList.toggle("top-speed-interactive", Boolean(interactive));
     target.textContent = formatActivitySpeed(concealed ? this.#topSpeedLimit : speed, text, language);
@@ -7868,6 +7903,9 @@ class TrackAtlasPanel extends HTMLElement {
     toggle.className = "top-speed-toggle";
     toggle.type = "button";
     toggle.setAttribute("aria-label", concealed ? text.revealTopSpeed : text.concealTopSpeed);
+    if (speedKind === "reported-top" && tile.querySelector("dt")?.textContent) {
+      toggle.setAttribute("aria-label", `${toggle.getAttribute("aria-label")} · ${tile.querySelector("dt")?.textContent}`);
+    }
     toggle.setAttribute("aria-description", target.textContent);
     toggle.addEventListener("click", async () => {
       if (tile.hasAttribute("data-top-speed-flipping")) return;
@@ -7893,10 +7931,11 @@ class TrackAtlasPanel extends HTMLElement {
           ], {duration: 180, easing: "ease-out"});
         }
       }
-      const current = host.querySelector('[data-speed="top"]');
+      const current = host.querySelector(`[data-speed="${speedKind}"]`);
       if (!(current instanceof HTMLElement)) return;
       const focused = this.shadowRoot?.activeElement;
-      detail.revealed = Boolean(concealed);
+      if (concealed) detail.revealed.add(speedKind);
+      else detail.revealed.delete(speedKind);
       this.#renderTopSpeed(current, speed, text, language);
       if (hadFocus && (focused === toggle || !focused)) {
         const next = current.parentElement?.querySelector(".top-speed-toggle");
@@ -7908,6 +7947,20 @@ class TrackAtlasPanel extends HTMLElement {
       }
     });
     tile.append(toggle);
+  }
+
+  /** @param {HTMLElement} target @param {TCXDetails | undefined} recording
+   * @param {typeof messages.en} text @param {string} language */
+  #renderReportedTopSpeed(target, recording, text, language) {
+    const tile = target.parentElement;
+    if (!tile) return;
+    const speed = recording?.reported_top_speed_mps;
+    tile.hidden = speed === undefined;
+    if (speed === undefined) return;
+    const label = tile.querySelector("dt");
+    const format = recording?.reported_top_speed_format;
+    if (label) label.textContent = format ? `${text.tcxReportedTopSpeed} (${format})` : text.tcxReportedTopSpeed;
+    this.#renderTopSpeed(target, speed * 3.6, text, language);
   }
 
   /** @param {typeof messages.en} text @param {string} language */
@@ -8012,8 +8065,8 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   /** @param {HTMLElement} host @param {string} id @param {ActivitySpeeds} speeds
-   * @param {typeof messages.en} text @param {string} language */
-  #updateRouteProfiles(host, id, speeds, text, language) {
+   * @param {typeof messages.en} text @param {string} language @param {ChartTimeline | undefined} timeline */
+  #updateRouteProfiles(host, id, speeds, text, language, timeline) {
     const elevation = speeds.elevation;
     const metrics = host.querySelector(".detail-metrics");
     if (!(metrics instanceof HTMLElement)) return;
@@ -8025,8 +8078,8 @@ class TrackAtlasPanel extends HTMLElement {
     if (elevationProfile === this.#profileHoverFigure || speedProfile === this.#profileHoverFigure) {
       this.#clearProfileHover();
     }
-    elevationProfile?.replaceWith(this.#elevationProfile(id, elevation, text, language, compact, speeds.tcx));
-    speedProfile?.replaceWith(this.#speedProfile(id, speeds, text, language, compact));
+    elevationProfile?.replaceWith(this.#elevationProfile(id, elevation, text, language, compact, timeline));
+    speedProfile?.replaceWith(this.#speedProfile(id, speeds, text, language, compact, timeline));
   }
 
   /** @param {HTMLElement} [figure] */
@@ -8050,8 +8103,8 @@ class TrackAtlasPanel extends HTMLElement {
 
   /** @param {string} id @param {ElevationResult | null | undefined} elevation
    * @param {typeof messages.en} text @param {string} language @param {boolean} compact
-   * @param {TCXDetails} [recording] */
-  #elevationProfile(id, elevation, text, language, compact, recording) {
+   * @param {ChartTimeline | undefined} timeline */
+  #elevationProfile(id, elevation, text, language, compact, timeline) {
     const figure = document.createElement("figure");
     figure.className = "elevation-profile";
     figure.lang = language;
@@ -8067,8 +8120,12 @@ class TrackAtlasPanel extends HTMLElement {
         instant: elevation.times?.[pathIndex]?.[index]?.[0],
         timeRun: elevation.times?.[pathIndex]?.[index]?.[1],
       })));
-    const timer = timerProfile(wallClock, recording);
+    const timer = timerProfile(wallClock, timeline);
     const samples = timer?.paths ?? wallClock;
+    if (!samples.length) {
+      figure.hidden = true;
+      return figure;
+    }
     const distance = new Intl.NumberFormat(language, {maximumFractionDigits: 2});
     const positionMaximum = timer?.duration ?? elevation.distance_m
       ?? Math.max(...samples.flat().map(sample => sample.position));
@@ -8442,6 +8499,37 @@ class TrackAtlasPanel extends HTMLElement {
     equipment.before(field);
   }
 
+  /** @param {HTMLElement} details @param {string} activityId @param {AttachedSource[] | undefined} sources
+   * @param {typeof messages.en} text */
+  #renderAttachedSources(details, activityId, sources, text) {
+    details.querySelector("[data-attached-sources]")?.remove();
+    const rightColumn = details.querySelector("[data-activity-original]");
+    if (!rightColumn || !sources?.length) return;
+    const field = document.createElement("div");
+    field.dataset.attachedSources = "";
+    const label = document.createElement("dt");
+    label.textContent = text.attachedSources;
+    const value = document.createElement("dd");
+    const list = document.createElement("ul");
+    for (const source of sources) {
+      const row = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = source.filename;
+      button.setAttribute("aria-label", `${originalDownloadLabel(text.exportOriginal, source.filename)} · ${source.filename}`);
+      button.addEventListener("click", () => {
+        if (window.confirm(text.confirmExport)) {
+          void this.#runFileAction({id: activityId, filename: source.filename}, "export", source.id);
+        }
+      });
+      row.append(button);
+      list.append(row);
+    }
+    value.append(list);
+    field.append(label, value);
+    rightColumn.append(field);
+  }
+
   /** @param {GPXFile} file @param {typeof messages.en} text @param {string} language
    * @param {boolean} [includeCategoryAndDate] */
   #activityFacts(file, text, language, includeCategoryAndDate = true) {
@@ -8503,6 +8591,8 @@ class TrackAtlasPanel extends HTMLElement {
     }
     if (file.favorite) addDetail(right, text.favorite, "✓");
     addDetail(right, text.originalFilename, file.filename);
+    right.dataset.activityOriginal = "";
+    this.#renderAttachedSources(details, file.id, speeds?.attached_sources, text);
     const notes = this.#detailNotes?.id === file.id && this.#detailNotes.revision === file.revision
       ? this.#detailNotes.notes : undefined;
     this.#renderActivityNotes(details, text.notes, notes);
@@ -8512,18 +8602,26 @@ class TrackAtlasPanel extends HTMLElement {
     const duration = file.elapsed_us === null ? text.unknown : formatDuration(file.elapsed_us);
     for (const [label, value, icon, speed] of [
       ...(file.metrics_ready ? [[text.distance, distance, routeIcon], [text.elapsedDuration, duration, clockIcon]] : []),
+      [text.reportMovingTime, "", clockIcon, "moving-time"],
       [text.movingAverageSpeed, formatActivitySpeed(speeds?.moving_average_kmh, text, language), speedometerIcon, "average"],
       [text.topSpeed, "", speedometerIcon, "top"],
+      [text.tcxReportedTopSpeed, "", speedometerIcon, "reported-top"],
     ]) {
       const tile = document.createElement("div");
       tile.innerHTML = icon;
       const term = document.createElement("dt");
       term.textContent = label;
       const description = document.createElement("dd");
-      if (speed) description.dataset.speed = speed;
       tile.append(term, description);
-      if (speed === "top") this.#renderTopSpeed(description, speeds?.top_speed_kmh, text, language);
-      else description.textContent = value;
+      if (speed === "moving-time") {
+        tile.dataset.movingTime = "";
+        this.#renderMovingTime(tile, speeds?.moving_time_s);
+      } else {
+        if (speed) description.dataset.speed = speed;
+        if (speed === "top") this.#renderTopSpeed(description, speeds?.top_speed_kmh, text, language);
+        else if (speed === "reported-top") this.#renderReportedTopSpeed(description, speeds?.tcx, text, language);
+        else description.textContent = value;
+      }
       metrics.append(tile);
     }
     if (speeds?.elevation) {
@@ -8531,11 +8629,12 @@ class TrackAtlasPanel extends HTMLElement {
     }
     metrics.append(...this.#tcxMetricTiles(speeds?.tcx, text, language));
     const compact = this.#hasMeasurementCharts(speeds?.tcx);
+    const timeline = activityChartTimeline(speeds);
     return [
       metrics,
-      this.#elevationProfile(file.id, speeds?.elevation, text, language, compact, speeds?.tcx),
-      this.#speedProfile(file.id, speeds, text, language, compact),
-      this.#recordedTcxDetails(file.id, speeds?.tcx, text, language),
+      this.#elevationProfile(file.id, speeds?.elevation, text, language, compact, timeline),
+      this.#speedProfile(file.id, speeds, text, language, compact, timeline),
+      this.#recordedTcxDetails(file.id, speeds?.tcx, text, language, timeline),
       this.#speedGradientLegend(text, language),
       details,
     ];
@@ -8547,8 +8646,8 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   /** @param {string} id @param {ActivitySpeeds | undefined} speeds @param {typeof messages.en} text
-   * @param {string} language @param {boolean} compact */
-  #speedProfile(id, speeds, text, language, compact) {
+   * @param {string} language @param {boolean} compact @param {ChartTimeline | undefined} timeline */
+  #speedProfile(id, speeds, text, language, compact, timeline) {
     const figure = document.createElement("figure");
     figure.className = "speed-profile";
     figure.dataset.speedProfile = "";
@@ -8558,15 +8657,12 @@ class TrackAtlasPanel extends HTMLElement {
     if (!profile?.paths.length) return figure;
     const caption = document.createElement("figcaption");
     caption.textContent = `${text.mapSpeed} (km/h)`;
-    const timing = {
-      ...profile,
-      timer_intervals_us: speeds?.tcx?.timer_intervals_us,
-      timer_duration_s: speeds?.tcx?.timer_duration_s,
-    };
-    figure.append(caption, this.#timedChart(figure, id, profile, timing, {
-      label: text.mapSpeed, unit: "km/h", language, timerLabel: text.fitTimerTime, compact,
+    const chart = this.#timedChart(figure, id, profile, profile, {
+      label: text.mapSpeed, unit: "km/h", language, timerLabel: text.fitTimerTime, compact, timeline,
       average: speeds?.moving_average_kmh ?? undefined, averageLabel: text.movingAverageSpeed,
-    }));
+    });
+    if (chart) figure.append(caption, chart);
+    else figure.hidden = true;
     return figure;
   }
 
@@ -8580,7 +8676,11 @@ class TrackAtlasPanel extends HTMLElement {
     const temperature = new Intl.NumberFormat(language, {style: "unit", unit: "celsius", maximumFractionDigits: 1});
     /** @type {{label: string, value: number | undefined, icon: string, unit: string}[]} */
     const measurements = [
-      {label: text.tcxActiveCalories, value: details.active_calories, icon: caloriesIcon, unit: "kcal"},
+      {
+        label: details.active_calories === undefined ? text.tcxEstimatedActiveCalories : text.tcxActiveCalories,
+        value: details.active_calories ?? details.estimated_active_calories,
+        icon: caloriesIcon, unit: "kcal",
+      },
       {label: text.tcxTotalCalories, value: details.total_calories, icon: caloriesIcon, unit: "kcal"},
       {label: text.tcxAverageHeartRate, value: heartRate?.average, icon: pulseIcon, unit: "/min"},
       {label: text.tcxMaxHeartRate, value: heartRate?.maximum, icon: pulseIcon, unit: "/min"},
@@ -8606,8 +8706,9 @@ class TrackAtlasPanel extends HTMLElement {
     return tiles;
   }
 
-  /** @param {string} id @param {TCXDetails | undefined} details @param {typeof messages.en} text @param {string} language */
-  #recordedTcxDetails(id, details, text, language) {
+  /** @param {string} id @param {TCXDetails | undefined} details @param {typeof messages.en} text @param {string} language
+   * @param {ChartTimeline | undefined} timeline */
+  #recordedTcxDetails(id, details, text, language, timeline) {
     const section = document.createElement("section");
     section.dataset.tcxDetails = "";
     section.hidden = !details;
@@ -8642,13 +8743,20 @@ class TrackAtlasPanel extends HTMLElement {
         sensor.maximum === undefined ? "" : `${text.tcxMaximum} ${measurement(sensor.maximum, unit)}`,
       ].filter(Boolean).join(" · ");
       figure.append(caption);
+      if (sensor.source_filename) {
+        const source = document.createElement("small");
+        source.textContent = sensor.source_filename;
+        figure.append(source);
+      }
       if (key === "power") figure.append(summary);
       if (sensor.paths.length) {
-        figure.append(this.#timedChart(figure, id, sensor, details, {
-          label, unit: chartUnit, language, timerLabel: text.fitTimerTime, compact: true,
+        const chart = this.#timedChart(figure, id, sensor, sensor.timing ?? details, {
+          label, unit: chartUnit, language, timerLabel: text.fitTimerTime, compact: true, timeline,
           average: key === "temperature" ? undefined : sensor.average,
           averageLabel: text.tcxAverage,
-        }));
+        });
+        if (chart) figure.append(chart);
+        else if (key !== "power") continue;
       }
       section.append(figure);
     }
@@ -8699,15 +8807,16 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {HTMLElement} figure @param {string} id @param {TCXSensor} sensor
    * @param {ProfileTiming} details
    * @param {{label: string, unit: string, language: string, timerLabel: string, compact: boolean,
-   * average?: number, averageLabel: string}} options */
-  #timedChart(figure, id, {paths, coordinates}, details, {label, unit, language, timerLabel, compact, average, averageLabel}) {
+   * average?: number, averageLabel: string, timeline?: ChartTimeline}} options */
+  #timedChart(figure, id, {paths, coordinates}, details, {label, unit, language, timerLabel, compact, average, averageLabel, timeline}) {
     const origin = details.time_origin_us;
     const original = paths.map((path, pathIndex) => path.map(([position, value], index) => ({
       position, value, coordinate: coordinates?.[pathIndex]?.[index] ?? undefined,
       instant: origin === undefined ? undefined : origin + Math.round(position * 1e6),
     })));
-    const timer = timerProfile(original, details);
+    const timer = timerProfile(original, timeline);
     const samples = timer?.paths ?? original;
+    if (!samples.length) return undefined;
     const duration = timer?.duration ?? details.duration_s;
     const number = new Intl.NumberFormat(language, {maximumFractionDigits: unit === "°C" || unit === "km/h" ? 1 : 0});
     const plot = this.#drawActivityProfile(samples.map(path => path.map(
@@ -8804,7 +8913,7 @@ class TrackAtlasPanel extends HTMLElement {
     const totals = new Map();
     if (this.#importMatchNow.checked && !matchNow.hidden) {
       for (const {file, preview} of this.#importResults) {
-        if (!file || this.#skippedImportFiles.has(file)) continue;
+        if (!file || this.#skippedImportFiles.has(file) || this.#importAttachments.has(file)) continue;
         for (const [ordinal, member] of this.#importMembers(preview).entries()) {
           const chosen = this.#importMemberProfile(file, member, ordinal);
           if (chosen !== "pending" && chosen !== "never") totals.set(chosen, (totals.get(chosen) ?? 0) + 1);
@@ -8814,8 +8923,15 @@ class TrackAtlasPanel extends HTMLElement {
     const summary = /** @type {HTMLElement} */ (this.#importOptions.querySelector(".import-matching-summary"));
     summary.hidden = !totals.size;
     summary.textContent = [...totals].map(([chosen, count]) => `${text[roadProfileLabels[chosen]]} (${count})`).join(" · ");
+    this.#updateImportConfirmation();
+  }
+
+  #updateImportConfirmation() {
+    const needsCategory = this.#importCategory.value === "new" && this.#previewFiles.some(
+      file => !this.#skippedImportFiles.has(file) && !this.#importAttachments.has(file),
+    );
     this.#confirmImport.disabled = this.#pending || this.#previewFiles.length === this.#skippedImportFiles.size ||
-      (category === "new" && !this.#importNewCategory.value.trim());
+      (needsCategory && !this.#importNewCategory.value.trim());
   }
 
   /** @param {File} file @param {GPXPreview} member @param {number} ordinal @param {typeof messages.en} text */
@@ -8891,6 +9007,69 @@ class TrackAtlasPanel extends HTMLElement {
     return section;
   }
 
+  /** @param {File} file @param {GPXPreview[]} members @param {number} index
+   * @param {typeof messages.en} text */
+  #attachmentMode(file, members, index, text) {
+    const label = document.createElement("label");
+    const mode = document.createElement("select");
+    mode.dataset.importAttachmentMode = String(index);
+    mode.append(new Option(text.importSkipMatchingFile, "skip"),
+      new Option(text.importSeparate, "separate"), new Option(text.importAttach, "attach"));
+    mode.value = this.#importAttachments.has(file) ? "attach"
+      : this.#skippedImportFiles.has(file) ? "skip" : "separate";
+    mode.addEventListener("change", () => {
+      if (mode.value === "attach") {
+        const targets = members.map(member => {
+          const candidates = member.possible_matches?.filter(match => match.can_attach) ?? [];
+          return candidates.length === 1 ? candidates[0].id : "";
+        });
+        this.#importAttachments.set(file, targets);
+        this.#updateAttachmentSelection(file, targets);
+      } else {
+        this.#importAttachments.delete(file);
+        if (mode.value === "skip") this.#skippedImportFiles.add(file);
+        else this.#skippedImportFiles.delete(file);
+      }
+      this.#render(false);
+      const replacement = this.#importList.querySelector(
+        `[data-import-attachment-mode="${index}"]`
+      );
+      if (replacement instanceof HTMLSelectElement) replacement.focus();
+    });
+    label.append(text.importAction, mode);
+    return label;
+  }
+
+  /** @param {File} file @param {string[]} targets */
+  #updateAttachmentSelection(file, targets) {
+    if (targets.every(Boolean) && new Set(targets).size === targets.length) {
+      this.#skippedImportFiles.delete(file);
+    } else {
+      this.#skippedImportFiles.add(file);
+    }
+  }
+
+  /** @param {File} file @param {GPXPreview} member @param {number} ordinal
+   * @param {string[]} targets @param {typeof messages.en} text */
+  #attachmentTarget(file, member, ordinal, targets, text) {
+    const label = document.createElement("label");
+    const select = document.createElement("select");
+    select.append(new Option(text.importAttachTarget, ""));
+    for (const match of member.possible_matches ?? []) {
+      if (match.can_attach) select.append(new Option(
+        `${match.name} (${match.format.toUpperCase()})`, match.id,
+      ));
+    }
+    select.value = targets[ordinal];
+    select.addEventListener("change", () => {
+      targets[ordinal] = select.value;
+      this.#updateAttachmentSelection(file, targets);
+      this.#render(false);
+    });
+    label.append(text.importAttachTarget, select);
+    return label;
+  }
+
   /** @param {typeof messages.en} text @param {string} language */
   #renderImportResults(text, language) {
     const expanded = this.#importMore.getAttribute("aria-expanded") === "true";
@@ -8907,13 +9086,17 @@ class TrackAtlasPanel extends HTMLElement {
       language, Boolean(this.#uploadAbort), this.#importPrefix.value,
       this.#importYearTag.checked, this.#importCategory.value, this.#importCategories,
       typeof this.#roadEnabled === "boolean",
-      visible.map(({name, outcome, preview}) => [name, outcome, preview]),
+      visible.map(({name, outcome, preview, file}) => [
+        name, outcome, preview, file && this.#importAttachments.has(file),
+      ]),
     ]);
     if (key === this.#importRenderKey) return;
     this.#importRenderKey = key;
-    this.#importList.replaceChildren(...visible.flatMap(({name, outcome, preview, file}) => {
+    this.#importList.replaceChildren(...visible.flatMap(({name, outcome, preview, file}, index) => {
       const members = this.#importMembers(preview);
       const firstMatch = members.findIndex(member => member.possible_matches?.length);
+      const attachable = members.length > 0 &&
+        members.every(member => member.possible_matches?.some(match => match.can_attach));
       return (members.length ? members : [undefined]).map((member, ordinal) => {
         const originalName = name;
         const activityName = member ? importDisplayName(name, this.#importPrefix.value) || member.name : null;
@@ -8994,9 +9177,16 @@ class TrackAtlasPanel extends HTMLElement {
           }
           row.append(format);
           if (member.possible_matches?.length) {
-            row.append(this.#importPossibleMatches(file, member.possible_matches, ordinal === firstMatch, text));
+            row.append(this.#importPossibleMatches(
+              file, member.possible_matches, ordinal === firstMatch && !attachable, text,
+            ));
           }
-          row.append(this.#importRowOptions(file, member, ordinal, text));
+          if (attachable && ordinal === firstMatch) {
+            row.append(this.#attachmentMode(file, members, index, text));
+          }
+          const targets = this.#importAttachments.get(file);
+          row.append(targets ? this.#attachmentTarget(file, member, ordinal, targets, text)
+            : this.#importRowOptions(file, member, ordinal, text));
         }
         return row;
       });

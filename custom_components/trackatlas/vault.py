@@ -96,6 +96,7 @@ from .storage import (
     ImportResult,
     VaultArchive,
     archive_vault,
+    attach_activity_source,
     change_vault_passphrase,
     create_temporary_encrypted_backup,
     create_vault,
@@ -1441,6 +1442,15 @@ class Vault:
                             result = await self.hass.async_add_executor_job(
                                 preview_gpx, self._database, content, zone
                             )
+                    elif choices is not None and choices.attach_to:
+                        result = await self.hass.async_add_executor_job(
+                            attach_activity_source,
+                            self._database,
+                            filename,
+                            content,
+                            "gpx" if suffix == "gpx" else recording_format,
+                            choices.attach_to,
+                        )
                     elif suffix in ("tcx", "fit"):
                         result = await self.hass.async_add_executor_job(
                             import_recording,
@@ -2011,6 +2021,7 @@ class Vault:
         transport: Transport,
         activity_id: str,
         send: Callable[[bytes], Awaitable[None]],
+        source_id: str | None = None,
     ) -> None:
         """Keep the vault serialized through the bounded original file transfer."""
         async with self._mutex:
@@ -2023,6 +2034,7 @@ class Vault:
                     read_original_activity,
                     self._database,
                     activity_id,
+                    source_id,
                 )
             except STORAGE_ERRORS:
                 raise VaultError("export_failed", 503) from None

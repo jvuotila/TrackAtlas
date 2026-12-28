@@ -3,7 +3,7 @@
 from collections import deque
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
-from itertools import pairwise
+from itertools import groupby, pairwise
 from math import ceil, isfinite
 from statistics import median
 from typing import NamedTuple, TypedDict
@@ -16,6 +16,7 @@ SPEED_ALGORITHM_VERSION = 3
 # Bump when display-gap screening or its thresholds change.
 DISPLAY_PATH_ALGORITHM_VERSION = 1
 _SPEED_PROFILE_SAMPLE_TARGET = 800
+_CHART_STOP_MIN_SECONDS = 30
 
 # Above terrestrial travel, including commercial aircraft and orbital ground tracks.
 _EXTREME_SPEED_MPS = 12_000.0
@@ -130,6 +131,58 @@ def _legs(points: list[Point]) -> list[_Leg]:
     return edges
 
 
+def _chart_track_intervals(legs: list[_Leg]) -> list[tuple[int, int]]:
+    """Remove sustained stationary sections from the chart clock."""
+    start = legs[0].first.recorded_at_us
+    end = legs[-1].second.recorded_at_us
+    assert start is not None and end is not None
+    intervals = []
+    active_start = start
+    for moving, run in groupby(legs, key=lambda leg: leg.speed >= _MOVING_SPEED_MPS):
+        if moving:
+            continue
+        stopped = list(run)
+        stop_start = stopped[0].first.recorded_at_us
+        stop_end = stopped[-1].second.recorded_at_us
+        assert stop_start is not None and stop_end is not None
+        if stop_end - stop_start < _CHART_STOP_MIN_SECONDS * 1_000_000:
+            continue
+        if active_start < stop_start:
+            intervals.append((active_start, stop_start))
+        active_start = stop_end
+    if active_start < end:
+        intervals.append((active_start, end))
+    return intervals
+
+
+def _merge_chart_intervals(intervals: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Keep ordered intervals even if separate tracks overlap in time."""
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(intervals):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def sensor_recording_intervals(instants: list[int]) -> list[tuple[int, int]]:
+    """Infer pauses from the complete observation stream when GPS is unavailable."""
+    if len(instants) < 2:
+        return []
+    ordered = sorted(instants)
+    start = ordered[0]
+    intervals = []
+    for previous, current in pairwise(ordered):
+        if current - previous > _DISPLAY_GAP_SECONDS * 1e6:
+            if start < previous:
+                intervals.append((start, previous))
+            start = current
+    if start < ordered[-1]:
+        intervals.append((start, ordered[-1]))
+    return intervals
+
+
 type GradientLeg = tuple[float, float, float, float, float, float]
 
 
@@ -140,6 +193,7 @@ class SpeedProfile(TypedDict):
     duration_s: float
     paths: list[list[tuple[float, float]]]
     coordinates: list[list[tuple[float, float]]]
+    chart_intervals_us: list[tuple[int, int]]
 
 
 def speed_gradient_legs(
@@ -165,9 +219,12 @@ def speed_visualizations(
 
     gradient_legs: list[GradientLeg] = []
     profile_runs: list[list[_Leg]] = []
+    chart_intervals: list[tuple[int, int]] = []
     for points in _timed_segments(segments, config.max_gap_s):
         original_edges = {(id(first), id(second)) for first, second in pairwise(points)}
         legs = _legs(points)
+        if include_profile:
+            chart_intervals.extend(_chart_track_intervals(legs))
         cadence = median(leg.seconds for leg in legs)
         cleaned, excursions = _remove_excursions(points, legs, cadence)
         if excursions:
@@ -201,10 +258,17 @@ def speed_visualizations(
                             leg.speed * 3.6,
                         )
                     )
-    return gradient_legs, _sample_speed_profile(profile_runs) if profile_runs else None
+    profile = (
+        _sample_speed_profile(profile_runs, _merge_chart_intervals(chart_intervals))
+        if profile_runs
+        else None
+    )
+    return gradient_legs, profile
 
 
-def _sample_speed_profile(runs: list[list[_Leg]]) -> SpeedProfile:
+def _sample_speed_profile(
+    runs: list[list[_Leg]], chart_intervals: list[tuple[int, int]]
+) -> SpeedProfile:
     origin = min(
         run[0].first.recorded_at_us
         for run in runs
@@ -221,6 +285,7 @@ def _sample_speed_profile(runs: list[list[_Leg]]) -> SpeedProfile:
         "duration_s": (end - origin) / 1e6,
         "paths": [],
         "coordinates": [],
+        "chart_intervals_us": chart_intervals,
     }
     offset = 0
     for run in runs:

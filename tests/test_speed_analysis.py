@@ -189,11 +189,30 @@ def test_speed_chart_keeps_stops_and_does_not_bridge_invalid_recording_gaps(anal
 
     assert profile is not None
     assert profile["duration_s"] == 128
+    assert profile["chart_intervals_us"] == [
+        (0, 12_000_000),
+        (120_000_000, 128_000_000),
+    ]
     first_run, second_run = profile["paths"]
     assert first_run[-1] == (12, 0)
     assert second_run[0] == pytest.approx((120, 36))
     assert profile["coordinates"][1][0] == (second[0].latitude, second[0].longitude)
     assert len(gradient) == 16
+
+
+def test_chart_clock_removes_sustained_stops_without_changing_speed_analysis(analysis):
+    points = route(analysis, [10.0] * 10 + [0.0] * 35 + [10.0] * 10)
+    speed = analysis.analyze_speed([points])
+    gradient, profile = analysis.speed_visualizations(
+        [points], speed.moving_average_mps, analysis.SpeedConfig(), include_profile=True
+    )
+
+    assert profile is not None
+    assert profile["chart_intervals_us"] == [(0, 10_000_000), (45_000_000, 55_000_000)]
+    assert profile["duration_s"] == 55
+    assert len(gradient) == 20
+    assert speed.diagnostics["filtered_top_mps"] == pytest.approx(10)
+    assert speed.moving_time_s == 20
 
 
 def test_speed_gradient_does_not_color_rejected_gps_spikes(analysis):

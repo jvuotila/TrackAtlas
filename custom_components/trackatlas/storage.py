@@ -6,7 +6,7 @@ import shutil
 from collections.abc import Callable, Generator, Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
-from datetime import tzinfo
+from datetime import UTC, tzinfo
 from enum import StrEnum
 from hashlib import sha256
 from itertools import groupby
@@ -21,12 +21,16 @@ from sqlcipher3 import dbapi2 as sqlcipher
 from .activity_metrics import (
     ALGORITHM_VERSION,
     ActivityMetrics,
+    GPXPreview,
     calculate_metrics,
+    preview_gpx,
+    preview_recording,
     tcx_metrics,
 )
 from .activity_schema import (
     ACTIVITY_SCHEMA_VERSION,
     create_activity_schema,
+    create_attached_source_schema,
     create_elevation_cache_schema,
     create_gpx_fingerprint_schema,
     create_map_cache_schema,
@@ -157,6 +161,7 @@ def create_vault(directory: Path, owner: str, passphrase: str) -> None:
                 create_road_screen_cache_schema(database)
                 create_road_preference_schema(database)
                 create_tcx_schema(database)
+                create_attached_source_schema(database)
         with (candidate / OWNER).open("x", encoding="ascii") as owner_file:
             owner_file.write(owner)
             owner_file.flush()
@@ -189,6 +194,7 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
             (8,),
             (9,),
             (10,),
+            (11,),
             (ACTIVITY_SCHEMA_VERSION,),
         ):
             raise VaultFormatError
@@ -219,6 +225,8 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
                     create_road_preference_schema(connection)
                 if version[0] <= 10:
                     create_tcx_schema(connection)
+                if version[0] <= 11:
+                    create_attached_source_schema(connection)
         install_spatial_index(connection)
         return connection
     except BaseException:
@@ -599,6 +607,7 @@ class ImportResult(StrEnum):
     """The outcome of one encrypted GPX import attempt."""
 
     IMPORTED = "imported"
+    ATTACHED = "attached"
     DUPLICATE = "duplicate"
     NORMALIZED_DUPLICATE = "normalized_duplicate"
     DUPLICATE_CHECK_PENDING = "duplicate_check_pending"
@@ -612,6 +621,66 @@ class ImportChoices:
     new_category: str | None = None
     profile: str | None = None
     overrides: dict[int, dict[str, str | None]] = field(default_factory=dict)
+    attach_to: tuple[str, ...] = ()
+
+
+def _source_already_attached(connection: Connection, digest: bytes) -> bool:
+    return (
+        connection.execute(
+            "SELECT 1 FROM activity_attached_document WHERE digest = ?", (digest,)
+        ).fetchone()
+        is not None
+    )
+
+
+def attach_activity_source(
+    connection: Connection,
+    filename: str,
+    content: bytes,
+    source_format: Literal["gpx", "tcx", "fit"],
+    targets: tuple[str, ...],
+) -> ImportResult:
+    """Attach all document members atomically after rechecking their suggestions."""
+    digest = sha256(content).digest()
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        already_primary = connection.execute(
+            """
+            SELECT 1 FROM activity_source WHERE sha256 = ?
+            UNION ALL SELECT 1 FROM activity_tcx_document WHERE digest = ?
+            LIMIT 1
+            """,
+            (digest, digest),
+        ).fetchone()
+        if already_primary or _source_already_attached(connection, digest):
+            return ImportResult.DUPLICATE
+        if source_format == "gpx":
+            members: list[GPXPreview] = [preview_gpx(connection, content, UTC)]
+        else:
+            members = list(
+                preview_recording(connection, content, UTC, source_format)["activities"]
+            )
+        if len(targets) != len(members) or any(
+            not any(
+                match["id"] == target and match["can_attach"]
+                for match in member.get("possible_matches", [])
+            )
+            for target, member in zip(targets, members)
+        ):
+            raise ClassificationError("attachment_unavailable")
+        document = uuid4().hex
+        connection.execute(
+            "INSERT INTO activity_attached_document VALUES (?, ?, ?, ?)",
+            (document, digest, filename, content),
+        )
+        connection.executemany(
+            "INSERT INTO activity_attached_source VALUES (?, ?, ?, ?)",
+            [
+                (target, document, source_format, ordinal)
+                for ordinal, target in enumerate(targets)
+            ],
+        )
+    return ImportResult.ATTACHED
 
 
 def import_gpx(
@@ -626,7 +695,9 @@ def import_gpx(
     """Check duplicates and store each accepted GPX in one transaction."""
     digest = sha256(content).digest()
     duplicate_query = "SELECT 1 FROM activity_source WHERE sha256 = ?"
-    if connection.execute(duplicate_query, (digest,)).fetchone():
+    if connection.execute(
+        duplicate_query, (digest,)
+    ).fetchone() or _source_already_attached(connection, digest):
         return ImportResult.DUPLICATE
     track = parse_gpx(content)
     activity_id = uuid4().hex
@@ -634,7 +705,9 @@ def import_gpx(
 
     with connection:
         connection.execute("BEGIN IMMEDIATE")
-        if connection.execute(duplicate_query, (digest,)).fetchone():
+        if connection.execute(
+            duplicate_query, (digest,)
+        ).fetchone() or _source_already_attached(connection, digest):
             return ImportResult.DUPLICATE
         fingerprint = fingerprint_gpx(
             (track_index, segment_index, point_index, point)
@@ -767,7 +840,9 @@ def import_recording(
     """Store all members atomically and retain one copy of the exact source."""
     digest = sha256(content).digest()
     duplicate_query = "SELECT 1 FROM activity_tcx_document WHERE digest = ?"
-    if connection.execute(duplicate_query, (digest,)).fetchone():
+    if connection.execute(
+        duplicate_query, (digest,)
+    ).fetchone() or _source_already_attached(connection, digest):
         return ImportResult.DUPLICATE
     activities = parse_fit(content) if source_format == "fit" else parse_tcx(content)
     if choices and any(ordinal >= len(activities) for ordinal in choices.overrides):
@@ -775,7 +850,9 @@ def import_recording(
     ids: list[str] = []
     with connection:
         connection.execute("BEGIN IMMEDIATE")
-        if connection.execute(duplicate_query, (digest,)).fetchone():
+        if connection.execute(
+            duplicate_query, (digest,)
+        ).fetchone() or _source_already_attached(connection, digest):
             return ImportResult.DUPLICATE
         connection.execute(
             "INSERT INTO activity_tcx_document VALUES (?, ?)", (digest, content)
@@ -846,8 +923,23 @@ def read_activity_segments(
     ]
 
 
-def read_original_activity(connection: Connection, activity_id: str) -> bytes | None:
-    """Export the exact original bytes, including all members of a TCX document."""
+def read_original_activity(
+    connection: Connection, activity_id: str, source_id: str | None = None
+) -> bytes | None:
+    """Export the primary or explicitly requested attached original."""
+    if source_id is not None:
+        attached = connection.execute(
+            """
+            SELECT document.content
+            FROM activity_attached_source AS source
+            JOIN activity_attached_document AS document
+                ON document.id = source.document_id
+            WHERE source.activity_id = ? AND document.id = ?
+                AND length(document.content) <= ?
+            """,
+            (activity_id, source_id, MAX_GPX_BYTES),
+        ).fetchone()
+        return cast(bytes, attached[0]) if attached else None
     row = connection.execute(
         """
         SELECT CASE WHEN source.format IN ('tcx', 'fit') THEN document.content
