@@ -130,7 +130,7 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 /** @typedef {{gain_m: number, loss_m: number, distance_m: number | null,
  * profile: ElevationProfilePath[], coordinates?: [number, number][][],
  * times?: ([number, number] | null)[][]}} ElevationResult */
-/** @typedef {{average?: number, maximum?: number, paths: [number, number][][], coordinates?: ([number, number] | null)[][], timing?: ProfileTiming, source_filename?: string}} TCXSensor */
+/** @typedef {{average?: number, maximum?: number, paths: [number, number][][], coordinates?: ([number, number] | null)[][], timing?: ProfileTiming}} TCXSensor */
 /** @typedef {{position: number, value: number, coordinate?: [number, number], instant?: number, timeRun?: number}} ProfileSample */
 /** @typedef {{number: number, distance_m?: number, elapsed_us?: number, averages?: Record<string, number>}} TCXLap */
 /** @typedef {{duration_s: number, sensors: Record<string, TCXSensor>, laps: TCXLap[],
@@ -1414,7 +1414,6 @@ class TrackAtlasPanel extends HTMLElement {
         .detail-data > dl { margin: 0; min-width: 0; }
         .detail-data > :not(.detail-notes) { display: grid; gap: inherit; }
         .detail-data-wide, .detail-notes { grid-column: 1 / -1; }
-        .detail-data dt { font-size: .85em; color: var(--secondary-text-color, CanvasText); }
         .detail-data dd { margin: 3px 0 0; }
         [data-attached-sources] ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
         [data-attached-sources] button { max-width: 100%; text-align: start; overflow-wrap: anywhere; }
@@ -1631,7 +1630,11 @@ class TrackAtlasPanel extends HTMLElement {
           border-radius: 18px; box-shadow: var(--workspace-shadow);
           --primary-color: var(--workspace-accent);
         }
-        .backup-dialog #backup-title { margin: 0 0 16px; font-size: 1.4rem; line-height: 1.25; }
+        .backup-dialog-heading {
+          display: flex; justify-content: space-between; align-items: center;
+          gap: 8px; margin-block-end: 16px;
+        }
+        .backup-dialog #backup-title { margin: 0; min-inline-size: 0; font-size: 1.4rem; line-height: 1.25; }
         :is(.backup-dialog, .backup-settings) .backup-description {
           margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--workspace-border);
           border-radius: 11px; background: var(--workspace-tint);
@@ -2019,7 +2022,6 @@ class TrackAtlasPanel extends HTMLElement {
         }
         .detail-metrics svg { color: var(--workspace-accent); }
         .speed-gradient-legend { grid-column: 1 / -1; display: grid; gap: 5px; min-width: 0; }
-        .speed-gradient-title { color: var(--secondary-text-color, CanvasText); font-size: .78rem; }
         .speed-gradient-bar {
           position: relative; block-size: 16px; border: 1px solid var(--workspace-border);
           border-radius: 999px; background-repeat: no-repeat;
@@ -2041,7 +2043,7 @@ class TrackAtlasPanel extends HTMLElement {
         .speed-gradient-labels span:last-child { text-align: end; }
         :is(.elevation-profile, .speed-profile, .tcx-sensor) { position: relative; grid-column: 1 / -1; min-width: 0; margin: 0; }
         :is(.elevation-profile, .speed-profile, .tcx-sensor) figcaption {
-          margin-block-end: 6px; color: var(--secondary-text-color, CanvasText); font-size: .82rem;
+          margin-block-end: 6px;
         }
         :is(.elevation-profile, .speed-profile, .tcx-sensor) svg { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
         :is(.elevation-profile, .speed-profile, .tcx-sensor) svg:focus-visible { outline: 2px solid var(--primary-color, Highlight); outline-offset: 3px; }
@@ -2523,7 +2525,10 @@ class TrackAtlasPanel extends HTMLElement {
         </div>
         <dialog class="backup-dialog" aria-labelledby="backup-title">
           <form id="backup-form" autocomplete="off">
-            <h2 id="backup-title"></h2>
+            <header class="backup-dialog-heading">
+              <h2 id="backup-title"></h2>
+              <button type="button" class="detail-close backup-dismiss">×</button>
+            </header>
             <p class="backup-description"></p>
             <label class="backup-file-label"><span></span>
               <input name="backup" type="file" accept=".db,application/octet-stream">
@@ -2798,13 +2803,16 @@ class TrackAtlasPanel extends HTMLElement {
       event.preventDefault();
       void this.#runBackup();
     });
-    this.#backupDialog.querySelector(".backup-cancel")?.addEventListener("click", () => {
-      if (!this.#backupAbort) this.#backupDialog.close();
-    });
+    for (const button of this.#backupDialog.querySelectorAll(".backup-cancel, .backup-dismiss")) {
+      button.addEventListener("click", () => {
+        if (!this.#backupAbort) this.#backupDialog.close();
+      });
+    }
     this.#backupDialog.addEventListener("cancel", (event) => {
       if (this.#backupAbort) event.preventDefault();
     });
     this.#backupDialog.addEventListener("close", () => {
+      if (this.#backupDialog.open) return;
       this.#backupForm.reset();
       const label = this.#backupForm.querySelector(".backup-passphrase-label");
       if (label) label.textContent = "";
@@ -5562,8 +5570,14 @@ class TrackAtlasPanel extends HTMLElement {
     /** @type {HTMLElement} */ (this.#backupForm.querySelector(".backup-use-recovery")).hidden = action !== "restore";
     this.#renderBackupRecoveryFields();
     /** @type {HTMLElement} */ (fileLabel.querySelector("span")).textContent = text.backupFile;
-    /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector(".backup-cancel")).textContent =
-      languages[this.#language()].poster.cancel;
+    const actions = languages[this.#language()].poster;
+    const dismiss = /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector(".backup-dismiss"));
+    const cancel = /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector(".backup-cancel"));
+    dismiss.setAttribute("aria-label", actions.close);
+    dismiss.title = actions.close;
+    dismiss.disabled = false;
+    cancel.textContent = actions.cancel;
+    cancel.disabled = false;
     fileLabel.hidden = action !== "restore";
     file.required = action === "restore";
     submit.disabled = false;
@@ -5574,6 +5588,9 @@ class TrackAtlasPanel extends HTMLElement {
     percent.textContent = "";
     progress.setAttribute("aria-label", text.backupRunning);
     this.#backupDialog.showModal();
+    const firstField = action === "restore" ? file
+      : /** @type {HTMLInputElement} */ (this.#backupForm.elements.namedItem("passphrase"));
+    firstField.focus();
   }
 
   #renderBackupRecoveryFields() {
@@ -5613,6 +5630,8 @@ class TrackAtlasPanel extends HTMLElement {
     const percent = /** @type {HTMLElement} */ (this.#backupForm.querySelector(".backup-percent"));
     const submit = /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector('[type="submit"]'));
     const cancel = /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector(".backup-cancel"));
+    const dismiss = /** @type {HTMLButtonElement} */ (this.#backupForm.querySelector(".backup-dismiss"));
+    const actions = languages[this.#language()].poster;
     const file = fileInput.files?.[0];
     if (action === "restore" && !file) {
       status.textContent = text.backupFailed;
@@ -5634,7 +5653,9 @@ class TrackAtlasPanel extends HTMLElement {
     this.#backupAbort = controller;
     clearTimeout(this.#timer);
     submit.disabled = true;
+    cancel.textContent = actions.cancel;
     cancel.disabled = true;
+    dismiss.disabled = true;
     let uncertain = false;
     let pollTimer = 0;
     let polling = false;
@@ -5792,6 +5813,7 @@ class TrackAtlasPanel extends HTMLElement {
             link.click();
             window.setTimeout(() => URL.revokeObjectURL(url), 1000);
             status.textContent = text.backupDownloadStarted;
+            cancel.textContent = actions.close;
           }
         } catch (error) {
           await reader.cancel(error);
@@ -5817,6 +5839,7 @@ class TrackAtlasPanel extends HTMLElement {
         progressWrap.hidden = true;
         submit.disabled = uncertain;
         cancel.disabled = false;
+        dismiss.disabled = false;
         if (this.#state === "unlocked") this.#timer = window.setTimeout(() => void this.#load(), 30000);
       }
     }
@@ -8974,7 +8997,7 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {string} id @param {TCXDetails | undefined} details @param {typeof messages.en} text @param {string} language
    * @param {ChartTimeline | undefined} timeline */
   #recordedTcxDetails(id, details, text, language, timeline) {
-    const section = document.createElement("section");
+    const section = document.createElement("div");
     section.dataset.tcxDetails = "";
     section.hidden = !details;
     if (!details) return section;
@@ -8988,11 +9011,6 @@ class TrackAtlasPanel extends HTMLElement {
     /** @param {number} value @param {string} unit */
     const measurement = (value, unit) => `${number.format(value)} ${unit}`;
     const available = sensors.filter(({key}) => details.sensors[key]);
-    if (available.some(({key}) => key === "power" || details.sensors[key].paths.length)) {
-      const heading = document.createElement("h3");
-      heading.textContent = text.tcxMeasurements;
-      section.append(heading);
-    }
     for (const {key, label, unit, chartUnit = unit} of available) {
       const sensor = details.sensors[key];
       if (!sensor.paths.length && key !== "power") continue;
@@ -9008,11 +9026,6 @@ class TrackAtlasPanel extends HTMLElement {
         sensor.maximum === undefined ? "" : `${text.tcxMaximum} ${measurement(sensor.maximum, unit)}`,
       ].filter(Boolean).join(" · ");
       figure.append(caption);
-      if (sensor.source_filename) {
-        const source = document.createElement("small");
-        source.textContent = sensor.source_filename;
-        figure.append(source);
-      }
       if (key === "power") figure.append(summary);
       if (sensor.paths.length) {
         const chart = this.#timedChart(figure, id, sensor, sensor.timing ?? details, {

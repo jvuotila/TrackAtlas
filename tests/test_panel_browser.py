@@ -952,8 +952,13 @@ def test_backup_settings_export_and_confirm_replacement(chromium, width):
     expect(dialog.get_by_role("status")).to_have_text(
         "Backup download started. Check the browser to confirm it was saved."
     )
-    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog.locator(".backup-cancel")).to_have_text("Close")
+    dismiss = dialog.locator(".backup-dismiss")
+    expect(dismiss).to_have_accessible_name("Close")
+    dismiss.click()
+    expect(dialog).to_be_hidden()
     page.get_by_role("button", name="Restore backup").click()
+    expect(dialog.locator(".backup-cancel")).to_have_text("Cancel")
     expect(dialog.get_by_label("Encrypted backup file")).to_be_focused()
     assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
     dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
@@ -1008,6 +1013,7 @@ def test_backup_export_shows_progress_until_download_is_ready(chromium, width):
     submit.click()
     expect(progress).to_be_visible()
     expect(submit).to_be_disabled()
+    expect(dialog.locator(".backup-dismiss")).to_be_disabled()
     expect(dialog.get_by_role("status")).to_have_text("Creating backup")
     expect(progress).to_have_attribute("value", "25")
     expect(dialog.locator(".backup-percent")).to_have_text("25%")
@@ -1816,6 +1822,24 @@ def test_map_activity_opens_single_activity_poster(chromium, width):
     assert not unexpected
 
 
+def assert_activity_subheading_styles(detail):
+    expect(detail.get_by_role("heading", name="Recorded measurements")).to_have_count(0)
+    captions = detail.locator(
+        "figure figcaption, .speed-gradient-title, .detail-data dt"
+    )
+    assert captions.count() >= 5
+    properties = ("fontFamily", "fontSize", "fontWeight", "color")
+    read_styles = (
+        "(element, properties) => properties.map(key => getComputedStyle(element)[key])"
+    )
+    laps_styles = detail.locator(".tcx-laps caption").evaluate(read_styles, properties)
+    assert laps_styles[2] == "600"
+    assert all(
+        caption.evaluate(read_styles, properties) == laps_styles
+        for caption in captions.all()
+    )
+
+
 @pytest.mark.parametrize(("width", "file_format"), [(320, "GPX"), (1440, "TCX")])
 def test_map_activity_downloads_original_after_plaintext_confirmation(
     chromium, width, file_format
@@ -1853,9 +1877,7 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
             "font-size", "11px"
         )
         assert detail.locator(".elevation-profile svg").bounding_box()["height"] <= 92
-        expect(
-            detail.get_by_role("heading", name="Recorded measurements")
-        ).to_be_visible()
+        assert_activity_subheading_styles(detail)
         expect(detail.get_by_role("slider", name="Heart rate")).to_be_visible()
         expect(detail.get_by_role("slider", name="Cadence")).to_be_visible()
         expect(detail.get_by_role("slider", name="Power")).to_be_visible()
@@ -9144,6 +9166,7 @@ def test_tcx_import_without_valhalla_configuration(chromium):
     expect(activity.get_by_role("table", name="Laps").get_by_role("row")).to_have_count(
         3
     )
+    assert_activity_subheading_styles(activity)
     expect(
         activity.locator(
             "[data-tcx-details] + .speed-gradient-legend + .detail-data dt"
@@ -9182,10 +9205,11 @@ def test_tcx_import_without_valhalla_configuration(chromium):
     assert not unexpected
 
 
-def test_import_attaches_fit_to_existing_activity_and_downloads_source(chromium):
-    page = chromium.new_page()
+@pytest.mark.parametrize("width", [390, 1440])
+def test_import_attaches_fit_to_existing_activity_and_downloads_source(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 900})
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&bulk&attachImport")
+    page.goto(f"{ORIGIN}/?locked&bulk&attachImport&speedProfile")
     page.get_by_label("Vault passphrase").fill("synthetic attachment")
     page.get_by_role("button", name="Unlock vault", exact=True).click()
     open_import(page)
@@ -9219,7 +9243,9 @@ def test_import_attaches_fit_to_existing_activity_and_downloads_source(chromium)
         detail.get_by_role("button", name="Download GPX", exact=True)
     ).to_be_visible()
     expect(detail.get_by_role("slider", name="Temperature", exact=True)).to_be_visible()
-    expect(detail.locator('[data-sensor="temperature"] small')).to_have_text(
+    expect(detail.locator(".speed-profile figcaption")).to_be_visible()
+    assert_activity_subheading_styles(detail)
+    expect(detail.locator('[data-sensor="temperature"]')).not_to_contain_text(
         "supplement.fit"
     )
     page.once("dialog", lambda dialog: dialog.accept())

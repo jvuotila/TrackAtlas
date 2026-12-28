@@ -192,7 +192,6 @@
     "tcxTemperature": "Temperature",
     "tcxAverageTemperature": "Average temperature",
     "tcxRecordingDevice": "Recording device",
-    "tcxMeasurements": "Recorded measurements",
     "tcxAverage": "Average",
     "tcxMaximum": "Maximum",
     "tcxLap": "Lap",

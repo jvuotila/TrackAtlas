@@ -63,7 +63,8 @@ The approved window layout, its design tokens and the decisions that must not be
 - Use the same card styling for backup download and restore. Put the
   encryption note above the fields, group recovery-key selection with the
   restore fields, and place Cancel on the left and the primary action on
-  the right below a divider.
+  the right below a divider. Add the standard close control in the title
+  row. When a browser download has started, label the footer dismissal Close.
 - In the archived-vault dialog place the newest-first radio
   list beside the selected archive and separate restore and delete cards.
   Stack the list and cards on narrow screens. Keep the dialog header and
