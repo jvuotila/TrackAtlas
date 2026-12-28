@@ -8321,6 +8321,7 @@ class TrackAtlasPanel extends HTMLElement {
     return values.map(({label, meters, direction}) => {
       const tile = document.createElement("div");
       tile.dataset.elevationMetric = direction;
+      tile.dataset.metricSeries = "elevation";
       tile.innerHTML = direction === "up"
         ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>'
         : '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m6-6-6 6-6-6"/></svg>';
@@ -8872,8 +8873,8 @@ class TrackAtlasPanel extends HTMLElement {
     metrics.toggleAttribute("data-compact", !hasRecordingDetails(file));
     const overview = document.createElement("dl");
     const performance = document.createElement("dl");
-    const energy = document.createElement("dl");
-    for (const [name, row] of Object.entries({overview, performance, energy})) {
+    const effort = document.createElement("dl");
+    for (const [name, row] of Object.entries({overview, performance, effort})) {
       row.className = "detail-metric-row";
       row.dataset.metricRow = name;
       metrics.append(row);
@@ -8957,12 +8958,11 @@ class TrackAtlasPanel extends HTMLElement {
   #updateRecordedMetricTiles(metrics, speeds, text, language) {
     const overview = metrics.querySelector('[data-metric-row="overview"]');
     const performance = metrics.querySelector('[data-metric-row="performance"]');
-    const energy = metrics.querySelector('[data-metric-row="energy"]');
+    const effort = metrics.querySelector('[data-metric-row="effort"]');
+    const compact = metrics.hasAttribute("data-compact");
     metrics.querySelectorAll("[data-elevation-metric], [data-tcx-metric]").forEach(tile => tile.remove());
     if (speeds.elevation) {
-      const elevation = this.#elevationMetricTiles(speeds.elevation, text, language);
-      if (metrics.hasAttribute("data-compact")) performance?.prepend(...elevation);
-      else overview?.append(...elevation);
+      performance?.prepend(...this.#elevationMetricTiles(speeds.elevation, text, language));
     }
     const details = speeds.tcx;
     if (!details) return;
@@ -8971,24 +8971,26 @@ class TrackAtlasPanel extends HTMLElement {
     const power = details.sensors.power;
     const averageTemperature = details.sensors.temperature?.paths.length
       ? details.average_temperature_c : undefined;
+    const cadenceRow = compact ? performance : effort;
+    const caloriesRow = compact ? effort : overview;
     const integer = new Intl.NumberFormat(language, {maximumFractionDigits: 0});
     const temperature = new Intl.NumberFormat(language, {style: "unit", unit: "celsius", maximumFractionDigits: 1});
     /** @type {{row: Element | null, label: string, value: number | undefined, icon: string, unit: string, series?: string}[]} */
     const measurements = [
-      {row: overview, label: text.tcxAverageTemperature, value: averageTemperature, icon: temperatureIcon, unit: "°C", series: "temperature"},
       {row: performance, label: text.tcxAverageHeartRate, value: heartRate?.average, icon: pulseIcon, unit: "/min", series: "heartRate"},
       {row: performance, label: text.tcxMaxHeartRate, value: heartRate?.maximum, icon: pulseIcon, unit: "/min", series: "heartRate"},
-      {row: performance, label: text.tcxAverageCadence, value: cadence?.average, icon: speedometerIcon, unit: "/min", series: "cadence"},
-      {row: performance, label: text.tcxMaxCadence, value: cadence?.maximum, icon: speedometerIcon, unit: "/min", series: "cadence"},
-      {row: energy, label: text.tcxAveragePower, value: power?.average, icon: powerIcon, unit: "W", series: "power"},
-      {row: energy, label: text.tcxMaxPower, value: power?.maximum, icon: powerIcon, unit: "W", series: "power"},
+      {row: cadenceRow, label: text.tcxAverageCadence, value: cadence?.average, icon: speedometerIcon, unit: "/min", series: "cadence"},
+      {row: cadenceRow, label: text.tcxMaxCadence, value: cadence?.maximum, icon: speedometerIcon, unit: "/min", series: "cadence"},
+      {row: effort, label: text.tcxAveragePower, value: power?.average, icon: powerIcon, unit: "W", series: "power"},
+      {row: effort, label: text.tcxMaxPower, value: power?.maximum, icon: powerIcon, unit: "W", series: "power"},
       {
-        row: energy,
+        row: caloriesRow,
         label: details.active_calories === undefined ? text.tcxEstimatedActiveCalories : text.tcxActiveCalories,
         value: details.active_calories ?? details.estimated_active_calories,
         icon: caloriesIcon, unit: "kcal",
       },
-      {row: energy, label: text.tcxTotalCalories, value: details.total_calories, icon: caloriesIcon, unit: "kcal"},
+      {row: caloriesRow, label: text.tcxTotalCalories, value: details.total_calories, icon: caloriesIcon, unit: "kcal"},
+      {row: overview, label: text.tcxAverageTemperature, value: averageTemperature, icon: temperatureIcon, unit: "°C", series: "temperature"},
     ];
     for (const {row, label, value, icon, unit, series} of measurements) {
       if (!row || value === undefined || !Number.isFinite(value)) continue;
