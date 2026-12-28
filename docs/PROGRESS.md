@@ -29,6 +29,11 @@
 - Keep uncovered sections green when the original speed cannot be
   associated with the visible path. Reuse the aligned colors between
   geometry changes and skip off-screen color strokes.
+- The maintainer verified that the selected route no longer draws twice
+  in HAOS. Opening it still used the overview's 100 m simplification,
+  which could hide road bends until zooming. The focused request now uses
+  a 2 m base tolerance. A synthetic regression verifies that a saved road
+  bend appears both on opening and after zooming.
 
 ### FIT calorie estimates and source-reported top speed
 
