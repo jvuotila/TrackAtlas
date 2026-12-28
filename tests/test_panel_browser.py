@@ -1869,6 +1869,18 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
     detail = page.locator(".map-track-detail")
     expect(detail).to_be_visible()
     page.set_viewport_size({"width": width, "height": 800})
+    expect(detail.locator(".elevation-profile .elevation-line").first).to_have_css(
+        "stroke", "rgb(109, 76, 65)"
+    )
+    expect(detail.locator(".elevation-profile .elevation-area").first).to_have_css(
+        "fill", "rgb(194, 163, 153)"
+    )
+    elevation_tiles = detail.locator('[data-metric-series="elevation"]')
+    expect(elevation_tiles).to_have_count(2)
+    for tile in elevation_tiles.all():
+        expect(tile).to_have_css(
+            "background-image", re.compile(r"rgb\(194, 163, 153\)")
+        )
     if file_format == "TCX":
         assert detail.bounding_box()["width"] == pytest.approx(840, abs=1)
         expect(detail.locator("[data-speed=top]")).to_have_text("72 km/h")
@@ -1882,23 +1894,23 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
                 "Distance",
                 "Elapsed duration",
                 "Moving time",
-                "Elevation gain",
-                "Elevation loss",
+                "Active calories",
+                "Total calories",
                 "Average temperature",
             ]
         )
         expect(detail.locator('[data-metric-row="performance"] dt')).to_have_text(
             [
+                "Elevation gain",
+                "Elevation loss",
                 "Moving average speed",
                 "Top speed",
                 "Average heart rate",
                 "Max heart rate",
-                "Average cadence",
-                "Max cadence",
             ]
         )
-        expect(detail.locator('[data-metric-row="energy"] dt')).to_have_text(
-            ["Average power", "Max power", "Active calories", "Total calories"]
+        expect(detail.locator('[data-metric-row="effort"] dt')).to_have_text(
+            ["Average cadence", "Max cadence", "Average power", "Max power"]
         )
         expect(detail.locator("svg[data-compact-profile]")).to_have_count(5)
         expect(detail.locator("svg[data-compact-profile] text")).to_have_count(0)
@@ -1909,7 +1921,21 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
         assert_activity_subheading_styles(detail)
         expect(detail.get_by_role("slider", name="Heart rate")).to_be_visible()
         expect(detail.get_by_role("slider", name="Cadence")).to_be_visible()
+        cadence = detail.locator('[data-sensor="cadence"]')
+        expect(cadence.locator(".elevation-line").first).to_have_css(
+            "stroke", "rgb(243, 156, 18)"
+        )
+        expect(cadence.locator(".elevation-area").first).to_have_css(
+            "fill", "rgb(250, 215, 160)"
+        )
         expect(detail.get_by_role("slider", name="Power")).to_be_visible()
+        power = detail.locator('[data-sensor="power"]')
+        expect(power.locator(".elevation-line").first).to_have_css(
+            "stroke", "rgb(17, 96, 69)"
+        )
+        expect(power.locator(".elevation-area").first).to_have_css(
+            "fill", "rgb(49, 212, 146)"
+        )
         expect(detail.get_by_role("slider", name="Temperature")).to_be_visible()
         for series in ("heartRate", "cadence", "power", "temperature"):
             chart = detail.locator(f'[data-sensor="{series}"]')
@@ -1925,6 +1951,8 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
         assert len(strokes) == 4
         expect(detail.locator("[data-tcx-metric] dd")).to_have_text(
             [
+                "238 kcal",
+                "275 kcal",
                 "14.5°C",
                 "139 /min",
                 "158 /min",
@@ -1932,8 +1960,6 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
                 "96 /min",
                 "181 W",
                 "285 W",
-                "238 kcal",
-                "275 kcal",
             ]
         )
         marker = page.locator(".map-profile-marker")
@@ -2002,7 +2028,7 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
         expect(detail.locator(".speed-profile .elevation-area").first).to_have_css(
             "fill", "rgb(121, 184, 226)"
         )
-        expect(detail.locator('[data-metric-row="energy"]')).to_be_hidden()
+        expect(detail.locator('[data-metric-row="effort"]')).to_be_hidden()
         expect(detail.locator(".elevation-profile svg")).to_have_attribute(
             "viewBox", "0 0 640 220"
         )
@@ -7200,8 +7226,8 @@ def test_activity_details_show_moving_time_and_separate_calorie_tiles(
             "Distance",
             "Elapsed duration",
             "Moving time",
-            "Elevation gain",
-            "Elevation loss",
+            "Active calories",
+            "Total calories",
         ]
     )
     assert (
@@ -7212,16 +7238,16 @@ def test_activity_details_show_moving_time_and_separate_calorie_tiles(
     )
     expect(metrics.locator('[data-metric-row="performance"] dt')).to_have_text(
         [
+            "Elevation gain",
+            "Elevation loss",
             "Moving average speed",
             "Top speed",
             "Average heart rate",
             "Max heart rate",
-            "Average cadence",
-            "Max cadence",
         ]
     )
-    expect(metrics.locator('[data-metric-row="energy"] dt')).to_have_text(
-        ["Average power", "Max power", "Active calories", "Total calories"]
+    expect(metrics.locator('[data-metric-row="effort"] dt')).to_have_text(
+        ["Average cadence", "Max cadence", "Average power", "Max power"]
     )
     assert not unexpected
 
@@ -9282,7 +9308,7 @@ def test_tcx_import_without_valhalla_configuration(chromium):
     expect(indoor.locator("[data-recording-device]")).to_have_count(0)
     expect(indoor.get_by_role("slider", name="Cadence")).to_have_count(0)
     expect(indoor.get_by_role("slider", name="Power")).to_have_count(0)
-    expect(indoor.locator('[data-metric-row="energy"]')).to_be_hidden()
+    expect(indoor.locator('[data-metric-row="effort"]')).to_be_hidden()
     expect(indoor.get_by_role("columnheader", name="Distance")).to_have_count(0)
     expect(indoor.locator("[data-tcx-metric] dt")).to_have_text(
         ["Average heart rate", "Max heart rate"]

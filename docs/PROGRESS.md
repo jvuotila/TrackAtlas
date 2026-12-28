@@ -89,16 +89,16 @@
   labels share the same typography. Charts begin with their individual
   captions. Attached filenames are shown with the downloadable files.
 - Original and attached filenames share the same outlined appearance.
-- TCX and FIT details place distance, elapsed and moving time, ascent, descent,
-  and temperature first. Speed, heart rate, and cadence follow in the second
-  group. Power precedes calories in the third group. Missing optional metrics
-  leave no empty tiles, and each group wraps on narrow screens. Without a
-  temperature chart, the first row's last column stays free at full width.
+- TCX and FIT details place distance, elapsed and moving time, calories,
+  and temperature first. Ascent, descent, speed and heart rate follow in the
+  second group, with cadence and power in the third. Each group wraps on
+  narrow screens. Without a temperature chart, the first row's last column
+  stays free at full width.
 - GPX details place distance and times in the first group, then elevation
   gain, elevation loss, and speeds in the second. Four-column layouts keep
   the last position in the first row free when only those three metrics are
-  available. Speed, heart rate, cadence, power and temperature tiles share
-  their corresponding chart fills.
+  available. Elevation, speed, heart rate, cadence, power and temperature
+  tiles share their corresponding chart fills.
 - In both activity detail views, the title and close button stay visible
   while scrolling through the details. Closing the activity list clears its
   map selection and returns directly to the map.

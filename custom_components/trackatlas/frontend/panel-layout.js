@@ -342,16 +342,23 @@ export const PANEL_LAYOUT_STYLES = `
 }
 .tcx-sensor p { margin: 0; font-size: .75rem; color: var(--ta-muted); }
 :is(.speed-profile, [data-metric-series="speed"]) { --profile-line: #1d5c86; --profile-fill: #79b8e2; }
+:is(.elevation-profile, [data-metric-series="elevation"]) { --profile-line: #6d4c41; --profile-fill: #c2a399; }
 :is(.tcx-sensor[data-sensor="heartRate"], [data-metric-series="heartRate"]) { --profile-line: #c93745; --profile-fill: rgb(201 55 69 / 14%); }
-:is(.tcx-sensor[data-sensor="cadence"], [data-metric-series="cadence"]) { --profile-line: #c56719; --profile-fill: rgb(197 103 25 / 15%); }
-:is(.tcx-sensor[data-sensor="power"], [data-metric-series="power"]) { --profile-line: light-dark(#114626, #62a879); --profile-fill: rgb(17 70 38 / 18%); }
+:is(.tcx-sensor[data-sensor="cadence"], [data-metric-series="cadence"]) { --profile-line: #f39c12; --profile-fill: #fad7a0; }
+:is(.tcx-sensor[data-sensor="power"], [data-metric-series="power"]) { --profile-line: #116045; --profile-fill: #31d492; }
 :is(.tcx-sensor[data-sensor="temperature"], [data-metric-series="temperature"]) { --profile-line: #8b3fa5; --profile-fill: rgb(139 63 165 / 15%); }
 .detail-metric-row > [data-metric-series]:not([hidden]) {
   background: linear-gradient(var(--profile-fill), var(--profile-fill)), var(--ta-surface);
 }
 .detail-metric-row > [data-metric-series="speed"] { color: #172936; }
 .detail-metric-row > [data-metric-series="speed"] dt { color: #223b4c; }
-.detail-metric-row > [data-metric-series="speed"] svg { color: var(--profile-line); }
+.detail-metric-row > [data-metric-series="elevation"] { color: #2a1c18; }
+.detail-metric-row > [data-metric-series="elevation"] dt { color: #402d26; }
+.detail-metric-row > [data-metric-series="cadence"] { color: #362006; }
+.detail-metric-row > [data-metric-series="cadence"] :is(dt, svg) { color: #573413; }
+.detail-metric-row > [data-metric-series="power"] { color: #0c3025; }
+.detail-metric-row > [data-metric-series="power"] :is(dt, svg) { color: #124333; }
+.detail-metric-row > :is([data-metric-series="speed"], [data-metric-series="elevation"]) svg { color: var(--profile-line); }
 [data-recording-device] .detail-badges > span {
   background: light-dark(#ffead2, #5c3415);
   color: light-dark(#733705, #ffd6af);
