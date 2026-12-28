@@ -5,9 +5,12 @@
 - Use the same themed card, encryption notice, input treatments and
   divided action row in the download and restore dialogs. Highlight
   recovery-key selection as a separate field in the restore dialog.
+- Give both dialogs the standard header close button. After a browser
+  download starts, label the remaining dismissal action Close.
 - The standalone synthetic preview opens either dialog without saving or
   restoring a vault. Existing localized strings and backup behavior
   remain in use.
+- The maintainer verified backup download and restore in HAOS.
 
 ### Archived-vault management layout
 
@@ -19,6 +22,7 @@
   An uncertain deletion disables further deletion in the open dialog.
 - Added preview data and the new UI strings in all 12 locales. Verified the
   preview at phone and desktop widths.
+- The maintainer verified deletion of an archived vault in HAOS.
 
 ### Selected route speed colors on road-matched geometry
 
@@ -81,6 +85,9 @@
   The recording device, equipment and tags appear on the left. The rating
   and original filename appear on the right. Notes span both columns.
 - All three speed legend labels show the multiplier unit.
+- Chart captions, the laps caption, the speed legend title and metadata
+  labels share the same typography. Charts begin with their individual
+  captions. Attached filenames are shown with the downloadable files.
 - In both activity detail views, the title and close button stay visible
   while scrolling through the details. Closing the activity list clears its
   map selection and returns directly to the map.
@@ -92,8 +99,7 @@
   with a suggestion is skipped by default and can be imported separately.
   A matching source can also be attached. All members of a multi-activity
   document require distinct matching targets for an atomic attachment.
-  Activity details show downloadable attached originals and the filename
-  on supplemental charts.
+  Activity details show downloadable attached originals.
 - The maintainer verified in HAOS that two Garmin FIT files imported from
   ZIP archives could be attached to their suggested TCX activities. The
   detail view showed the FIT source link and supplemental measurements.

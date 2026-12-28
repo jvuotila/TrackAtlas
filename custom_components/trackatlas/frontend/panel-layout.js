@@ -227,7 +227,6 @@ export const PANEL_LAYOUT_STYLES = `
 .workspace .detail-metrics dd { font-size: 20px; letter-spacing: -.025em; }
 .workspace .detail-metrics dt { font-size: 11px; }
 .workspace .detail-data { gap: 20px; margin-block: 24px; }
-.workspace .detail-data dt { font-size: 12px; font-weight: 600; }
 .workspace .detail-data dd { margin-top: 8px; }
 .workspace .detail-actions { padding-top: 20px; border-top: 1px solid var(--ta-divider); }
 .workspace .list-toolbar { gap: 10px; padding-block: 4px 8px; }
@@ -330,10 +329,12 @@ export const PANEL_LAYOUT_STYLES = `
 .workspace .gpx-drop:focus-within { border-color: var(--ta-primary); background: var(--ta-inset); }
 .workspace .gpx-drop[data-dragging] { border-color: var(--ta-primary); background: var(--ta-tint); }
 .workspace #gpx-help { display: block; margin-block: 12px 4px; line-height: 1.6; font-size: 11px; }
-[data-tcx-details]:not([hidden]) { display: grid; gap: 12px; min-width: 0; margin-block: 12px; }
-[data-tcx-details] h3, .tcx-sensor p { margin: 0; }
-[data-tcx-details] h3, .tcx-laps caption { font-size: .9rem; font-weight: 600; }
-.tcx-sensor p { font-size: .75rem; color: var(--ta-muted); }
+[data-tcx-details]:not([hidden], :empty) { display: grid; gap: 12px; min-width: 0; margin-block: 12px; }
+:is(.elevation-profile, .speed-profile, .tcx-sensor) figcaption,
+.tcx-laps caption, .speed-gradient-title, .detail-data dt {
+  color: var(--ta-text); font-size: .9rem; font-weight: 600;
+}
+.tcx-sensor p { margin: 0; font-size: .75rem; color: var(--ta-muted); }
 .tcx-sensor[data-sensor="heartRate"] { --profile-line: #c93745; --profile-fill: rgb(201 55 69 / 14%); }
 .tcx-sensor[data-sensor="cadence"] { --profile-line: #c56719; --profile-fill: rgb(197 103 25 / 15%); }
 .tcx-sensor[data-sensor="power"] { --profile-line: light-dark(#114626, #62a879); --profile-fill: rgb(17 70 38 / 18%); }
