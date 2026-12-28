@@ -2017,10 +2017,14 @@ class TrackAtlasPanel extends HTMLElement {
         .row-meta { font-size: .79rem; }
         .detail-data { margin-block: 16px; gap: 14px; overflow-wrap: anywhere; }
         .detail-metrics {
-          display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
-          gap: 10px; margin-block: 10px 18px;
+          display: grid; gap: 10px; margin-block: 10px 18px;
         }
-        .detail-metrics > div:not([hidden]) {
+        .detail-metric-row {
+          display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+          gap: inherit; margin: 0;
+        }
+        .detail-metric-row:not(:has(> div:not([hidden]))) { display: none; }
+        .detail-metric-row > div:not([hidden]) {
           display: grid; justify-items: start; gap: 5px; padding: 12px; min-width: 0;
           border-radius: 14px; background: var(--workspace-inset);
         }
@@ -2066,12 +2070,11 @@ class TrackAtlasPanel extends HTMLElement {
           font-variant-numeric: tabular-nums;
         }
         .elevation-area { fill: var(--profile-fill, rgb(27 138 42 / 12%)); }
-        .speed-profile { --profile-line: #1d5c86; --profile-fill: #79b8e2; }
         .profile-average { stroke: #000; stroke-width: 1.5; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
         .elevation-dot { fill: var(--profile-line, #1b8a2a); }
         .elevation-line { fill: none; stroke: var(--profile-line, #1b8a2a); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.75; }
         .detail-metrics [data-speed="top"] { min-block-size: 1lh; }
-        .detail-metrics > .top-speed-interactive { position: relative; }
+        .detail-metric-row > .top-speed-interactive { position: relative; }
         .detail-metrics .top-speed-toggle {
           position: absolute; inset: 0; display: grid; place-items: center;
           padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer;
@@ -8151,8 +8154,7 @@ class TrackAtlasPanel extends HTMLElement {
       if (top instanceof HTMLElement) this.#renderTopSpeed(top, speeds, text, language);
       this.#updateRouteProfiles(host, id, speeds, text, language, timeline);
       const metrics = host.querySelector(".detail-metrics");
-      metrics?.querySelectorAll("[data-tcx-metric]").forEach(tile => tile.remove());
-      metrics?.append(...this.#tcxMetricTiles(speeds.tcx, text, language));
+      if (metrics) this.#updateRecordedMetricTiles(metrics, speeds, text, language);
       const equipment = host.querySelector("[data-activity-equipment]");
       if (equipment) this.#renderRecordingDevice(equipment, speeds.tcx?.device_name, text);
       const details = host.querySelector(".detail-data[data-activity-id]");
@@ -8337,10 +8339,6 @@ class TrackAtlasPanel extends HTMLElement {
    * @param {typeof messages.en} text @param {string} language @param {ChartTimeline | undefined} timeline */
   #updateRouteProfiles(host, id, speeds, text, language, timeline) {
     const elevation = speeds.elevation;
-    const metrics = host.querySelector(".detail-metrics");
-    if (!(metrics instanceof HTMLElement)) return;
-    metrics.querySelectorAll("[data-elevation-metric]").forEach((tile) => tile.remove());
-    if (elevation) metrics.append(...this.#elevationMetricTiles(elevation, text, language));
     const compact = this.#hasMeasurementCharts(speeds.tcx);
     const elevationProfile = host.querySelector("[data-elevation-profile]");
     const speedProfile = host.querySelector("[data-speed-profile]");
@@ -8869,8 +8867,17 @@ class TrackAtlasPanel extends HTMLElement {
     const notes = this.#detailNotes?.id === file.id && this.#detailNotes.revision === file.revision
       ? this.#detailNotes.notes : undefined;
     this.#renderActivityNotes(details, text.notes, notes);
-    const metrics = document.createElement("dl");
+    const metrics = document.createElement("div");
     metrics.className = "detail-metrics";
+    metrics.toggleAttribute("data-compact", !hasRecordingDetails(file));
+    const overview = document.createElement("dl");
+    const performance = document.createElement("dl");
+    const energy = document.createElement("dl");
+    for (const [name, row] of Object.entries({overview, performance, energy})) {
+      row.className = "detail-metric-row";
+      row.dataset.metricRow = name;
+      metrics.append(row);
+    }
     const distance = file.distance_m === null ? text.unknown : formatDistance(file.distance_m, language);
     const elapsed = speeds?.fit_elapsed_s === undefined ? file.elapsed_us : Math.round(speeds.fit_elapsed_s) * 1e6;
     const duration = elapsed === null ? text.unknown : formatDuration(elapsed);
@@ -8899,12 +8906,14 @@ class TrackAtlasPanel extends HTMLElement {
         if (speed === "top") this.#renderTopSpeed(description, speeds, text, language);
         else description.textContent = value;
       }
-      metrics.append(tile);
+      if (speed === "average" || speed === "top") {
+        tile.dataset.metricSeries = "speed";
+        performance.append(tile);
+      } else {
+        overview.append(tile);
+      }
     }
-    if (speeds?.elevation) {
-      metrics.append(...this.#elevationMetricTiles(speeds.elevation, text, language));
-    }
-    metrics.append(...this.#tcxMetricTiles(speeds?.tcx, text, language));
+    if (speeds) this.#updateRecordedMetricTiles(metrics, speeds, text, language);
     const compact = this.#hasMeasurementCharts(speeds?.tcx);
     const timeline = activityChartTimeline(speeds);
     return [
@@ -8943,44 +8952,57 @@ class TrackAtlasPanel extends HTMLElement {
     return figure;
   }
 
-  /** @param {TCXDetails | undefined} details @param {typeof messages.en} text @param {string} language */
-  #tcxMetricTiles(details, text, language) {
-    if (!details) return [];
+  /** @param {Element} metrics @param {ActivitySpeeds} speeds
+   * @param {typeof messages.en} text @param {string} language */
+  #updateRecordedMetricTiles(metrics, speeds, text, language) {
+    const overview = metrics.querySelector('[data-metric-row="overview"]');
+    const performance = metrics.querySelector('[data-metric-row="performance"]');
+    const energy = metrics.querySelector('[data-metric-row="energy"]');
+    metrics.querySelectorAll("[data-elevation-metric], [data-tcx-metric]").forEach(tile => tile.remove());
+    if (speeds.elevation) {
+      const elevation = this.#elevationMetricTiles(speeds.elevation, text, language);
+      if (metrics.hasAttribute("data-compact")) performance?.prepend(...elevation);
+      else overview?.append(...elevation);
+    }
+    const details = speeds.tcx;
+    if (!details) return;
     const heartRate = details.sensors.heartRate;
     const cadence = details.sensors.cadence;
     const power = details.sensors.power;
+    const averageTemperature = details.sensors.temperature?.paths.length
+      ? details.average_temperature_c : undefined;
     const integer = new Intl.NumberFormat(language, {maximumFractionDigits: 0});
     const temperature = new Intl.NumberFormat(language, {style: "unit", unit: "celsius", maximumFractionDigits: 1});
-    /** @type {{label: string, value: number | undefined, icon: string, unit: string}[]} */
+    /** @type {{row: Element | null, label: string, value: number | undefined, icon: string, unit: string, series?: string}[]} */
     const measurements = [
+      {row: overview, label: text.tcxAverageTemperature, value: averageTemperature, icon: temperatureIcon, unit: "°C", series: "temperature"},
+      {row: performance, label: text.tcxAverageHeartRate, value: heartRate?.average, icon: pulseIcon, unit: "/min", series: "heartRate"},
+      {row: performance, label: text.tcxMaxHeartRate, value: heartRate?.maximum, icon: pulseIcon, unit: "/min", series: "heartRate"},
+      {row: performance, label: text.tcxAverageCadence, value: cadence?.average, icon: speedometerIcon, unit: "/min", series: "cadence"},
+      {row: performance, label: text.tcxMaxCadence, value: cadence?.maximum, icon: speedometerIcon, unit: "/min", series: "cadence"},
+      {row: energy, label: text.tcxAveragePower, value: power?.average, icon: powerIcon, unit: "W", series: "power"},
+      {row: energy, label: text.tcxMaxPower, value: power?.maximum, icon: powerIcon, unit: "W", series: "power"},
       {
+        row: energy,
         label: details.active_calories === undefined ? text.tcxEstimatedActiveCalories : text.tcxActiveCalories,
         value: details.active_calories ?? details.estimated_active_calories,
         icon: caloriesIcon, unit: "kcal",
       },
-      {label: text.tcxTotalCalories, value: details.total_calories, icon: caloriesIcon, unit: "kcal"},
-      {label: text.tcxAverageHeartRate, value: heartRate?.average, icon: pulseIcon, unit: "/min"},
-      {label: text.tcxMaxHeartRate, value: heartRate?.maximum, icon: pulseIcon, unit: "/min"},
-      {label: text.tcxAverageCadence, value: cadence?.average, icon: speedometerIcon, unit: "/min"},
-      {label: text.tcxMaxCadence, value: cadence?.maximum, icon: speedometerIcon, unit: "/min"},
-      {label: text.tcxAveragePower, value: power?.average, icon: powerIcon, unit: "W"},
-      {label: text.tcxMaxPower, value: power?.maximum, icon: powerIcon, unit: "W"},
-      {label: text.tcxAverageTemperature, value: details.average_temperature_c, icon: temperatureIcon, unit: "°C"},
+      {row: energy, label: text.tcxTotalCalories, value: details.total_calories, icon: caloriesIcon, unit: "kcal"},
     ];
-    const tiles = [];
-    for (const {label, value, icon, unit} of measurements) {
-      if (value === undefined || !Number.isFinite(value)) continue;
+    for (const {row, label, value, icon, unit, series} of measurements) {
+      if (!row || value === undefined || !Number.isFinite(value)) continue;
       const tile = document.createElement("div");
       tile.dataset.tcxMetric = "";
+      if (series) tile.dataset.metricSeries = series;
       tile.innerHTML = icon;
       const term = document.createElement("dt");
       term.textContent = label;
       const description = document.createElement("dd");
       description.textContent = unit === "°C" ? temperature.format(value) : `${integer.format(value)} ${unit}`;
       tile.append(term, description);
-      tiles.push(tile);
+      row.append(tile);
     }
-    return tiles;
   }
 
   /** @param {string} id @param {TCXDetails | undefined} details @param {typeof messages.en} text @param {string} language

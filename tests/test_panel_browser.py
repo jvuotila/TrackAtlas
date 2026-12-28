@@ -1840,14 +1840,18 @@ def assert_activity_subheading_styles(detail):
     )
 
 
-@pytest.mark.parametrize(("width", "file_format"), [(320, "GPX"), (1440, "TCX")])
+@pytest.mark.parametrize(
+    ("width", "file_format"), [(320, "GPX"), (700, "GPX"), (1440, "TCX")]
+)
 def test_map_activity_downloads_original_after_plaintext_confirmation(
     chromium, width, file_format
 ):
     page = chromium.new_page(viewport={"width": 800, "height": 800})
     unexpected = serve_panel(page)
-    tcx_fixture = "&tcxDownload" if file_format == "TCX" else ""
-    page.goto(f"{ORIGIN}/?locked&bulk&farTrack&elevation{tcx_fixture}")
+    chart_fixture = "&tcxDownload" if file_format == "TCX" else "&speedProfile"
+    page.goto(
+        f"{ORIGIN}/?locked&bulk&farTrack&elevation&detailMovingTime{chart_fixture}"
+    )
     page.get_by_label("Vault passphrase").fill("synthetic original download")
     page.get_by_role("button", name="Unlock vault").click()
     expect(page.locator(".map-summary dd").first).to_have_text("2")
@@ -1869,10 +1873,33 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
         assert detail.bounding_box()["width"] == pytest.approx(840, abs=1)
         expect(detail.locator("[data-speed=top]")).to_have_text("72 km/h")
         expect(detail.get_by_text("Top speed", exact=True)).to_have_count(1)
-        columns = detail.locator(".detail-metrics").evaluate(
+        columns = detail.locator('[data-metric-row="overview"]').evaluate(
             "grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length"
         )
         assert columns == 6
+        expect(detail.locator('[data-metric-row="overview"] dt')).to_have_text(
+            [
+                "Distance",
+                "Elapsed duration",
+                "Moving time",
+                "Elevation gain",
+                "Elevation loss",
+                "Average temperature",
+            ]
+        )
+        expect(detail.locator('[data-metric-row="performance"] dt')).to_have_text(
+            [
+                "Moving average speed",
+                "Top speed",
+                "Average heart rate",
+                "Max heart rate",
+                "Average cadence",
+                "Max cadence",
+            ]
+        )
+        expect(detail.locator('[data-metric-row="energy"] dt')).to_have_text(
+            ["Average power", "Max power", "Active calories", "Total calories"]
+        )
         expect(detail.locator("svg[data-compact-profile]")).to_have_count(5)
         expect(detail.locator("svg[data-compact-profile] text")).to_have_count(0)
         expect(detail.locator(".compact-profile-label").first).to_have_css(
@@ -1884,21 +1911,29 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
         expect(detail.get_by_role("slider", name="Cadence")).to_be_visible()
         expect(detail.get_by_role("slider", name="Power")).to_be_visible()
         expect(detail.get_by_role("slider", name="Temperature")).to_be_visible()
+        for series in ("heartRate", "cadence", "power", "temperature"):
+            chart = detail.locator(f'[data-sensor="{series}"]')
+            tile = detail.locator(f'[data-metric-series="{series}"]').first
+            read_style = "(el, key) => getComputedStyle(el).getPropertyValue(key)"
+            assert chart.evaluate(read_style, "--profile-fill") == tile.evaluate(
+                read_style, "--profile-fill"
+            )
+            expect(tile).to_have_css("background-image", re.compile("linear-gradient"))
         strokes = detail.locator(".tcx-sensor .elevation-line").evaluate_all(
             "lines => [...new Set(lines.map(line => getComputedStyle(line).stroke))]"
         )
         assert len(strokes) == 4
         expect(detail.locator("[data-tcx-metric] dd")).to_have_text(
             [
-                "238 kcal",
-                "275 kcal",
+                "14.5°C",
                 "139 /min",
                 "158 /min",
                 "82 /min",
                 "96 /min",
                 "181 W",
                 "285 W",
-                "14.5°C",
+                "238 kcal",
+                "275 kcal",
             ]
         )
         marker = page.locator(".map-profile-marker")
@@ -1944,6 +1979,30 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
             detail.get_by_role("table", name="Laps").get_by_role("row")
         ).to_have_count(3)
     else:
+        overview = detail.locator('[data-metric-row="overview"]')
+        performance = detail.locator('[data-metric-row="performance"]')
+        expect(overview.locator("dt")).to_have_text(
+            ["Distance", "Elapsed duration", "Moving time"]
+        )
+        expect(performance.locator("dt")).to_have_text(
+            ["Elevation gain", "Elevation loss", "Moving average speed", "Top speed"]
+        )
+        columns = overview.evaluate(
+            "grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length"
+        )
+        assert columns == (2 if width == 320 else 4)
+        speed_tiles = performance.locator('[data-metric-series="speed"]')
+        expect(speed_tiles).to_have_count(2)
+        expect(speed_tiles.first).to_have_css(
+            "background-image", re.compile(r"rgb\(121, 184, 226\)")
+        )
+        expect(speed_tiles.last).to_have_css(
+            "background-image", re.compile(r"rgb\(121, 184, 226\)")
+        )
+        expect(detail.locator(".speed-profile .elevation-area").first).to_have_css(
+            "fill", "rgb(121, 184, 226)"
+        )
+        expect(detail.locator('[data-metric-row="energy"]')).to_be_hidden()
         expect(detail.locator(".elevation-profile svg")).to_have_attribute(
             "viewBox", "0 0 640 220"
         )
@@ -5224,7 +5283,7 @@ def test_calculate_metrics_for_a_previously_imported_file(chromium):
     calculate.click()
 
     metrics = page.locator(".activity-detail .detail-metrics")
-    visible_tiles = metrics.locator(":scope > div:visible")
+    visible_tiles = metrics.locator(".detail-metric-row > div:visible")
     expect(visible_tiles.locator("dt")).to_have_text(
         ["Distance", "Elapsed duration", "Moving average speed", "Top speed"]
     )
@@ -6261,7 +6320,7 @@ def test_activity_list_and_toolbar_keep_width_with_details_open(chromium, width,
     if tcx and width >= 1440:
         details = page.locator(".activity-detail")
         assert details.bounding_box()["width"] == pytest.approx(840, abs=1)
-        columns = details.locator(".detail-metrics").evaluate(
+        columns = details.locator('[data-metric-row="overview"]').evaluate(
             "grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length"
         )
         assert columns == 6
@@ -7109,9 +7168,11 @@ def test_activity_details_keep_close_visible_while_scrolling(chromium, from_map)
 def test_activity_details_show_moving_time_and_separate_calorie_tiles(
     chromium, from_map
 ):
-    page = chromium.new_page(viewport={"width": 1200, "height": 800})
+    page = chromium.new_page(viewport={"width": 1440, "height": 800})
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&bulk&farTrack&tcxDownload&detailMovingTime")
+    page.goto(
+        f"{ORIGIN}/?locked&bulk&farTrack&tcxDownload&detailMovingTime&elevation&noTemperatureChart"
+    )
     page.get_by_label("Vault passphrase").fill("synthetic details test")
     page.get_by_role("button", name="Unlock vault", exact=True).click()
     if from_map:
@@ -7133,6 +7194,35 @@ def test_activity_details_show_moving_time_and_separate_calorie_tiles(
     expect(metrics.get_by_text("238 kcal", exact=True)).to_be_visible()
     expect(metrics.get_by_text("Total calories", exact=True)).to_be_visible()
     expect(metrics.get_by_text("275 kcal", exact=True)).to_be_visible()
+    overview = metrics.locator('[data-metric-row="overview"]')
+    expect(overview.locator("dt")).to_have_text(
+        [
+            "Distance",
+            "Elapsed duration",
+            "Moving time",
+            "Elevation gain",
+            "Elevation loss",
+        ]
+    )
+    assert (
+        overview.evaluate(
+            "grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length"
+        )
+        == 6
+    )
+    expect(metrics.locator('[data-metric-row="performance"] dt')).to_have_text(
+        [
+            "Moving average speed",
+            "Top speed",
+            "Average heart rate",
+            "Max heart rate",
+            "Average cadence",
+            "Max cadence",
+        ]
+    )
+    expect(metrics.locator('[data-metric-row="energy"] dt')).to_have_text(
+        ["Average power", "Max power", "Active calories", "Total calories"]
+    )
     assert not unexpected
 
 
@@ -9192,6 +9282,7 @@ def test_tcx_import_without_valhalla_configuration(chromium):
     expect(indoor.locator("[data-recording-device]")).to_have_count(0)
     expect(indoor.get_by_role("slider", name="Cadence")).to_have_count(0)
     expect(indoor.get_by_role("slider", name="Power")).to_have_count(0)
+    expect(indoor.locator('[data-metric-row="energy"]')).to_be_hidden()
     expect(indoor.get_by_role("columnheader", name="Distance")).to_have_count(0)
     expect(indoor.locator("[data-tcx-metric] dt")).to_have_text(
         ["Average heart rate", "Max heart rate"]
