@@ -12,7 +12,7 @@ from .activity_query import (
 )
 from .classifications import ClassificationKind
 from .gpx import recorded_date
-from .storage import GPX_PAGE_SIZE, ensure_gpx_metrics
+from .storage import GPX_PAGE_SIZE, ensure_activity_metrics
 
 ReportMode = Literal["year", "month"]
 ReportKind = Literal["equipment", "tag", "highlights"]
@@ -209,7 +209,7 @@ def usage_report(
             if not links:
                 continue
             if metric in ("distance", "duration"):
-                if not ensure_gpx_metrics(connection, activity_id):
+                if not ensure_activity_metrics(connection, activity_id):
                     raise ValueError("Activity disappeared while producing report")
                 distance, elapsed = connection.execute(
                     "SELECT distance_m, elapsed_us FROM activity_metrics "
@@ -241,7 +241,7 @@ def usage_report(
                     grouped[label_id]["activity_id"] = activity_id
                     grouped[label_id]["activity_name"] = activity_name
             continue
-        if not ensure_gpx_metrics(connection, activity_id):
+        if not ensure_activity_metrics(connection, activity_id):
             raise ValueError("Activity disappeared while producing report")
         distance = connection.execute(
             "SELECT distance_m FROM activity_metrics WHERE activity_id = ?",

@@ -1058,22 +1058,26 @@ def _insert_metrics(
     )
 
 
-def ensure_gpx_metrics(connection: Connection, activity_id: str) -> bool:
-    """Calculate missing metrics from the saved geometry without rewriting the GPX."""
+def ensure_activity_metrics(connection: Connection, activity_id: str) -> bool:
+    """Use recorded import metrics or calculate missing legacy GPX metrics."""
     with connection:
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
             """
-            SELECT metrics.algorithm_version
+            SELECT source.format, metrics.algorithm_version
             FROM activity_source AS source
             LEFT JOIN activity_metrics AS metrics USING (activity_id)
-            WHERE source.activity_id = ? AND source.format = 'gpx'
+            WHERE source.activity_id = ? AND source.format IN ('gpx', 'tcx', 'fit')
             """,
             (activity_id,),
         ).fetchone()
         if row is None:
             return False
-        if row[0] == ALGORITHM_VERSION:
+        source_format, version = row
+        if source_format != "gpx":
+            # TCX and FIT summaries are saved on import and can include lap totals.
+            return version is not None
+        if version == ALGORITHM_VERSION:
             return True
 
         with closing(_saved_gpx_points(connection, activity_id)) as points:

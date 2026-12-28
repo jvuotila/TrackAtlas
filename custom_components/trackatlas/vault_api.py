@@ -1860,7 +1860,9 @@ class GPXFilesView(HomeAssistantView):
                         include_gradient=include_gradient,
                     )
                 )
-            await vault.async_calculate_gpx_metrics(user_id, transport, activity_id)
+            await vault.async_calculate_activity_metrics(
+                user_id, transport, activity_id
+            )
             return _response({"result": "calculated"})
         except VaultError as error:
             return _response({"error": error.code}, error.status)

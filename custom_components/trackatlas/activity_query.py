@@ -44,7 +44,7 @@ from .speed_analysis import (
 from .storage import (
     GPX_PAGE_SIZE,
     GPXFile,
-    ensure_gpx_metrics,
+    ensure_activity_metrics,
     read_activity_segments,
     read_original_gpx,
 )
@@ -385,7 +385,7 @@ def activity_detail(
     connection: Connection, activity_id: str, zone: tzinfo, today: date
 ) -> GPXFile | None:
     """Read one activity independently of the current list and map filters."""
-    if not ensure_gpx_metrics(connection, activity_id):
+    if not ensure_activity_metrics(connection, activity_id):
         return None
     filters: ActivityFilters = {
         "search": "",

@@ -102,7 +102,7 @@ from .storage import (
     create_vault,
     delete_activity,
     delete_vault_archive,
-    ensure_gpx_metrics,
+    ensure_activity_metrics,
     import_gpx,
     import_recording,
     list_gpx_files,
@@ -1636,7 +1636,7 @@ class Vault:
                 }
             return result
 
-    async def async_calculate_gpx_metrics(
+    async def async_calculate_activity_metrics(
         self, user_id: str, transport: Transport, activity_id: str
     ) -> None:
         """Fill in missing derived values while the owner's vault is unlocked."""
@@ -1647,7 +1647,7 @@ class Vault:
                 raise VaultError("vault_locked", 409)
             try:
                 found = await self.hass.async_add_executor_job(
-                    ensure_gpx_metrics, self._database, activity_id
+                    ensure_activity_metrics, self._database, activity_id
                 )
             except STORAGE_ERRORS:
                 raise VaultError("metrics_failed", 503) from None

@@ -1,5 +1,12 @@
 # TrackAtlas — development progress
 
+### Reports with mixed activity formats
+
+- Use stored TCX and FIT metrics in usage reports, season highlights and
+  their activity details. Calculate missing legacy GPX metrics on demand.
+  Previously, a GPX-only metrics check rejected TCX and FIT activities,
+  leaving report results and period options unavailable.
+
 ### Backup download and restore layout
 
 - Use the same themed card, encryption notice, input treatments and
