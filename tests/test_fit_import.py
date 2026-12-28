@@ -12,10 +12,13 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import pytest
 from fitdecode.utils import compute_crc
 from test_gpx_import import (
+    BULK_URL,
     EXPORT_URL,
     FILES_URL,
     PREVIEW_URL,
     VAULT_URL,
+    bulk_edit,
+    create_classification,
     initialize,
     saved_activities,
     timed_gpx,
@@ -160,6 +163,60 @@ def _zip(entries):
         for name, body in entries:
             archive.writestr(name, body)
     return buffer.getvalue()
+
+
+async def test_reports_include_gpx_tcx_and_fit(hass, entry, hass_client):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    await hass.config.async_set_time_zone("UTC")
+    for filename, content in (
+        ("ride.gpx", (_FIXTURES / "synthetic.gpx").read_bytes()),
+        ("workout.tcx", (_FIXTURES / "synthetic.tcx").read_bytes()),
+        ("ride.fit", _fit_activity()),
+    ):
+        assert (
+            await upload(client, content, **{"X-TrackAtlas-Filename": filename})
+        ).status == 201
+    activities = await saved_activities(client)
+    equipment = await create_classification(client, "equipment", "Synthetic bike")
+    assert (
+        await client.post(
+            BULK_URL, json=bulk_edit(activities, "equipment", "add", [equipment["id"]])
+        )
+    ).status == 200
+
+    url = "/api/trackatlas/usage-report"
+    query = {"mode": "year", "category": None, "tag": None, "period": "all"}
+    for kind in ("equipment", "tag"):
+        response = await client.post(url, json=query | {"kind": kind})
+        assert response.status == 200
+        report = await response.json()
+        assert report["years"] == ["2025", "2024", "2020"]
+        assert report["months"] == ["2025-05", "2024-11", "2020-01"]
+        assert report["totals"]["activity_count"] == 4
+    monthly = await client.post(
+        url, json=query | {"kind": "equipment", "mode": "month", "period": "2025-05"}
+    )
+    assert monthly.status == 200
+    assert (await monthly.json())["totals"]["activity_count"] == 2
+
+    for year, metric, expected in (
+        ("2024", "distance", 100),
+        ("2024", "duration", 606_000_000),
+        ("2025", "distance", 900),
+    ):
+        response = await client.post(
+            url, json=query | {"kind": "highlights", "period": year, "metric": metric}
+        )
+        assert response.status == 200
+        (winner,) = (await response.json())["rows"]
+        assert winner["value"] == expected
+        detail = await client.post(
+            FILES_URL, json={"id": winner["activity_id"], "detail": True}
+        )
+        assert detail.status == 200
+        assert (await detail.json())["id"] == winner["activity_id"]
 
 
 async def _preview(client, name, content):

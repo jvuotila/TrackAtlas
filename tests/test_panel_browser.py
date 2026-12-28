@@ -7259,7 +7259,7 @@ def test_activity_charts_share_a_pause_free_axis(chromium, filename):
     page = chromium.new_page(viewport={"width": 1200, "height": 800})
     unexpected = serve_panel(page)
     tcx = filename.endswith(".TCX")
-    flag = "&tcxDownload" if tcx else ""
+    flag = "&tcxDownload&temperatureGap" if tcx else ""
     page.goto(f"{ORIGIN}/?locked&bulk&elevation&speedProfile&pauseFreeCharts{flag}")
     page.get_by_label("Vault passphrase").fill("synthetic profile test")
     unlock_and_open_activities(page)
@@ -7267,15 +7267,33 @@ def test_activity_charts_share_a_pause_free_axis(chromium, filename):
 
     detail = page.locator(".activity-detail")
     for label in ["Elevation profile", "Speed"] + (
-        ["Heart rate", "Cadence"] if tcx else []
+        ["Heart rate", "Cadence", "Temperature"] if tcx else []
     ):
         chart = detail.get_by_role("slider", name=label, exact=True)
         expect(chart.locator("..")).to_contain_text("00:11:00 · Timer time")
         expect(chart).to_have_attribute("aria-valuemax", "660")
-        if label == "Elevation profile":
-            expect(chart.locator(".elevation-line")).to_have_count(2)
+        if label in {"Elevation profile", "Temperature"}:
+            expect(chart.locator(".elevation-line")).to_have_count(1)
+            expect(chart.locator(".elevation-area")).to_have_count(1)
         elif label == "Heart rate":
             expect(chart.locator(".elevation-line")).to_have_count(3)
+    if tcx:
+        temperature = detail.get_by_role("slider", name="Temperature", exact=True)
+        bounds = temperature.bounding_box()
+        assert bounds is not None
+        marker = page.locator(".map-profile-marker")
+        cursor = detail.locator('[data-sensor="temperature"] .profile-cursor')
+        for seconds, has_sample in ((300, True), (420, False), (540, True)):
+            x = bounds["x"] + bounds["width"] * (54 + 574 * seconds / 660) / 640
+            temperature.dispatch_event(
+                "pointermove", {"clientX": x, "pointerType": "mouse"}
+            )
+            if has_sample:
+                expect(marker).to_be_visible()
+                expect(cursor).to_be_visible()
+            else:
+                expect(marker).to_be_hidden()
+                expect(cursor).to_be_hidden()
     assert not unexpected
 
 
@@ -7305,7 +7323,7 @@ def test_speed_and_elevation_stay_tall_without_sensor_charts(chromium):
 
 
 @pytest.mark.parametrize("osm", [False, True])
-def test_elevation_profile_tracks_original_samples_and_hides_at_gaps(chromium, osm):
+def test_elevation_profile_fills_gaps_without_inventing_samples(chromium, osm):
     page = chromium.new_page(viewport={"width": 1200, "height": 800})
     tile_requests = []
     unexpected = serve_panel(page, tile_requests)
@@ -7325,11 +7343,12 @@ def test_elevation_profile_tracks_original_samples_and_hides_at_gaps(chromium, o
     )
     expect(profile.locator("circle")).to_have_count(0)
     areas = profile.locator(".elevation-area")
-    expect(areas).to_have_count(2)
-    for area in areas.all():
-        commands = area.get_attribute("d")
-        assert re.match(r"^M[\d.]+ 178 L[\d.]+ [\d.]+ L", commands)
-        assert re.search(r"L[\d.]+ 178 Z$", commands)
+    expect(areas).to_have_count(1)
+    expect(profile.locator(".elevation-line")).to_have_count(1)
+    commands = areas.get_attribute("d")
+    assert re.match(r"^M[\d.]+ 178 L[\d.]+ [\d.]+ L", commands)
+    assert commands.count("L") == 5
+    assert re.search(r"L[\d.]+ 178 Z$", commands)
 
     marker = page.locator(".map-profile-marker")
     tooltip = detail.locator(".elevation-tooltip")
