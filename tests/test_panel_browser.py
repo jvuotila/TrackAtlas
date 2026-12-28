@@ -594,13 +594,14 @@ def test_archived_vault_can_be_restored_from_gate(chromium, width, state):
     assert abs(checkbox.bounding_box()["y"] - confirmation.bounding_box()["y"]) <= 6
     restore = dialog.locator(".archive-restore")
     assert dialog.locator(".archives-close").count() == 0
-    actions = dialog.locator(".archives-actions").bounding_box()
-    assert abs(restore.bounding_box()["x"] - actions["x"]) <= 1
+    actions = dialog.locator(".archive-restore-form .archives-actions").bounding_box()
+    button = restore.bounding_box()
+    assert abs((button["x"] + button["width"]) - (actions["x"] + actions["width"])) <= 1
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
     page.locator(".vault-archives").click()
     dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
-    dialog.locator(".archive-restore").click()
+    expect(dialog.locator(".archive-restore")).to_be_disabled()
     assert not page.evaluate("window.archiveRequests")
     dialog.get_by_role("checkbox").check()
     dialog.locator(".archive-restore").click()
@@ -652,14 +653,16 @@ def test_archive_deletion_is_available_only_when_archives_exist(chromium, width)
         text = form.locator(".archive-confirm span").bounding_box()
         assert checkbox["x"] < text["x"]
         assert abs(checkbox["y"] - text["y"]) <= 6
-    actions = dialog.locator(".archives-actions").bounding_box()
+    actions = dialog.locator(".archive-restore-form .archives-actions").bounding_box()
     restore = dialog.locator(".archive-restore").bounding_box()
     delete = remove.bounding_box()
     assert dialog.locator(".archives-close").count() == 0
-    assert abs(restore["x"] - actions["x"]) <= 1
+    assert (
+        abs((restore["x"] + restore["width"]) - (actions["x"] + actions["width"])) <= 1
+    )
     assert restore["y"] + restore["height"] < delete["y"]
     assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
-    remove.get_by_role("button", name="Delete archive").click()
+    expect(remove.get_by_role("button", name="Delete archive")).to_be_disabled()
     assert not page.evaluate("window.archiveRequests")
     remove.get_by_role("checkbox").check()
     remove.get_by_role("button", name="Delete archive").click()
@@ -667,6 +670,57 @@ def test_archive_deletion_is_available_only_when_archives_exist(chromium, width)
     expect(manage).to_be_hidden()
     assert page.evaluate("window.archiveRequests") == [
         {"action": "delete_archive", "id": "u-" + "a" * 32, "confirm": True}
+    ]
+    assert not unexpected
+
+
+@pytest.mark.parametrize(("width", "dark"), [(320, False), (1440, True)])
+def test_archive_cards_follow_selection_and_reset_confirmations(chromium, width, dark):
+    page = chromium.new_page(viewport={"width": width, "height": 850})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&archiveLayout" + ("&dark" if dark else ""))
+    page.get_by_label("Vault passphrase").fill("synthetic vault passphrase")
+    page.get_by_role("button", name="Unlock vault", exact=True).click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.get_by_text("Backup and restore", exact=True).click()
+    page.locator(".settings-archives").click()
+    dialog = page.locator(".archives-dialog")
+    options = dialog.get_by_role("radio")
+    expect(options).to_have_count(3)
+    expect(options.first).to_be_focused()
+    expect(options.first).to_be_checked()
+    expect(dialog.locator(".archive-latest")).to_have_text("Latest")
+    expect(dialog.locator(".archive-selection code")).to_have_text("u-" + "a" * 32)
+    assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
+    listing = dialog.locator(".archives-layout > section").bounding_box()
+    cards = dialog.locator(".archives-detail").bounding_box()
+    if width == 320:
+        assert cards["y"] >= listing["y"] + listing["height"]
+    else:
+        assert cards["x"] >= listing["x"] + listing["width"]
+        assert cards["y"] == listing["y"]
+
+    restore = dialog.locator(".archive-restore-form")
+    remove = dialog.locator(".archive-delete-form")
+    restore.get_by_role("checkbox").check()
+    expect(restore.get_by_role("button", name="Restore backup")).to_be_disabled()
+    restore.get_by_label("Vault passphrase").fill("synthetic archive passphrase")
+    expect(restore.get_by_role("button", name="Restore backup")).to_be_enabled()
+    remove.get_by_role("checkbox").check()
+
+    options.first.focus()
+    page.keyboard.press("ArrowDown")
+    expect(options.nth(1)).to_be_checked()
+    expect(dialog.locator(".archive-selection code")).to_have_text("u-" + "b" * 32)
+    expect(restore.get_by_label("Vault passphrase")).to_be_empty()
+    expect(restore.get_by_role("checkbox")).not_to_be_checked()
+    expect(remove.get_by_role("checkbox")).not_to_be_checked()
+    expect(remove.get_by_role("button", name="Delete archive")).to_be_disabled()
+    remove.get_by_role("checkbox").check()
+    remove.get_by_role("button", name="Delete archive").click()
+    expect(dialog).to_be_hidden()
+    assert page.evaluate("window.archiveRequests") == [
+        {"action": "delete_archive", "id": "u-" + "b" * 32, "confirm": True}
     ]
     assert not unexpected
 
@@ -682,7 +736,7 @@ def test_archive_restore_from_settings_uses_restore_confirmation(chromium):
     page.locator(".settings-archives").click()
     dialog = page.locator(".archives-dialog")
     dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
-    dialog.locator(".archive-restore").click()
+    expect(dialog.locator(".archive-restore")).to_be_disabled()
     assert not page.evaluate("window.archiveRequests")
     dialog.locator(".archive-restore-form").get_by_role("checkbox").check()
     dialog.locator(".archive-restore").click()
@@ -714,10 +768,35 @@ def test_archive_dialog_stays_open_while_deletion_is_pending(chromium):
     expect(remove.get_by_role("button", name="Delete archive")).to_be_disabled()
     page.keyboard.press("Escape")
     expect(dialog).to_be_visible()
-    dialog.get_by_role("button", name="Close", exact=True).click()
-    expect(dialog).to_be_visible()
+    expect(dialog.get_by_role("button", name="Close", exact=True)).to_be_disabled()
+    expect(dialog.locator(".archive-restore")).to_be_disabled()
     page.evaluate("window.finishArchiveDelete()")
     expect(dialog).to_be_hidden()
+    assert not unexpected
+
+
+def test_archive_delete_stays_disabled_after_uncertain_result(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&archiveLayout&uncertainArchiveDelete")
+    page.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    page.get_by_role("button", name="Unlock vault", exact=True).click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.get_by_text("Backup and restore", exact=True).click()
+    page.locator(".settings-archives").click()
+    dialog = page.locator(".archives-dialog")
+    remove = dialog.locator(".archive-delete-form")
+    confirm = remove.get_by_role("checkbox")
+    delete = remove.get_by_role("button", name="Delete archive")
+    confirm.check()
+    delete.click()
+    status = dialog.get_by_role("alert")
+    expect(status).to_contain_text("Deletion could not be confirmed")
+    dialog.get_by_role("radio").nth(1).check()
+    confirm.check()
+    expect(delete).to_be_disabled()
+    expect(status).to_be_visible()
+    assert len(page.evaluate("window.archiveRequests")) == 1
     assert not unexpected
 
 

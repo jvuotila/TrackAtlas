@@ -1522,12 +1522,110 @@ class TrackAtlasPanel extends HTMLElement {
         .recovery-setup { margin-block-start: 16px; }
         .backup-dialog label.backup-use-recovery:not([hidden]) { display: flex; align-items: flex-start; gap: 10px; }
         .backup-use-recovery input { flex: none; margin: 3px 0 0; }
-        .archives-dialog label.archive-confirm:not([hidden]) { display: flex; align-items: flex-start; }
-        .archive-confirm input { flex: none; margin: 3px 0 0; }
-        .archives-header { display: flex; align-items: center; gap: 12px; }
-        .archives-header h2 { flex: 1; min-inline-size: 0; margin: 0; overflow-wrap: anywhere; }
-        .archive-delete-form:not([hidden]) { margin-block: 20px; border-block-start: 1px solid var(--divider-color); }
-        .archives-actions { margin-block-start: 16px; }
+        dialog.archives-dialog {
+          box-sizing: border-box; inline-size: min(72rem, calc(100% - 24px));
+          max-block-size: calc(100dvh - 24px); padding: 0;
+          background: var(--workspace-inset);
+          --archive-danger: var(--error-color, light-dark(#b3261e, #ff938b));
+        }
+        .archives-header {
+          position: sticky; inset-block-start: 0; z-index: 1;
+          display: flex; align-items: center; gap: 12px;
+          justify-content: space-between; padding: 8px clamp(12px, 2vw, 24px);
+          background: var(--workspace-surface); border-block-end: 1px solid var(--workspace-border);
+        }
+        .archives-header h2 { min-inline-size: 0; margin: 0; font-size: 1.2rem; }
+        .archives-layout {
+          display: grid; align-items: start; gap: clamp(12px, 2vw, 24px);
+          padding: clamp(12px, 1.5vw, 20px) clamp(12px, 2vw, 24px);
+        }
+        @media (min-width: 760px) {
+          .archives-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.85fr); }
+        }
+        .archives-card, .archive-selection {
+          min-inline-size: 0; padding: clamp(14px, 1.6vw, 20px) clamp(14px, 2vw, 24px);
+          border: 1px solid var(--workspace-border); border-radius: 16px;
+          background: var(--workspace-surface);
+        }
+        .archives-card { box-shadow: var(--workspace-shadow); }
+        .archive-options {
+          display: grid; gap: 8px; min-inline-size: 0; margin: 14px 0 0;
+          padding: 0; border: 0;
+        }
+        .archives-dialog label.archive-option:not([hidden]) {
+          display: flex; gap: 10px; align-items: center; margin: 0;
+          min-block-size: 44px; padding: 10px;
+          border: 1px solid var(--workspace-border); border-radius: 12px;
+        }
+        .archive-option:has(input:enabled) { cursor: pointer; }
+        .archive-option:has(input:checked) {
+          border-color: var(--workspace-accent); border-inline-start-width: 4px;
+          padding-inline-start: 7px; background: var(--workspace-selected);
+        }
+        .archive-option:has(input:focus-visible) { outline: 2px solid var(--workspace-accent); outline-offset: 2px; }
+        .archive-option input, .archive-confirm input {
+          flex: none; inline-size: 18px; block-size: 18px; padding: 0; margin: 0;
+          accent-color: var(--workspace-accent);
+        }
+        .archive-option input:focus-visible { outline: none; }
+        .archive-option-body { display: grid; flex: 1; min-inline-size: 0; gap: 5px; }
+        .archive-option-heading, .archive-selection-heading {
+          display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 8px;
+        }
+        .archive-option time, .archive-selection time { font-size: .85rem; font-weight: 650; }
+        .archive-latest {
+          padding: 2px 7px; border-radius: 999px;
+          color: var(--workspace-accent); background: var(--workspace-surface); font-size: .7rem;
+        }
+        .archives-card code, .archive-selection code { font-size: .75rem; overflow-wrap: anywhere; }
+        .archives-detail { display: grid; gap: 14px; min-inline-size: 0; }
+        .archive-selection { display: grid; gap: 6px; background: var(--workspace-tint); }
+        .archive-selection-heading span, .archives-intro {
+          color: var(--secondary-text-color, CanvasText); font-size: .85rem;
+        }
+        .archives-intro { margin: 6px 0 0; }
+        .archives-list-heading { margin: 0; font-size: 1rem; }
+        .archive-action-heading { display: flex; align-items: center; gap: 10px; }
+        .archive-action-heading h3 { margin: 0; font-size: 1.06rem; }
+        .archive-action-icon {
+          display: grid; place-items: center; flex: none; inline-size: 40px; block-size: 40px;
+          border-radius: 12px; color: var(--workspace-accent); background: var(--workspace-tint);
+        }
+        .archive-action-icon svg, .archive-backup-reminder svg {
+          flex: none; inline-size: 19px; block-size: 19px; fill: none; stroke: currentColor;
+          stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+        }
+        .archives-description, .archive-delete-warning {
+          margin: 14px 0; color: var(--secondary-text-color, CanvasText); line-height: 1.5;
+        }
+        .archive-backup-reminder {
+          display: flex; gap: 9px; align-items: center; margin: 0 0 18px; padding: 10px 12px;
+          background: var(--workspace-tint); border-radius: 10px; font-size: .86rem;
+        }
+        .archive-backup-reminder svg { color: var(--workspace-accent); }
+        .archive-restore-form input[type="password"] {
+          box-sizing: border-box; inline-size: 100%; min-block-size: 46px; border-radius: 9px;
+          background: var(--workspace-inset); border-color: var(--workspace-border);
+        }
+        .archives-dialog label.archive-confirm:not([hidden]) {
+          display: flex; align-items: flex-start; gap: 9px; font-size: .86rem;
+        }
+        .archive-delete-form {
+          border-color: color-mix(in srgb, var(--archive-danger) 32%, var(--workspace-surface));
+        }
+        .archive-delete-form :is(.archive-action-heading, .archive-action-icon) { color: var(--archive-danger); }
+        .archive-delete-form .archive-action-icon, .archive-delete {
+          background: color-mix(in srgb, var(--archive-danger) 9%, var(--workspace-surface));
+        }
+        .archives-actions {
+          display: flex; justify-content: flex-end; margin-block-start: 16px; padding-block-start: 14px;
+          border-block-start: 1px solid var(--workspace-border);
+        }
+        .archives-actions button { min-block-size: 44px; border-radius: 10px; font-weight: 650; }
+        .archive-restore.activity-primary { background: var(--workspace-action); color: white; }
+        .archive-delete { color: var(--archive-danger); border-color: currentColor; }
+        .archives-actions button:disabled { opacity: .48; }
+        .archives-status { margin: 0; color: var(--archive-danger); }
         .backup-dialog .detail-actions { justify-content: space-between; }
         .backup-progress, .recovery-progress { width: 100%; accent-color: var(--primary-color); }
         .backup-progress-wrap:not([hidden]) { margin-block-end: 16px; }
@@ -1698,7 +1796,7 @@ class TrackAtlasPanel extends HTMLElement {
         #activity-editor .editor-actions { display: flex; flex-wrap: wrap; gap: 8px; }
         #activity-editor legend, #classification-editor legend, #bulk-editor legend, #delete-editor legend { font-weight: bold; margin-bottom: 8px; }
         .activity-name { display: block; }
-        :is(.workspace, .map-ribbon, .map-filter-popover, .map-track-detail, .map-library-controls) {
+        :is(.workspace, .map-ribbon, .map-filter-popover, .map-track-detail, .map-library-controls, .archives-dialog) {
           --workspace-surface: var(--card-background-color, Canvas);
           --workspace-accent: light-dark(#087135, #8bdb9e);
           --workspace-action: #087135;
@@ -2459,26 +2557,61 @@ class TrackAtlasPanel extends HTMLElement {
         </dialog>
         <dialog class="archives-dialog" aria-labelledby="archives-title">
           <div class="archives-header">
-            <h2 id="archives-title"></h2>
+            <h2 id="archives-title" data-archive-text="archiveManage"></h2>
             <button type="button" class="archives-dismiss">×</button>
           </div>
-          <p class="archives-description"></p>
-          <label><span class="archives-label"></span><select class="archives-select"></select></label>
-          <form id="archive-restore-form" class="archive-restore-form">
-            <label><span class="archives-passphrase"></span>
-              <input name="passphrase" type="password" required autocomplete="off">
-            </label>
-            <label class="archive-confirm"><input type="checkbox" required><span></span></label>
-          </form>
-          <div class="detail-actions archives-actions">
-            <button type="submit" form="archive-restore-form" class="archive-restore activity-primary"></button>
+          <div class="archives-layout">
+            <section class="archives-card" aria-labelledby="archive-list-title">
+              <h3 id="archive-list-title" class="archives-list-heading"></h3>
+              <p class="archives-intro" data-archive-text="archiveChoose"></p>
+              <fieldset class="archive-options" aria-labelledby="archive-list-title"></fieldset>
+            </section>
+            <div class="archives-detail">
+              <div class="archive-selection" aria-live="polite">
+                <div class="archive-selection-heading">
+                  <span data-archive-text="archiveSelected"></span><time></time>
+                </div>
+                <code></code>
+              </div>
+              <form class="archive-restore-form archives-card" aria-labelledby="archive-restore-title">
+                <header class="archive-action-heading">
+                  <span class="archive-action-icon"><svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 4v5h5m-5 0a8 8 0 1 1 1 8"/>
+                  </svg></span>
+                  <h3 id="archive-restore-title" data-archive-text="archiveRestoreSelected"></h3>
+                </header>
+                <p class="archives-description" data-archive-text="archiveDescription"></p>
+                <p class="archive-backup-reminder"><svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 9v4m0 3h.01M10.3 4.8 3 18a1 1 0 0 0 1 1.5h16a1 1 0 0 0 1-1.5L13.7 4.8a2 2 0 0 0-3.4 0z"/>
+                </svg><span data-archive-text="archiveBackupReminder"></span></p>
+                <label><span data-archive-text="passphrase"></span>
+                  <input name="passphrase" type="password" required autocomplete="off">
+                </label>
+                <label class="archive-confirm"><input type="checkbox" required>
+                  <span data-archive-text="archiveConfirmRestore"></span>
+                </label>
+                <div class="archives-actions">
+                  <button type="submit" class="archive-restore activity-primary" data-archive-text="backupRestore" disabled></button>
+                </div>
+              </form>
+              <form class="archive-delete-form archives-card" aria-labelledby="archive-delete-title">
+                <header class="archive-action-heading">
+                  <span class="archive-action-icon"><svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 6h16M9 6V4h6v2m3 0-1 14H7L6 6m4 4v6m4-6v6"/>
+                  </svg></span>
+                  <h3 id="archive-delete-title" data-archive-text="archiveDelete"></h3>
+                </header>
+                <p class="archive-delete-warning" data-archive-text="archiveDeleteWarning"></p>
+                <label class="archive-confirm"><input type="checkbox" required>
+                  <span data-archive-text="archiveConfirmDelete"></span>
+                </label>
+                <div class="archives-actions">
+                  <button type="submit" class="archive-delete" data-archive-text="archiveDelete" disabled></button>
+                </div>
+              </form>
+              <p class="archives-status" role="alert" hidden></p>
+            </div>
           </div>
-          <form class="archive-delete-form">
-            <p class="archive-delete-warning"></p>
-            <label class="archive-confirm"><input type="checkbox" required><span></span></label>
-            <button type="submit" class="archive-delete"></button>
-          </form>
-          <p class="archives-status" role="alert" hidden></p>
         </dialog>
       </main>`;
     this.#message = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="status"]'));
@@ -2551,22 +2684,28 @@ class TrackAtlasPanel extends HTMLElement {
     archivesDialog.addEventListener("cancel", (event) => {
       if (this.#archiveDeleting) event.preventDefault();
     });
+    const archiveOptions = /** @type {HTMLFieldSetElement} */ (archivesDialog.querySelector(".archive-options"));
     archivesDialog.addEventListener("close", () => {
+      if (archivesDialog.open) return;
       archiveRestore.reset();
       archiveDelete.reset();
+      archiveOptions.replaceChildren();
+      this.#renderArchiveSelection(archivesDialog);
     });
-    root.querySelector(".archives-select")?.addEventListener("change", () => {
+    archiveOptions.addEventListener("change", () => {
       archiveRestore.reset();
       archiveDelete.reset();
-      /** @type {HTMLElement} */ (archivesDialog.querySelector(".archives-status")).hidden = true;
+      this.#renderArchiveSelection(archivesDialog);
     });
+    for (const form of [archiveRestore, archiveDelete]) {
+      form.addEventListener("input", () => this.#updateArchiveActions(archivesDialog));
+    }
     archiveRestore.addEventListener("submit", (event) => {
       event.preventDefault();
       if (this.#pending || this.#archiveDeleting || !archiveRestore.reportValidity()) return;
-      const select = /** @type {HTMLSelectElement} */ (root.querySelector(".archives-select"));
-      if (!this.#archives.some((archive) => archive.id === select.value)) return;
+      const id = this.#selectedArchive(archivesDialog)?.id;
+      if (!id) return;
       const passphrase = String(new FormData(archiveRestore).get("passphrase") ?? "");
-      const id = select.value;
       archivesDialog.close();
       void this.#load({
         action: "restore_archive", id, passphrase,
@@ -2576,11 +2715,10 @@ class TrackAtlasPanel extends HTMLElement {
     });
     archiveDelete.addEventListener("submit", (event) => {
       event.preventDefault();
-      if (this.#pending || this.#archiveDeleting || !archiveDelete.reportValidity()) return;
-      const select = /** @type {HTMLSelectElement} */ (root.querySelector(".archives-select"));
-      if (this.#archives.some((archive) => archive.id === select.value)) {
-        void this.#deleteArchive(select.value);
-      }
+      if (this.#pending || this.#archiveDeleting || !archiveDelete.reportValidity() ||
+          !/** @type {HTMLElement} */ (archivesDialog.querySelector(".archives-status")).hidden) return;
+      const id = this.#selectedArchive(archivesDialog)?.id;
+      if (id) void this.#deleteArchive(id);
     });
     const abandonDialog = /** @type {HTMLDialogElement} */ (root.querySelector(".abandon-dialog"));
     const abandonForm = /** @type {HTMLFormElement} */ (root.querySelector("#abandon-form"));
@@ -4967,36 +5105,92 @@ class TrackAtlasPanel extends HTMLElement {
     const dialog = /** @type {HTMLDialogElement} */ (root.querySelector(".archives-dialog"));
     const restore = /** @type {HTMLFormElement} */ (dialog.querySelector(".archive-restore-form"));
     const remove = /** @type {HTMLFormElement} */ (dialog.querySelector(".archive-delete-form"));
-    const select = /** @type {HTMLSelectElement} */ (dialog.querySelector(".archives-select"));
-    const text = messages[this.#language()];
-    dialog.lang = this.#language();
+    const options = /** @type {HTMLFieldSetElement} */ (dialog.querySelector(".archive-options"));
+    const language = this.#language();
+    const text = messages[language];
+    dialog.lang = language;
     restore.reset();
     remove.reset();
     remove.hidden = this.#state !== "unlocked";
-    /** @type {HTMLElement} */ (dialog.querySelector("#archives-title")).textContent = text.archiveManage;
-    /** @type {HTMLElement} */ (dialog.querySelector(".archives-description")).textContent = text.archiveDescription;
-    /** @type {HTMLElement} */ (dialog.querySelector(".archives-label")).textContent = text.archiveManage;
-    /** @type {HTMLElement} */ (dialog.querySelector(".archives-passphrase")).textContent = text.passphrase;
-    /** @type {HTMLElement} */ (restore.querySelector(".archive-confirm span")).textContent = text.archiveConfirmRestore;
-    /** @type {HTMLElement} */ (dialog.querySelector(".archive-restore")).textContent = text.backupRestore;
-    /** @type {HTMLElement} */ (remove.querySelector(".archive-delete-warning")).textContent = text.archiveDeleteWarning;
-    /** @type {HTMLElement} */ (remove.querySelector(".archive-confirm span")).textContent = text.archiveConfirmDelete;
-    /** @type {HTMLButtonElement} */ (remove.querySelector("button")).textContent = text.archiveDelete;
-    /** @type {HTMLButtonElement} */ (remove.querySelector("button")).disabled = false;
+    for (const element of dialog.querySelectorAll("[data-archive-text]")) {
+      const key = /** @type {keyof typeof text} */ (element.getAttribute("data-archive-text"));
+      element.textContent = text[key];
+    }
+    const count = new Intl.NumberFormat(language).format(this.#archives.length);
+    /** @type {HTMLElement} */ (dialog.querySelector("#archive-list-title")).textContent =
+      text.archiveCount.replace("{count}", count);
+    const passphrase = /** @type {HTMLInputElement} */ (restore.querySelector('input[type="password"]'));
+    passphrase.placeholder = text.archivePassphrasePlaceholder;
     const dismiss = /** @type {HTMLButtonElement} */ (dialog.querySelector(".archives-dismiss"));
-    dismiss.setAttribute("aria-label", languages[this.#language()].poster.close);
-    dismiss.title = languages[this.#language()].poster.close;
+    dismiss.setAttribute("aria-label", languages[language].poster.close);
+    dismiss.title = languages[language].poster.close;
     /** @type {HTMLElement} */ (dialog.querySelector(".archives-status")).hidden = true;
-    select.replaceChildren(...this.#archives.map((archive) => {
-      const option = document.createElement("option");
-      option.value = archive.id;
-      option.textContent = `${new Intl.DateTimeFormat(this.#language(), {
-        dateStyle: "medium", timeStyle: "short",
-      }).format(archive.modified)} — ${archive.id}`;
-      return option;
+    const formatter = new Intl.DateTimeFormat(language, {dateStyle: "medium", timeStyle: "short"});
+    const newestFirst = [...this.#archives].sort((first, second) => second.modified - first.modified);
+    options.replaceChildren(...newestFirst.map((archive, index) => {
+      const label = document.createElement("label");
+      label.className = "archive-option";
+      const choice = document.createElement("input");
+      choice.type = "radio";
+      choice.name = "archive";
+      choice.value = archive.id;
+      choice.checked = index === 0;
+      const body = document.createElement("span");
+      body.className = "archive-option-body";
+      const heading = document.createElement("span");
+      heading.className = "archive-option-heading";
+      const date = document.createElement("time");
+      date.textContent = formatter.format(archive.modified);
+      heading.append(date);
+      if (index === 0) {
+        const latest = document.createElement("span");
+        latest.className = "archive-latest";
+        latest.textContent = text.archiveLatest;
+        heading.append(latest);
+      }
+      const identifier = document.createElement("code");
+      identifier.textContent = archive.id;
+      body.append(heading, identifier);
+      label.append(choice, body);
+      return label;
     }));
+    this.#renderArchiveSelection(dialog);
     dialog.showModal();
-    select.focus();
+    /** @type {HTMLInputElement | null} */ (options.querySelector("input:checked"))?.focus();
+  }
+
+  /** @param {HTMLDialogElement} dialog */
+  #selectedArchive(dialog) {
+    const choice = dialog.querySelector(".archive-options input:checked");
+    if (choice instanceof HTMLInputElement) return this.#archives.find(archive => archive.id === choice.value);
+  }
+
+  /** @param {HTMLDialogElement} dialog */
+  #renderArchiveSelection(dialog) {
+    const archive = this.#selectedArchive(dialog);
+    const formatter = new Intl.DateTimeFormat(dialog.lang, {dateStyle: "medium", timeStyle: "short"});
+    /** @type {HTMLElement} */ (dialog.querySelector(".archive-selection time")).textContent =
+      archive ? formatter.format(archive.modified) : "";
+    /** @type {HTMLElement} */ (dialog.querySelector(".archive-selection code")).textContent = archive?.id ?? "";
+    this.#updateArchiveActions(dialog);
+  }
+
+  /** @param {HTMLDialogElement} dialog */
+  #updateArchiveActions(dialog) {
+    const restore = /** @type {HTMLFormElement} */ (dialog.querySelector(".archive-restore-form"));
+    const remove = /** @type {HTMLFormElement} */ (dialog.querySelector(".archive-delete-form"));
+    const selected = this.#selectedArchive(dialog) !== undefined;
+    const busy = this.#archiveDeleting;
+    const passphrase = /** @type {HTMLInputElement} */ (restore.querySelector('input[type="password"]'));
+    const replace = /** @type {HTMLInputElement} */ (restore.querySelector('input[type="checkbox"]'));
+    const deleteConfirmed = /** @type {HTMLInputElement} */ (remove.querySelector('input[type="checkbox"]'));
+    const status = /** @type {HTMLElement} */ (dialog.querySelector(".archives-status"));
+    /** @type {HTMLButtonElement} */ (restore.querySelector("button")).disabled =
+      !selected || busy || !replace.checked || passphrase.value.length === 0;
+    /** @type {HTMLButtonElement} */ (remove.querySelector("button")).disabled =
+      !selected || busy || !deleteConfirmed.checked || !status.hidden;
+    /** @type {HTMLFieldSetElement} */ (dialog.querySelector(".archive-options")).disabled = busy;
+    /** @type {HTMLButtonElement} */ (dialog.querySelector(".archives-dismiss")).disabled = busy;
   }
 
   /** @param {string} id */
@@ -5007,10 +5201,9 @@ class TrackAtlasPanel extends HTMLElement {
     const root = /** @type {ShadowRoot} */ (this.shadowRoot);
     const dialog = /** @type {HTMLDialogElement} */ (root.querySelector(".archives-dialog"));
     const status = /** @type {HTMLElement} */ (dialog.querySelector(".archives-status"));
-    const button = /** @type {HTMLButtonElement} */ (dialog.querySelector(".archive-delete"));
     this.#archiveDeleting = true;
-    button.disabled = true;
     status.hidden = true;
+    this.#updateArchiveActions(dialog);
     try {
       const response = await hass.fetchWithAuth("/api/trackatlas/vault", {
         method: "POST", cache: "no-store",
@@ -5035,7 +5228,10 @@ class TrackAtlasPanel extends HTMLElement {
       status.textContent = messages[this.#language()].archive_delete_uncertain;
       status.hidden = false;
     } finally {
-      if (request === this.#archiveRequest) this.#archiveDeleting = false;
+      if (request === this.#archiveRequest) {
+        this.#archiveDeleting = false;
+        this.#updateArchiveActions(dialog);
+      }
     }
   }
 

@@ -1,5 +1,16 @@
 # TrackAtlas — development progress
 
+### Archived-vault management layout
+
+- Show archives newest-first with the selected archive's date and ID next
+  to distinct restore and delete cards. The cards stack on narrow screens
+  and share a sticky dialog header. Both confirmations reset on selection.
+- Restore requires the selected archive's passphrase and confirmation.
+  Deletion is available from the unlocked vault and has its own confirmation.
+  An uncertain deletion disables further deletion in the open dialog.
+- Added preview data and the new UI strings in all 12 locales. Verified the
+  preview at phone and desktop widths.
+
 ### Selected route speed colors on road-matched geometry
 
 - Draw the active route on the geometry already chosen for the map,
