@@ -61,10 +61,13 @@ The approved window layout, its design tokens and the decisions that must not be
   archived vaults directly visible during first-time vault setup; retain the
   existing confirmations for replacement and starting over.
 - In the backup dialog place Cancel on the left and the primary action on
-  the right. In the archived-vault dialog place the restore action on the
-  left, before the separately presented archive deletion. The dialog closes
-  with Escape or its accessible close button, except during archive deletion.
-  Both archive confirmations keep their checkbox beside their text.
+  the right. In the archived-vault dialog place the newest-first radio
+  list beside the selected archive and separate restore and delete cards.
+  Stack the list and cards on narrow screens. Keep the dialog header and
+  close button visible while scrolling. Both archive confirmations keep
+  their checkbox beside their text and reset when the selection changes.
+  The dialog closes with Escape or its accessible close button, except
+  during archive deletion.
 - While enabling a recovery key, show an indeterminate progress indication.
   The one-time key can be copied without displaying its value in notifications;
   remind users that the system clipboard can retain it.

@@ -60,9 +60,13 @@
     const transport = params.get("transport") ?? "secure";
     window.vaultRequests = [];
     window.archiveRequests = [];
-    let archives = params.has("archives")
-      ? [{id: "u-" + "a".repeat(32), modified: 1700000000000}]
-      : [];
+    let archives = params.has("archiveLayout")
+      ? [
+        {id: "l-" + "c".repeat(32), modified: Date.UTC(2026, 8, 4, 17, 45)},
+        {id: "u-" + "a".repeat(32), modified: Date.UTC(2026, 11, 26, 14, 24)},
+        {id: "u-" + "b".repeat(32), modified: Date.UTC(2026, 10, 18, 9, 10)},
+      ]
+      : params.has("archives") ? [{id: "u-" + "a".repeat(32), modified: 1700000000000}] : [];
     window.backupRequests = [];
     window.importYearOptions = [];
     window.mapRequests = 0;
@@ -1149,6 +1153,10 @@
           if (params.has("lockDuringArchiveDelete")) {
             state = "locked";
             resolve(Response.json({error: "vault_locked"}, {status: 409}));
+            return;
+          }
+          if (params.has("uncertainArchiveDelete")) {
+            resolve(Response.json({error: "archive_delete_uncertain"}, {status: 503}));
             return;
           }
           const finishDelete = () => {
