@@ -937,6 +937,12 @@ def test_backup_settings_export_and_confirm_replacement(chromium, width):
     page.get_by_role("button", name="Download backup").click()
     dialog = page.locator(".backup-dialog")
     expect(dialog.locator(".backup-file-label")).to_be_hidden()
+    expect(dialog.get_by_label("Vault passphrase")).to_be_focused()
+    cancel = dialog.get_by_role("button", name="Cancel").bounding_box()
+    primary = dialog.get_by_role("button", name="Download backup").bounding_box()
+    assert primary["x"] > cancel["x"]
+    assert cancel["height"] >= 44 and primary["height"] >= 44
+    assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
     dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
     with page.expect_download() as downloading:
         dialog.get_by_role("button", name="Download backup").click()
@@ -946,7 +952,8 @@ def test_backup_settings_export_and_confirm_replacement(chromium, width):
     )
     dialog.get_by_role("button", name="Cancel").click()
     page.get_by_role("button", name="Restore backup").click()
-    expect(dialog.get_by_label("Encrypted backup file")).to_be_visible()
+    expect(dialog.get_by_label("Encrypted backup file")).to_be_focused()
+    assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
     dialog.get_by_label("Vault passphrase").fill("synthetic passphrase")
     dialog.get_by_label("Encrypted backup file").set_input_files(
         {

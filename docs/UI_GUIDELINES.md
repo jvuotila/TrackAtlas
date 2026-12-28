@@ -60,8 +60,11 @@ The approved window layout, its design tokens and the decisions that must not be
   collapsed recovery options section. Keep backup restoration and available
   archived vaults directly visible during first-time vault setup; retain the
   existing confirmations for replacement and starting over.
-- In the backup dialog place Cancel on the left and the primary action on
-  the right. In the archived-vault dialog place the newest-first radio
+- Use the same card styling for backup download and restore. Put the
+  encryption note above the fields, group recovery-key selection with the
+  restore fields, and place Cancel on the left and the primary action on
+  the right below a divider.
+- In the archived-vault dialog place the newest-first radio
   list beside the selected archive and separate restore and delete cards.
   Stack the list and cards on narrow screens. Keep the dialog header and
   close button visible while scrolling. Both archive confirmations keep
