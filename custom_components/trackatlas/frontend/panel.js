@@ -134,7 +134,7 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 /** @typedef {{position: number, value: number, coordinate?: [number, number], instant?: number, timeRun?: number}} ProfileSample */
 /** @typedef {{number: number, distance_m?: number, elapsed_us?: number, averages?: Record<string, number>}} TCXLap */
 /** @typedef {{duration_s: number, sensors: Record<string, TCXSensor>, laps: TCXLap[],
- * reported_top_speed_mps?: number, reported_top_speed_format?: string,
+ * reported_top_speed_mps?: number,
  * active_calories?: number, estimated_active_calories?: number, total_calories?: number, average_temperature_c?: number, device_name?: string, time_origin_us?: number, timer_intervals_us?: [number, number][], timer_duration_s?: number, chart_intervals_us?: [number, number][]}} TCXDetails */
 /** @typedef {TCXSensor & {time_origin_us: number, duration_s: number, chart_intervals_us?: [number, number][]}} SpeedProfile */
 /** @typedef {Pick<TCXDetails, "time_origin_us" | "duration_s" | "timer_intervals_us" | "timer_duration_s" | "chart_intervals_us">} ProfileTiming */
@@ -655,7 +655,7 @@ class TrackAtlasPanel extends HTMLElement {
   #mapTrackCategory;
   #mapTrackDate;
   #mapTrackFacts;
-  /** @type {{id: string, controller: AbortController, revealed: Set<string>, values?: ActivitySpeeds} | undefined} */
+  /** @type {{id: string, controller: AbortController, revealed: boolean, values?: ActivitySpeeds} | undefined} */
   #detailSpeeds;
   /** @type {{id: string, revision: number, controller: AbortController, notes?: string | null, failed?: boolean} | undefined} */
   #detailNotes;
@@ -1416,7 +1416,15 @@ class TrackAtlasPanel extends HTMLElement {
         .detail-data-wide, .detail-notes { grid-column: 1 / -1; }
         .detail-data dd { margin: 3px 0 0; }
         [data-attached-sources] ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-        [data-attached-sources] button { max-width: 100%; text-align: start; overflow-wrap: anywhere; }
+        .activity-source-filename {
+          display: inline-flex; align-items: center; box-sizing: border-box; max-inline-size: 100%;
+          min-height: 36px; padding: 5px 11px; border: 1px solid var(--divider-color, ButtonBorder);
+          border-radius: 9px; background: var(--card-background-color, Canvas);
+          font-size: .875rem; line-height: 1.25; text-align: start; overflow-wrap: anywhere;
+        }
+        @media (pointer: coarse) {
+          .activity-source-filename { min-height: 44px; }
+        }
         .detail-notes dd { white-space: pre-wrap; overflow-wrap: anywhere; }
         .detail-actions, .list-toolbar {
           display: flex; flex-wrap: wrap; gap: 8px;
@@ -8088,7 +8096,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#detailSpeeds = undefined;
     if (!id || !this.#hass) return;
     const controller = new AbortController();
-    this.#detailSpeeds = {id, controller, revealed: new Set()};
+    this.#detailSpeeds = {id, controller, revealed: false};
     /** @type {ActivitySpeeds} */
     let speeds = {moving_average_kmh: null, top_speed_kmh: null};
     try {
@@ -8140,11 +8148,7 @@ class TrackAtlasPanel extends HTMLElement {
       const average = host.querySelector("[data-speed=average]");
       const top = host.querySelector("[data-speed=top]");
       if (average) average.textContent = formatActivitySpeed(speeds.moving_average_kmh, text, language);
-      if (top instanceof HTMLElement) this.#renderTopSpeed(top, speeds.top_speed_kmh, text, language);
-      const reportedTop = host.querySelector("[data-speed=reported-top]");
-      if (reportedTop instanceof HTMLElement) {
-        this.#renderReportedTopSpeed(reportedTop, speeds.tcx, text, language);
-      }
+      if (top instanceof HTMLElement) this.#renderTopSpeed(top, speeds, text, language);
       this.#updateRouteProfiles(host, id, speeds, text, language, timeline);
       const metrics = host.querySelector(".detail-metrics");
       metrics?.querySelectorAll("[data-tcx-metric]").forEach(tile => tile.remove());
@@ -8168,15 +8172,16 @@ class TrackAtlasPanel extends HTMLElement {
     if (value) value.textContent = seconds === undefined ? "" : formatDuration(Math.round(seconds * 1e6));
   }
 
-  /** @param {HTMLElement} target @param {number | null | undefined} speed
+  /** @param {HTMLElement} target @param {ActivitySpeeds | undefined} speeds
    * @param {typeof messages.en} text @param {string} language */
-  #renderTopSpeed(target, speed, text, language) {
+  #renderTopSpeed(target, speeds, text, language) {
     const tile = target.parentElement;
     const detail = this.#detailSpeeds;
     if (!tile) return;
+    const recorded = speeds?.tcx?.reported_top_speed_mps;
+    const speed = recorded === undefined ? speeds?.top_speed_kmh : recorded * 3.6;
     const interactive = this.#topSpeedLimitEnabled && detail && speed != null && speed > this.#topSpeedLimit;
-    const speedKind = target.dataset.speed ?? "top";
-    const concealed = interactive && !detail.revealed.has(speedKind);
+    const concealed = Boolean(interactive && !detail.revealed);
     tile.querySelector(".top-speed-toggle")?.remove();
     tile.classList.toggle("top-speed-interactive", Boolean(interactive));
     target.textContent = formatActivitySpeed(concealed ? this.#topSpeedLimit : speed, text, language);
@@ -8185,9 +8190,6 @@ class TrackAtlasPanel extends HTMLElement {
     toggle.className = "top-speed-toggle";
     toggle.type = "button";
     toggle.setAttribute("aria-label", concealed ? text.revealTopSpeed : text.concealTopSpeed);
-    if (speedKind === "reported-top" && tile.querySelector("dt")?.textContent) {
-      toggle.setAttribute("aria-label", `${toggle.getAttribute("aria-label")} · ${tile.querySelector("dt")?.textContent}`);
-    }
     toggle.setAttribute("aria-description", target.textContent);
     toggle.addEventListener("click", async () => {
       if (tile.hasAttribute("data-top-speed-flipping")) return;
@@ -8213,12 +8215,11 @@ class TrackAtlasPanel extends HTMLElement {
           ], {duration: 180, easing: "ease-out"});
         }
       }
-      const current = host.querySelector(`[data-speed="${speedKind}"]`);
+      const current = host.querySelector('[data-speed="top"]');
       if (!(current instanceof HTMLElement)) return;
       const focused = this.shadowRoot?.activeElement;
-      if (concealed) detail.revealed.add(speedKind);
-      else detail.revealed.delete(speedKind);
-      this.#renderTopSpeed(current, speed, text, language);
+      detail.revealed = concealed;
+      this.#renderTopSpeed(current, detail.values, text, language);
       if (hadFocus && (focused === toggle || !focused)) {
         const next = current.parentElement?.querySelector(".top-speed-toggle");
         if (next instanceof HTMLElement) next.focus({preventScroll: true});
@@ -8229,20 +8230,6 @@ class TrackAtlasPanel extends HTMLElement {
       }
     });
     tile.append(toggle);
-  }
-
-  /** @param {HTMLElement} target @param {TCXDetails | undefined} recording
-   * @param {typeof messages.en} text @param {string} language */
-  #renderReportedTopSpeed(target, recording, text, language) {
-    const tile = target.parentElement;
-    if (!tile) return;
-    const speed = recording?.reported_top_speed_mps;
-    tile.hidden = speed === undefined;
-    if (speed === undefined) return;
-    const label = tile.querySelector("dt");
-    const format = recording?.reported_top_speed_format;
-    if (label) label.textContent = format ? `${text.tcxReportedTopSpeed} (${format})` : text.tcxReportedTopSpeed;
-    this.#renderTopSpeed(target, speed * 3.6, text, language);
   }
 
   /** @param {typeof messages.en} text @param {string} language */
@@ -8796,6 +8783,7 @@ class TrackAtlasPanel extends HTMLElement {
     for (const source of sources) {
       const row = document.createElement("li");
       const button = document.createElement("button");
+      button.className = "activity-source-filename";
       button.type = "button";
       button.textContent = source.filename;
       button.setAttribute("aria-label", `${originalDownloadLabel(text.exportOriginal, source.filename)} · ${source.filename}`);
@@ -8872,7 +8860,10 @@ class TrackAtlasPanel extends HTMLElement {
       addDetail(right, text.rating, text.unrated);
     }
     if (file.favorite) addDetail(right, text.favorite, "✓");
-    addDetail(right, text.originalFilename, file.filename);
+    const originalFilename = document.createElement("span");
+    originalFilename.className = "activity-source-filename";
+    originalFilename.textContent = file.filename;
+    addDetail(right, text.originalFilename, originalFilename);
     right.dataset.activityOriginal = "";
     this.#renderAttachedSources(details, file.id, speeds?.attached_sources, text);
     const notes = this.#detailNotes?.id === file.id && this.#detailNotes.revision === file.revision
@@ -8889,7 +8880,6 @@ class TrackAtlasPanel extends HTMLElement {
       [text.reportMovingTime, "", clockIcon, "moving-time"],
       [text.movingAverageSpeed, formatActivitySpeed(speeds?.moving_average_kmh, text, language), speedometerIcon, "average"],
       [text.topSpeed, "", speedometerIcon, "top"],
-      [text.tcxReportedTopSpeed, "", speedometerIcon, "reported-top"],
     ]) {
       const tile = document.createElement("div");
       tile.innerHTML = icon;
@@ -8906,8 +8896,7 @@ class TrackAtlasPanel extends HTMLElement {
         description.textContent = value;
       } else {
         if (speed) description.dataset.speed = speed;
-        if (speed === "top") this.#renderTopSpeed(description, speeds?.top_speed_kmh, text, language);
-        else if (speed === "reported-top") this.#renderReportedTopSpeed(description, speeds?.tcx, text, language);
+        if (speed === "top") this.#renderTopSpeed(description, speeds, text, language);
         else description.textContent = value;
       }
       metrics.append(tile);

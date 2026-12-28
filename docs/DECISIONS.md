@@ -1543,7 +1543,8 @@ Superseded for Tracks mode by ADR-055.
 - Keep reported speed separate from GPS speed analysis. Use the FIT
   session maximum when available, otherwise the maximum of a complete
   set of reported lap values. TCX uses the reported lap MaximumSpeed.
-  The selected file format identifies the source in activity details.
+  Activity details use the reported value in the top-speed tile and fall
+  back to the GPS-derived maximum when the source provides no value.
 - A FIT estimate subtracts resting energy for the device's timer
   duration from reported total calories. Resting energy uses the
   Mifflin–St Jeor formula with a 1.2 factor. Require a complete FIT

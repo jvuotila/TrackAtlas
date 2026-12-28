@@ -674,6 +674,7 @@
               } else if (gradient && (fitRide || id === "tcx-0" || (file.filename.toLowerCase().endsWith(".tcx") &&
                     (params.has("tcxDownload") || params.has("roadPreview"))))) {
                 const details = structuredClone(sampleTcxDetails);
+                if (params.has("tcxDownload")) details.reported_top_speed_mps = 20;
                 if (pauseFreeCharts) {
                   details.sensors.heartRate.paths[0].splice(3, 0, [125, 139]);
                   details.sensors.heartRate.paths.push(details.sensors.heartRate.paths[1].splice(4));
@@ -686,7 +687,6 @@
                     delete details.active_calories;
                     details.estimated_active_calories = 238;
                     details.reported_top_speed_mps = 50;
-                    details.reported_top_speed_format = "FIT";
                   }
                 }
                 for (const sensor of Object.values(details.sensors)) {
