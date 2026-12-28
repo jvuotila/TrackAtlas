@@ -1,6 +1,6 @@
 """Decode FIT activities into the existing lap, track and measurement model."""
 
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from math import isfinite
@@ -9,6 +9,7 @@ from struct import error as StructError
 import fitdecode
 
 from .gpx import MAX_GPX_BYTES, MAX_POINTS, MAX_SEGMENTS, GPXError, GPXLimitError, Point
+from .speed_analysis import MOVING_SPEED_MPS
 from .tcx import MAX_TCX_ACTIVITIES, TCXActivity, TCXLap
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
@@ -30,6 +31,8 @@ _MAX_MESSAGES = 500_000
 _RESTING_ENERGY_FACTOR = 1.2
 _SECONDS_PER_DAY = 86_400
 _STOP_EVENTS = {"stop", "stop_all", "stop_disable", "stop_disable_all"}
+_MAX_SPEED_SAMPLE_GAP_US = 60_000_000
+_MIN_SPEED_COVERAGE = 0.95
 
 type Fields = dict[str, object]
 type Sample = tuple[int, Point | None, dict[str, float]]
@@ -90,9 +93,13 @@ def _sample(fields: Fields, instant: int) -> Sample:
         if elevation is None:
             elevation = _finite(fields.get("altitude"), signed=True)
         point = Point(latitude, longitude, elevation, instant)
-    for field, key in (("speed", "speed"), ("distance", "distance")):
-        if (value := _finite(fields.get(field))) is not None:
-            values[key] = value
+    speed = _finite(fields.get("enhanced_speed"))
+    if speed is None:
+        speed = _finite(fields.get("speed"))
+    if speed is not None:
+        values["speed"] = speed
+    if (distance := _finite(fields.get("distance"))) is not None:
+        values["distance"] = distance
     return instant, point, values
 
 
@@ -140,6 +147,44 @@ def _timer_intervals(
     return intervals
 
 
+def _moving_time_from_speed(
+    samples: list[Sample],
+    intervals: list[tuple[int, int]],
+    start: int,
+    end: int,
+    timer_duration_s: float | None,
+) -> float | None:
+    """Count speed sample intervals within the known running timer time."""
+    if not intervals:
+        # Without timer events, use the whole session only if its timer agrees.
+        if timer_duration_s is None or abs((end - start) / 1e6 - timer_duration_s) > 1:
+            return None
+        intervals = [(start, end)]
+    active_us = sum(stop - begin for begin, stop in intervals)
+    stamps = [stamp for stamp, _, _ in samples]
+    covered_us = moving_us = 0
+    for begin, stop in intervals:
+        first = max(0, bisect_right(stamps, begin) - 1)
+        last = min(len(samples) - 1, bisect_left(stamps, stop))
+        for index in range(first, last):
+            previous, current = stamps[index], stamps[index + 1]
+            # Use the ending sample's speed, including zero at a stop.
+            speed = samples[index + 1][2].get("speed")
+            if (
+                speed is None
+                or "speed" not in samples[index][2]
+                or not 0 < current - previous <= _MAX_SPEED_SAMPLE_GAP_US
+            ):
+                continue
+            overlap = min(current, stop) - max(previous, begin)
+            covered_us += overlap
+            if speed >= MOVING_SPEED_MPS:
+                moving_us += overlap
+    if active_us <= 0 or covered_us < active_us * _MIN_SPEED_COVERAGE:
+        return None
+    return moving_us / 1e6
+
+
 def _recording(
     fields: Fields,
     start: int,
@@ -175,6 +220,10 @@ def _recording(
     )
     activity.timer_duration_s = summary.duration_s
     activity.recorded_elapsed_s = _finite(fields.get("total_elapsed_time"))
+    if include_sensors:
+        activity.fit_moving_time_s = _moving_time_from_speed(
+            samples, activity.timer_intervals_us, start, end, summary.duration_s
+        )
     activity.recorded_distance_m = summary.distance_m
     timer_starts = [begin for begin, _ in activity.timer_intervals_us]
     previous = None

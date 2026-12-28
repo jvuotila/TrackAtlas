@@ -141,7 +141,7 @@ const broomIcon = `<svg viewBox="0 0 24 24" aria-hidden="true">
 /** @typedef {Pick<ProfileTiming, "timer_intervals_us" | "timer_duration_s">} ChartTimeline */
 /** @typedef {{id: string, filename: string}} AttachedSource */
 /** @typedef {{moving_average_kmh: number | null, top_speed_kmh: number | null,
- * moving_time_s?: number, speed_legs?: SpeedGradientLeg[], speed_profile?: SpeedProfile | null, elevation?: ElevationResult | null, tcx?: TCXDetails, attached_sources?: AttachedSource[]}} ActivitySpeeds */
+ * moving_time_s?: number, fit_elapsed_s?: number, speed_legs?: SpeedGradientLeg[], speed_profile?: SpeedProfile | null, elevation?: ElevationResult | null, tcx?: TCXDetails, attached_sources?: AttachedSource[]}} ActivitySpeeds */
 /** @typedef {"routes" | "heatmap"} MapMode */
 /** @typedef {{files: GPXFile[], activity_count: number, library_count?: number, activities_limited: boolean,
  * distance_m: number | null, elapsed_us: number | null, truncated: boolean,
@@ -3776,6 +3776,10 @@ class TrackAtlasPanel extends HTMLElement {
         } else if (response.ok && !previewing && (outcomeCode === "imported" || outcomeCode === "attached" || outcomeCode === "duplicate" ||
             outcomeCode === "normalized_duplicate" || outcomeCode === "duplicate_check_pending")) {
           row.outcome = outcomeCode;
+          if (outcomeCode === "attached" && this.#detailSpeeds && attachTo?.includes(this.#detailSpeeds.id)) {
+            this.#detailSpeeds.controller.abort();
+            this.#detailSpeeds = undefined;
+          }
           if (matchNow && outcomeCode === "imported" && Array.isArray(result.activity_ids)) {
             for (const [ordinal, id] of result.activity_ids.entries()) {
               const profile = this.#importMemberProfile(file, members[ordinal], ordinal);
@@ -8087,6 +8091,7 @@ class TrackAtlasPanel extends HTMLElement {
           moving_average_kmh: Number.isFinite(result?.moving_average_kmh) ? result.moving_average_kmh : null,
           top_speed_kmh: Number.isFinite(result?.top_speed_kmh) ? result.top_speed_kmh : null,
           moving_time_s: Number.isFinite(result?.moving_time_s) ? result.moving_time_s : undefined,
+          fit_elapsed_s: Number.isFinite(result?.fit_elapsed_s) ? result.fit_elapsed_s : undefined,
           speed_legs: speedLegs,
           speed_profile: result?.speed_profile,
           elevation: isElevationResult(result?.elevation) ? result.elevation : null,
@@ -8102,6 +8107,11 @@ class TrackAtlasPanel extends HTMLElement {
     this.#map.setSpeedGradient(id, speeds.speed_legs ?? []);
     const timeline = activityChartTimeline(speeds);
     for (const host of [this.#detailContent, this.#mapTrackFacts]) {
+      const duration = host.querySelector("[data-elapsed-duration]");
+      if (duration && speeds.fit_elapsed_s !== undefined) {
+        duration.textContent = formatDuration(Math.round(speeds.fit_elapsed_s) * 1e6);
+        if (duration.parentElement) duration.parentElement.hidden = false;
+      }
       const movingTime = host.querySelector("[data-moving-time]");
       if (movingTime instanceof HTMLElement) this.#renderMovingTime(movingTime, speeds.moving_time_s);
       const average = host.querySelector("[data-speed=average]");
@@ -8848,9 +8858,11 @@ class TrackAtlasPanel extends HTMLElement {
     const metrics = document.createElement("dl");
     metrics.className = "detail-metrics";
     const distance = file.distance_m === null ? text.unknown : formatDistance(file.distance_m, language);
-    const duration = file.elapsed_us === null ? text.unknown : formatDuration(file.elapsed_us);
+    const elapsed = speeds?.fit_elapsed_s === undefined ? file.elapsed_us : Math.round(speeds.fit_elapsed_s) * 1e6;
+    const duration = elapsed === null ? text.unknown : formatDuration(elapsed);
     for (const [label, value, icon, speed] of [
-      ...(file.metrics_ready ? [[text.distance, distance, routeIcon], [text.elapsedDuration, duration, clockIcon]] : []),
+      ...(file.metrics_ready ? [[text.distance, distance, routeIcon]] : []),
+      [text.elapsedDuration, duration, clockIcon, "elapsed-duration"],
       [text.reportMovingTime, "", clockIcon, "moving-time"],
       [text.movingAverageSpeed, formatActivitySpeed(speeds?.moving_average_kmh, text, language), speedometerIcon, "average"],
       [text.topSpeed, "", speedometerIcon, "top"],
@@ -8865,6 +8877,10 @@ class TrackAtlasPanel extends HTMLElement {
       if (speed === "moving-time") {
         tile.dataset.movingTime = "";
         this.#renderMovingTime(tile, speeds?.moving_time_s);
+      } else if (speed === "elapsed-duration") {
+        tile.hidden = !file.metrics_ready && speeds?.fit_elapsed_s === undefined;
+        description.dataset.elapsedDuration = "";
+        description.textContent = value;
       } else {
         if (speed) description.dataset.speed = speed;
         if (speed === "top") this.#renderTopSpeed(description, speeds?.top_speed_kmh, text, language);

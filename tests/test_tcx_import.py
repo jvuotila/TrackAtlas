@@ -37,6 +37,32 @@ def tcx_upload(client, payload=TCX, *, preview=False, choices=None):
     return upload(client, payload, **headers)
 
 
+async def test_tcx_elapsed_duration_includes_pauses_and_keeps_lap_timer(
+    entry, hass_client
+):
+    client = await hass_client()
+    await initialize(client)
+    await unlock(client)
+    content = TCX.replace(b"2025-05-01T10:00:10Z", b"2025-05-01T10:02:00Z")
+
+    preview = await tcx_upload(client, content, preview=True)
+    activities = (await preview.json())["preview"]["activities"]
+    assert activities[0]["elapsed_us"] == 120_000_000
+    assert activities[1]["elapsed_us"] == 570_000_000
+
+    imported = await tcx_upload(client, content)
+    assert imported.status == 201
+    ride_id, _ = (await imported.json())["activity_ids"]
+    ride = next(
+        file for file in await saved_activities(client) if file["id"] == ride_id
+    )
+    assert ride["elapsed_us"] == 120_000_000
+    response = await client.post(
+        FILES_URL, json={"id": ride_id, "speed": True, "gradient": True}
+    )
+    assert (await response.json())["tcx"]["laps"][0]["elapsed_us"] == 50_000_000
+
+
 async def test_tcx_preview_and_multiactivity_import_preserve_original(
     entry, hass_client, hass
 ):

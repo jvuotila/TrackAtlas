@@ -700,6 +700,8 @@
               const attachment = attachedSources.get(id);
               if (gradient && attachment) {
                 tcx.attached_sources = [{id: attachment.id, filename: attachment.filename}];
+                tcx.fit_elapsed_s = 720.75;
+                tcx.moving_time_s = 642;
                 tcx.tcx = structuredClone(sampleTcxDetails);
                 tcx.tcx.sensors.temperature.source_filename = attachment.filename;
               }

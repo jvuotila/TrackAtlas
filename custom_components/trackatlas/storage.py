@@ -29,6 +29,7 @@ from .activity_metrics import (
 )
 from .activity_schema import (
     ACTIVITY_SCHEMA_VERSION,
+    correct_tcx_elapsed_durations,
     create_activity_schema,
     create_attached_source_schema,
     create_elevation_cache_schema,
@@ -162,6 +163,7 @@ def create_vault(directory: Path, owner: str, passphrase: str) -> None:
                 create_road_preference_schema(database)
                 create_tcx_schema(database)
                 create_attached_source_schema(database)
+                correct_tcx_elapsed_durations(database)
         with (candidate / OWNER).open("x", encoding="ascii") as owner_file:
             owner_file.write(owner)
             owner_file.flush()
@@ -195,6 +197,7 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
             (9,),
             (10,),
             (11,),
+            (12,),
             (ACTIVITY_SCHEMA_VERSION,),
         ):
             raise VaultFormatError
@@ -227,6 +230,8 @@ def open_vault(directory: Path, owner: str, passphrase: str) -> Connection:
                     create_tcx_schema(connection)
                 if version[0] <= 11:
                     create_attached_source_schema(connection)
+                if version[0] <= 12:
+                    correct_tcx_elapsed_durations(connection)
         install_spatial_index(connection)
         return connection
     except BaseException:

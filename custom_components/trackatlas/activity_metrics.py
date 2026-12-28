@@ -220,7 +220,7 @@ class TCXPreview(TypedDict):
 
 
 def tcx_metrics(activity: TCXActivity) -> ActivityMetrics:
-    """Use complete lap totals, falling back to recorded point metrics."""
+    """Keep lap totals as fallbacks for incomplete recording coverage."""
     geometry = calculate_metrics(
         segment for track in activity.tracks for segment in track
     )
@@ -234,9 +234,11 @@ def tcx_metrics(activity: TCXActivity) -> ActivityMetrics:
     elapsed = end - start if start is not None and end is not None else None
     durations = [lap.duration_s for lap in activity.laps]
     if all(duration is not None for duration in durations):
-        elapsed = round(
+        lap_elapsed = round(
             sum(value for value in durations if value is not None) * 1_000_000
         )
+        # TCX lap timers can exclude pauses or cover more than sparse samples.
+        elapsed = lap_elapsed if elapsed is None else max(elapsed, lap_elapsed)
     if end is None and start is not None and elapsed is not None:
         end = start + elapsed
     # Keep derived timestamps representable throughout the date/calendar views.

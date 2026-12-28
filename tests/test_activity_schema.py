@@ -149,7 +149,7 @@ def legacy_vault(tmp_path):
     return directory
 
 
-def test_v1_migrates_in_place_and_reopens_as_v9(storage, legacy_vault):
+def test_v1_migrates_in_place_and_reopens_at_current_version(storage, legacy_vault):
     database = legacy_vault / "vault.db"
     original_inode = database.stat().st_ino
     with pytest.raises(sqlcipher.DatabaseError):
@@ -158,11 +158,15 @@ def test_v1_migrates_in_place_and_reopens_as_v9(storage, legacy_vault):
         assert db.execute("PRAGMA user_version").fetchone() == (1,)
 
     with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (12,)
+        assert db.execute("PRAGMA user_version").fetchone() == (
+            storage.ACTIVITY_SCHEMA_VERSION,
+        )
         assert db.execute("SELECT owner FROM vault").fetchone() == (OWNER,)
         assert db.execute("SELECT count(*) FROM activity").fetchone() == (0,)
     with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (12,)
+        assert db.execute("PRAGMA user_version").fetchone() == (
+            storage.ACTIVITY_SCHEMA_VERSION,
+        )
     assert database.stat().st_ino == original_inode
 
 
@@ -189,7 +193,9 @@ def test_failed_migration_rolls_back_schema_and_version(storage, legacy_vault):
             db.execute("DROP TABLE activity_segment")
 
     with closing(storage.open_vault(legacy_vault, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (12,)
+        assert db.execute("PRAGMA user_version").fetchone() == (
+            storage.ACTIVITY_SCHEMA_VERSION,
+        )
         assert db.execute("SELECT owner FROM vault").fetchone() == (OWNER,)
 
 
@@ -218,7 +224,7 @@ def test_failed_fingerprint_migration_leaves_v2_schema_intact(storage, legacy_va
         )
 
 
-@pytest.mark.parametrize("version", [0, 13])
+@pytest.mark.parametrize("version", [0, 14])
 def test_unsupported_version_leaves_encrypted_database_intact(
     storage, legacy_vault, version
 ):
@@ -231,7 +237,47 @@ def test_unsupported_version_leaves_encrypted_database_intact(
     assert database.read_bytes() == original
 
 
-@pytest.mark.parametrize("version", range(1, 13))
+def test_v12_corrects_only_tcx_durations_without_rewriting_originals(storage, tmp_path):
+    directory = tmp_path / "vault"
+    content = (ROOT / "tests" / "fixtures" / "synthetic.tcx").read_bytes()
+    content = content.replace(b"2025-05-01T10:00:10Z", b"2025-05-01T10:02:00Z")
+    storage.create_vault(directory, OWNER, PASSPHRASE)
+    with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as database:
+        ids = []
+        storage.import_recording(
+            database, "synthetic.tcx", content, None, None, None, ids, "tcx"
+        )
+        ride, indoor = ids
+        with database:
+            database.execute("PRAGMA user_version = 12")
+            database.execute(
+                "UPDATE activity_metrics SET elapsed_us = 50000000 "
+                "WHERE activity_id = ?",
+                (ride,),
+            )
+            database.execute(
+                "INSERT INTO activity (id, name) VALUES ('gpx', 'Synthetic GPX')"
+            )
+            database.execute(
+                "INSERT INTO activity_source VALUES (?, ?, ?, ?, ?)",
+                ("gpx", "gpx", "synthetic.gpx", SOURCE, sha256(SOURCE).digest()),
+            )
+            database.execute(
+                "INSERT INTO activity_metrics "
+                "VALUES ('gpx', 0, 120000000, 170, 50000000, 1)"
+            )
+
+    with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as database:
+        durations = dict(
+            database.execute("SELECT activity_id, elapsed_us FROM activity_metrics")
+        )
+        assert durations == {ride: 120_000_000, indoor: 570_000_000, "gpx": 50_000_000}
+        assert storage.read_original_activity(database, ride) == content
+        assert storage.read_original_activity(database, indoor) == content
+        assert storage.read_original_gpx(database, "gpx") == SOURCE
+
+
+@pytest.mark.parametrize("version", range(1, 14))
 def test_restore_candidate_migrates_each_supported_version_and_rebinds_owner(
     storage, legacy_vault, tmp_path, version
 ):
@@ -247,6 +293,7 @@ def test_restore_candidate_migrates_each_supported_version_and_rebinds_owner(
         storage.create_road_preference_schema,
         storage.create_tcx_schema,
         storage.create_attached_source_schema,
+        storage.correct_tcx_elapsed_durations,
     )
     with keyed_connection(legacy_vault) as database, database:
         for migrate in migrations[: version - 1]:
@@ -269,7 +316,9 @@ def test_restore_candidate_migrates_each_supported_version_and_rebinds_owner(
         with closing(
             storage.open_vault(candidate, "destinationowner", PASSPHRASE)
         ) as db:
-            assert db.execute("PRAGMA user_version").fetchone() == (12,)
+            assert db.execute("PRAGMA user_version").fetchone() == (
+                storage.ACTIVITY_SCHEMA_VERSION,
+            )
             if version >= 2:
                 assert db.execute("SELECT content FROM activity_source").fetchone() == (
                     SOURCE,
@@ -380,7 +429,9 @@ def test_restore_upload_publishes_rebound_vault_and_retains_replaced_vault(
             candidate, destination, "destinationowner", replace=True
         )
     with closing(storage.open_vault(destination, "destinationowner", PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (12,)
+        assert db.execute("PRAGMA user_version").fetchone() == (
+            storage.ACTIVITY_SCHEMA_VERSION,
+        )
     archives = list(tmp_path.glob(".trackatlas-recovery-*"))
     assert len(archives) == 1
     assert (archives[0] / "vault.db").read_bytes() == original
@@ -436,7 +487,9 @@ def test_restart_recovery_restores_previous_vault_and_preserves_candidate(
     archives = list(tmp_path.glob(".trackatlas-recovery-*"))
     assert len(archives) == 1
     with closing(storage.open_vault(archives[0], "destinationowner", PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (12,)
+        assert db.execute("PRAGMA user_version").fetchone() == (
+            storage.ACTIVITY_SCHEMA_VERSION,
+        )
 
 
 @pytest.mark.parametrize("stage", [1, 2, 3])
@@ -528,7 +581,9 @@ def test_activity_schema_preserves_original_and_enforces_relationships(
     directory = tmp_path / "vault"
     storage.create_vault(directory, OWNER, PASSPHRASE)
     with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (12,)
+        assert db.execute("PRAGMA user_version").fetchone() == (
+            storage.ACTIVITY_SCHEMA_VERSION,
+        )
         with db:
             db.execute("INSERT INTO activity (id, name) VALUES ('a', 'Synthetic')")
             db.execute(
@@ -763,7 +818,9 @@ def test_v5_backfills_bounds_without_parsing_or_replacing_original(storage, tmp_
         )
 
     with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (12,)
+        assert db.execute("PRAGMA user_version").fetchone() == (
+            storage.ACTIVITY_SCHEMA_VERSION,
+        )
         assert storage.read_original_gpx(db, "old") == SOURCE
         assert db.execute(
             "SELECT min_lat, max_lat, min_lon, max_lon FROM activity_segment_bounds"
@@ -789,7 +846,9 @@ def test_v6_migration_adds_elevation_cache_without_changing_original(storage, tm
         )
 
     with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (12,)
+        assert db.execute("PRAGMA user_version").fetchone() == (
+            storage.ACTIVITY_SCHEMA_VERSION,
+        )
         assert db.execute(
             "SELECT name FROM sqlite_schema WHERE name = 'activity_elevation_cache'"
         ).fetchone() == ("activity_elevation_cache",)
@@ -810,7 +869,9 @@ def test_v7_migration_adds_poster_styles_without_changing_original(storage, tmp_
             ("old", "gpx", "original.gpx", SOURCE, sha256(SOURCE).digest()),
         )
     with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (12,)
+        assert db.execute("PRAGMA user_version").fetchone() == (
+            storage.ACTIVITY_SCHEMA_VERSION,
+        )
         assert db.execute("SELECT COUNT(*) FROM poster_style").fetchone() == (0,)
         assert storage.read_original_gpx(db, "old") == SOURCE
 
@@ -863,7 +924,9 @@ def test_v8_migration_adds_road_screen_cache_without_changing_original(
         )
 
     with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (12,)
+        assert db.execute("PRAGMA user_version").fetchone() == (
+            storage.ACTIVITY_SCHEMA_VERSION,
+        )
         assert db.execute(
             "SELECT COUNT(*) FROM activity_road_screen_cache"
         ).fetchone() == (0,)
@@ -924,7 +987,9 @@ def test_v9_migration_preserves_existing_matches_and_starts_without_profiles(
         )
 
     with closing(storage.open_vault(directory, OWNER, PASSPHRASE)) as db:
-        assert db.execute("PRAGMA user_version").fetchone() == (12,)
+        assert db.execute("PRAGMA user_version").fetchone() == (
+            storage.ACTIVITY_SCHEMA_VERSION,
+        )
         assert road.road_preference(db, "old") == ("pending", 0)
         assert road.has_road_match(db, "old", "auto")
         assert storage.read_original_gpx(db, "old") == SOURCE

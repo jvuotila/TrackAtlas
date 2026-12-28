@@ -35,6 +35,7 @@ def _fit_activity(
     profile_age: int | None = None,
     calories: int | None = None,
     max_speed_mps: int = 50,
+    record_speed: bool = False,
 ):
     """Build a cycling activity with an explicit ten-minute timer stop."""
     stamp = 1_100_000_000
@@ -75,6 +76,7 @@ def _fit_activity(
             (3, 1, 2),
             (4, 1, 2),
             (13, 1, 1),
+            (73, 4, 0x86),
         ],
     )
     define(
@@ -91,14 +93,28 @@ def _fit_activity(
             (15, 2, 0x84),
         ],
     )
+    sample_layout = "IiiHBBbI"
     message(1, "IBB", stamp, 0, 0)
     for index, seconds in enumerate((0, 1, 2, 603, 604, 605)):
         if index == 3:
+            if record_speed:
+                message(
+                    2,
+                    sample_layout,
+                    stamp + 3,
+                    0x7FFFFFFF,
+                    0x7FFFFFFF,
+                    65535,
+                    255,
+                    255,
+                    127,
+                    0,
+                )
             message(1, "IBB", stamp + 3, 0, 4)
             message(1, "IBB", stamp + 603, 0, 0)
         message(
             2,
-            "IiiHBBb",
+            sample_layout,
             stamp + seconds,
             0,
             index * 10000,
@@ -106,13 +122,27 @@ def _fit_activity(
             0 if index == 0 else 134,
             70,
             9 + index,
+            3_000 if record_speed else 0xFFFFFFFF,
+        )
+    if record_speed:
+        message(
+            2,
+            sample_layout,
+            stamp + 606,
+            0x7FFFFFFF,
+            0x7FFFFFFF,
+            65535,
+            255,
+            255,
+            127,
+            0,
         )
     message(1, "IBB", stamp + 606, 0, 4)
     message(
         3,
         "IIIIBbHH",
         stamp,
-        606_000,
+        606_750 if record_speed else 606_000,
         6_000,
         distance_centimeters,
         2,
@@ -253,8 +283,9 @@ async def test_fit_device_info_uses_creator_and_ignores_accessories(
         assert stats["device_name"] == creator_name.decode()
 
 
+@pytest.mark.parametrize("record_speed", [False, True])
 async def test_attach_fit_preserves_primary_and_exports_both_originals(
-    entry, hass_client
+    entry, hass_client, record_speed
 ):
     client = await hass_client()
     await initialize(client)
@@ -270,7 +301,7 @@ async def test_attach_fit_preserves_primary_and_exports_both_originals(
     assert (await upload(client, geometry)).status == 201
     (saved,) = await saved_activities(client)
     activity_id = saved["id"]
-    recording = _fit_activity(distance_centimeters=47_000)
+    recording = _fit_activity(distance_centimeters=47_000, record_speed=record_speed)
     preview = await _preview(client, "supplement.fit", recording)
     (member,) = (await preview.json())["preview"]["activities"]
     assert [match["id"] for match in member["possible_matches"]] == [activity_id]
@@ -304,6 +335,11 @@ async def test_attach_fit_preserves_primary_and_exports_both_originals(
     )
     details = await after.json()
     original_details = await before.json()
+    assert "fit_elapsed_s" not in original_details
+    assert details["fit_elapsed_s"] == (606.75 if record_speed else 606)
+    assert details["moving_time_s"] == (
+        4 if record_speed else original_details["moving_time_s"]
+    )
     for key in ("moving_average_kmh", "top_speed_kmh", "speed_profile"):
         assert details[key] == original_details[key]
     assert details["tcx"]["device_name"] == "Edge 1030"
@@ -328,6 +364,12 @@ async def test_attach_fit_preserves_primary_and_exports_both_originals(
         )
     ).status == 409
     await unlock(client)
+    reopened = await client.post(
+        FILES_URL, json={"id": activity_id, "speed": True, "gradient": True}
+    )
+    reopened_details = await reopened.json()
+    assert reopened_details["fit_elapsed_s"] == details["fit_elapsed_s"]
+    assert reopened_details["moving_time_s"] == details["moving_time_s"]
     assert (
         await client.delete(
             FILES_URL,

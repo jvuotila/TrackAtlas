@@ -20,7 +20,7 @@ _CHART_STOP_MIN_SECONDS = 30
 
 # Above terrestrial travel, including commercial aircraft and orbital ground tracks.
 _EXTREME_SPEED_MPS = 12_000.0
-_MOVING_SPEED_MPS = 1 / 3.6
+MOVING_SPEED_MPS = 1 / 3.6
 _LOCAL_RADIUS = 6
 _PEAK_CONTEXT_RADIUS = 8
 _DISPLAY_GAP_DISTANCE_M = 1_000.0
@@ -138,7 +138,7 @@ def _chart_track_intervals(legs: list[_Leg]) -> list[tuple[int, int]]:
     assert start is not None and end is not None
     intervals = []
     active_start = start
-    for moving, run in groupby(legs, key=lambda leg: leg.speed >= _MOVING_SPEED_MPS):
+    for moving, run in groupby(legs, key=lambda leg: leg.speed >= MOVING_SPEED_MPS):
         if moving:
             continue
         stopped = list(run)
@@ -243,7 +243,7 @@ def speed_visualizations(
                 if (
                     average_mps is None
                     or not has_average
-                    or leg.speed < _MOVING_SPEED_MPS
+                    or leg.speed < MOVING_SPEED_MPS
                 ):
                     continue
                 ratio = leg.speed / average_mps
@@ -584,7 +584,7 @@ def _regime_warning(runs: list[list[_Leg]], period: float) -> bool:
         speeds: list[float] = []
         for leg in run:
             elapsed += leg.seconds
-            if leg.speed >= _MOVING_SPEED_MPS:
+            if leg.speed >= MOVING_SPEED_MPS:
                 moving += leg.seconds
                 speeds.append(leg.speed)
             if elapsed >= period:
@@ -666,7 +666,7 @@ def analyze_speed(
     moving_distance = moving_time = 0.0
     for run, _, _ in accepted:
         for leg in run:
-            if leg.speed >= _MOVING_SPEED_MPS:
+            if leg.speed >= MOVING_SPEED_MPS:
                 moving_distance += leg.distance
                 moving_time += leg.seconds
     return SpeedAnalysis(
