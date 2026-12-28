@@ -5112,10 +5112,11 @@ def test_calculate_metrics_for_a_previously_imported_file(chromium):
     calculate.click()
 
     metrics = page.locator(".activity-detail .detail-metrics")
-    expect(metrics.locator("dt")).to_have_text(
+    visible_tiles = metrics.locator(":scope > div:visible")
+    expect(visible_tiles.locator("dt")).to_have_text(
         ["Distance", "Elapsed duration", "Moving average speed", "Top speed"]
     )
-    expect(metrics.locator("dd")).to_have_text(
+    expect(visible_tiles.locator("dd")).to_have_text(
         ["1.2 km", "00:01:05", "57.2 km/h", "100.1 km/h"]
     )
     expect(calculate).to_have_count(0)
