@@ -48,7 +48,7 @@ from .storage import (
     read_activity_segments,
     read_original_gpx,
 )
-from .tcx import TCXDetails, recording_details, tcx_details
+from .tcx import RecordingTiming, TCXDetails, recording_details, tcx_details
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -830,6 +830,86 @@ def _map_peak_kmh(rows: list[TimedMapPoint]) -> float | None:
     return top * 3.6 if top is not None else None
 
 
+class AttachedSource(TypedDict):
+    id: str
+    filename: str
+
+
+def _recording_details(content: bytes, ordinal: int, source_format: str) -> TCXDetails:
+    if source_format == "fit":
+        details = recording_details(parse_fit(content, sensor_ordinal=ordinal)[ordinal])
+    else:
+        details = tcx_details(content, ordinal)
+    if "reported_top_speed_mps" in details:
+        details["reported_top_speed_format"] = source_format.upper()
+    return details
+
+
+def _fill_missing_recording_details(
+    primary: TCXDetails, supplemental: TCXDetails, filename: str
+) -> None:
+    """Keep primary measurements and each supplemental chart's own clock."""
+    added_measurements: set[str] = set()
+    timing: RecordingTiming = {"duration_s": supplemental["duration_s"]}
+    if "time_origin_us" in supplemental:
+        timing["time_origin_us"] = supplemental["time_origin_us"]
+    if "timer_intervals_us" in supplemental:
+        timing["timer_intervals_us"] = supplemental["timer_intervals_us"]
+    if "timer_duration_s" in supplemental:
+        timing["timer_duration_s"] = supplemental["timer_duration_s"]
+    if "chart_intervals_us" in supplemental:
+        timing["chart_intervals_us"] = supplemental["chart_intervals_us"]
+    for key, sensor in supplemental["sensors"].items():
+        if key not in primary["sensors"]:
+            added_measurements.update((f"{key}.average", f"{key}.maximum"))
+            primary["sensors"][key] = {
+                **sensor,
+                "timing": timing,
+                "source_filename": filename,
+            }
+    if not primary["laps"]:
+        primary["laps"] = supplemental["laps"]
+    if "device_name" in supplemental:
+        primary.setdefault("device_name", supplemental["device_name"])
+    for measurement in (
+        "reported_top_speed_mps",
+        "active_calories",
+        "total_calories",
+        "estimated_active_calories",
+        "average_temperature_c",
+    ):
+        if measurement not in primary:
+            added_measurements.add(measurement)
+    if (
+        "reported_top_speed_mps" in supplemental
+        and "reported_top_speed_mps" not in primary
+    ):
+        primary["reported_top_speed_mps"] = supplemental["reported_top_speed_mps"]
+        primary["reported_top_speed_format"] = supplemental["reported_top_speed_format"]
+    if "active_calories" in supplemental:
+        primary.setdefault("active_calories", supplemental["active_calories"])
+    if "total_calories" in supplemental:
+        primary.setdefault("total_calories", supplemental["total_calories"])
+    if "active_calories" in primary:
+        primary.pop("estimated_active_calories", None)
+        primary.get("measurement_sources", {}).pop("estimated_active_calories", None)
+    elif "estimated_active_calories" in supplemental and primary.get(
+        "total_calories"
+    ) == supplemental.get("total_calories"):
+        primary.setdefault(
+            "estimated_active_calories", supplemental["estimated_active_calories"]
+        )
+    if "average_temperature_c" in supplemental:
+        primary.setdefault(
+            "average_temperature_c", supplemental["average_temperature_c"]
+        )
+    for measurement, source in supplemental.get("measurement_sources", {}).items():
+        if measurement in added_measurements and (
+            "." in measurement or measurement in primary
+        ):
+            primary.setdefault("measurement_sources", {})[measurement] = source
+
+
 class ActivitySpeeds(TypedDict):
     """Derived speeds in km/h, unknown when recorded coverage is insufficient."""
 
@@ -841,13 +921,19 @@ class ActivitySpeeds(TypedDict):
     speed_profile: NotRequired[SpeedProfile | None]
     elevation: NotRequired[ElevationResult | None]
     tcx: NotRequired[TCXDetails]
+    attached_sources: NotRequired[list[AttachedSource]]
 
 
 def activity_detail_metrics(
     connection: Connection, activity_id: str, *, include_gradient: bool
 ) -> ActivitySpeeds | None:
     """Load the selected activity's metrics and any recorded TCX sensor data."""
-    result = activity_speeds(connection, activity_id, include_gradient=include_gradient)
+    result = activity_speeds(
+        connection,
+        activity_id,
+        include_gradient=include_gradient,
+        include_moving_time=include_gradient,
+    )
     if result is None or not include_gradient:
         return result
     member = connection.execute(
@@ -861,12 +947,32 @@ def activity_detail_metrics(
         (activity_id,),
     ).fetchone()
     if member is not None:
-        content, ordinal, source_format = member
-        if source_format == "fit":
-            activity = parse_fit(content, sensor_ordinal=ordinal)[ordinal]
-            result["tcx"] = recording_details(activity)
-        else:
-            result["tcx"] = tcx_details(content, ordinal)
+        result["tcx"] = _recording_details(*member)
+    attachments = connection.execute(
+        """
+        SELECT document.id, document.filename, source.ordinal, source.format,
+               CASE WHEN source.format <> 'gpx' THEN document.content END
+        FROM activity_attached_source AS source
+        JOIN activity_attached_document AS document ON document.id = source.document_id
+        WHERE source.activity_id = ?
+        ORDER BY CASE source.format WHEN 'fit' THEN 0 WHEN 'tcx' THEN 1 ELSE 2 END
+        """,
+        (activity_id,),
+    ).fetchall()
+    if attachments:
+        result["attached_sources"] = [
+            {"id": document, "filename": filename}
+            for document, filename, _, _, _ in attachments
+        ]
+    for _, filename, ordinal, source_format, content in attachments:
+        if content is None:
+            continue
+        primary = result.setdefault(
+            "tcx", {"duration_s": 0.0, "sensors": {}, "laps": []}
+        )
+        _fill_missing_recording_details(
+            primary, _recording_details(content, ordinal, source_format), filename
+        )
     return result
 
 

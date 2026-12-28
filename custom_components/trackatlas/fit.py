@@ -27,6 +27,8 @@ _SUMMARY_FIELDS = {
     "max_power": ("power", "maximum"),
 }
 _MAX_MESSAGES = 500_000
+_RESTING_ENERGY_FACTOR = 1.2
+_SECONDS_PER_DAY = 86_400
 _STOP_EVENTS = {"stop", "stop_all", "stop_disable", "stop_disable_all"}
 
 type Fields = dict[str, object]
@@ -57,6 +59,20 @@ def _finite(value: object, *, signed: bool = False) -> float | None:
     return None
 
 
+def _resting_energy_per_day(fields: Fields) -> float | None:
+    """Estimate daily resting energy from a complete FIT user profile."""
+    age = _finite(fields.get("age"))
+    height_m = _finite(fields.get("height"))
+    weight_kg = _finite(fields.get("weight"))
+    gender = fields.get("gender")
+    if not (age and height_m and weight_kg and gender in ("male", "female")):
+        return None
+    sex_offset = 5 if gender == "male" else -161
+    # Mifflin–St Jeor uses height in centimetres.
+    basal_energy = 10 * weight_kg + 625 * height_m - 5 * age + sex_offset
+    return basal_energy * _RESTING_ENERGY_FACTOR if basal_energy > 0 else None
+
+
 def _sample(fields: Fields, instant: int) -> Sample:
     values = {}
     for field, key in _SENSOR_FIELDS.items():
@@ -83,6 +99,11 @@ def _sample(fields: Fields, instant: int) -> Sample:
 def _fill_lap(lap: TCXLap, fields: Fields) -> None:
     lap.duration_s = _finite(fields.get("total_timer_time"))
     lap.distance_m = _finite(fields.get("total_distance"))
+    top_speed = _finite(fields.get("enhanced_max_speed"))
+    if top_speed is None:
+        top_speed = _finite(fields.get("max_speed"))
+    if top_speed is not None:
+        lap.detail_summary["reported_top_speed_mps"] = top_speed
     for field, key in _SUMMARY_FIELDS.items():
         value = _finite(fields.get(field))
         if value is not None and (key[0] != "heartRate" or value > 0):
@@ -220,6 +241,7 @@ def parse_fit(
     activity_file = False
     file_device = None
     creator_device = None
+    resting_rates: set[float] = set()
     try:
         with fitdecode.FitReader(
             BytesIO(content),
@@ -243,6 +265,7 @@ def parse_fit(
                     "lap",
                     "record",
                     "event",
+                    "user_profile",
                 ):
                     continue
                 fields: Fields = {field.name: field.value for field in frame.fields}
@@ -256,6 +279,10 @@ def parse_fit(
                         0,
                     ):
                         creator_device = _device_name(fields)
+                elif name == "user_profile":
+                    if sensor_ordinal is not None and len(resting_rates) < 2:
+                        if (rate := _resting_energy_per_day(fields)) is not None:
+                            resting_rates.add(rate)
                 elif name == "record":
                     if len(samples) >= MAX_POINTS:
                         raise GPXLimitError
@@ -322,5 +349,16 @@ def parse_fit(
             include_sensors=ordinal == sensor_ordinal,
         )
         activity.device_name = creator_device or file_device
+        timer_seconds = activity.timer_duration_s
+        if (
+            ordinal == sensor_ordinal
+            and len(resting_rates) == 1
+            and timer_seconds is not None
+            and 0 < timer_seconds <= (end - start) / 1e6
+        ):
+            (daily_rate,) = resting_rates
+            activity.resting_calories_estimate = (
+                daily_rate * timer_seconds / _SECONDS_PER_DAY
+            )
         recordings.append(activity)
     return recordings

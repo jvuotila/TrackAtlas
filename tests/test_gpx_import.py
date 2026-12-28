@@ -2523,6 +2523,7 @@ async def test_activity_speeds_exclude_pauses_and_missing_times(entry, hass_clie
     assert gradient_response.status == 200
     gradient = await gradient_response.json()
     assert gradient["moving_average_kmh"] == speeds["moving_average_kmh"]
+    assert gradient["moving_time_s"] == 14
     assert gradient["speed_legs"]
     assert all(
         leg[5] / gradient["moving_average_kmh"] == pytest.approx(leg[4])
@@ -3017,6 +3018,8 @@ async def test_activity_detail_returns_smoothed_elevation_profile(entry, hass_cl
     elevation = details["elevation"]
     speed = details["speed_profile"]
     assert speed["duration_s"] == 30
+    origin = speed["time_origin_us"]
+    assert speed["chart_intervals_us"] == [[origin, origin + 30_000_000]]
     assert [point[0] for point in speed["paths"][0]] == [0, 10, 20, 30]
     assert [point[1] for point in speed["paths"][0]] == pytest.approx(
         [details["moving_average_kmh"]] * 4

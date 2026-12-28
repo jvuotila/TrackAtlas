@@ -2,7 +2,7 @@
 
 from sqlite3 import Connection
 
-ACTIVITY_SCHEMA_VERSION = 11
+ACTIVITY_SCHEMA_VERSION = 12
 
 _STATEMENTS = (
     """
@@ -385,6 +385,55 @@ def create_tcx_schema(connection: Connection) -> None:
             DELETE FROM activity_tcx_document WHERE digest = OLD.digest
                 AND NOT EXISTS (
                     SELECT 1 FROM activity_tcx_member WHERE digest = OLD.digest
+                );
+        END
+        """
+    )
+    connection.execute("PRAGMA user_version = 11")
+
+
+def create_attached_source_schema(connection: Connection) -> None:
+    """Store immutable additional originals without changing primary activities."""
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS activity_attached_document (
+            id TEXT PRIMARY KEY NOT NULL,
+            digest BLOB NOT NULL UNIQUE CHECK (length(digest) = 32),
+            filename TEXT NOT NULL,
+            content BLOB NOT NULL CHECK (length(content) > 0)
+        ) STRICT
+        """
+    )
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS activity_attached_source (
+            activity_id TEXT NOT NULL REFERENCES activity(id) ON DELETE CASCADE,
+            document_id TEXT NOT NULL REFERENCES activity_attached_document(id),
+            format TEXT NOT NULL CHECK (format IN ('gpx', 'tcx', 'fit')),
+            ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
+            PRIMARY KEY (activity_id, format),
+            UNIQUE (document_id, ordinal)
+        ) STRICT
+        """
+    )
+    connection.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS activity_attached_document_immutable
+        BEFORE UPDATE ON activity_attached_document
+        BEGIN
+            SELECT RAISE(ABORT, 'The attached activity source is immutable');
+        END
+        """
+    )
+    connection.execute(
+        """
+        CREATE TRIGGER IF NOT EXISTS activity_attached_document_cleanup
+        AFTER DELETE ON activity_attached_source
+        BEGIN
+            DELETE FROM activity_attached_document WHERE id = OLD.document_id
+                AND NOT EXISTS (
+                    SELECT 1 FROM activity_attached_source
+                    WHERE document_id = OLD.document_id
                 );
         END
         """

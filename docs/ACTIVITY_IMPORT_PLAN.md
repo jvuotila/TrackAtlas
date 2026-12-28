@@ -151,5 +151,14 @@ Bokmål, Polish, and Swedish. Check key and placeholder parity across the
 locale files and verify that the changed views use the selected language
 without falling back to English.
 
+For HAOS acceptance, import a Garmin FIT ZIP and a mixed GPX/TCX/FIT
+archive. Check both direct import and attachment to a suggested activity.
+After restarting and unlocking the vault, download the originals and verify
+that the activity's classifications and accepted road matches were retained.
+Check active calories, moving time, the chart clock, and the reported speed
+display limit. With Valhalla installed, start a batch with mixed profiles
+and confirm that explicitly excluded activities stay out of subsequent runs.
+Repeat import with Valhalla unavailable.
+
 Start with phase 1 for existing GPX activities. Consider KML, KMZ, and
 GeoJSON later if there is a need to import map data.

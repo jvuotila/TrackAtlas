@@ -1788,7 +1788,7 @@ async def test_portable_restore_checks_backup_schema_before_publication(
                 vault.directory, hass_admin_user.id, PASSPHRASE
             )
         ) as database:
-            assert database.execute("PRAGMA user_version").fetchone() == (11,)
+            assert database.execute("PRAGMA user_version").fetchone() == (12,)
     assert source.read_bytes() == backup
 
 
@@ -2586,7 +2586,7 @@ async def test_upgrade_preserves_legacy_vault(
             db.execute("PRAGMA cipher_compatibility = 4")
             return db.execute("PRAGMA user_version").fetchone()
 
-    assert await hass.async_add_executor_job(check_schema_version) == (11,)
+    assert await hass.async_add_executor_job(check_schema_version) == (12,)
     await get_state(regular, "uninitialized")
     assert (await initialize(regular)).status == 200
     assert (await (await regular.get(URL)).json())["local_http_enabled"] is False
