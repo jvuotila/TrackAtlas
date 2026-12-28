@@ -9213,6 +9213,8 @@ def test_import_attaches_fit_to_existing_activity_and_downloads_source(chromium)
     page.get_by_role("button", name="Activity list", exact=True).click()
     open_activity(page, "previously-imported.gpx")
     detail = page.locator(".activity-detail")
+    expect(detail.locator("[data-elapsed-duration]")).to_have_text("00:12:01")
+    expect(detail.locator("[data-moving-time] dd")).to_have_text("00:10:42")
     expect(
         detail.get_by_role("button", name="Download GPX", exact=True)
     ).to_be_visible()

@@ -94,6 +94,22 @@
   document require distinct matching targets for an atomic attachment.
   Activity details show downloadable attached originals and the filename
   on supplemental charts.
+- The maintainer verified in HAOS that two Garmin FIT files imported from
+  ZIP archives could be attached to their suggested TCX activities. The
+  detail view showed the FIT source link and supplemental measurements.
+- The same check exposed a TCX duration display issue: a recorded lap timer
+  value can appear as elapsed duration while moving time uses the GPS
+  timestamps. At import, TCX elapsed duration now takes the longer of
+  the known recording span and the complete lap timer total. Vault version
+  13 corrects saved TCX durations from existing timestamps and preserves
+  the original files and activity associations.
+- Activity details prefer the FIT session's elapsed time when a FIT source
+  is available, including existing attachments. Round this elapsed time to
+  the nearest second for display. Prefer FIT moving time calculated from
+  recorded speeds during active timer intervals with at least 95% sample
+  coverage. Fall back to the GPS estimate when available. Resolve both from
+  the retained FIT on opening details, so existing attachments update
+  without reimporting. Preserve the chart clock and map and statistics data.
 - Chart traces use a thinner stroke while retaining the existing average lines.
 
 ### FIT and mixed ZIP import

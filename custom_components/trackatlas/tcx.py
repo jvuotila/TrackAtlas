@@ -135,6 +135,7 @@ class TCXActivity:
     timer_intervals_us: list[tuple[int, int]] = field(default_factory=list)
     timer_duration_s: float | None = None
     recorded_elapsed_s: float | None = None
+    fit_moving_time_s: float | None = None
     recorded_distance_m: float | None = None
     resting_calories_estimate: float | None = None
 

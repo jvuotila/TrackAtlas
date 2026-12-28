@@ -2,7 +2,7 @@
 
 from sqlite3 import Connection
 
-ACTIVITY_SCHEMA_VERSION = 12
+ACTIVITY_SCHEMA_VERSION = 13
 
 _STATEMENTS = (
     """
@@ -438,4 +438,19 @@ def create_attached_source_schema(connection: Connection) -> None:
         END
         """
     )
-    connection.execute(f"PRAGMA user_version = {ACTIVITY_SCHEMA_VERSION}")
+    connection.execute("PRAGMA user_version = 12")
+
+
+def correct_tcx_elapsed_durations(connection: Connection) -> None:
+    """Include the known recording span in existing TCX elapsed durations."""
+    connection.execute(
+        """
+        UPDATE activity_metrics
+        SET elapsed_us = recorded_end_us - recorded_start_us
+        WHERE activity_id IN (
+            SELECT activity_id FROM activity_source WHERE format = 'tcx'
+        )
+            AND recorded_end_us - recorded_start_us > coalesce(elapsed_us, 0)
+        """
+    )
+    connection.execute("PRAGMA user_version = 13")

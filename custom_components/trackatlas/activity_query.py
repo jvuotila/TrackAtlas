@@ -836,9 +836,21 @@ class AttachedSource(TypedDict):
     filename: str
 
 
-def _recording_details(content: bytes, ordinal: int, source_format: str) -> TCXDetails:
+class FitDurations(TypedDict, total=False):
+    elapsed_s: float
+    moving_s: float
+
+
+def _recording_details(
+    content: bytes, ordinal: int, source_format: str, fit_durations: FitDurations
+) -> TCXDetails:
     if source_format == "fit":
-        details = recording_details(parse_fit(content, sensor_ordinal=ordinal)[ordinal])
+        recording = parse_fit(content, sensor_ordinal=ordinal)[ordinal]
+        if recording.recorded_elapsed_s is not None:
+            fit_durations.setdefault("elapsed_s", recording.recorded_elapsed_s)
+        if recording.fit_moving_time_s is not None:
+            fit_durations.setdefault("moving_s", recording.fit_moving_time_s)
+        details = recording_details(recording)
     else:
         details = tcx_details(content, ordinal)
     if "reported_top_speed_mps" in details:
@@ -918,6 +930,7 @@ class ActivitySpeeds(TypedDict):
     top_speed_kmh: float | None
     diagnostics: SpeedDiagnostics
     moving_time_s: NotRequired[float | None]
+    fit_elapsed_s: NotRequired[float]
     speed_legs: NotRequired[list[tuple[float, float, float, float, float, float]]]
     speed_profile: NotRequired[SpeedProfile | None]
     elevation: NotRequired[ElevationResult | None]
@@ -937,6 +950,7 @@ def activity_detail_metrics(
     )
     if result is None or not include_gradient:
         return result
+    fit_durations: FitDurations = {}
     member = connection.execute(
         """
         SELECT document.content, member.ordinal, source.format
@@ -948,7 +962,10 @@ def activity_detail_metrics(
         (activity_id,),
     ).fetchone()
     if member is not None:
-        result["tcx"] = _recording_details(*member)
+        content, ordinal, source_format = member
+        result["tcx"] = _recording_details(
+            content, ordinal, source_format, fit_durations
+        )
     attachments = connection.execute(
         """
         SELECT document.id, document.filename, source.ordinal, source.format,
@@ -956,7 +973,8 @@ def activity_detail_metrics(
         FROM activity_attached_source AS source
         JOIN activity_attached_document AS document ON document.id = source.document_id
         WHERE source.activity_id = ?
-        ORDER BY CASE source.format WHEN 'fit' THEN 0 WHEN 'tcx' THEN 1 ELSE 2 END
+        ORDER BY CASE source.format WHEN 'fit' THEN 0 WHEN 'tcx' THEN 1 ELSE 2 END,
+                 document.id
         """,
         (activity_id,),
     ).fetchall()
@@ -972,8 +990,14 @@ def activity_detail_metrics(
             "tcx", {"duration_s": 0.0, "sensors": {}, "laps": []}
         )
         _fill_missing_recording_details(
-            primary, _recording_details(content, ordinal, source_format), filename
+            primary,
+            _recording_details(content, ordinal, source_format, fit_durations),
+            filename,
         )
+    if "elapsed_s" in fit_durations:
+        result["fit_elapsed_s"] = fit_durations["elapsed_s"]
+    if "moving_s" in fit_durations:
+        result["moving_time_s"] = fit_durations["moving_s"]
     return result
 
 
