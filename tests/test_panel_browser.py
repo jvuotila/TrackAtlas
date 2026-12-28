@@ -1867,6 +1867,8 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
     page.set_viewport_size({"width": width, "height": 800})
     if file_format == "TCX":
         assert detail.bounding_box()["width"] == pytest.approx(840, abs=1)
+        expect(detail.locator("[data-speed=top]")).to_have_text("72 km/h")
+        expect(detail.get_by_text("Top speed", exact=True)).to_have_count(1)
         columns = detail.locator(".detail-metrics").evaluate(
             "grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length"
         )
@@ -9248,11 +9250,25 @@ def test_import_attaches_fit_to_existing_activity_and_downloads_source(chromium,
     expect(detail.locator('[data-sensor="temperature"]')).not_to_contain_text(
         "supplement.fit"
     )
+    original = detail.locator("span.activity-source-filename")
+    attached = detail.get_by_role(
+        "button", name="Download FIT · supplement.fit", exact=True
+    )
+    expect(original).to_have_text("previously-imported.gpx")
+    expect(original).to_have_css("border-top-width", "1px")
+    for property_name in (
+        "border-top-color",
+        "border-top-left-radius",
+        "padding-inline",
+    ):
+        style = attached.evaluate(
+            "(element, key) => getComputedStyle(element).getPropertyValue(key)",
+            property_name,
+        )
+        expect(original).to_have_css(property_name, style)
     page.once("dialog", lambda dialog: dialog.accept())
     with page.expect_download() as downloaded:
-        detail.get_by_role(
-            "button", name="Download FIT · supplement.fit", exact=True
-        ).click()
+        attached.click()
     assert downloaded.value.suggested_filename == "supplement.fit"
     assert downloaded.value.path().read_bytes() == b"00000000.FIT"
     assert not unexpected
@@ -9349,16 +9365,17 @@ def test_zip_import_counts_expanded_files_and_reviews_supported_entries(
             page.get_by_text("Active calories (estimate)", exact=True)
         ).to_be_visible()
         expect(page.get_by_text("238 kcal", exact=True)).to_be_visible()
-        expect(page.get_by_text("Reported top speed (FIT)", exact=True)).to_be_visible()
-        reported_top = page.locator("[data-speed=reported-top]")
-        expect(reported_top).to_have_text("120 km/h")
-        page.get_by_role(
-            "button", name=re.compile(r"Show actual top speed.*FIT")
-        ).click()
-        expect(reported_top).to_have_text("180 km/h")
-        expect(page.locator("[data-speed=top]")).to_have_text("100.1 km/h")
-        page.get_by_role("button", name=re.compile(r"Show display limit.*FIT")).click()
-        expect(reported_top).to_have_text("120 km/h")
+        detail = page.get_by_role("region", name="ride", exact=True)
+        expect(detail.get_by_text("Top speed", exact=True)).to_have_count(1)
+        expect(
+            detail.get_by_text("Reported top speed (FIT)", exact=True)
+        ).to_have_count(0)
+        top_speed = detail.locator("[data-speed=top]")
+        expect(top_speed).to_have_text("120 km/h")
+        detail.get_by_role("button", name="Show actual top speed").click()
+        expect(top_speed).to_have_text("180 km/h")
+        detail.get_by_role("button", name="Show display limit").click()
+        expect(top_speed).to_have_text("120 km/h")
         for sensor in ("heartRate", "cadence", "power"):
             expect(
                 page.locator(f'[data-sensor="{sensor}"] .profile-average')

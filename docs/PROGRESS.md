@@ -46,11 +46,11 @@
   uses Mifflin–St Jeor scaled by 1.2 and by recorded timer duration.
   Profile inputs remain inside the FIT detail parser. Both activity detail
   views identify calculated active calories as an estimate.
-- FIT and TCX reported maximum speeds have a separate tile and source
-  format. Both speed tiles use the existing display limit and can be
-  revealed independently. Route analytics use the existing GPS analysis.
+- The top-speed tile uses the FIT or TCX maximum when available and falls
+  back to the GPS-derived maximum. The display limit applies to either
+  value. Route analytics use the GPS analysis.
 - The standalone preview has a synthetic FIT calorie estimate and reported
-  speed. All 12 language resources include both new labels.
+  speed. All 12 language resources include the calorie estimate label.
 
 ### Moving time in activity details
 
@@ -88,6 +88,7 @@
 - Chart captions, the laps caption, the speed legend title and metadata
   labels share the same typography. Charts begin with their individual
   captions. Attached filenames are shown with the downloadable files.
+- Original and attached filenames share the same outlined appearance.
 - In both activity detail views, the title and close button stay visible
   while scrolling through the details. Closing the activity list clears its
   map selection and returns directly to the map.
