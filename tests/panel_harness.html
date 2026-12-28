@@ -680,6 +680,10 @@
                   details.sensors.heartRate.paths[0].splice(3, 0, [125, 139]);
                   details.sensors.heartRate.paths.push(details.sensors.heartRate.paths[1].splice(4));
                 }
+                if (params.has("temperatureGap")) {
+                  const [samples] = details.sensors.temperature.paths;
+                  details.sensors.temperature.paths = [samples.slice(0, 8), samples.slice(9)];
+                }
                 if (fitRide) {
                   const origin = details.time_origin_us;
                   details.timer_intervals_us = [[origin, origin + 240e6], [origin + 300e6, origin + 720e6]];

@@ -8409,6 +8409,7 @@ class TrackAtlasPanel extends HTMLElement {
           .format(positionMaximum / 1000)} km`,
       minimumPadding: 2,
       compact,
+      connectGaps: true,
     });
     const height = new Intl.NumberFormat(language, {
       style: "unit", unit: "meter", maximumFractionDigits: 1,
@@ -8427,8 +8428,8 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   /** @param {[number, number][][]} paths @param {string} language
-   * @param {{label: string, positionMaximum: number, startLabel: string, endLabel: string, minimumPadding: number, compact: boolean, average?: number, averageLabel?: string}} options */
-  #drawActivityProfile(paths, language, {label, positionMaximum, startLabel: startText, endLabel: endText, minimumPadding, compact, average, averageLabel}) {
+   * @param {{label: string, positionMaximum: number, startLabel: string, endLabel: string, minimumPadding: number, compact: boolean, average?: number, averageLabel?: string, connectGaps?: boolean}} options */
+  #drawActivityProfile(paths, language, {label, positionMaximum, startLabel: startText, endLabel: endText, minimumPadding, compact, average, averageLabel, connectGaps}) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     const chartHeight = compact ? 110 : 220;
     svg.setAttribute("viewBox", `0 0 640 ${chartHeight}`);
@@ -8515,7 +8516,21 @@ class TrackAtlasPanel extends HTMLElement {
       grid.append(line);
       addAxisLabel(axisNumber.format(elevationValue), 0, compact ? gridY : gridY + 4, grid);
     }
-    for (const path of paths) {
+    let plotPaths = paths;
+    if (connectGaps) {
+      // Join only the plotted endpoints. Hover still uses the original runs.
+      plotPaths = [];
+      for (const path of paths) {
+        if (!path.length) continue;
+        const previous = plotPaths.at(-1);
+        if (previous && previous[previous.length - 1][0] <= path[0][0]) {
+          previous.push(...path);
+        } else {
+          plotPaths.push([...path]);
+        }
+      }
+    }
+    for (const path of plotPaths) {
       if (path.length === 1) {
         const dot = document.createElementNS("http://www.w3.org/2000/svg", "circle");
         dot.setAttribute("cx", String(x(path[0][0])));
@@ -9043,6 +9058,7 @@ class TrackAtlasPanel extends HTMLElement {
       if (sensor.paths.length) {
         const chart = this.#timedChart(figure, id, sensor, sensor.timing ?? details, {
           label, unit: chartUnit, language, timerLabel: text.fitTimerTime, compact: true, timeline,
+          connectGaps: key === "temperature",
           average: key === "temperature" ? undefined : sensor.average,
           averageLabel: text.tcxAverage,
         });
@@ -9098,8 +9114,8 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {HTMLElement} figure @param {string} id @param {TCXSensor} sensor
    * @param {ProfileTiming} details
    * @param {{label: string, unit: string, language: string, timerLabel: string, compact: boolean,
-   * average?: number, averageLabel: string, timeline?: ChartTimeline}} options */
-  #timedChart(figure, id, {paths, coordinates}, details, {label, unit, language, timerLabel, compact, average, averageLabel, timeline}) {
+   * average?: number, averageLabel: string, timeline?: ChartTimeline, connectGaps?: boolean}} options */
+  #timedChart(figure, id, {paths, coordinates}, details, {label, unit, language, timerLabel, compact, average, averageLabel, timeline, connectGaps}) {
     const origin = details.time_origin_us;
     const original = paths.map((path, pathIndex) => path.map(([position, value], index) => ({
       position, value, coordinate: coordinates?.[pathIndex]?.[index] ?? undefined,
@@ -9119,6 +9135,7 @@ class TrackAtlasPanel extends HTMLElement {
       endLabel: duration ? formatDuration(Math.round(duration * 1e6)) + (timer ? ` · ${timerLabel}` : "") : "",
       minimumPadding: unit === "°C" ? 0.5 : 2,
       compact,
+      connectGaps,
       average,
       averageLabel: average === undefined ? undefined : `${averageLabel}: ${number.format(average)} ${unit}`,
     });

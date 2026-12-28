@@ -76,6 +76,9 @@
 - Heart-rate charts join measured endpoints across dropouts of up to
   10 seconds within a recording section. Longer dropouts stay visible.
   Chart changes require no migration or reimport.
+- Elevation and temperature charts join consecutive measured endpoints
+  across gaps for the line and fill. Hover and synchronized cursors use the
+  original sample runs, so a visual connection has no position or reading.
 - Passed 127 Python tests, 13 targeted Chromium tests, and 11 JavaScript
   tests. Verified the offline preview at phone and desktop widths.
 
