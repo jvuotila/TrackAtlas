@@ -489,6 +489,7 @@ def bulk_delete_activities(
 MAP_ACTIVITY_LIMIT = 200
 MAP_POINT_LIMIT = 60_000
 DETAIL_POINTS_PER_ACTIVITY = 4_000
+FOCUSED_ROUTE_TOLERANCE_M = 2.0
 MAP_INPUT_LIMIT = 600_000
 MAP_SPEED_BOUND_VERSION = SPEED_ALGORITHM_VERSION
 # Tolerance multiplier and total drawing budget for the owner's chosen detail.
@@ -1342,6 +1343,7 @@ def library_map(
             [focused_file],
             min(DETAIL_POINTS_PER_ACTIVITY, budget),
             use_road_matches=use_road_matches,
+            focused=True,
             tolerance_scale=tolerance_scale,
             speed_range=speed_range if heatmap else None,
         )
@@ -1396,6 +1398,7 @@ def activity_map(
     detail: MapDetail | None = None,
     use_road_matches: bool = False,
     *,
+    focused: bool = False,
     tolerance_scale: float = 1.0,
     speed_range: tuple[int, int] | None = None,
 ) -> RouteGeometry:
@@ -1404,7 +1407,13 @@ def activity_map(
     truncated = False
     remaining_input = MAP_INPUT_LIMIT
     bounds = _detail_bounds(detail) if detail else None
-    tolerance = (detail[3] if detail else OVERVIEW_TOLERANCE_M) * tolerance_scale
+    tolerance = OVERVIEW_TOLERANCE_M
+    if detail is not None:
+        tolerance = detail[3]
+    elif focused:
+        # A selected route needs its bends before the map fits the whole path.
+        tolerance = FOCUSED_ROUTE_TOLERANCE_M
+    tolerance *= tolerance_scale
     cache_overview = detail is None and not use_road_matches and speed_range is None
     overview_rows: list[CachedOverview] = []
     road_screen_rows: list[tuple[str, int, int, int, int]] = []

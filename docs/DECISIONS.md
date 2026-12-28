@@ -823,6 +823,9 @@ Superseded for account eligibility and vault selection by ADR-017.
 - Routes fetch a buffered, bounded area when the map is zoomed in. The
   overview stays visible during the request. Detailed runs keep original
   vertices and stay separate across GPX segments and out-of-view spans.
+- Opening an activity fetches its whole route with a base simplification
+  tolerance of 2 m so the first selected view retains road bends. The map
+  quality multiplier and per-activity detail point budget still apply.
 - The owner can choose a 1–1,000 km starting radius or fit the filtered
   geometry. These map preferences and the idle timeout save on change.
 - Optional road matching uses Valhalla on the Home Assistant process's

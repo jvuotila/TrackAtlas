@@ -137,6 +137,35 @@ def test_road_match_fallback_does_not_restore_an_unreliable_gap(pipeline, tmp_pa
         assert storage.read_original_gpx(db, activity_id) == content
 
 
+def test_focused_route_keeps_matched_road_bends_before_zooming(pipeline, tmp_path):
+    storage, query, _ = pipeline
+    road_matching = import_module("custom_components.trackatlas.road_matching")
+    path = tmp_path / "vault"
+    recorded = [(0, 0), (0, 0.00015), (0, 0.00030)]
+    matched = [recorded[0], (0.00008, 0.00015), recorded[-1]]
+    storage.create_vault(path, OWNER, PASSPHRASE)
+    with closing(storage.open_vault(path, OWNER, PASSPHRASE)) as db:
+        assert storage.import_gpx(db, "bend.gpx", gpx_segments(recorded)) == "imported"
+        activity_id = db.execute("SELECT id FROM activity").fetchone()[0]
+        assert road_matching.save_road_matches(
+            db, activity_id, "auto", {(0, 0): [matched]}
+        )
+
+        overview = map_result(query, db, use_road_matches=True)
+        focused = map_result(
+            query, db, focus_activity_id=activity_id, use_road_matches=True
+        )
+        zoomed = map_result(query, db, detail=(0, 0, 1, 1), use_road_matches=True)
+        recorded_focus = map_result(query, db, focus_activity_id=activity_id)
+
+        assert overview["routes"][activity_id] == [
+            [list(recorded[0]), list(recorded[-1])]
+        ]
+        assert zoomed["routes"][activity_id] == [[list(point) for point in matched]]
+        assert focused["routes"][activity_id] == zoomed["routes"][activity_id]
+        assert recorded_focus["routes"][activity_id] == [[recorded[0], recorded[-1]]]
+
+
 def test_road_screen_cache_reuses_only_complete_immutable_source_segments(
     pipeline, tmp_path, monkeypatch
 ):
