@@ -857,10 +857,14 @@ Superseded for account eligibility and vault selection by ADR-017.
 - Keep the existing moving average as the single denominator for the active
   route's segment-speed ratios. Derive segment speeds with the same accepted
   timed-GPS analysis and spike rejection used by the existing speed metrics.
-  Draw the active route over the other routes with a uniform green base, then
-  overlay only valid original legs using a continuous, fixed ratio-to-color
-  ramp. Missing timestamps, non-positive averages and rejected legs do not
-  invent speed evidence; the uncovered route remains green.
+  Draw the active route over the other routes with a uniform green base.
+  Project valid leg endpoints onto the displayed path within 60 m in the
+  map projection and color the intervening edges using the fixed ratio
+  ramp. Accept only forward spans on the same display run and reject
+  disproportionate lengths at crossings. Uncovered sections stay green.
+  Rebuild the color geometry when the displayed path or speed data changes.
+  The alignment affects rendering and hover only; speed analysis remains
+  based on recorded positions and times.
 - Apply this behavior to a map-selected route and an individually opened
   activity only when it belongs to the shared filtered activity set. A detail
   selection cannot bypass filters. Checkbox multi-selection does not replace

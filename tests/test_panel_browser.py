@@ -6771,6 +6771,61 @@ def test_wheel_zoom_reveals_tracks_and_heat_beyond_the_starting_radius(chromium)
     assert not unexpected
 
 
+def test_selected_speed_colors_follow_the_rendered_road_geometry(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(ORIGIN)
+    colors = page.evaluate(
+        """async () => {
+          const {ActivityMap} = await import("/activity-map.js");
+          const canvas = document.createElement("canvas");
+          canvas.style.cssText = "width:320px;height:240px;display:block";
+          const tiles = document.createElement("div");
+          const attribution = document.createElement("small");
+          document.body.append(canvas, tiles, attribution);
+          const map = new ActivityMap(canvas, tiles, attribution, () => {}, () => {});
+          map.setFraming(0.2, false);
+          map.setRoutes({ride: [[[0, -0.002], [0, 0.002]]]}, [0, 0]);
+          map.resetView();
+          map.selectRoute("ride");
+          map.setSpeedGradient("ride", [[-0.0004, -0.002, -0.0004, 0.002, 2, 70]]);
+          const pixel = (x, y) => Array.from(canvas.getContext("2d").getImageData(
+            Math.round(x * devicePixelRatio), Math.round(y * devicePixelRatio), 1, 1
+          ).data);
+          const first = [pixel(200, 120), pixel(200, 147)];
+          // Viewport geometry can arrive after the activity's speed analysis.
+          map.setRoutes({ride: [[[0.0001, -0.002], [0.0001, 0.002]]]}, [0, 0]);
+          const refreshed = [pixel(200, 113), pixel(200, 147)];
+          map.disconnect();
+          return {first, refreshed};
+        }"""
+    )
+    for sample in colors.values():
+        assert sample == [[139, 0, 0, 255], [0, 0, 0, 0]]
+    assert not unexpected
+
+
+def test_speed_coloring_follows_bends_and_does_not_span_disconnected_paths(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(ORIGIN)
+    result = page.evaluate(
+        """async () => {
+          const {alignSpeedLegs} = await import("/speed-gradient.js");
+          const leg = [0, -0.02, 0.2, -0.02, 2, 70];
+          return {
+            bend: alignSpeedLegs([[[0, 0], [0.1, 0.02], [0.2, 0]]], [leg]),
+            gap: alignSpeedLegs([[[0, 0], [0.05, 0]], [[0.15, 0], [0.2, 0]]], [leg]),
+            distant: alignSpeedLegs([[[0, 0.2], [0.2, 0.2]]], [leg]),
+          };
+        }"""
+    )
+    assert result["bend"] == [[0, 0, 0.1, 0.02, 2, 70], [0.1, 0.02, 0.2, 0, 2, 70]]
+    assert result["gap"] == []
+    assert result["distant"] == []
+    assert not unexpected
+
+
 @pytest.mark.parametrize(
     ("osm", "no_speed"), [(False, False), (True, False), (False, True)]
 )

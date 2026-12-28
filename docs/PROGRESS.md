@@ -1,5 +1,15 @@
 # TrackAtlas — development progress
 
+### Selected route speed colors on road-matched geometry
+
+- Draw the active route on the geometry already chosen for the map,
+  including accepted Valhalla paths and screened recorded fallbacks.
+  Attach speed colors to that same path without drawing a second route
+  from the original GPS coordinates.
+- Keep uncovered sections green when the original speed cannot be
+  associated with the visible path. Reuse the aligned colors between
+  geometry changes and skip off-screen color strokes.
+
 ### FIT calorie estimates and source-reported top speed
 
 - Estimate FIT active calories from reported total calories and the FIT

@@ -1,5 +1,5 @@
 import { routeColor } from "./route-colors.js";
-import { SPEED_GRADIENT_GREEN, speedGradientColor } from "./speed-gradient.js";
+import { alignSpeedLegs, SPEED_GRADIENT_GREEN, speedGradientColor } from "./speed-gradient.js";
 
 /** @typedef {[number, number]} Coordinate Latitude and longitude in degrees. */
 /** @typedef {[number, number]} Point East and north in kilometers. */
@@ -112,7 +112,7 @@ export class ActivityMap {
   /** @type {HTMLElement | undefined} */
   #profileMarkerElement;
   /** @type {Array<[number, number, number, number, number, number]>} */
-  #projectedSpeedLegs = [];
+  #displaySpeedLegs = [];
   #speedTooltip;
   #formatSpeed;
   #tiles;
@@ -262,7 +262,7 @@ export class ActivityMap {
     const scale = this.#scale();
     let nearest = 7 * 7;
     let speed;
-    for (const [x1, y1, x2, y2, , kmh] of this.#projectedSpeedLegs) {
+    for (const [x1, y1, x2, y2, , kmh] of this.#displaySpeedLegs) {
       if (this.#mercator && Math.abs(x2 - x1) > this.#mercator.worldSize / 2) continue;
       const startX = this.#drawCenterX + x1 * scale;
       const startY = this.#drawCenterY - y1 * scale;
@@ -334,12 +334,12 @@ export class ActivityMap {
     if (!id) {
       if (!this.#speedGradient) return;
       this.#speedGradient = undefined;
-      this.#projectedSpeedLegs = [];
+      this.#displaySpeedLegs = [];
       this.draw();
       return;
     }
     this.#speedGradient = {id, legs};
-    this.#projectedSpeedLegs = this.#projectSpeedLegs(legs);
+    this.#displaySpeedLegs = this.#alignSpeedGradient();
     this.draw();
   }
 
@@ -353,7 +353,7 @@ export class ActivityMap {
     this.#routeColors = {};
     this.#selection = undefined;
     this.#speedGradient = undefined;
-    this.#projectedSpeedLegs = [];
+    this.#displaySpeedLegs = [];
     this.#heat = origin ? tracks.map((activity) =>
       activity.map((segment) => segment.map((point) => projectFromHome(point, origin)))
     ) : [];
@@ -383,9 +383,7 @@ export class ActivityMap {
     const home = this.#home;
     if (!this.#osmEnabled || !home || !supportsBasemap(home)) {
       this.#clearTiles();
-      this.#projectedSpeedLegs = this.#projectSpeedLegs(
-        this.#speedGradient?.legs ?? []
-      );
+      this.#displaySpeedLegs = this.#alignSpeedGradient();
       return;
     }
     const center = mercatorWorld(home);
@@ -404,31 +402,33 @@ export class ActivityMap {
       )),
       heat: this.#heat.map((activity) => activity.map((segment) => segment.map(project))),
     };
-    this.#projectedSpeedLegs = this.#projectSpeedLegs(
-      this.#speedGradient?.legs ?? []
-    );
+    this.#displaySpeedLegs = this.#alignSpeedGradient();
   }
 
-  /** @param {SpeedGradientLegs} legs @returns {Array<[number, number, number, number, number, number]>} */
-  #projectSpeedLegs(legs) {
+  /** @returns {SpeedGradientLegs} */
+  #alignSpeedGradient() {
     const origin = this.#origin;
-    if (!origin) return [];
+    const gradient = this.#speedGradient;
+    if (!origin || !gradient?.legs.length) return [];
     const home = this.#home ?? origin;
     const mercator = this.#mercator;
+    const routes = mercator?.routes ?? this.#routes;
+    const path = routes[gradient.id];
+    if (!path) return [];
     /** @type {(point: Point) => Point} */
     const project = mercator
       ? (point) => projectForTiles(point, home, mercator.center, mercator.worldSize)
       : (point) => point;
     /** @type {Array<[number, number, number, number, number, number]>} */
     const projectedLegs = [];
-    for (const [firstLat, firstLon, secondLat, secondLon, ratio, speed] of legs) {
+    for (const [firstLat, firstLon, secondLat, secondLon, ratio, speed] of gradient.legs) {
       const first = projectFromHome([firstLat, firstLon], origin);
       const second = projectFromHome([secondLat, secondLon], origin);
       const start = project(first);
       const end = project(second);
       projectedLegs.push([start[0], start[1], end[0], end[1], ratio, speed]);
     }
-    return projectedLegs;
+    return alignSpeedLegs(path, projectedLegs, mercator ? mercator.worldSize / 2 : Infinity);
   }
 
   #clearTiles() {
@@ -443,7 +443,7 @@ export class ActivityMap {
       this.#osmEnabled = false;
       this.#selection = undefined;
       this.#speedGradient = undefined;
-      this.#projectedSpeedLegs = [];
+      this.#displaySpeedLegs = [];
       this.#range = DEFAULT_RANGE_KM;
       this.#east = this.#north = 0;
     }
@@ -522,7 +522,7 @@ export class ActivityMap {
   /** @param {string | undefined} id @param {SpeedGradientLegs} legs */
   #setSpeedGradient(id, legs) {
     this.#speedGradient = id ? {id, legs} : undefined;
-    this.#projectedSpeedLegs = this.#projectSpeedLegs(legs);
+    this.#displaySpeedLegs = this.#alignSpeedGradient();
   }
 
   /** @returns {Coordinate | undefined} */
@@ -941,10 +941,18 @@ export class ActivityMap {
         ctx.lineWidth = selectedLineWidth;
         ctx.stroke(path);
         if (this.#speedGradient?.id === id) {
-          for (const [firstX, firstY, secondX, secondY, speedRatio] of this.#projectedSpeedLegs) {
+          for (const [firstX, firstY, secondX, secondY, speedRatio] of this.#displaySpeedLegs) {
+            const x1 = firstX * scale;
+            const y1 = -firstY * scale;
+            const x2 = secondX * scale;
+            const y2 = -secondY * scale;
+            if (centerX + Math.max(x1, x2) < -selectedLineWidth ||
+                centerX + Math.min(x1, x2) > width + selectedLineWidth ||
+                centerY + Math.max(y1, y2) < -selectedLineWidth ||
+                centerY + Math.min(y1, y2) > height + selectedLineWidth) continue;
             ctx.beginPath();
-            ctx.moveTo(firstX * scale, -firstY * scale);
-            ctx.lineTo(secondX * scale, -secondY * scale);
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
             ctx.strokeStyle = speedGradientColor(speedRatio);
             ctx.lineWidth = selectedLineWidth;
             ctx.stroke();
