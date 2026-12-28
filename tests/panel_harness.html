@@ -675,6 +675,7 @@
                     (params.has("tcxDownload") || params.has("roadPreview"))))) {
                 const details = structuredClone(sampleTcxDetails);
                 if (params.has("tcxDownload")) details.reported_top_speed_mps = 20;
+                if (params.has("noTemperatureChart")) details.sensors.temperature.paths = [];
                 if (pauseFreeCharts) {
                   details.sensors.heartRate.paths[0].splice(3, 0, [125, 139]);
                   details.sensors.heartRate.paths.push(details.sensors.heartRate.paths[1].splice(4));

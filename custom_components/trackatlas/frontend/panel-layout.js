@@ -142,14 +142,19 @@ export const PANEL_LAYOUT_STYLES = `
 }
 .map-track-detail[data-tcx] { width: min(var(--tcx-activity-detail-width), calc(100% - 24px)); }
 :is(.map-track-detail[data-tcx], .activity-grid[data-tcx] .activity-detail) { container: tcx-detail / inline-size; }
-:is(.map-track-detail[data-tcx], .activity-grid[data-tcx] .activity-detail) .detail-metrics {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr));
+:is(.map-track-detail[data-tcx], .activity-grid[data-tcx] .activity-detail) .detail-metric-row {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 7rem), 1fr));
   gap: 10px;
 }
 @container tcx-detail (min-width: 720px) {
-  :is(.map-track-detail[data-tcx], .activity-grid[data-tcx] .activity-detail) .detail-metrics {
+  :is(.map-track-detail[data-tcx], .activity-grid[data-tcx] .activity-detail) .detail-metric-row {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
+}
+.detail-metrics[data-compact] { container: compact-metrics / inline-size; }
+.detail-metrics[data-compact] .detail-metric-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@container compact-metrics (min-width: 430px) {
+  .detail-metrics[data-compact] .detail-metric-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 :is(.elevation-profile, .speed-profile, .tcx-sensor) svg[data-compact-profile] {
   block-size: clamp(72px, 17.1875cqi, 92px);
@@ -222,8 +227,9 @@ export const PANEL_LAYOUT_STYLES = `
 .workspace .activity-group-totals { font-size: 11px; font-variant-numeric: tabular-nums; }
 .workspace .activity-detail h2 { font-size: 22px; font-weight: 800; letter-spacing: -.025em; line-height: 1.4; }
 .workspace .activity-detail-category { font-size: 10px; letter-spacing: .16em; }
-.workspace .detail-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-block: 24px; }
-.workspace .detail-metrics > div { padding: 16px; border-radius: 12px; background: var(--ta-inset); }
+.workspace .detail-metrics { gap: 12px; margin-block: 24px; }
+.workspace .detail-metric-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.workspace .detail-metric-row > div { padding: 16px; border-radius: 12px; background: var(--ta-inset); }
 .workspace .detail-metrics dd { font-size: 20px; letter-spacing: -.025em; }
 .workspace .detail-metrics dt { font-size: 11px; }
 .workspace .detail-data { gap: 20px; margin-block: 24px; }
@@ -335,10 +341,17 @@ export const PANEL_LAYOUT_STYLES = `
   color: var(--ta-text); font-size: .9rem; font-weight: 600;
 }
 .tcx-sensor p { margin: 0; font-size: .75rem; color: var(--ta-muted); }
-.tcx-sensor[data-sensor="heartRate"] { --profile-line: #c93745; --profile-fill: rgb(201 55 69 / 14%); }
-.tcx-sensor[data-sensor="cadence"] { --profile-line: #c56719; --profile-fill: rgb(197 103 25 / 15%); }
-.tcx-sensor[data-sensor="power"] { --profile-line: light-dark(#114626, #62a879); --profile-fill: rgb(17 70 38 / 18%); }
-.tcx-sensor[data-sensor="temperature"] { --profile-line: #8b3fa5; --profile-fill: rgb(139 63 165 / 15%); }
+:is(.speed-profile, [data-metric-series="speed"]) { --profile-line: #1d5c86; --profile-fill: #79b8e2; }
+:is(.tcx-sensor[data-sensor="heartRate"], [data-metric-series="heartRate"]) { --profile-line: #c93745; --profile-fill: rgb(201 55 69 / 14%); }
+:is(.tcx-sensor[data-sensor="cadence"], [data-metric-series="cadence"]) { --profile-line: #c56719; --profile-fill: rgb(197 103 25 / 15%); }
+:is(.tcx-sensor[data-sensor="power"], [data-metric-series="power"]) { --profile-line: light-dark(#114626, #62a879); --profile-fill: rgb(17 70 38 / 18%); }
+:is(.tcx-sensor[data-sensor="temperature"], [data-metric-series="temperature"]) { --profile-line: #8b3fa5; --profile-fill: rgb(139 63 165 / 15%); }
+.detail-metric-row > [data-metric-series]:not([hidden]) {
+  background: linear-gradient(var(--profile-fill), var(--profile-fill)), var(--ta-surface);
+}
+.detail-metric-row > [data-metric-series="speed"] { color: #172936; }
+.detail-metric-row > [data-metric-series="speed"] dt { color: #223b4c; }
+.detail-metric-row > [data-metric-series="speed"] svg { color: var(--profile-line); }
 [data-recording-device] .detail-badges > span {
   background: light-dark(#ffead2, #5c3415);
   color: light-dark(#733705, #ffd6af);
