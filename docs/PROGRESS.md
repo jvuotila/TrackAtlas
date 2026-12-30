@@ -4606,3 +4606,43 @@ requirements and decision records before starting work.
   Focused public-map tests (21), Node tests (14), Ruff, targeted strict
   mypy, panel TypeScript, and both MapLibre style validations passed.
   Full CI and actual Home Assistant deployment remain pending.
+
+### Session — 2026-12-30 / RP02.3b.3 terrain and condition freshness candidate
+
+- Based on main ac1a39c in an isolated development checkout; original dirty
+  working tree and installed HAOS caches untouched. Light gray background,
+  existing green retained. Added independent optional sea/relief/contour
+  manifests, verified atomic installation and authenticated range delivery.
+- Added separate elevation-color and contour controls, default off, water
+  above terrain and roads above water; sea fill uses an actual polygon
+  package, never an administrative boundary. Existing KM10 contour archive
+  (1,775,074,866 bytes) matches the accepted manifest structure and header.
+- Added preparation recipes for generalized 250 m KM10 seven-band polygons
+  and locally supplied OSM coastline-derived sea polygons. Docker socket
+  access denied in the development session; no new archives built, no
+  visual or size verification, sea source acquisition still pending.
+- Added road-condition last retrieval date from the package manifest,
+  localized and clearly distinguished from measurement freshness. Actual
+  manifest timestamp is 2026-12-29T22:01:21.689470+00:00 (30 December in
+  Finland). Missing/invalid dates are explicitly unknown. No data re-fetch.
+- Focused Python tests (25), Node tests (17), Ruff, panel TypeScript,
+  targeted strict mypy and combined light/dark MapLibre style validation
+  passed. Browser, full CI, packaging and actual HAOS tests remain pending.
+  HAOS share had only 2.8 GiB free; contour staging plus cached copy and
+  reserve require more space. No files copied or deleted on HAOS.
+
+
+### RP02.3b.3 — host package checks and renderer security update
+
+- Maintainer successfully built sea (58,589,422 bytes, 687,894 addressed
+  tiles) and relief (3,495,659 bytes, 2,091 tiles) on the Mac. Verified
+  their manifest SHA-256 values and the existing contour archive.
+- Added geographic sample checks to the inspector. Baltic Sea and Gulf
+  of Bothnia are water; Tervakoski and Lake Päijänne are not sea.
+  Relief samples match Tervakoski, Halti, Rovaniemi and outside Finland.
+  Offline z6 overview rendering from the actual tiles shows the expected
+  coastlines and elevation bands; HAOS browser and performance checks
+  still pending.
+- Updated the exact MapLibre GL JS pin and bundled browser distribution
+  to 5.24.1 to fix GHSA-jrc7-96c5-q579. Prototype npm audit reports zero
+  vulnerabilities; no forced dependency changes.

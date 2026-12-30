@@ -12,6 +12,13 @@ _RANGE = re.compile(r"bytes=(\d{1,12})-(\d{1,12})")
 _CONTENT_RANGE = re.compile(r"bytes (\d{1,12})-(\d{1,12})/(\d{1,12})")
 _ORIGIN = "http://127.0.0.1:8003"
 _CONDITION_TILE = re.compile(r"condition-([89])-(\d{1,3})-(\d{1,3})\.mvt")
+_ARCHIVES = (
+    "finland.pmtiles",
+    "digiroad.pmtiles",
+    "contours.pmtiles",
+    "relief.pmtiles",
+    "sea.pmtiles",
+)
 _LIMIT_KEY = "trackatlas_public_map_requests"
 
 
@@ -49,15 +56,17 @@ class PublicMapView(HomeAssistantView):
         is_binary = resource == "barriers-overview" or condition_tile
         if not is_binary and resource not in (
             "status",
-            "finland.pmtiles",
+            *_ARCHIVES,
             "digiroad-status",
             "overview-status",
-            "digiroad.pmtiles",
+            "terrain-status",
+            "relief-status",
+            "sea-status",
         ):
             return web.Response(status=404)
         byte_range = None
         headers = {}
-        if resource in ("finland.pmtiles", "digiroad.pmtiles"):
+        if resource in _ARCHIVES:
             byte_range = parse_range(request.headers.get("Range", ""))
             if byte_range is None:
                 return web.Response(status=416)

@@ -1541,6 +1541,7 @@ def serve_panel(page, tile_requests=None):
                     "style.mjs",
                     "barriers.mjs",
                     "digiroad-style.mjs",
+                    "terrain-style.mjs",
                 )
             },
             **{

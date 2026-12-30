@@ -45,3 +45,38 @@ test('condition overview switches to detailed data at zoom 10; both use one togg
   assert.equal(style.layers.find(layer => layer.id === 'barrier-clusters').minzoom, 8);
   assert.equal(style.layers.find(layer => layer.id === 'barrier-clusters').maxzoom, 12);
 });
+
+import { addTerrainStyle, setTerrainVisibility, conditionDateLabel } from '../custom_components/trackatlas/frontend/local-map/terrain-style.mjs';
+
+test('terrain overlays remain independent and water covers the terrain', () => {
+  for (const dark of [true, false]) {
+    const urls = { terrain: overlay, relief: overlay, sea: overlay };
+    const style = addTerrainStyle(mapStyle(archive, dark), urls, dark, { terrain: false, relief: true });
+    const index = id => style.layers.findIndex(layer => layer.id === id);
+    assert.ok(index('elevation-tint') < index('contours-major'));
+    assert.ok(index('contours-major') < index('sea-fill'));
+    assert.ok(index('sea-fill') < index('water'));
+    assert.ok(index('water') < index('roads'));
+    assert.equal(style.layers[index('contours-major')].layout.visibility, 'none');
+    assert.equal(style.layers[index('elevation-tint')].layout.visibility, 'visible');
+    assert.equal(style.layers[index('background')].paint['background-color'], dark ? '#202b32' : '#f2f3f2');
+    const updates = new Map();
+    setTerrainVisibility({ getLayer: id => style.layers.find(layer => layer.id === id),
+      setLayoutProperty: (id, _, value) => updates.set(id, value) }, { terrain: true, relief: false });
+    assert.equal(updates.get('elevation-tint'), 'none');
+    assert.equal(updates.get('contours-major'), 'visible');
+    assert.ok(!updates.has('sea-fill'));
+  }
+});
+
+test('missing terrain packages do not touch the base', () => {
+  const style = mapStyle(archive);
+  assert.deepEqual(addTerrainStyle(structuredClone(style), {}, false, {}), style);
+});
+
+test('condition date distinguishes unknown from retrieval date', () => {
+  const text = { localMapConditionDateUnknown: 'Unknown', localMapConditionRetrieved: 'Retrieved {date}' };
+  assert.equal(conditionDateLabel(null, text, 'fi'), 'Unknown');
+  assert.equal(conditionDateLabel('invalid', text, 'fi'), 'Unknown');
+  assert.match(conditionDateLabel('2026-12-29T22:01:21+00:00', text, 'fi'), /^Retrieved .*2026$/);
+});

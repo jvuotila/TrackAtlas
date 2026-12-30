@@ -56,7 +56,7 @@ export function mapStyle(archiveUrl, dark = false, gates = true, contextLayers =
     majorRoads, major, ["secondary", "secondary_link"], secondary, other];
   const labelPaint = {
     "text-color": dark ? "#e5e9ef" : "#28363d",
-    "text-halo-color": dark ? "#202b32" : "#fff3d9",
+    "text-halo-color": dark ? "#202b32" : "#f2f3f2",
     "text-halo-width": 1.4,
   };
   const roadLayer = (id, filter, dash, color = surfaceColor(dark), extraWidth = 0) => ({
@@ -89,7 +89,7 @@ export function mapStyle(archiveUrl, dark = false, gates = true, contextLayers =
     },
     layers: [
       { id: "background", type: "background", paint: {
-        "background-color": dark ? "#202b32" : "#fff3d9",
+        "background-color": dark ? "#202b32" : "#f2f3f2",
       } },
       { id: "land", type: "fill", source: "osm", "source-layer": "land",
         paint: { "fill-color": dark ? "#294c40" : "#c5dfb2" } },
@@ -101,7 +101,7 @@ export function mapStyle(archiveUrl, dark = false, gates = true, contextLayers =
       ] : []),
       ...(contextLayers.includes("country_boundaries") ? [
         ...[
-          { id: "country-boundary-halo", color: dark ? "#202b32" : "#fff3d9", extraWidth: 3 },
+          { id: "country-boundary-halo", color: dark ? "#202b32" : "#f2f3f2", extraWidth: 3 },
           { id: "country-boundaries", color: dark ? "#db9bf5" : "#79388f", extraWidth: 0 },
         ].map(({ id, color, extraWidth }) => ({
           id, type: "line", source: "osm", "source-layer": "country_boundaries",
