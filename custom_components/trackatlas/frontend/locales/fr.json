@@ -28,7 +28,6 @@
     "localMapDigiroadSurface": "Revêtements Digiroad",
     "localMapDigiroadCoverage": "Couverture Digiroad",
     "localMapDigiroadCondition": "État des routes",
-    "localMapRelief": "Couleurs d’altitude",
     "localMapTerrain": "Courbes de niveau",
     "localMapConditionRetrieved": "Données routières récupérées le {date}. Les revêtements récents peuvent manquer.",
     "localMapConditionDateUnknown": "Date de récupération des données inconnue.",

@@ -51,15 +51,11 @@ export async function openPreview(dialog, hass, signal, text) {
   const coverage = dialog.querySelector(".local-map-digiroad-coverage");
   const condition = dialog.querySelector(".local-map-digiroad-condition");
   const terrain = dialog.querySelector(".local-map-terrain");
-  const relief = dialog.querySelector(".local-map-relief");
   const received = dialog.querySelector(".local-map-condition-date");
   received.hidden = true;
-  const terrainControls = [terrain, relief];
-  for (const control of terrainControls) {
-    control.closest("label").hidden = true;
-    control.checked = false;
-  }
-  const terrainOptions = () => ({ terrain: terrain.checked, relief: relief.checked });
+  terrain.closest("label").hidden = true;
+  terrain.checked = false;
+  const terrainOptions = () => ({ terrain: terrain.checked });
   const note = dialog.querySelector(".local-map-digiroad-note");
   const controls = [surface, coverage, condition];
   for (const control of controls) control.closest("label").hidden = true;
@@ -161,7 +157,7 @@ export async function openPreview(dialog, hass, signal, text) {
     const terrainArchives = {};
     for (const [kind, resource, layer, control] of [
       ["sea", "sea.pmtiles", "sea"],
-      ["relief", "relief.pmtiles", "relief", relief],
+      ["relief", "relief.pmtiles", "relief"],
       ["terrain", "contours.pmtiles", "contours", terrain],
     ]) {
       try {
@@ -248,7 +244,7 @@ export async function openPreview(dialog, hass, signal, text) {
     map.addControl(new window.maplibregl.NavigationControl());
     gates.addEventListener("change", () => { if (map) setBarrierVisibility(map, gates.checked); }, { signal });
     for (const control of controls) control.addEventListener("change", () => { if (map) setDigiroadVisibility(map, options()); }, { signal });
-    for (const control of terrainControls) control.addEventListener("change", () => {
+    terrain.addEventListener("change", () => {
       if (map) setTerrainVisibility(map, terrainOptions());
     }, { signal });
     condition.addEventListener("change", () => {

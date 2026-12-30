@@ -28,7 +28,6 @@
     "localMapDigiroadSurface": "Digiroad-päällysteet",
     "localMapDigiroadCoverage": "Digiroad-kattavuus",
     "localMapDigiroadCondition": "Tiestön kunto",
-    "localMapRelief": "Korkeusväritys",
     "localMapTerrain": "Korkeuskäyrät",
     "localMapConditionRetrieved": "Kuntotiedot noudettu {date}. Tuoreet päällystykset eivät välttämättä näy.",
     "localMapConditionDateUnknown": "Kuntotietojen noutopäivä ei ole tiedossa.",

@@ -249,8 +249,9 @@ routing graph rebuild is necessary. For each import, allow free space for
 both staging and the new installed copy plus the 256 MiB reserve; keep a
 verified copy on the preparation machine. Only remove staging files after
 successful import has been confirmed. Backups exclude the installed public
-caches. Contours and elevation colors are initially off and independent.
-Sea geometry, if installed, is always drawn below roads.
+caches. Contours are initially off and independently selectable.
+Installed elevation colors and sea geometry are always drawn below roads;
+without these packages the map uses its regular base style.
 
 Build the elevation colors on the preparation machine with Docker and
 prototype Node dependencies installed:

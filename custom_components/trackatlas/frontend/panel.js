@@ -2698,7 +2698,6 @@ class TrackAtlasPanel extends HTMLElement {
               <label hidden><input class="local-map-digiroad-surface" type="checkbox"><span></span></label>
               <label hidden><input class="local-map-digiroad-coverage" type="checkbox"><span></span></label>
               <label hidden><input class="local-map-digiroad-condition" type="checkbox"><span></span></label>
-              <label hidden><input class="local-map-relief" type="checkbox"><span></span></label>
               <label hidden><input class="local-map-terrain" type="checkbox"><span></span></label>
               <button type="button" class="local-map-close" style="margin-inline-start:auto"></button>
             </div>
@@ -3410,7 +3409,6 @@ class TrackAtlasPanel extends HTMLElement {
     label(".local-map-digiroad-surface + span", text.localMapDigiroadSurface);
     label(".local-map-digiroad-coverage + span", text.localMapDigiroadCoverage);
     label(".local-map-digiroad-condition + span", text.localMapDigiroadCondition);
-    label(".local-map-relief + span", text.localMapRelief);
     label(".local-map-terrain + span", text.localMapTerrain);
     label(".local-map-close", text.localMapClose);
     label(".local-map-status", text.localMapLoading);

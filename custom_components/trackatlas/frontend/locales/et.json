@@ -28,7 +28,6 @@
     "localMapDigiroadSurface": "Digiroadi teekatted",
     "localMapDigiroadCoverage": "Digiroadi katvus",
     "localMapDigiroadCondition": "Teede seisukord",
-    "localMapRelief": "Kõrgusvärvid",
     "localMapTerrain": "Kõrgusjooned",
     "localMapConditionRetrieved": "Teede seisukorra andmed laaditi {date}. Hiljutine teekate ei pruugi kajastuda.",
     "localMapConditionDateUnknown": "Andmete laadimise kuupäev pole teada.",

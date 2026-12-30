@@ -28,7 +28,6 @@
     "localMapDigiroadSurface": "Digiroad vejbelægning",
     "localMapDigiroadCoverage": "Digiroad dækning",
     "localMapDigiroadCondition": "Vejtilstand",
-    "localMapRelief": "Højdefarver",
     "localMapTerrain": "Højdekurver",
     "localMapConditionRetrieved": "Vejtilstandsdata hentet {date}. Ny belægning vises muligvis ikke.",
     "localMapConditionDateUnknown": "Hentedato for vejtilstandsdata er ukendt.",

@@ -28,7 +28,6 @@
     "localMapDigiroadSurface": "Digiroad surfaces",
     "localMapDigiroadCoverage": "Digiroad coverage",
     "localMapDigiroadCondition": "Road condition",
-    "localMapRelief": "Elevation tint",
     "localMapTerrain": "Contours",
     "localMapConditionRetrieved": "Road condition data retrieved {date}. Recent resurfacing may not be reflected.",
     "localMapConditionDateUnknown": "Road condition retrieval date unavailable.",

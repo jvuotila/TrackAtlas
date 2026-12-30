@@ -28,7 +28,6 @@
     "localMapDigiroadSurface": "Digiroad Straßenbelag",
     "localMapDigiroadCoverage": "Digiroad Abdeckung",
     "localMapDigiroadCondition": "Straßenzustand",
-    "localMapRelief": "Höhenfarben",
     "localMapTerrain": "Höhenlinien",
     "localMapConditionRetrieved": "Straßenzustandsdaten abgerufen am {date}. Neue Beläge sind möglicherweise nicht erfasst.",
     "localMapConditionDateUnknown": "Abrufdatum der Straßenzustandsdaten unbekannt.",

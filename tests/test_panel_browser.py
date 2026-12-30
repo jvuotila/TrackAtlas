@@ -116,6 +116,7 @@ def test_local_preview_missing_package_preserves_history_map_mode(chromium):
     expect(dialog.get_by_role("status")).to_have_text(
         "Finland map package is not installed."
     )
+    expect(dialog.locator(".local-map-relief")).to_have_count(0)
     page.keyboard.press("Escape")
     expect(dialog).not_to_be_visible()
     expect(heatmap).to_have_attribute("aria-pressed", "true")
