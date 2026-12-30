@@ -131,8 +131,17 @@ def test_downloaded_app_includes_migration_and_backup_configuration():
             "valhalla_finland/Dockerfile",
             "valhalla_finland/run.sh",
             "valhalla_finland/map_cache.py",
+            "valhalla_finland/graph_lifecycle.py",
             "valhalla_finland/public_map.py",
         }
+        dockerfile = archive.read("valhalla_finland/Dockerfile").decode()
+        for line in dockerfile.splitlines():
+            if line.startswith("COPY "):
+                source = line.split()[1]
+                assert (
+                    archive.read(f"valhalla_finland/{source}")
+                    == (APP_DIRECTORY / source).read_bytes()
+                )
         config = yaml.safe_load(archive.read("valhalla_finland/config.yaml"))
         assert config["options"]["countries"] == ["finland", "sweden"]
         assert config["backup_exclude"] == ["map_cache", "map_cache/**"]
@@ -140,3 +149,48 @@ def test_downloaded_app_includes_migration_and_backup_configuration():
             archive.read("valhalla_finland/map_cache.py")
             == (APP_DIRECTORY / "map_cache.py").read_bytes()
         )
+
+
+def test_graph_lifecycle_retains_old_graph_and_is_independent(tmp_path, monkeypatch):
+    import hashlib
+    import sys
+
+    monkeypatch.syspath_prepend(str(APP_DIRECTORY))
+    lifecycle_class = run_path(str(APP_DIRECTORY / "graph_lifecycle.py"))[
+        "GraphLifecycle"
+    ]
+    cache = tmp_path / "map_cache"
+    cache.mkdir()
+    lifecycle = lifecycle_class(tmp_path, "finland")
+
+    def graph(path, label):
+        path.mkdir(exist_ok=True)
+        (path / "valhalla.json").write_text("{}")
+        (path / "valhalla_tiles.tar").write_text(label)
+
+    graph(lifecycle.active, "old")
+    unrelated = cache / "planner-finland"
+    unrelated.mkdir()
+    source = tmp_path / "graph-finland.osm.pbf"
+    source.write_bytes(b"test extract")
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    request = f"update:finland:{digest}:0000000000000001"
+    assert lifecycle.record_request(request)
+    assert not lifecycle.record_request(request)
+    with pytest.raises(ValueError, match="selected countries"):
+        lifecycle_class(tmp_path, "sweden").record_request(request)
+    lifecycle.prepare(source, digest)
+    graph(lifecycle.candidate, "new")
+    lifecycle.publish(lifecycle.candidate)
+    assert (lifecycle.active / "valhalla_tiles.tar").read_text() == "new"
+    assert (lifecycle.previous / "valhalla_tiles.tar").read_text() == "old"
+    with pytest.raises(ValueError, match="version changed"):
+        lifecycle.rollback(digest)
+    lifecycle.rollback("0" * 64)
+    assert (lifecycle.active / "valhalla_tiles.tar").read_text() == "old"
+    lifecycle.active.rename(lifecycle.journal)
+    lifecycle.recover()
+    assert (lifecycle.active / "valhalla_tiles.tar").read_text() == "old"
+    assert unrelated.exists()
+    assert lifecycle.marker.exists()
+    sys.modules.pop("map_cache", None)

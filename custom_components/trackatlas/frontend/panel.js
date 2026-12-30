@@ -4,7 +4,7 @@ import { SPEED_GRADIENT_BACKGROUND, speedRatioAtPosition } from "./speed-gradien
 import { createPosterIcon, formatMapDuration, openPosterDialog } from "./poster.js";
 import { PANEL_LAYOUT_STYLES } from "./panel-layout.js";
 
-/** @typedef {{language: string, user?: {id: string}, config?: {language?: string, latitude?: number, longitude?: number, location_name?: string}, fetchWithAuth(path: string, options?: RequestInit): Promise<Response>}} HomeAssistant */
+/** @typedef {{language: string, user?: {id: string, is_admin?: boolean}, config?: {language?: string, latitude?: number, longitude?: number, location_name?: string}, fetchWithAuth(path: string, options?: RequestInit): Promise<Response>}} HomeAssistant */
 /** @typedef {"loading" | "uninitialized" | "locked" | "unlocked" | "unavailable"} State */
 /** @typedef {{activity_count: number, distance_m: number | null, distance_count: number,
  * moving_time_s: number | null, moving_time_count: number}} ReportAmounts */
@@ -530,6 +530,8 @@ class TrackAtlasPanel extends HTMLElement {
   #mapActions;
   /** @type {AbortController | undefined} */
   #localPreviewAbort;
+  /** @type {AbortController | undefined} */
+  #packageInventoryAbort;
   #mapClearFiltersButton;
   #mapClearFiltersCount;
   #drawerClose;
@@ -1532,6 +1534,18 @@ class TrackAtlasPanel extends HTMLElement {
         .recovery-dialog label.recovery-confirmation:not([hidden]) { display: flex; align-items: flex-start; }
         .recovery-confirmation input { flex: none; margin: 3px 0 0; }
         .recovery-setup { margin-block-start: 16px; }
+        dialog.map-packages-dialog { width: min(44rem, calc(100vw - 32px)); max-height: 90dvh; overflow: auto;
+          box-sizing: border-box; padding: 18px; border: 1px solid var(--divider-color);
+          border-radius: 15px; color: var(--primary-text-color); background: var(--card-background-color, Canvas); }
+        dialog.map-packages-dialog::backdrop { background: rgb(0 0 0 / 60%); }
+        .map-packages-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+        .map-packages-header h2 { flex: 1 1 160px; margin: 0; font-size: 1.25rem; }
+        .map-package-list { list-style: none; padding: 0; display: grid; gap: 8px; }
+        .map-package-row { padding: 12px; border: 1px solid var(--divider-color); border-radius: 8px; overflow-wrap: anywhere; }
+        .map-package-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+        .map-package-state, .map-package-row p { color: var(--secondary-text-color); }
+        .map-package-row p { margin: 5px 0 0; font-size: .9rem; }
+        .map-package-staged { border-top: 1px solid var(--divider-color); margin-top: 8px; padding-top: 8px; }
         dialog.archives-dialog {
           box-sizing: border-box; inline-size: min(72rem, calc(100% - 24px));
           max-block-size: calc(100dvh - 24px); padding: 0;
@@ -2227,6 +2241,9 @@ class TrackAtlasPanel extends HTMLElement {
                   <path d="M21 5a5 5 0 0 1-6.8 6.8L6 20a2 2 0 0 1-2.8-2.8l8.2-8.2A5 5 0 0 1 18 2.4l-3 3 .8 2.8 2.8.8L21 6Z"/>
                 </svg>
               </button>
+              <button type="button" class="map-icon-button map-about" aria-haspopup="dialog" aria-controls="map-about-dialog">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>
+              </button>
               <button type="button" class="map-icon-button map-lock">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <rect x="4" y="10" width="16" height="11" rx="2"/>
@@ -2467,6 +2484,7 @@ class TrackAtlasPanel extends HTMLElement {
                 <span data-settings-title="mapSettings"></span>
               </summary>
               <div class="settings-content map-settings">
+                <button type="button" class="map-packages-open" data-settings-title="mapPackages" hidden></button>
                 <section class="framing-settings" aria-labelledby="framing-heading">
                   <h3 id="framing-heading" data-settings-title="mapFraming"></h3>
                   <label class="framing-radius-label">
@@ -2689,6 +2707,38 @@ class TrackAtlasPanel extends HTMLElement {
             </div>
           </div>
         </dialog>
+        <dialog class="map-about-dialog" id="map-about-dialog" aria-labelledby="map-about-heading">
+          <div class="map-about-header">
+            <h2 id="map-about-heading"></h2>
+            <button type="button" class="map-about-close"></button>
+          </div>
+          <div class="map-about-content">
+            <h3 class="map-about-data"></h3>
+            <ul>
+              <li><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a> — ODbL 1.0; <span class="map-about-osm"></span></li>
+              <li><a href="https://www.fintraffic.fi/fi/digitaalisetpalvelut-4" target="_blank" rel="noopener noreferrer">Digiroad / Fintraffic – Väylävirasto</a> — <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>; <span class="map-about-digiroad"></span></li>
+              <li><a href="https://www.maanmittauslaitos.fi/avoindata-lisenssi-cc40" target="_blank" rel="noopener noreferrer">Maanmittauslaitos – Korkeusmalli 10 m, CSC/Paituli 2019</a> — CC BY 4.0; <span class="map-about-terrain"></span></li>
+            </ul>
+            <p class="map-about-versions"></p>
+            <h3 class="map-about-software"></h3>
+            <ul>
+              <li>MapLibre GL JS — <a href="./local-map/MAPLIBRE-LICENSE.txt" data-local-license="MAPLIBRE-LICENSE.txt" target="_blank" rel="noopener noreferrer">BSD-3-Clause</a></li>
+              <li>PMTiles — <a href="./local-map/PMTILES-LICENSE.txt" data-local-license="PMTILES-LICENSE.txt" target="_blank" rel="noopener noreferrer">BSD-3-Clause</a></li>
+              <li>fflate — <a href="./local-map/FFLATE-LICENSE.txt" data-local-license="FFLATE-LICENSE.txt" target="_blank" rel="noopener noreferrer">MIT</a></li>
+              <li>Valhalla — <a href="https://github.com/valhalla/valhalla/blob/master/COPYING" target="_blank" rel="noopener noreferrer">MIT</a></li>
+              <li>Planetiler — <a href="https://github.com/onthegomap/planetiler/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache-2.0</a></li>
+              <li><a href="https://github.com/coleifer/sqlcipher3" target="_blank" rel="noopener noreferrer">sqlcipher3 / SQLCipher</a>, <a href="https://github.com/polyvertex/fitdecode" target="_blank" rel="noopener noreferrer">fitdecode</a></li>
+            </ul>
+          </div>
+        </dialog>
+        <dialog class="map-packages-dialog" aria-labelledby="map-packages-heading">
+          <div class="map-packages-header">
+            <h2 id="map-packages-heading"></h2>
+            <button type="button" class="map-packages-refresh"></button>
+            <button type="button" class="map-packages-close"></button>
+          </div>
+          <div class="map-packages-inventory" aria-live="polite"></div>
+        </dialog>
         <dialog class="local-map-dialog" aria-labelledby="local-map-heading" style="width:95vw;max-width:none;height:90dvh;max-height:none;padding:0;border:1px solid var(--divider-color,#aaa);border-radius:8px;background:var(--card-background-color,#fff);color:var(--primary-text-color,#222)">
           <div style="display:flex;flex-direction:column;height:100%;min-height:0">
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px">
@@ -2708,6 +2758,7 @@ class TrackAtlasPanel extends HTMLElement {
           </div>
         </dialog>
       </main>`;
+    root.querySelector(".map-packages-open")?.addEventListener("click", () => void this.#openPackageInventory());
     this.#message = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="status"]'));
     this.#errorMessage = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="alert"]'));
     this.#form = /** @type {HTMLFormElement} */ (root.querySelector("#vault-entry"));
@@ -2906,6 +2957,14 @@ class TrackAtlasPanel extends HTMLElement {
     });
     this.#workspace = /** @type {HTMLElement} */ (root.querySelector(".workspace"));
     this.#lockButton = /** @type {HTMLButtonElement} */ (root.querySelector(".map-lock"));
+    const about = /** @type {HTMLDialogElement} */ (root.querySelector(".map-about-dialog"));
+    root.querySelector(".map-about")?.addEventListener("click", () => {
+      if (!about.open) about.showModal();
+    });
+    about.querySelector(".map-about-close")?.addEventListener("click", () => about.close());
+    for (const link of about.querySelectorAll("a[data-local-license]")) {
+      if (link instanceof HTMLAnchorElement) link.href = new URL("./local-map/" + link.dataset.localLicense, import.meta.url).href;
+    }
     this.#lockPanel = /** @type {HTMLElement} */ (root.querySelector(".vault-gate"));
     this.#vaultHeading = /** @type {HTMLElement} */ (root.querySelector("#vault-heading"));
     this.#classificationArea = /** @type {HTMLElement} */ (root.querySelector(".classifications-panel"));
@@ -3335,6 +3394,7 @@ class TrackAtlasPanel extends HTMLElement {
   set hass(value) {
     const first = !this.#hass;
     const accountChanged = !first && value.user?.id !== this.#hass?.user?.id;
+    const adminChanged = !first && value.user?.is_admin !== this.#hass?.user?.is_admin;
     const previousLanguage = this.#language();
     this.#hass = value;
     const languageChanged = previousLanguage !== this.#language();
@@ -3344,7 +3404,10 @@ class TrackAtlasPanel extends HTMLElement {
     const menuButton = this.shadowRoot?.querySelector("ha-menu-button");
     if (menuButton) Object.assign(menuButton, { hass: value });
     if (accountChanged) this.#resetSession();
-    else if (languageChanged) this.#render();
+    else {
+      if (adminChanged && !value.user?.is_admin) this.#closePackageInventory();
+      if (languageChanged || adminChanged) this.#render();
+    }
     if ((first || accountChanged) && this.isConnected) void this.#load();
   }
 
@@ -3381,6 +3444,83 @@ class TrackAtlasPanel extends HTMLElement {
     this.#toolbarObserver.disconnect();
     this.#map.disconnect();
     this.#resetSession();
+  }
+
+  #closePackageInventory() {
+    this.#packageInventoryAbort?.abort();
+    this.#packageInventoryAbort = undefined;
+    const dialog = this.shadowRoot?.querySelector("dialog.map-packages-dialog");
+    dialog?.querySelector(".map-packages-inventory")?.replaceChildren();
+    if (dialog instanceof HTMLDialogElement && dialog.open) dialog.close();
+  }
+
+  async #openPackageInventory() {
+    const hass = this.#hass;
+    if (!hass?.user?.is_admin || this.#state !== "unlocked" || this.#closingVault || !this.#transportPermitted()) return;
+    const dialog = this.shadowRoot?.querySelector("dialog.map-packages-dialog");
+    if (!(dialog instanceof HTMLDialogElement) || dialog.open) return;
+    const controller = new AbortController();
+    this.#packageInventoryAbort = controller;
+    const language = this.#language();
+    const text = messages[language];
+    const container = /** @type {HTMLElement} */ (dialog.querySelector(".map-packages-inventory"));
+    const heading = /** @type {HTMLElement} */ (dialog.querySelector("#map-packages-heading"));
+    const refresh = /** @type {HTMLButtonElement} */ (dialog.querySelector(".map-packages-refresh"));
+    const close = /** @type {HTMLButtonElement} */ (dialog.querySelector(".map-packages-close"));
+    heading.textContent = text.mapPackages;
+    refresh.textContent = text.mapPackagesRefresh;
+    close.textContent = text.localMapClose;
+    close.addEventListener("click", () => this.#closePackageInventory(), {signal: controller.signal});
+    dialog.addEventListener("cancel", event => {
+      event.preventDefault();
+      this.#closePackageInventory();
+    }, {signal: controller.signal});
+    dialog.showModal();
+    let refreshTimer = 0;
+    const reload = async () => {
+      window.clearTimeout(refreshTimer);
+      refresh.disabled = true;
+      try {
+        const moduleUrl = "/trackatlas-assets/local-map/package-inventory.mjs";
+        const { loadInventory } = await import(moduleUrl);
+        if (controller.signal.aborted) return;
+        const running = await loadInventory(container, async (/** @type {AbortSignal} */ signal) => {
+          const response = await hass.fetchWithAuth("/api/trackatlas/public-map/package-inventory", {signal});
+          if (!response.ok) throw new Error("Package inventory unavailable");
+          return response.json();
+        }, controller.signal, text, language, async (/** @type {{kind: string, action: string, expected_current: string | null, expected_candidate: string | null}} */ command) => {
+          if (controller.signal.aborted || !this.#hass?.user?.is_admin || this.#state !== "unlocked" || this.#closingVault || !this.#transportPermitted()) return;
+          window.clearTimeout(refreshTimer);
+          refresh.disabled = true;
+          try {
+            const response = await hass.fetchWithAuth("/api/trackatlas/public-map/package-operation", {
+              method: "POST", signal: controller.signal,
+              headers: {"Content-Type": "application/json"},
+              body: JSON.stringify(command),
+            });
+            if (!response.ok) throw new Error("Package operation unavailable");
+            await reload();
+          } catch {
+            if (!controller.signal.aborted) {
+              container.textContent = text.mapOperationUnknown;
+              refresh.disabled = false;
+            }
+          }
+        });
+        if (running && !controller.signal.aborted) {
+          refreshTimer = window.setTimeout(() => {
+            if (!controller.signal.aborted && !refresh.disabled) void reload();
+          }, 3000);
+        }
+      } catch {
+        if (!controller.signal.aborted) container.textContent = text.mapPackagesUnavailable;
+      } finally {
+        if (!controller.signal.aborted) refresh.disabled = false;
+      }
+    };
+    controller.signal.addEventListener("abort", () => window.clearTimeout(refreshTimer), {once: true});
+    refresh.addEventListener("click", () => void reload(), {signal: controller.signal});
+    await reload();
   }
 
   #closeLocalPreview() {
@@ -3433,7 +3573,10 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #resetSession() {
+    this.#closePackageInventory();
     this.#closeLocalPreview();
+    const about = this.shadowRoot?.querySelector(".map-about-dialog");
+    if (about instanceof HTMLDialogElement && about.open) about.close();
     void this.#clearRecoverySetup();
     const resetDialog = this.shadowRoot?.querySelector(".recovery-reset-dialog");
     if (resetDialog instanceof HTMLDialogElement) {
@@ -7515,7 +7658,10 @@ class TrackAtlasPanel extends HTMLElement {
 
   /** @param {typeof messages.en} text @param {boolean} unlocked */
   #renderMap(text, unlocked) {
-    if (!unlocked) this.#closeLocalPreview();
+    if (!unlocked) {
+      this.#closePackageInventory();
+      this.#closeLocalPreview();
+    }
     this.#mapSurface.hidden = !unlocked;
     this.#mapSurface.dataset.mode = this.#mapMode;
     const brandHost = unlocked ? this.#mapShortcuts : this.#mapSurface.parentElement;
@@ -7766,6 +7912,18 @@ class TrackAtlasPanel extends HTMLElement {
       this.#uploadAbort || this.#metadataAbort || this.#bulkAbort || this.#filterAbort
     );
     this.#renderMap(text, unlocked);
+    const aboutButton = this.shadowRoot?.querySelector(".map-about");
+    aboutButton?.setAttribute("aria-label", text.mapAboutTitle);
+    aboutButton?.setAttribute("title", text.mapAboutTitle);
+    for (const [selector, value] of [
+      ["#map-about-heading", text.mapAboutTitle], [".map-about-close", text.localMapClose],
+      [".map-about-data", text.mapAboutData], [".map-about-software", text.mapAboutSoftware],
+      [".map-about-osm", text.mapAboutOsm], [".map-about-digiroad", text.mapAboutDigiroad],
+      [".map-about-terrain", text.mapAboutTerrain], [".map-about-versions", text.mapAboutVersions],
+    ]) {
+      const node = this.shadowRoot?.querySelector(selector);
+      if (node) node.textContent = value;
+    }
     this.#lockButton.setAttribute("aria-label", text.lock);
     this.#lockButton.title = text.lock;
     this.#lockButton.disabled = this.#pending;
@@ -9782,6 +9940,8 @@ class TrackAtlasPanel extends HTMLElement {
           this.#topSpeedLimitForm.onsubmit = null;
           this.#settingsLanguage = language;
         }
+        const packageButton = /** @type {HTMLButtonElement} */ (this.#settingsArea.querySelector(".map-packages-open"));
+        packageButton.hidden = !this.#hass?.user?.is_admin;
         for (const heading of this.#settingsArea.querySelectorAll("[data-settings-title]")) {
           const label = /** @type {keyof typeof text} */ (heading.getAttribute("data-settings-title"));
           heading.textContent = text[label];

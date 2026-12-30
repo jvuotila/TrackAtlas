@@ -16,7 +16,7 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.typing import ConfigType
 
-from .public_map_api import PublicMapView
+from .public_map_api import MANAGEMENT_KEY, PublicMapView
 from .road_matching import ROAD_MATCH_PORT
 from .road_setup import RoadSetupDownloadView
 from .vault import PANEL_LANGUAGES, VaultRuntime
@@ -44,6 +44,7 @@ DOMAIN = "trackatlas"
 CONFIG_SCHEMA = vol.Schema(
     {
         vol.Optional(DOMAIN): {
+            vol.Optional("map_management_key"): vol.Match(r"^[0-9a-f]{64}$"),
             vol.Optional("road_match_port"): vol.All(
                 vol.Coerce(int), vol.Range(min=1024, max=65535)
             ),
@@ -58,6 +59,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register process-wide resources once, including when added via the UI."""
     if port := config.get(DOMAIN, {}).get("road_match_port"):
         hass.data[ROAD_MATCH_PORT] = port
+    if key := config.get(DOMAIN, {}).get("map_management_key"):
+        hass.data[MANAGEMENT_KEY] = key
     frontend_path = Path(__file__).parent / "frontend"
     await hass.http.async_register_static_paths(
         [
@@ -120,9 +123,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                     "barriers.mjs",
                     "digiroad-style.mjs",
                     "terrain-style.mjs",
+                    "package-inventory.mjs",
                     "maplibre-gl.js",
                     "maplibre-gl.css",
                     "pmtiles.js",
+                    "MAPLIBRE-LICENSE.txt",
+                    "PMTILES-LICENSE.txt",
+                    "FFLATE-LICENSE.txt",
                 )
             ],
         ]

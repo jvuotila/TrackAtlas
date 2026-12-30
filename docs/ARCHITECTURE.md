@@ -262,6 +262,10 @@ During current development:
   visibility. HAOS should consume validated ready-to-use artifacts rather
   than require nationwide build intermediates; deployment and distribution
   details remain subject to RP02 validation. See ROUTE_PLANNING.md.
+- RP02.4 starts with an explicit cache-root inventory and versioned public
+  package contract shared across hosts. Keep host authentication, storage
+  location and safe filesystem operations separate from package identities
+  and compatibility. See [RP02.4](ROUTE_PLANNING.md#rp024--independent-map-package-management).
 - Extract shared logic incrementally when there is a concrete benefit.
   Do not move the existing integration, introduce speculative interfaces,
   select a desktop framework or add licensing dependencies during RP02

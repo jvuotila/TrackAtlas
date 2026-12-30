@@ -455,6 +455,147 @@ package-update scenarios in [TESTING.md](TESTING.md#haos-software-updates-and-pu
 Measure installed and peak update storage on representative HA hardware.
 No production package manager or distribution service is implemented yet.
 
+### RP02.4 — Independent map package management
+
+Accepted by the maintainer after RP02.3b. Keep the existing Finland map
+packages and their cache directories intact, and finish RP02 before
+production acceptance. Implement and validate in small slices:
+
+| Slice | Deliverable |
+| --- | --- |
+| RP02.4.1 | Read-only installed package inventory, stable identities, size, compatibility and available disk space. |
+| RP02.4.2 | Administration UI for package inventory and explicit locally supplied package install/update/remove; show sizes, dependencies and authorization before changes. |
+| RP02.4.3 | Trusted release catalog and explicit, resumable downloads of selected packages; evaluate distribution, licensing and integrity before enabling network acquisition. |
+| RP02.4.4 | Complete atomic publication, interrupted-operation recovery and rollback, independent lifecycle for routing graphs, and persisted selections/recovery metadata. |
+| RP02.4.5 | Real HAOS online/offline upgrade, backup/restore, performance and failure testing; close RP02-A01/A02 only with evidence. |
+
+Use the existing public map archives and manifests as the first installed
+inventory source, not a software-version-keyed database requiring data
+migration. Stable package IDs are \`finland.base\`, \`finland.digiroad\`,
+\`finland.overview\`, \`finland.sea\`, \`finland.relief\` and \`finland.terrain\`.
+The overview has a basemap dependency; its condition component additionally
+requires the matching Digiroad archive. No data downloads or installation
+are initiated by reading inventory. Legacy multi-country routing graph
+selections need a separate adapter and are not represented by this first
+inventory; do not change their existing behavior in RP02.4.1.
+
+The first versioned inventory JSON contract is returned by
+\`package_inventory(cache_root)\` and exposed via the authenticated HA API
+\`GET /api/trackatlas/public-map/package-inventory\` (HA administrator only).
+It reports \`inventory_version\`, available bytes at the cache filesystem
+(or null), and per-package identity, region, manifest/schema and archive
+size, data version (full archive checksum), dependencies and state:
+\`missing\`, \`installed\`, \`invalid\`, or \`incompatible\`. Digiroad reports
+condition retrieval time when known; KM10 reports its source snapshot year.
+Overview availability distinguishes barriers from condition. Installed means
+manifest, file size and header are readable and known dependencies match;
+this is not a fresh byte-for-byte integrity verification. Installation still
+requires full verification. Invalid/incompatible packages are retained.
+No filesystem paths, remote URLs, credentials or private vault data are
+returned. A missing older-app endpoint is unsupported, not an empty inventory.
+
+RP02.4.2 is split into reviewable slices. RP02.4.2a adds the read-only
+administrator dialog (Settings → Map settings → Map packages) and local
+candidate preflight. Inventory reads the existing fixed share filenames,
+checks bounded manifest/header/size, reports the candidate version, minimum
+free space (archive plus import reserve), and compatibility against the
+currently installed basemap. An identical version is not a new update.
+A replacement basemap preview reports installed dependents that would become
+incompatible. No full checksum scan, copy, deletion, or download is initiated
+by the dialog; the older app reports unavailable rather than an empty map
+inventory. Both host and UI use the same normalized versioned contract.
+
+RP02.4.2b implements explicit local mutations for the six fixed packages.
+The operator approves an install, update or removal with the current and
+candidate archive SHA-256 identities. The HA administrator-only command API
+uses a separately configured 256-bit management key shared with the
+loopback app (not a HA login token). The service is read-only by default;
+no commands are accepted without a matching key. Commands are bounded,
+serialized, and executed off the HA event loop. Inventory reports the latest
+operation state; a lost connection is not an instruction to retry. The
+verified copy is published only after the checksum passes. Publication waits
+for in-flight readers; managed archive requests must identify their exact
+generation with If-Match, and stale versions fail rather than mixing tiles.
+The overview also reports its base and Digiroad dependencies. Reopen the map
+after a successful change. Removal leaves the staging files untouched, and
+a durable per-package marker prevents the legacy startup importer from
+reinstalling an explicitly managed package. Unmanaged packages retain the
+existing first-install workflow. Incompatible base changes are blocked rather
+than implicitly deleting other packages; Digiroad changes may make the
+condition overview stale while keeping the independent barriers overview.
+Interrupted publication restores the previous generation when the active
+directory is missing. This is not a user-facing rollback history or backup
+restore workflow (RP02.4.4). Real HAOS and desktop-platform validation and
+release acceptance remain outstanding.
+
+RP02.4.3 development implements a deliberately opt-in catalog. A local
+`catalog.json` contains schema-1 entries for selected fixed Finland IDs, a
+relative archive path, the existing package manifest, a source date, license
+and attribution. An administrator configures the exact catalog SHA-256 from
+an independently trusted release channel and the HTTPS origin in the app.
+A checksum delivered with an untrusted catalog is not authentication.
+No default origin, production catalog, signing service or license clearance
+is implied. Future catalog distribution/signature rotation must be reviewed
+before release. Catalog reads are local, bounded and do not initiate network
+requests. The existing administrative command boundary is the only way to
+start a selected download; exact candidate/current hashes are revalidated.
+
+An interrupted transfer is stored under the backup-excluded map cache,
+keyed by package identity and archive SHA-256. Resume is explicit, using a
+strict HTTP Range response from the configured HTTPS host; redirects,
+ambient proxies, credentials, query strings and arbitrary URLs are rejected.
+Show archive size, remaining bytes, attribution, source date, dependency
+effects and required space before confirmation. Verify final full SHA-256
+and manifest, then reuse the existing atomic local installer. Cancellation
+pauses acquisition/verification; once atomic installation starts it finishes
+safely. No other package is downloaded. The current safe implementation
+uses a second verified copy, requiring up to twice the new archive size plus
+256 MiB of free space beyond the existing archive, minus already downloaded
+bytes. Stale partials from older releases require explicit cleanup in
+RP02.4.4. A server must support byte ranges and a known Content-Length.
+No live network host or distribution rights have yet been approved.
+
+RP02.4.4 development adds one previous local generation per map package,
+explicit restore/discard commands with exact version guards, and explicit
+cleanup of retained downloads. Publication recovery verifies interrupted
+archives and preserves the previous generation; corrupt candidates are
+quarantined. Backed-up selection markers record the selected archive hash
+or explicit removal; missing selected archives are reported, not downloaded
+on restore. The inventory contract remains usable by a future desktop host.
+A separate opt-in appliance graph workflow builds a checksum-approved local
+public OSM PBF in a staging directory and retains the preceding graph for
+rollback. Country selection, routing graph and map archives have independent
+lifecycles. Normal restarts reuse existing data. The actual Valhalla builder,
+HAOS restore and disk/RAM measurements remain acceptance work; see
+[VALHALLA_SETUP.md](VALHALLA_SETUP.md).
+
+**Attribution and licenses:** a square information button next to Settings
+opens an offline-readable Data and licenses dialog. Keep attribution on the
+map itself for active map sources; the separate dialog supplements it.
+Show actual installed package source/date/license/attribution in package
+metadata and the administration dialog, and preserve third-party notices.
+Before distribution, verify exact providers, source release/transfer dates,
+modifications, license texts and obligations for each artifact (including
+derived OSM/enrichment database obligations), plus all shipped transitive
+software notices. The dialog currently lists data sources and main software
+dependencies; it is not a completed legal bill of materials. Official
+references: [OSM attribution guidelines](https://osmfoundation.org/wiki/Attribution_Guidelines),
+[Maanmittauslaitos CC BY 4.0](https://www.maanmittauslaitos.fi/avoindata-lisenssi-cc40)
+and [Fintraffic Digiroad](https://www.fintraffic.fi/fi/digitaalisetpalvelut-4).
+Verify pavement condition and other independent layers separately.
+
+**Desktop boundary:** keep the versioned inventory/lifecycle contract and
+package identities shared across HAOS, macOS and Windows. Pass an explicit
+host-owned cache root to the domain functions; keep HA authorization,
+loopback transport, backup exclusions and staging path at the HAOS boundary.
+Desktop storage will use platform-specific application data directories
+outside the installation, with platform-tested safe file opening and
+atomic publication (including Windows open-file behavior). The existing
+Linux reader uses POSIX file protection; Windows support is not yet tested
+or claimed. Keep UI consumers independent of the host transport when
+implementing RP02.4.2. No desktop framework or licensing runtime is selected
+or introduced in this phase.
+
 ### Home Assistant OS backup and restore policy
 
 Keep large, reproducible public map assets out of normal HA OS backups by
@@ -789,6 +930,12 @@ rather than committing to an unverified architecture.
 | RP04 Routing profiles and route library | Validated surface preferences and strict rules, independent planned-route storage, GPX export and distance/surface/time summary | Access/unknown/no-route cases, encrypted persistence/migrations of mixed-mode routes, manual geometry preservation and export round-trip, planner acceptance |
 | RP05 Road coverage | Versioned partial segment coverage and known/unknown route composition | Matching confidence, filtering, updates and distance-counting tests |
 | RP06 History-aware routing | New-road preference, favorite preferences and round-trip search | Measured route quality and performance, clear trade-offs, no privacy or access regressions |
+
+RP03 uses the full available application viewport, alongside Routes and
+Heatmap, rather than a test-map dialog. Only shared controls that are relevant
+to planning should carry over; planner-specific tools belong to the planner
+workspace. Detailed control placement, responsive layouts and interactions
+will be designed separately before implementation.
 
 RP03 and RP04 together deliver the first useful planner; exercise a small
 route API probe already in RP01 to identify any major engine restrictions.

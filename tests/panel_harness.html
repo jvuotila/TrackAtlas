@@ -268,6 +268,7 @@
     window.roadProfiles = [];
     const hass = {
       language: params.get("language") ?? "en",
+      ...(params.has("packages") ? {user: {id: "synthetic", is_admin: !params.has("nonAdmin")}} : {}),
       config: {
         language: params.get("systemLanguage") ?? params.get("language") ?? "en",
         ...(params.has("coordinates")
@@ -275,6 +276,22 @@
           : {latitude: 0, longitude: 0, location_name: "Synthetic home"}),
       },
       fetchWithAuth: (path, options) => new Promise((resolve, reject) => {
+        if (path === "/api/trackatlas/public-map/package-inventory") {
+          window.packageInventoryRequests = (window.packageInventoryRequests ?? 0) + 1;
+          if (params.has("missingPackageApi")) {
+            resolve(Response.json({}, {status: 404}));
+            return;
+          }
+          resolve(Response.json({inventory_version: 1, free_bytes: 4200000000, packages:
+            ["base", "digiroad", "overview", "sea", "relief", "terrain"].map(kind => ({
+              kind, id: `finland.${kind}`, state: kind === "base" ? "installed" : "missing",
+              archive_bytes: kind === "base" ? 2100000000 : null,
+              data_version: kind === "base" ? "a".repeat(64) : null,
+              dependencies: kind === "digiroad" ? ["finland.base"] : [],
+              staged: kind === "terrain" ? {state: "ready", archive_bytes: 1700000000, required_free_bytes: 1968435456} : {state: "missing"},
+            }))}));
+          return;
+        }
         if (path === "/api/trackatlas/public-map/status") {
           resolve(Response.json({error: "not_installed"}, {status: 404}));
           return;

@@ -1,0 +1,201 @@
+// Render a host-independent public package inventory and optional command controls.
+const names = {
+  base: "mapPackageBase", digiroad: "mapPackageDigiroad",
+  overview: "mapPackageOverview", sea: "mapPackageSea",
+  relief: "mapPackageRelief", terrain: "localMapTerrain",
+};
+const states = {
+  installed: "mapPackageInstalled", missing: "mapPackageMissing",
+  invalid: "mapPackageInvalid", incompatible: "mapPackageIncompatible",
+  same: "mapPackageSame", ready: "mapPackageReady", insufficient_space: "mapPackageSpace",
+};
+
+export function formatBytes(bytes, language) {
+  if (!Number.isSafeInteger(bytes) || bytes < 0) return "—";
+  const gb = bytes >= 1e9;
+  return `${new Intl.NumberFormat(language, { maximumFractionDigits: 2 }).format(bytes / (gb ? 1e9 : 1e6))} ${gb ? "GB" : "MB"}`;
+}
+
+export function renderInventory(container, inventory, text, language, onChange) {
+  if (inventory?.inventory_version !== 1 || !Array.isArray(inventory.packages) ||
+      inventory.packages.length !== Object.keys(names).length ||
+      new Set(inventory.packages.map(row => row?.kind)).size !== Object.keys(names).length ||
+      !inventory.packages.every(row => Object.hasOwn(names, row?.kind) &&
+        Object.hasOwn(states, row.state) && row.id === `finland.${row.kind}`)) {
+    throw new Error("Unsupported package inventory");
+  }
+  const element = (tag, value, className = "") => {
+    const node = document.createElement(tag);
+    node.textContent = value;
+    node.className = className;
+    return node;
+  };
+  const list = element("ul", "", "map-package-list");
+  const management = inventory.management_enabled === true && typeof onChange === "function";
+  const running = inventory.operation?.state === "running";
+  const baseHasDependents = inventory.packages.some(row =>
+    ["digiroad", "overview"].includes(row.kind) && row.state !== "missing");
+  const operationText = {
+    running: text.mapOperationRunning, succeeded: text.mapOperationSucceeded,
+    failed: text.mapOperationFailed, paused: text.mapDownloadPaused,
+  };
+  for (const row of inventory.packages) {
+    const item = element("li", "", "map-package-row");
+    const title = element("div", "", "map-package-title");
+    title.append(element("strong", text[names[row.kind]]),
+      element("span", text[states[row.state]], "map-package-state"));
+    item.append(title);
+    if (Number.isSafeInteger(row.archive_bytes)) {
+      const version = /^[a-f0-9]{64}$/.test(row.data_version) ? ` · ${text.mapPackageVersion}: ${row.data_version.slice(0, 12)}` : "";
+      item.append(element("p", formatBytes(row.archive_bytes, language) + version));
+    }
+    if (row.dependencies?.includes("finland.base")) {
+      item.append(element("p", `${text.mapPackageDependency}: ${text.mapPackageBase}`));
+    }
+    if (row.kind === "overview" && row.barriers_available && !row.condition_available) {
+      item.append(element("p", text.mapPackageConditionUnavailable));
+    }
+    if (Number.isInteger(row.source_snapshot_year)) item.append(element("p", `${text.mapPackageSourceYear}: ${row.source_snapshot_year}`));
+    if (row.kind === "digiroad" && typeof row.condition_retrieved === "string") {
+      const date = new Date(row.condition_retrieved);
+      if (!Number.isNaN(date.getTime())) item.append(element("p", text.localMapConditionRetrieved.replace("{date}", date.toLocaleDateString(language))));
+    }
+    if (row.provenance) {
+      item.append(element("p", [row.provenance.source_date, row.provenance.license, row.provenance.attribution].join(" · ")));
+    }
+    const remote = inventory.catalog_state === "ready" ? row.catalog : undefined;
+    if (remote && Object.hasOwn(states, remote.state)) {
+      const info = element("div", "", "map-package-staged");
+      info.append(element("strong", text.mapCatalog + ": " + text[states[remote.state]]));
+      if (Number.isSafeInteger(remote.archive_bytes) && /^[a-f0-9]{64}$/.test(remote.data_version)) {
+        info.append(element("p", formatBytes(remote.archive_bytes, language) + " · " + text.mapPackageVersion + ": " + remote.data_version.slice(0, 12)));
+        info.append(element("p", text.mapDownloadRemaining + ": " + formatBytes(remote.archive_bytes - remote.downloaded_bytes, language)));
+        info.append(element("p", text.mapPackageRequired + ": " + formatBytes(remote.required_free_bytes, language)));
+        info.append(element("p", [remote.source_date, remote.license, remote.attribution].join(" · ")));
+      }
+      if (remote.affected_packages?.length) {
+        info.append(element("p", text.mapPackageIncompatible + ": " + remote.affected_packages.map(id => text[names[id.replace(/^finland\./, "")]]).join(", ")));
+      }
+      if (row.kind === "overview" && remote.condition_available === false) info.append(element("p", text.mapPackageConditionUnavailable));
+      item.append(info);
+    }
+    const staged = row.staged;
+    if (staged && staged.state !== "missing" && Object.hasOwn(states, staged.state)) {
+      const info = element("div", "", "map-package-staged");
+      info.append(element("strong", `${text.mapPackageStaged}: ${text[states[staged.state]]}`));
+      if (Number.isSafeInteger(staged.archive_bytes)) {
+        const version = /^[a-f0-9]{64}$/.test(staged.data_version) ? ` · ${text.mapPackageVersion}: ${staged.data_version.slice(0, 12)}` : "";
+        info.append(element("p", formatBytes(staged.archive_bytes, language) + version));
+      }
+      if (Number.isSafeInteger(staged.required_free_bytes) && staged.state !== "same") {
+        info.append(element("p", `${text.mapPackageRequired}: ${formatBytes(staged.required_free_bytes, language)}`));
+      }
+      if (Array.isArray(staged.affected_packages)) {
+        const affected = staged.affected_packages.map(id => typeof id === "string" ? id.replace(/^finland\./, "") : "")
+          .filter(kind => Object.hasOwn(names, kind)).map(kind => text[names[kind]]);
+        if (affected.length) info.append(element("p", `${text.mapPackageIncompatible}: ${affected.join(", ")}`));
+      }
+      if (row.kind === "overview" && staged.condition_available === false) {
+        info.append(element("p", text.mapPackageConditionUnavailable));
+      }
+      item.append(info);
+    }
+    const previous = row.previous;
+    if (previous && previous.state !== "missing" && Object.hasOwn(states, previous.state)) {
+      item.append(element("p", text.mapPreviousVersion + ": " + formatBytes(previous.archive_bytes, language) +
+        " · " + (previous.data_version?.slice(0, 12) ?? "—") + " · " + text[states[previous.state]]));
+      if (previous.state === "ready") item.append(element("p", text.mapPackageRequired + ": " + formatBytes(previous.required_free_bytes, language)));
+    }
+    if (row.restore_required) item.append(element("p", text.mapRestoreRequired + " " + row.desired_version?.slice(0, 12)));
+    if (row.selection_invalid) item.append(element("p", text.mapPackageInvalid));
+    for (const download of row.downloads ?? []) {
+      item.append(element("p", text.mapRetainedDownload + ": " + formatBytes(download.archive_bytes, language) +
+        " · " + download.data_version.slice(0, 12)));
+    }
+    if (management && !running) {
+      const currentVersion = /^[a-f0-9]{64}$/.test(row.data_version) ? row.data_version : null;
+      const candidateVersion = /^[a-f0-9]{64}$/.test(staged?.data_version) ? staged.data_version : null;
+      const addAction = (action, label, expectedCurrent, expectedCandidate) => {
+        const button = element("button", label);
+        button.type = "button";
+        button.addEventListener("click", () => {
+          const versions = [expectedCurrent?.slice(0, 12), expectedCandidate?.slice(0, 12)].filter(Boolean).join(" → ");
+          const warning = row.kind === "digiroad" && action !== "install" ? "\n" + text.mapOperationConditionWarning : "";
+          const downloadNotice = action === "download" ? "\n" + text.mapDownloadNotice + "\n" + (inventory.catalog_origin ?? "") + "\n" +
+            text.mapDownloadRemaining + ": " + formatBytes(remote.archive_bytes - remote.downloaded_bytes, language) +
+            "\n" + text.mapPackageRequired + ": " + formatBytes(remote.required_free_bytes, language) : "";
+          if (window.confirm(label + ": " + text[names[row.kind]] + "\n" + versions + warning + downloadNotice)) {
+            for (const control of list.querySelectorAll("button")) control.disabled = true;
+            void onChange({kind: row.kind, action, expected_current: expectedCurrent, expected_candidate: expectedCandidate});
+          }
+        });
+        item.append(button);
+      };
+      if (staged?.state === "ready" && candidateVersion && !staged.affected_packages?.length) {
+        if (row.state === "missing") addAction("install", text.mapOperationInstall, null, candidateVersion);
+        if (row.state === "installed" && currentVersion) addAction("update", text.mapOperationUpdate, currentVersion, candidateVersion);
+      }
+      if (remote?.state === "ready" && !remote.affected_packages?.length &&
+          /^[a-f0-9]{64}$/.test(remote.data_version) && ["missing", "installed"].includes(row.state)) {
+        addAction("download", text.mapDownloadInstall, currentVersion, remote.data_version);
+      }
+      if (/^[a-f0-9]{64}$/.test(previous?.data_version)) {
+        if (previous.state === "ready" && !previous.affected_packages?.length && ["installed", "missing"].includes(row.state)) {
+          addAction("rollback", text.mapOperationRollback, currentVersion, previous.data_version);
+        }
+        addAction("discard_previous", text.mapOperationDiscardPrevious, currentVersion, previous.data_version);
+      }
+      for (const download of row.downloads ?? []) {
+        if (/^[a-f0-9]{64}$/.test(download.data_version))
+          addAction("discard_download", text.mapOperationDiscardDownload, currentVersion, download.data_version);
+      }
+      if (currentVersion && ["installed", "incompatible"].includes(row.state) && !(row.kind === "base" && baseHasDependents)) {
+        addAction("remove", text.mapOperationRemove, currentVersion, null);
+      } else if (row.kind === "base" && baseHasDependents) {
+        item.append(element("p", text.mapOperationBaseDependency));
+      }
+    }
+    list.append(item);
+  }
+  container.replaceChildren(element("p", `${text.mapPackagesFree}: ${formatBytes(inventory.free_bytes, language)}`),
+    element("p", text.mapPackagesLocalNote));
+  if (!management) container.append(element("p", text.mapOperationDisabled));
+  if (management && inventory.catalog_state === "invalid") container.append(element("p", text.mapCatalogInvalid));
+  if (management && inventory.catalog_state === "ready" && typeof inventory.catalog_origin === "string")
+    container.append(element("p", text.mapCatalog + ": " + inventory.catalog_origin));
+  if (management && Object.hasOwn(operationText, inventory.operation?.state)) {
+    const kind = inventory.operation.kind;
+    const label = Object.hasOwn(names, kind) ? text[names[kind]] + ": " : "";
+    const status = element("p", label + operationText[inventory.operation.state]);
+    status.setAttribute("role", "status");
+    container.append(status);
+    if (running && inventory.operation.action === "download") {
+      const operation = inventory.operation;
+      if (Number.isSafeInteger(operation.downloaded_bytes) && Number.isSafeInteger(operation.download_bytes)) {
+        container.append(element("p", formatBytes(operation.downloaded_bytes, language) + " / " + formatBytes(operation.download_bytes, language)));
+      }
+      if (operation.phase === "downloading" && Object.hasOwn(names, operation.kind) && /^[a-f0-9]{64}$/.test(operation.data_version)) {
+        const cancel = element("button", text.mapDownloadPause);
+        cancel.type = "button";
+        cancel.addEventListener("click", () => {
+          cancel.disabled = true;
+          void onChange({kind: operation.kind, action: "cancel", expected_current: null, expected_candidate: operation.data_version});
+        });
+        container.append(cancel);
+      }
+    }
+  }
+  container.append(list);
+}
+
+export async function loadInventory(container, load, signal, text, language, onChange) {
+  container.textContent = text.localMapLoading;
+  try {
+    const inventory = await load(signal);
+    if (!signal.aborted) renderInventory(container, inventory, text, language, onChange);
+    return inventory?.operation?.state === "running";
+  } catch {
+    if (!signal.aborted) container.textContent = text.mapPackagesUnavailable;
+    return false;
+  }
+}

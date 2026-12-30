@@ -96,7 +96,7 @@ All work areas are floating windows (`.workspace`) over the map.
   Activities window always uses that full height.
 - At 859px and below, windows take the full width minus 24px.
 - Top-left controls: import and classification management. Top-right
-  controls: activity library, Settings (wrench) and Lock vault, in that order
+  controls: activity library, Settings (wrench), Data and licenses (circled i), and Lock vault, in that order
   on one row. The gear opens classification management; the wrench opens
   integration settings. Do not merge or swap them.
 

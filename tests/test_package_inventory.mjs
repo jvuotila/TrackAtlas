@@ -1,0 +1,117 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { formatBytes, loadInventory } from "../custom_components/trackatlas/frontend/local-map/package-inventory.mjs";
+
+test("inventory sizes are localized, decimal, and do not invent unknown values", () => {
+  assert.equal(formatBytes(2100000000, "en"), "2.1 GB");
+  assert.equal(formatBytes(3500000, "fi"), "3,5 MB");
+  assert.equal(formatBytes(null, "en"), "—");
+  assert.equal(formatBytes(-1, "en"), "—");
+});
+
+test("an unsupported inventory never renders as six missing packages", async () => {
+  const container = { textContent: "" };
+  const signal = new AbortController().signal;
+  const text = { localMapLoading: "loading", mapPackagesUnavailable: "unavailable" };
+  await loadInventory(container, async () => ({ inventory_version: 2, packages: [] }), signal, text, "en");
+  assert.equal(container.textContent, "unavailable");
+});
+
+test("a late result cannot repopulate a closed or locked inventory", async () => {
+  const container = { textContent: "" };
+  const controller = new AbortController();
+  let finish;
+  const text = { localMapLoading: "loading", mapPackagesUnavailable: "unavailable" };
+  const pending = loadInventory(container, () => new Promise(resolve => { finish = resolve; }), controller.signal, text, "en");
+  controller.abort();
+  container.textContent = "";
+  finish({ inventory_version: 2 });
+  await pending;
+  assert.equal(container.textContent, "");
+});
+
+test("package action is enabled only with management pairing and sends exact approved versions", async () => {
+  const { renderInventory } = await import("../custom_components/trackatlas/frontend/local-map/package-inventory.mjs");
+  const originalDocument = globalThis.document;
+  const originalWindow = globalThis.window;
+  const makeNode = (tag) => ({
+    tag, children: [],
+    append(...children) { this.children.push(...children); },
+    replaceChildren(...children) { this.children = children; },
+    setAttribute() {},
+    addEventListener(event, callback) { this[event] = callback; },
+    querySelectorAll(selector) {
+      return this.children.flatMap(child => [
+        ...(child.tag === selector ? [child] : []), ...child.querySelectorAll(selector),
+      ]);
+    },
+  });
+  const commands = [];
+  let approved = false;
+  globalThis.document = { createElement: makeNode };
+  globalThis.window = { confirm: () => approved };
+  try {
+    const current = "a".repeat(64), candidate = "b".repeat(64);
+    const rows = ["base", "digiroad", "overview", "sea", "relief", "terrain"].map(kind => ({
+      kind, id: "finland." + kind, state: kind === "sea" ? "installed" : "missing",
+      data_version: kind === "sea" ? current : null,
+      staged: kind === "sea" ? {state: "ready", data_version: candidate} : {state: "missing"},
+    }));
+    const inventory = {inventory_version: 1, packages: rows};
+    const text = new Proxy({}, {get: (_target, key) => key});
+    const container = makeNode("div");
+    const execute = command => commands.push(command);
+    renderInventory(container, inventory, text, "en", execute);
+    assert.equal(container.querySelectorAll("button").length, 0);
+    inventory.management_enabled = true;
+    inventory.operation = {state: "running"};
+    renderInventory(container, inventory, text, "en", execute);
+    assert.equal(container.querySelectorAll("button").length, 0);
+    inventory.operation = {state: "idle"};
+    renderInventory(container, inventory, text, "en", execute);
+    const button = container.querySelectorAll("button").find(item => item.textContent === "mapOperationUpdate");
+    assert.ok(button);
+    button.click();
+    assert.equal(commands.length, 0);
+    approved = true;
+    button.click();
+    assert.deepEqual(commands, [{kind: "sea", action: "update", expected_current: current, expected_candidate: candidate}]);
+    inventory.catalog_state = "ready";
+    inventory.catalog_origin = "https://maps.example.org";
+    rows.find(row => row.kind === "sea").catalog = {
+      state: "ready", data_version: candidate, archive_bytes: 300, downloaded_bytes: 100,
+      required_free_bytes: 500, source_date: "2026-12-30", license: "ODbL", attribution: "Synthetic",
+    };
+    renderInventory(container, inventory, text, "en", execute);
+    const download = container.querySelectorAll("button").find(item => item.textContent === "mapDownloadInstall");
+    assert.ok(download);
+    download.click();
+    assert.deepEqual(commands.at(-1), {kind: "sea", action: "download", expected_current: current, expected_candidate: candidate});
+    const sea = rows.find(row => row.kind === "sea");
+    sea.previous = {state: "ready", data_version: candidate, archive_bytes: 300, required_free_bytes: 500};
+    sea.downloads = [{data_version: candidate, archive_bytes: 100}];
+    renderInventory(container, inventory, text, "en", execute);
+    for (const [label, action] of [
+      ["mapOperationRollback", "rollback"],
+      ["mapOperationDiscardPrevious", "discard_previous"],
+      ["mapOperationDiscardDownload", "discard_download"],
+    ]) {
+      const control = container.querySelectorAll("button").find(item => item.textContent === label);
+      assert.ok(control);
+      control.click();
+      assert.deepEqual(commands.at(-1), {kind: "sea", action, expected_current: current, expected_candidate: candidate});
+    }
+    inventory.operation = {state: "running", action: "download", phase: "downloading", kind: "sea", data_version: candidate};
+    renderInventory(container, inventory, text, "en", execute);
+    const pause = container.querySelectorAll("button").find(item => item.textContent === "mapDownloadPause");
+    assert.ok(pause);
+    pause.click();
+    assert.deepEqual(commands.at(-1), {kind: "sea", action: "cancel", expected_current: null, expected_candidate: candidate});
+    inventory.operation.phase = "installing";
+    renderInventory(container, inventory, text, "en", execute);
+    assert.equal(container.querySelectorAll("button").length, 0);
+  } finally {
+    globalThis.document = originalDocument;
+    globalThis.window = originalWindow;
+  }
+});

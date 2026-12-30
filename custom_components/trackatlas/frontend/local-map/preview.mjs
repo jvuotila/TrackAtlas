@@ -91,6 +91,7 @@ export async function openPreview(dialog, hass, signal, text) {
     if (!active()) return;
     await Promise.all([loadScript("maplibre-gl.js"), loadScript("pmtiles.js"), loadStyles(dialog)]);
     if (!active()) return;
+    const baseVersion = info.sha256;
     const archiveUrl = location.origin + endpoint + "finland.pmtiles";
     const source = (resource, packageInfo, url) => ({
       getKey: () => url,
@@ -102,7 +103,7 @@ export async function openPreview(dialog, hass, signal, text) {
         }
         const result = await hass.fetchWithAuth(endpoint + resource, {
           signal: tileSignal ? AbortSignal.any([signal, tileSignal]) : signal,
-          headers: { Range: `bytes=${offset}-${end}` },
+          headers: { Range: `bytes=${offset}-${end}`, "If-Match": `"${packageInfo.sha256}"` },
           cache: "no-store",
         });
         if (result.status !== 206 ||
@@ -125,11 +126,12 @@ export async function openPreview(dialog, hass, signal, text) {
     const protocol = new window.pmtiles.Protocol();
     protocol.add(archive);
     let digiroadUrl;
+    let digiroadVersion;
     try {
       const response = await hass.fetchWithAuth(endpoint + "digiroad-status", { signal });
       if (response.ok) {
         const info = await response.json();
-        if (info.region !== "finland" || info.schema !== 1 || !Number.isSafeInteger(info.bytes) || info.bytes < 127) {
+        if (info.region !== "finland" || info.schema !== 1 || !Number.isSafeInteger(info.bytes) || info.bytes < 127 || (info.base_sha256 && info.base_sha256 !== baseVersion)) {
           throw new Error("Unsupported Digiroad package");
         }
         const url = location.origin + endpoint + "digiroad.pmtiles";
@@ -141,6 +143,7 @@ export async function openPreview(dialog, hass, signal, text) {
         }
         protocol.add(digiroad);
         digiroadUrl = url;
+        digiroadVersion = info.sha256;
         for (const control of controls) control.closest("label").hidden = false;
         note.textContent = text.localMapDigiroadNote;
         note.hidden = false;
@@ -181,15 +184,17 @@ export async function openPreview(dialog, hass, signal, text) {
     if (!active()) return;
     let barrierOverview;
     let conditionOverview = false;
+    let overviewVersion;
     const conditionUrl = /^trackatlas-condition:\/\/tile\/([89])\/(\d{1,3})\/(\d{1,3})$/;
     try {
       const result = await hass.fetchWithAuth(endpoint + "overview-status", { signal });
       if (result.ok) {
         const overview = await result.json();
-        if (overview.region === "finland" && overview.schema === 1) {
-          conditionOverview = overview.condition === true && Boolean(digiroadUrl);
+        if (overview.region === "finland" && overview.schema === 1 && (!overview.base_sha256 || overview.base_sha256 === baseVersion)) {
+          overviewVersion = overview.sha256;
+          conditionOverview = overview.condition === true && Boolean(digiroadUrl) && (!overview.digiroad_sha256 || overview.digiroad_sha256 === digiroadVersion);
           if (overview.barriers === true) {
-            const response = await hass.fetchWithAuth(endpoint + "barriers-overview", { signal });
+            const response = await hass.fetchWithAuth(endpoint + "barriers-overview", { signal, headers: overviewVersion ? { "If-Match": `"${overviewVersion}"` } : {} });
             if (response.ok) {
               const data = await response.json();
               if (data.type === "FeatureCollection" && Array.isArray(data.features)) barrierOverview = data;
@@ -208,6 +213,7 @@ export async function openPreview(dialog, hass, signal, text) {
         const [, z, x, y] = match;
         const response = await hass.fetchWithAuth(endpoint + `condition-${z}-${x}-${y}.mvt`, {
           signal: AbortSignal.any([signal, controller.signal]), cache: "no-store",
+          headers: overviewVersion ? { "If-Match": `"${overviewVersion}"` } : {},
         });
         if (!response.ok) throw new Error("Condition overview unavailable");
         return { data: await response.arrayBuffer() };

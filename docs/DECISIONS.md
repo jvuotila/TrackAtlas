@@ -2175,3 +2175,47 @@ planner rather than a geographically broad planner with inconsistent data.
   maintenance effort and resource impact. No new licensing assumptions.
 - Supersedes the earlier direction to expand planner country selection
   after the Finland candidate. See ROUTE_PLANNING.md.
+
+
+### ADR-061 addendum — RP02.4 package management boundary
+
+Accepted development direction 2026-12-30. Start with a read-only inventory
+of the existing public map cache and compatible manifests. The versioned
+inventory contract distinguishes package identity, schema compatibility
+and checksum-based data version independently of the app release.
+Do not hash multi-gigabyte archives on ordinary inventory requests; use
+full checksum verification when installing or explicitly verifying data.
+The first HA endpoint is authenticated and administrator-only because it
+reports host storage. No write operation or external retrieval is exposed.
+Explicit host cache roots and a shared data contract support later desktop
+adapters without selecting desktop tooling or weakening existing file
+safety. See RP02.4 in ROUTE_PLANNING.md. Catalog trust, network distribution,
+updates, rollback and Windows filesystem behavior remain implementation
+and validation work; RP02-A01/A02 are not marked passed.
+
+
+### RP02.4.2b — explicit control-plane pairing
+
+A loopback service on HAOS host networking is not an administrator security
+boundary. Require a separately configured random 256-bit shared management
+key for state-changing requests, in addition to the HA backend's active
+administrator check. Never forward HA login credentials or expose the
+management credential to the browser. Keep unconfigured installations
+read-only and preserve the existing first-import behavior for unmanaged
+packages. The HA-specific credential and transport are adapters; package
+lifecycle functions accept host-owned paths and stable package identities
+for later Mac/Windows hosts. A future desktop adapter must provide native
+storage and authority rather than copying the HA pairing flow.
+
+
+### RP02.4.3 — initial catalog trust and acquisition
+
+Use an operator-pinned local catalog, explicit HTTPS origin and existing
+authenticated management boundary rather than an unapproved network
+distribution service. A catalog pin is trusted only when obtained through
+an independent trusted channel. Select one package before any acquisition;
+resume by exact archive identity, verify all bytes, and never implicitly
+fetch dependencies. The release host and automatic trusted catalog update
+mechanism are future decisions. Data licenses and source credits are kept
+separate from the TrackAtlas software/license model. RP02-A03 blocks
+production distribution pending full review.
