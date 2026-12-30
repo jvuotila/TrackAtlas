@@ -10,6 +10,7 @@ import shutil
 import stat
 import tempfile
 import zipfile
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import BoundedSemaphore
@@ -58,12 +59,20 @@ def validate_overview(path: Path) -> None:
         for member in members:
             if (
                 member.file_size > MAX_RANGE
-                or member.filename not in {"barriers.geojson", "condition-empty.mvt"}
-                and not is_condition_tile(member.filename)
+                or member.compress_type
+                not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                or member.flag_bits & 1
+                or (
+                    member.filename not in {"barriers.geojson", "condition-empty.mvt"}
+                    and not is_condition_tile(member.filename)
+                )
             ):
                 raise ValueError("Invalid overview member")
-        if archive.testzip() is not None:
-            raise ValueError("Invalid overview checksum")
+        try:
+            if archive.testzip() is not None:
+                raise ValueError("Invalid overview checksum")
+        except (zlib.error, EOFError) as error:
+            raise ValueError("Invalid overview compression") from error
 
 
 def read_manifest(path: Path, kind: str = "base") -> dict[str, Any]:
@@ -319,7 +328,15 @@ class Handler(BaseHTTPRequestHandler):
                         raise ValueError("Overview member too large")
                     body = archive.read(member)
                 content_type = "application/octet-stream"
-        except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile):
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            zipfile.BadZipFile,
+            zlib.error,
+            EOFError,
+        ):
             self.send_error(404)
             return
         self.send_response(200)
