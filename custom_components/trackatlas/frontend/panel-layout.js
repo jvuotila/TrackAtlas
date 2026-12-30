@@ -490,8 +490,17 @@ export const PANEL_LAYOUT_STYLES = `
   box-shadow: var(--ta-shadow);
 }
 @container trackatlas-panel (max-width: 420px) {
-  :host .map-library-controls { max-width: 100%; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
-  :host .map-library-controls .activity-launcher { min-width: 0; white-space: normal; }
+  /* Keep the toolbar to one row so the activity drawer retains usable height. */
+  :host .map-library-controls {
+    min-width: 0; max-width: 100%; gap: 5px; flex-wrap: nowrap; justify-content: flex-end;
+  }
+  :host .map-library-controls .map-icon-button { flex: none; }
+  :host .map-library-controls .activity-launcher { min-width: 0; gap: 4px; padding-inline: 8px; }
+  :host .activity-launcher svg, :host .activity-launcher::before { flex: none; }
+  :host .activity-launcher-label { min-width: 0; }
+  :host .activity-launcher-label :is(strong, small) {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
 }
 :host .map-about-dialog::backdrop { background: rgb(0 0 0 / 60%); }
 :host .map-about-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }

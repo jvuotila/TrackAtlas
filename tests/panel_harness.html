@@ -282,7 +282,7 @@
             resolve(Response.json({}, {status: 404}));
             return;
           }
-          resolve(Response.json({inventory_version: 1, free_bytes: 4200000000, packages:
+          resolve(Response.json({inventory_version: 1, free_bytes: window.packageInventoryRequests === 1 ? 4200000000 : 4300000000, packages:
             ["base", "digiroad", "overview", "sea", "relief", "terrain"].map(kind => ({
               kind, id: `finland.${kind}`, state: kind === "base" ? "installed" : "missing",
               archive_bytes: kind === "base" ? 2100000000 : null,

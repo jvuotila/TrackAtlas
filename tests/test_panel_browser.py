@@ -143,7 +143,7 @@ def test_package_inventory_is_explicit_and_handles_staged_candidates(chromium, w
     ).to_be_visible()
     expect(dialog.get_by_text("Required free space: 1.97 GB")).to_be_visible()
     dialog.get_by_role("button", name="Refresh").click()
-    expect(dialog.get_by_text("Free space: 4.2 GB")).to_be_visible()
+    expect(dialog.get_by_text("Free space: 4.3 GB")).to_be_visible()
     assert page.evaluate("window.packageInventoryRequests") == 2
     page.keyboard.press("Escape")
     expect(dialog).not_to_be_visible()
@@ -3095,6 +3095,16 @@ def test_saved_poster_styles_can_be_reused_overwritten_and_deleted(
     page.goto(f"{ORIGIN}/?locked&bulk")
     page.get_by_label("Vault passphrase").fill("synthetic poster style test")
     unlock_and_open_activities(page)
+    if width == 320:
+        controls = page.locator(".map-library-controls")
+        assert controls.evaluate(
+            """element => {
+                const buttons = [...element.querySelectorAll("button")];
+                const tops = buttons.map(button => button.getBoundingClientRect().top);
+                return Math.max(...tops) - Math.min(...tops) < 2 &&
+                    element.scrollWidth <= element.clientWidth;
+            }"""
+        )
     selection = page.get_by_role(
         "checkbox", name="Select activity previously-imported.gpx"
     )
@@ -4861,7 +4871,9 @@ def test_owner_can_create_unlock_and_lock_in_ui(chromium):
         drawer.get_by_role("button", name="Integration settings", exact=True)
     ).to_have_count(0)
     settings = page.get_by_role("button", name="Integration settings", exact=True)
-    expect(settings.locator("xpath=following-sibling::button[1]")).to_have_attribute(
+    info = settings.locator("xpath=following-sibling::button[1]")
+    expect(info).to_have_attribute("aria-label", "Data and licenses")
+    expect(info.locator("xpath=following-sibling::button[1]")).to_have_attribute(
         "aria-label", "Lock vault"
     )
     settings.click()
