@@ -78,7 +78,14 @@ Use synthetic activity data until A02–A05 and A12 security controls are implem
   missing, report the issue without silently downloading or removing it.
   Verify using the [HAOS package lifecycle test](TESTING.md#haos-software-updates-and-public-map-package-lifecycle).
 
-Both criteria are blocking for RP02 production acceptance and all later
+- [ ] RP02-A03 — Visible map attribution and accessible application Data and
+  licenses dialog. Verify exact source names, release/transfer dates,
+  modification notices, license texts/links and obligations for each
+  distributed dataset; retain all required third-party software notices.
+  Review merged/derived database distribution and commercial terms separately.
+  No public artifact catalog or commercial distribution until reviewed.
+
+All three criteria are blocking for RP02 production acceptance and all later
 releases that ship or support map packages. A planning document or a local
 prototype is not evidence that these criteria pass.
 

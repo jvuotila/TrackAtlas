@@ -128,6 +128,7 @@ def test_handler_serves_only_exact_range(tmp_path, monkeypatch):
         "digiroad.pmtiles",
         "barriers-overview",
         "condition-8-145-70.mvt",
+        "package-inventory",
     ],
 )
 async def test_proxy_forwards_only_bounded_range_and_no_credentials(
@@ -165,7 +166,7 @@ async def test_proxy_forwards_only_bounded_range_and_no_credentials(
         def __getitem__(self, _key):
             return SimpleNamespace(id="synthetic")
 
-    user = SimpleNamespace(is_active=True, system_generated=False)
+    user = SimpleNamespace(is_active=True, system_generated=False, is_admin=True)
     hass = SimpleNamespace(
         auth=SimpleNamespace(async_get_user=AsyncMock(return_value=user)),
         config_entries=SimpleNamespace(async_loaded_entries=lambda _: [object()]),
@@ -180,7 +181,11 @@ async def test_proxy_forwards_only_bounded_range_and_no_credentials(
         result = await view.get(request, resource)
         assert result.status == (206 if is_range else 200)
         assert result.body == b"1234"
-        assert result.content_type == "application/octet-stream"
+        assert result.content_type == (
+            "application/json"
+            if resource == "package-inventory"
+            else "application/octet-stream"
+        )
         if is_range:
             assert result.headers["Content-Range"] == "bytes 8-11/208"
             assert requests[0]["Range"] == "bytes=8-11"
@@ -188,6 +193,11 @@ async def test_proxy_forwards_only_bounded_range_and_no_credentials(
             assert "Range" not in requests[0]
         assert "Authorization" not in requests[0]
 
+        if resource == "package-inventory":
+            user.is_admin = False
+            result = await view.get(request, resource)
+            assert result.status == 403
+            assert len(requests) == 1
         user.is_active = False
         result = await view.get(request, resource)
         assert result.status == 403
@@ -361,6 +371,7 @@ def test_overview_retention_and_resource_guard(tmp_path, monkeypatch):
     handler.send_header = Mock()
     handler.end_headers = Mock()
     handler.send_error = Mock()
+    handler.headers = {}
 
     def get(path):
         handler.path = path
@@ -428,3 +439,843 @@ def test_condition_retrieval_date_is_optional_and_validated():
         assert extract({"sources": {"condition": {"last_retrieved": value}}}) is None
     value = "2026-12-29T22:01:21.689470+00:00"
     assert extract({"sources": {"condition": {"last_retrieved": value}}}) == value
+
+
+def test_package_inventory_is_read_only_when_missing(tmp_path):
+    root = tmp_path / "absent-cache"
+    result = MODULE["package_inventory"](root)
+    assert result["inventory_version"] == 1
+    assert result["free_bytes"] is None
+    assert {row["id"] for row in result["packages"]} == {
+        "finland.base",
+        "finland.digiroad",
+        "finland.overview",
+        "finland.sea",
+        "finland.relief",
+        "finland.terrain",
+    }
+    assert all(row["state"] == "missing" for row in result["packages"])
+    assert not root.exists()
+
+
+def test_inventory_distinguishes_compatibility_and_preserves_packages(tmp_path):
+    root = tmp_path / "cache"
+    root.mkdir()
+    payload = b"PMTiles\x03" + bytes(200)
+    base = stage(root / "planner-finland", payload)
+    metadata = archive_info(base)
+    metadata["source"] = {"sha256": "a" * 64, "bytes": 1234}
+    (base / "map.json").write_text(json.dumps(metadata))
+    digiroad = stage_digiroad(root / "planner-digiroad", payload, "b" * 64)
+    digiroad_manifest = archive_info(digiroad, "digiroad")
+    overview = stage_overview(
+        root / "planner-overview",
+        metadata["archive"]["sha256"],
+        digiroad_manifest["archive"]["sha256"],
+    )
+    (root / "planner-sea").mkdir()  # Incomplete package, not missing.
+    (root / "planner-terrain").symlink_to(base, target_is_directory=True)
+    before = {path: path.stat().st_mtime_ns for path in root.rglob("*")}
+
+    def entries():
+        result = MODULE["package_inventory"](root)
+        assert result["free_bytes"] > 0
+        return {row["kind"]: row for row in result["packages"]}
+
+    rows = entries()
+    assert rows["base"]["state"] == "installed"
+    assert rows["base"]["archive_bytes"] == len(payload)
+    assert rows["base"]["data_version"] == hashlib.sha256(payload).hexdigest()
+    assert rows["base"]["schema_version"] == 5
+    assert rows["digiroad"]["state"] == "incompatible"
+    assert rows["digiroad"]["dependencies"] == ["finland.base"]
+    assert rows["overview"]["state"] == "installed"
+    assert rows["overview"]["barriers_available"]
+    assert not rows["overview"]["condition_available"]
+    assert rows["relief"]["state"] == "missing"
+    assert rows["sea"]["state"] == "invalid"
+    assert rows["terrain"]["state"] == "invalid"
+    assert before == {path: path.stat().st_mtime_ns for path in root.rglob("*")}
+
+    digiroad_manifest["osm_source"]["sha256"] = "a" * 64
+    (digiroad / "digiroad.json").write_text(json.dumps(digiroad_manifest))
+    rows = entries()
+    assert rows["digiroad"]["state"] == "installed"
+    assert rows["overview"]["condition_available"]
+    (base / "map.json").unlink()
+    rows = entries()
+    assert rows["base"]["state"] == "invalid"
+    assert rows["overview"]["state"] == "incompatible"
+    assert not rows["overview"]["barriers_available"]
+    assert overview.is_dir() and digiroad.is_dir()
+
+
+def test_inventory_http_endpoint_returns_fixed_contract(tmp_path, monkeypatch):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    handler_type = MODULE["Handler"]
+    monkeypatch.setitem(
+        handler_type._get.__globals__, "CACHE", tmp_path / "planner-finland"
+    )
+    handler = handler_type.__new__(handler_type)
+    handler.path = "/package-inventory"
+    handler.headers = {}
+    handler.send_response = Mock()
+    handler.send_header = Mock()
+    handler.end_headers = Mock()
+    handler.wfile = BytesIO()
+    handler.do_GET()
+    handler.send_response.assert_called_once_with(200)
+    result = json.loads(handler.wfile.getvalue())
+    assert len(result["packages"]) == 6
+    assert all(row["state"] == "missing" for row in result["packages"])
+    assert not list(tmp_path.iterdir())
+
+
+def test_staged_candidates_are_read_only_and_check_dependencies_and_space(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    root = tmp_path / "cache"
+    root.mkdir()
+    payload = b"PMTiles\x03" + bytes(200)
+    source = stage(tmp_path / "import", payload)
+    stage_digiroad(source, payload)
+    (source / "sea.json").write_text("{}")
+    inventory = MODULE["package_inventory"]
+    monkeypatch.setattr(
+        MODULE["shutil"], "disk_usage", lambda _: SimpleNamespace(free=1_000_000_000)
+    )
+
+    def entries():
+        return {row["kind"]: row for row in inventory(root, source)["packages"]}
+
+    rows = entries()
+    assert rows["base"]["staged"]["state"] == "ready"
+    assert (
+        rows["base"]["staged"]["required_free_bytes"]
+        == len(payload) + 256 * 1024 * 1024
+    )
+    assert rows["digiroad"]["staged"]["state"] == "incompatible"
+    assert rows["sea"]["staged"]["state"] == "invalid"
+    assert rows["terrain"]["staged"]["state"] == "missing"
+    assert not list(root.iterdir())
+    base = stage(root / "planner-finland", payload)
+    manifest = archive_info(base)
+    manifest["source"] = {"sha256": "a" * 64, "bytes": 1234}
+    (base / "map.json").write_text(json.dumps(manifest))
+    assert entries()["base"]["staged"]["state"] == "same"
+    assert entries()["digiroad"]["staged"]["state"] == "ready"
+    monkeypatch.setattr(
+        MODULE["shutil"], "disk_usage", lambda _: SimpleNamespace(free=1)
+    )
+    assert entries()["digiroad"]["staged"]["state"] == "insufficient_space"
+    assert entries()["base"]["staged"]["state"] == "same"
+    assert list(root.iterdir()) == [base]
+
+
+def test_staged_base_reports_other_packages_that_would_become_incompatible(tmp_path):
+    root = tmp_path / "cache"
+    root.mkdir()
+    base = stage(root / "planner-finland", b"PMTiles\x03" + bytes(200))
+    manifest = archive_info(base)
+    manifest["source"] = {"sha256": "a" * 64, "bytes": 1234}
+    (base / "map.json").write_text(json.dumps(manifest))
+    digiroad = stage_digiroad(root / "planner-digiroad", b"PMTiles\x03" + bytes(200))
+    stage_overview(
+        root / "planner-overview",
+        manifest["archive"]["sha256"],
+        archive_info(digiroad, "digiroad")["archive"]["sha256"],
+    )
+    candidate = stage(tmp_path / "import", b"PMTiles\x03" + bytes([1]) * 200)
+    candidate_manifest = archive_info(candidate)
+    candidate_manifest["source"] = {"sha256": "b" * 64, "bytes": 1234}
+    (candidate / "map.json").write_text(json.dumps(candidate_manifest))
+    rows = {
+        row["kind"]: row
+        for row in MODULE["package_inventory"](root, candidate)["packages"]
+    }
+    assert rows["base"]["staged"]["affected_packages"] == [
+        "finland.digiroad",
+        "finland.overview",
+    ]
+    assert all(
+        rows[kind]["state"] == "installed" for kind in ("base", "digiroad", "overview")
+    )
+
+
+def test_staged_archive_rejects_symlink_and_fifo_without_reading(tmp_path):
+    import os
+
+    root = tmp_path / "cache"
+    root.mkdir()
+    source = stage(tmp_path / "import", b"PMTiles\x03" + bytes(200))
+    archive = source / "finland.pmtiles"
+    real_file = tmp_path / "real.pmtiles"
+    archive.rename(real_file)
+    archive.symlink_to(real_file)
+
+    def state():
+        rows = MODULE["package_inventory"](root, source)["packages"]
+        return next(row for row in rows if row["kind"] == "base")["staged"]["state"]
+
+    assert state() == "invalid"
+    archive.unlink()
+    os.mkfifo(archive)
+    assert state() == "invalid"
+    assert not list(root.iterdir())
+
+
+def test_approved_changes_preserve_previous_archive_and_removal(tmp_path):
+    change = MODULE["change_package"]
+    cache = tmp_path / "map_cache"
+    source = stage(tmp_path / "source", b"PMTiles\x03" + bytes(200))
+    old_sha = archive_info(source)["archive"]["sha256"]
+    change(cache, source, "base", "install", None, old_sha)
+    active = cache / "planner-finland"
+    old = (active / "finland.pmtiles").read_bytes()
+    candidate = stage(tmp_path / "candidate", b"PMTiles\x03" + bytes([1]) * 200)
+    new_sha = archive_info(candidate)["archive"]["sha256"]
+    with pytest.raises(ValueError, match="Candidate"):
+        change(cache, candidate, "base", "update", old_sha, old_sha)
+    (candidate / "finland.pmtiles").write_bytes(b"PMTiles\x03" + bytes([2]) * 200)
+    with pytest.raises(ValueError, match="checksum"):
+        change(cache, candidate, "base", "update", old_sha, new_sha)
+    assert (active / "finland.pmtiles").read_bytes() == old
+    (candidate / "finland.pmtiles").write_bytes(b"PMTiles\x03" + bytes([1]) * 200)
+    change(cache, candidate, "base", "update", old_sha, new_sha)
+    assert archive_info(active)["archive"]["sha256"] == new_sha
+    with pytest.raises(ValueError, match="Installed version"):
+        change(cache, candidate, "base", "remove", old_sha, None)
+    change(cache, candidate, "base", "remove", new_sha, None)
+    assert not active.exists()
+    assert MODULE["managed_marker"](cache, "base").is_file()
+    assert candidate.exists()
+    MODULE["recover_package_changes"](cache)
+    assert not active.exists()
+
+
+def test_interrupted_replacement_is_recovered(tmp_path):
+    cache = tmp_path / "map_cache"
+    cache.mkdir()
+    rollback = stage(cache / ".rollback-base", b"PMTiles\x03" + bytes(200))
+    MODULE["recover_package_changes"](cache)
+    active = cache / "planner-finland"
+    assert active.is_dir()
+    assert not rollback.exists()
+    assert archive_info(active)["archive"]["bytes"] == 208
+
+
+def test_generation_pin_rejects_stale_and_unpinned_managed_reads(tmp_path, monkeypatch):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    cache = tmp_path / "map_cache"
+    source = stage(tmp_path / "source", b"PMTiles\x03" + bytes(200))
+    version = archive_info(source)["archive"]["sha256"]
+    MODULE["change_package"](cache, source, "base", "install", None, version)
+    handler_type = MODULE["Handler"]
+    monkeypatch.setitem(
+        handler_type._get.__globals__, "CACHE", cache / "planner-finland"
+    )
+    handler = handler_type.__new__(handler_type)
+    handler.path = "/finland.pmtiles"
+    handler.send_response = Mock()
+    handler.send_header = Mock()
+    handler.end_headers = Mock()
+    handler.send_error = Mock()
+    handler.wfile = BytesIO()
+    for headers in (
+        {"Range": "bytes=0-7"},
+        {"Range": "bytes=0-7", "If-Match": '"' + "f" * 64 + '"'},
+    ):
+        handler.headers = headers
+        handler.do_GET()
+        handler.send_error.assert_called_with(412)
+        assert not handler.wfile.getvalue()
+    handler.headers = {"Range": "bytes=0-7", "If-Match": f'"{version}"'}
+    handler.do_GET()
+    handler.send_response.assert_called_once_with(206)
+    assert handler.wfile.getvalue() == b"PMTiles\x03"
+
+
+def test_management_requires_explicit_key_and_rejects_untrusted_commands(monkeypatch):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    handler_type = MODULE["Handler"]
+    globals_ = handler_type.do_POST.__globals__
+    handler = handler_type.__new__(handler_type)
+    handler.path = "/package-operation"
+    handler.headers = {"X-TrackAtlas-Management": "a" * 64}
+    handler.send_error = Mock()
+    monkeypatch.setitem(globals_, "MANAGEMENT_KEY", None)
+    handler.do_POST()
+    handler.send_error.assert_called_once_with(403)
+    monkeypatch.setitem(globals_, "MANAGEMENT_KEY", "b" * 64)
+    handler.do_POST()
+    handler.send_error.assert_called_with(403)
+    handler.headers = {
+        "X-TrackAtlas-Management": "b" * 64,
+        "Content-Type": "application/json",
+    }
+    handler.connection = Mock()
+    for payload in (
+        b'{"kind":"../base","action":"remove","expected_current":null,"expected_candidate":null}',
+        b'{"kind":"base","action":"remove","expected_current":null,"expected_candidate":null,"path":"/data"}',
+        b"{}",
+    ):
+        handler.rfile = BytesIO(payload)
+        handler.headers["Content-Length"] = str(len(payload))
+        handler.do_POST()
+        handler.send_error.assert_called_with(400)
+
+
+async def test_management_proxy_rechecks_admin_and_never_forwards_ha_credentials(
+    monkeypatch, socket_enabled
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+
+    namespace = run_path(
+        str(
+            Path(__file__).parents[1] / "custom_components/trackatlas/public_map_api.py"
+        )
+    )
+    view = namespace["PublicMapView"]()
+    requests = []
+
+    async def upstream(request):
+        requests.append((request.headers, await request.json()))
+        return web.json_response(
+            {"state": "running", "kind": "base", "action": "install"}, status=202
+        )
+
+    app = web.Application()
+    app.router.add_post("/package-operation", upstream)
+    user = SimpleNamespace(is_active=True, system_generated=False, is_admin=False)
+    hass = SimpleNamespace(
+        auth=SimpleNamespace(async_get_user=AsyncMock(return_value=user)),
+        config_entries=SimpleNamespace(async_loaded_entries=lambda _: [object()]),
+        data={namespace["MANAGEMENT_KEY"]: "a" * 64},
+    )
+    command = {
+        "kind": "base",
+        "action": "install",
+        "expected_current": None,
+        "expected_candidate": "b" * 64,
+    }
+    payload = json.dumps(command).encode()
+
+    class Request:
+        method = "POST"
+        headers = {"Authorization": "Bearer synthetic"}
+        content_type = "application/json"
+        content_length = len(payload)
+        content = SimpleNamespace(readexactly=AsyncMock(return_value=payload))
+
+        def __getitem__(self, _key):
+            return SimpleNamespace(id="synthetic")
+
+    request = Request()
+    request.app = {namespace["KEY_HASS"]: hass}
+    async with TestServer(app) as server:
+        monkeypatch.setitem(
+            view._operation.__globals__,
+            "_ORIGIN",
+            str(server.make_url("/")).rstrip("/"),
+        )
+        assert (await view.post(request, "package-operation")).status == 403
+        assert not requests
+        user.is_admin = True
+        assert (await view.post(request, "package-operation")).status == 202
+        headers, body = requests[0]
+        assert headers["X-TrackAtlas-Management"] == "a" * 64
+        assert "Authorization" not in headers
+        assert body == command
+        user.is_active = False
+        assert (await view.post(request, "package-operation")).status == 403
+        assert len(requests) == 1
+
+
+def test_base_removal_requires_explicit_dependent_removal(tmp_path):
+    change = MODULE["change_package"]
+    cache = tmp_path / "cache"
+    source = stage(tmp_path / "base", b"PMTiles\x03" + bytes(200))
+    manifest = archive_info(source)
+    manifest["source"] = {"sha256": "a" * 64, "bytes": 1234}
+    (source / "map.json").write_text(json.dumps(manifest))
+    base_version = manifest["archive"]["sha256"]
+    change(cache, source, "base", "install", None, base_version)
+    digiroad = stage_digiroad(tmp_path / "digiroad", b"PMTiles\x03" + bytes([1]) * 200)
+    digiroad_version = archive_info(digiroad, "digiroad")["archive"]["sha256"]
+    change(cache, digiroad, "digiroad", "install", None, digiroad_version)
+    with pytest.raises(ValueError, match="dependent"):
+        change(cache, source, "base", "remove", base_version, None)
+    assert (cache / "planner-finland").exists()
+    assert (cache / "planner-digiroad").exists()
+    change(cache, digiroad, "digiroad", "remove", digiroad_version, None)
+    change(cache, source, "base", "remove", base_version, None)
+    assert not (cache / "planner-finland").exists()
+
+
+def test_authenticated_local_operation_runs_background_job(tmp_path, monkeypatch):
+    from io import BytesIO
+    from threading import Event
+    from unittest.mock import Mock
+
+    handler_type = MODULE["Handler"]
+    globals_ = handler_type.do_POST.__globals__
+    source = stage(tmp_path / "source", b"PMTiles\x03" + bytes(200))
+    cache = tmp_path / "map_cache" / "planner-finland"
+    version = archive_info(source)["archive"]["sha256"]
+    monkeypatch.setitem(globals_, "CACHE", cache)
+    monkeypatch.setitem(globals_, "IMPORT", source)
+    monkeypatch.setitem(globals_, "MANAGEMENT_KEY", "a" * 64)
+    monkeypatch.setitem(globals_, "OPERATION", {"state": "idle"})
+    completed = Event()
+    original = globals_["run_package_operation"]
+
+    def worker(command):
+        try:
+            original(command)
+        finally:
+            completed.set()
+
+    monkeypatch.setitem(globals_, "run_package_operation", worker)
+    handler = handler_type.__new__(handler_type)
+    handler.path = "/package-operation"
+    payload = json.dumps(
+        {
+            "kind": "base",
+            "action": "install",
+            "expected_current": None,
+            "expected_candidate": version,
+        }
+    ).encode()
+    handler.headers = {
+        "X-TrackAtlas-Management": "a" * 64,
+        "Content-Type": "application/json",
+        "Content-Length": str(len(payload)),
+    }
+    handler.connection = Mock()
+    handler.send_response = Mock()
+    handler.send_header = Mock()
+    handler.end_headers = Mock()
+    handler.send_error = Mock()
+    handler.rfile = BytesIO(payload)
+    handler.wfile = BytesIO()
+    handler.do_POST()
+    handler.send_response.assert_called_once_with(202)
+    assert json.loads(handler.wfile.getvalue())["state"] == "running"
+    assert completed.wait(5)
+    assert archive_info(cache)["archive"]["sha256"] == version
+    handler.wfile = BytesIO()
+    handler.do_GET()
+    assert json.loads(handler.wfile.getvalue())["state"] == "succeeded"
+
+
+def catalog_fixture(tmp_path, payload):
+    source = stage(tmp_path / "source", payload)
+    entry = {
+        "id": "finland.base",
+        "path": "/releases/finland.pmtiles",
+        "manifest": archive_info(source),
+        "source_date": "2026-12-30",
+        "license": "ODbL",
+        "attribution": "Synthetic test data",
+    }
+    raw = json.dumps({"catalog_version": 1, "packages": [entry]}).encode()
+    (source / "catalog.json").write_bytes(raw)
+    return source, entry, hashlib.sha256(raw).hexdigest()
+
+
+def test_catalog_is_pinned_and_rejects_arbitrary_paths(tmp_path):
+    source, entry, pin = catalog_fixture(tmp_path, b"PMTiles\x03" + bytes(200))
+    load = MODULE["load_catalog"]
+    assert load(source, pin, "https://maps.example.org") == {"base": entry}
+    with pytest.raises(ValueError, match="checksum"):
+        load(source, "a" * 64, "https://maps.example.org")
+    with pytest.raises(ValueError, match="origin"):
+        load(source, pin, "http://maps.example.org")
+    for path in ("//other.example.org/asset", "/../asset", "/file?secret=x"):
+        entry["path"] = path
+        raw = json.dumps({"catalog_version": 1, "packages": [entry]}).encode()
+        (source / "catalog.json").write_bytes(raw)
+        with pytest.raises(ValueError, match="path"):
+            load(source, hashlib.sha256(raw).hexdigest(), "https://maps.example.org")
+
+
+def test_catalog_preview_is_read_only(tmp_path):
+    source, entry, pin = catalog_fixture(tmp_path, b"PMTiles\x03" + bytes(200))
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    inventory = MODULE["package_inventory"](cache)
+    entries = MODULE["load_catalog"](source, pin, "https://maps.example.org")
+    MODULE["catalog_preview"](cache, inventory, entries)
+    base = next(row for row in inventory["packages"] if row["kind"] == "base")
+    assert base["catalog"]["state"] == "ready"
+    assert (
+        base["catalog"]["required_free_bytes"]
+        == 2 * entry["manifest"]["archive"]["bytes"] + MODULE["IMPORT_RESERVE"]
+    )
+    assert not list(cache.iterdir())
+
+
+def test_download_pause_resume_and_checksum(tmp_path):
+    from io import BytesIO
+    from threading import Event
+
+    payload = b"PMTiles\x03" + bytes(2 * 1024 * 1024)
+    _, entry, _ = catalog_fixture(tmp_path, payload)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    cancel = Event()
+    requests = []
+
+    class Response(BytesIO):
+        pass
+
+    class Transport:
+        def open(self, request, timeout):
+            requests.append(request)
+            offset = (
+                int(request.get_header("Range")[6:-1])
+                if request.has_header("Range")
+                else 0
+            )
+            response = Response(payload[offset:])
+            response.status = 206 if offset else 200
+            response.headers = {"Content-Length": str(len(payload) - offset)}
+            if offset:
+                response.headers["Content-Range"] = (
+                    f"bytes {offset}-{len(payload) - 1}/{len(payload)}"
+                )
+            return response
+
+    def stop_after_chunk(received, _total):
+        if received:
+            cancel.set()
+
+    download = MODULE["download_archive"]
+    with pytest.raises(MODULE["DownloadPaused"]):
+        download(
+            cache,
+            "base",
+            entry,
+            "https://maps.example.org",
+            cancel,
+            stop_after_chunk,
+            opener=Transport(),
+        )
+    assert MODULE["partial_bytes"](cache, "base", entry["manifest"]) == 1024 * 1024
+    cancel.clear()
+    directory = download(
+        cache,
+        "base",
+        entry,
+        "https://maps.example.org",
+        cancel,
+        lambda *_: None,
+        opener=Transport(),
+    )
+    assert requests[1].get_header("Range") == "bytes=1048576-"
+    assert requests[1].full_url == "https://maps.example.org/releases/finland.pmtiles"
+    assert (
+        archive_info(directory)["archive"]["sha256"]
+        == hashlib.sha256(payload).hexdigest()
+    )
+    assert archive_info(directory)["distribution"]["license"] == "ODbL"
+    (directory / "finland.pmtiles").write_bytes(
+        b"PMTiles\x03" + bytes([1]) * (len(payload) - 8)
+    )
+    with pytest.raises(ValueError, match="checksum"):
+        download(
+            cache,
+            "base",
+            entry,
+            "https://maps.example.org",
+            cancel,
+            lambda *_: None,
+            opener=Transport(),
+        )
+    assert (directory / "finland.pmtiles").stat().st_size == 0
+
+
+def test_catalog_operation_installs_only_approved_archive(tmp_path, monkeypatch):
+    from io import BytesIO
+
+    payload = b"PMTiles\x03" + bytes(200)
+    source, entry, pin = catalog_fixture(tmp_path, payload)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    run = MODULE["run_catalog_download"]
+    globals_ = run.__globals__
+    monkeypatch.setitem(globals_, "CACHE", cache / "planner-finland")
+    monkeypatch.setitem(globals_, "IMPORT", source)
+    monkeypatch.setitem(globals_, "CATALOG_PIN", pin)
+    monkeypatch.setitem(globals_, "CATALOG_ORIGIN", "https://maps.example.org")
+    monkeypatch.setitem(globals_, "OPERATION", {})
+    original = globals_["download_archive"]
+    calls = []
+
+    class Response(BytesIO):
+        status = 200
+        headers = {"Content-Length": str(len(payload))}
+
+    class Transport:
+        def open(self, request, timeout):
+            calls.append(request.full_url)
+            return Response(payload)
+
+    def transfer(*args):
+        return original(*args, opener=Transport())
+
+    monkeypatch.setitem(globals_, "download_archive", transfer)
+    command = {
+        "kind": "base",
+        "action": "download",
+        "expected_current": None,
+        "expected_candidate": "a" * 64,
+    }
+    with pytest.raises(ValueError, match="changed"):
+        run(command)
+    assert not calls
+    command["expected_candidate"] = entry["manifest"]["archive"]["sha256"]
+    run(command)
+    assert calls == ["https://maps.example.org/releases/finland.pmtiles"]
+    assert archive_info(cache / "planner-finland")["distribution"]["license"] == "ODbL"
+    assert not (cache / "planner-digiroad").exists()
+    assert not list((cache / ".catalog-downloads").iterdir())
+    with pytest.raises(ValueError, match="not ready"):
+        run(command)
+    assert len(calls) == 1
+
+
+def test_rollback_selection_survives_cache_loss_and_download_cleanup(tmp_path):
+    change = MODULE["change_package"]
+    cache = tmp_path / "map_cache"
+    source = stage(tmp_path / "old", b"PMTiles\x03" + bytes(200))
+    old = archive_info(source)["archive"]["sha256"]
+    candidate = stage(tmp_path / "new", b"PMTiles\x03" + bytes([1]) * 200)
+    new = archive_info(candidate)["archive"]["sha256"]
+    change(cache, source, "base", "install", None, old)
+    change(cache, candidate, "base", "update", old, new)
+    inventory = MODULE["package_inventory"]
+
+    def base():
+        return next(
+            row for row in inventory(cache)["packages"] if row["kind"] == "base"
+        )
+
+    assert base()["previous"]["data_version"] == old
+    assert base()["desired_version"] == new
+    change(cache, candidate, "base", "rollback", new, old)
+    assert base()["data_version"] == old
+    assert base()["previous"]["data_version"] == new
+    partial = MODULE["download_directory"](cache, "base", new)
+    partial.mkdir(parents=True)
+    (partial / "finland.pmtiles").write_bytes(b"partial")
+    assert base()["downloads"] == [{"data_version": new, "archive_bytes": 7}]
+    change(cache, candidate, "base", "discard_download", old, new)
+    assert not partial.exists()
+    change(cache, candidate, "base", "discard_previous", old, new)
+    assert base()["previous"]["state"] == "missing"
+    import shutil
+
+    shutil.rmtree(cache)
+    MODULE["recover_package_changes"](cache)
+    assert base()["restore_required"]
+    assert base()["desired_version"] == old
+
+
+def test_recovery_retains_old_generation_after_publication(tmp_path):
+    cache = tmp_path / "map_cache"
+    cache.mkdir()
+    old = stage(cache / ".rollback-base", b"PMTiles\x03" + bytes(200))
+    version = archive_info(old)["archive"]["sha256"]
+    stage(cache / "planner-finland", b"PMTiles\x03" + bytes([1]) * 200)
+    MODULE["recover_package_changes"](cache)
+    assert archive_info(cache / ".previous-base")["archive"]["sha256"] == version
+    assert not old.exists()
+
+
+def test_recovery_quarantines_corrupt_published_candidate(tmp_path):
+    cache = tmp_path / "map_cache"
+    cache.mkdir()
+    old = stage(cache / ".rollback-base", b"PMTiles\x03" + bytes(200))
+    old_version = archive_info(old)["archive"]["sha256"]
+    active = stage(cache / "planner-finland", b"PMTiles\x03" + bytes([1]) * 200)
+    (active / "finland.pmtiles").write_bytes(b"PMTiles\x03" + bytes([2]) * 200)
+    MODULE["recover_package_changes"](cache)
+    assert archive_info(active)["archive"]["sha256"] == old_version
+    assert (cache / ".failed-base").is_dir()
+
+
+def test_acceptance_restart_preserves_all_packages_and_restores_only_on_approval(
+    tmp_path, monkeypatch
+):
+    """Synthetic storage regression: not a real Supervisor backup or CI result."""
+    import shutil
+    from unittest.mock import Mock
+
+    data = tmp_path / "data"
+    cache = data / "map_cache"
+    source = stage(tmp_path / "import", b"PMTiles\x03" + bytes(200))
+    base = archive_info(source)
+    base["source"] = {"sha256": "a" * 64, "bytes": 1234}
+    (source / "map.json").write_text(json.dumps(base))
+    stage_digiroad(source, b"PMTiles\x03" + bytes([1]) * 200)
+    digiroad = archive_info(source, "digiroad")
+    overview = stage_overview(
+        tmp_path / "overview",
+        base["archive"]["sha256"],
+        digiroad["archive"]["sha256"],
+    )
+    for file in overview.iterdir():
+        shutil.copyfile(file, source / file.name)
+    for kind in ("sea", "relief", "terrain"):
+        manifest_name, archive_name = MODULE["PACKAGE_FILES"][kind]
+        payload = b"PMTiles\x03" + bytes([2]) * 200
+        (source / archive_name).write_bytes(payload)
+        (source / manifest_name).write_text(
+            json.dumps(
+                {
+                    "region": "Finland",
+                    "format": "pmtiles",
+                    "schema": 1,
+                    "snapshot": 2019,
+                    "vertical_datum": "N2000",
+                    "interval_m": 5,
+                    "retrieved": "2026-12-29",
+                    "license": "ODbL" if kind == "sea" else "CC BY 4.0",
+                    "archive": {
+                        "bytes": len(payload),
+                        "sha256": hashlib.sha256(payload).hexdigest(),
+                    },
+                }
+            )
+        )
+
+    initialize = MODULE["initialize_packages"]
+    network = Mock(side_effect=AssertionError("Unexpected provider connection"))
+    monkeypatch.setitem(initialize.__globals__, "build_opener", network)
+    initialize(cache, source)
+    evidence = MODULE["acceptance_evidence"]
+    before = evidence(cache, "finland")
+    assert all(row["state"] == "installed" for row in before["packages"])
+    assert before["packages"][2]["condition_available"]
+    assert all(
+        row["data_version"] == row["desired_version"] for row in before["packages"]
+    )
+
+    # An idle startup must not call even the local staged importer. This also
+    # covers a stale/corrupt share while the installed archives remain valid.
+    acquire = Mock(side_effect=AssertionError("Unexpected package acquisition"))
+    with monkeypatch.context() as patch:
+        patch.setitem(initialize.__globals__, "install_once", acquire)
+        (source / "digiroad.pmtiles").write_bytes(b"corrupt")
+        initialize(cache, source)
+        after = evidence(cache, "finland")
+        assert after["files"] == before["files"]
+        assert after["packages"] == before["packages"]
+        acquire.assert_not_called()
+
+    # Simulate restore of only the small settings/markers, with cache excluded.
+    restored = tmp_path / "restored"
+    shutil.copytree(data, restored, ignore=shutil.ignore_patterns("map_cache"))
+    restored_cache = restored / "map_cache"
+    initialize(restored_cache, source)
+    assert not restored_cache.exists()
+    missing = evidence(restored_cache, "finland")
+    assert all(
+        row["state"] == "missing" and row["restore_required"]
+        for row in missing["packages"]
+    )
+    MODULE["change_package"](
+        restored_cache, source, "base", "install", None, base["archive"]["sha256"]
+    )
+    rows = {row["kind"]: row for row in evidence(restored_cache, "finland")["packages"]}
+    assert rows["base"]["state"] == "installed"
+    assert not rows["base"]["restore_required"]
+    assert rows["digiroad"]["restore_required"]
+    network.assert_not_called()
+
+
+def test_acceptance_missing_optional_stale_share_and_invalid_metadata(tmp_path):
+    source = stage(tmp_path / "import", b"PMTiles\x03" + bytes(200))
+    cache = tmp_path / "map_cache"
+    initialize = MODULE["initialize_packages"]
+    initialize(cache, source)
+    before = MODULE["acceptance_evidence"](cache, "finland")
+    stage_digiroad(source, b"PMTiles\x03" + bytes([1]) * 200)
+    # A missing optional package is not silently acquired on software restart,
+    # even with a staged local archive. An invalid optional path is isolated.
+    (cache / "planner-terrain").symlink_to(tmp_path / "absent")
+    initialize(cache, source)
+    rows = {row["kind"]: row for row in MODULE["package_inventory"](cache)["packages"]}
+    assert rows["base"]["state"] == "installed"
+    assert rows["digiroad"]["state"] == "missing"
+    assert rows["terrain"]["state"] == "invalid"
+    assert (
+        MODULE["evidence_file"](cache / "planner-finland", "finland.pmtiles")
+        == (before["files"]["planner-finland/finland.pmtiles"])
+    )
+    with pytest.raises(OSError):
+        MODULE["acceptance_evidence"](cache, "finland")
+
+
+def test_acceptance_evidence_rejects_arbitrary_graph_paths(tmp_path):
+    with pytest.raises(ValueError, match="Invalid graph selection"):
+        MODULE["acceptance_evidence"](tmp_path, "../private")
+
+
+def test_acceptance_independent_digiroad_update_low_space_and_rollback(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    source = stage(tmp_path / "import", b"PMTiles\x03" + bytes(200))
+    base = archive_info(source)
+    base["source"] = {"sha256": "a" * 64, "bytes": 1234}
+    (source / "map.json").write_text(json.dumps(base))
+    stage_digiroad(source, b"PMTiles\x03" + bytes([1]) * 200)
+    cache = tmp_path / "map_cache"
+    initialize = MODULE["initialize_packages"]
+    initialize(cache, source)
+    evidence = MODULE["acceptance_evidence"]
+    baseline = evidence(cache, "finland")["files"]
+    old_sha = archive_info(cache / "planner-digiroad", "digiroad")["archive"]["sha256"]
+    candidate = stage_digiroad(
+        tmp_path / "candidate", b"PMTiles\x03" + bytes([2]) * 200
+    )
+    new_sha = archive_info(candidate, "digiroad")["archive"]["sha256"]
+    change = MODULE["change_package"]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(MODULE["shutil"], "disk_usage", lambda _: SimpleNamespace(free=1))
+        with pytest.raises(ValueError, match="Candidate not ready"):
+            change(cache, candidate, "digiroad", "update", old_sha, new_sha)
+    assert evidence(cache, "finland")["files"] == baseline
+    change(cache, candidate, "digiroad", "update", old_sha, new_sha)
+    after = evidence(cache, "finland")["files"]
+
+    def unrelated(files):
+        return {
+            name: info
+            for name, info in files.items()
+            if not name.startswith(("planner-digiroad/", ".previous-digiroad/"))
+        }
+
+    assert unrelated(after) == unrelated(baseline)
+    assert after["planner-digiroad/digiroad.pmtiles"]["sha256"] == new_sha
+    assert after[".previous-digiroad/digiroad.pmtiles"]["sha256"] == old_sha
+    change(cache, source, "digiroad", "rollback", new_sha, old_sha)
+    rolled_back = evidence(cache, "finland")["files"]
+    assert unrelated(rolled_back) == unrelated(baseline)
+    assert rolled_back["planner-digiroad/digiroad.pmtiles"]["sha256"] == old_sha

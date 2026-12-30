@@ -190,6 +190,80 @@ maintainer's production instance.
    offline behavior, peak staging space and any failures in PROGRESS.md.
    Do not mark the gate passed until the real HAOS evidence exists.
 
+### RP02.4.5 reproducible preflight and acceptance evidence
+
+From the repository root, run the focused appliance lifecycle preflight:
+
+```sh
+uv run --locked pytest -q tests/test_public_map.py tests/test_map_cache.py \
+  tests/test_graph_startup.py tests/test_package.py
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked mypy
+npm run check
+npm test
+npm run build
+```
+
+The entrypoint tests execute the actual shell control flow and Python graph
+lifecycle in a temporary directory, with fake Valhalla build/service and
+network commands. They need Bash and jq (available on the CI runner).
+The map tests simulate an excluded-cache restore; neither simulation
+qualifies as real Supervisor or real Valhalla image evidence.
+
+On a **disposable HAOS appliance** (or isolated VM with a synthetic vault),
+after an explicitly approved candidate software install, use the actual
+Valhalla container from the test host's authorized administrative shell.
+Do not enable additional access or change protection settings on a live
+production appliance merely to collect evidence. Determine the container
+name locally with `docker ps --format '{{.Names}}'`; substitute it below.
+The diagnostic command is read-only and intentionally hashes every fixed
+public active/previous archive and graph file. It does not read settings
+credentials or the private vault, start the map service, or use the network.
+
+```sh
+# Replace with the actual container name on the disposable test host.
+CONTAINER=app_local_valhalla_finland
+docker exec "$CONTAINER" python3 /public_map.py --evidence finland > before.json
+# After each ordinary integration/app update or restart:
+docker exec "$CONTAINER" python3 /public_map.py --evidence finland > after.json
+jq -S '.files' before.json > before-files.json
+jq -S '.files' after.json > after-files.json
+diff -u before-files.json after-files.json
+```
+
+Run only while package operations are idle. A nonzero exit or invalid
+archive is not a pass. JSON files include hashes, byte sizes, allocated
+disk bytes, inode and mtime of fixed files, inventory, and free bytes.
+After a container-only update where the app cache lives on the same
+filesystem, require identical file identities as well as hashes. On a
+restored filesystem, inode differences are expected. Do not compare
+`free_bytes` as a fixed invariant. Evidence snapshots alone cannot prove
+zero provider requests or zero build invocations: record those separately
+via a controlled test provider, isolated network observation and build
+logs. Never include HA tokens, URLs containing credentials, private routes,
+or actual backups in a PR.
+
+Use the following real appliance run order, recording each actual result:
+
+| Test | Required observation |
+| --- | --- |
+| Baseline | All desired packages and graph installed; map and route smoke tests pass. Capture evidence and app/Core/Supervisor versions. |
+| Online software-only update | HACS and app updated separately; no artifact requests, bytes, builds or file replacements. |
+| Offline software-only update/restart | Block map-provider connectivity on the test VM, not production HA; stage software locally. Same evidence and map/route availability. |
+| Independent update | Compatible Digiroad only; verify installed and previous digests, unrelated files unchanged, dependency warning if applicable. |
+| Failure and resume | Controlled HTTPS provider records exact range, partial length and transferred bytes. Interrupt, restart, resume; test corrupt artifact and low-space preflight on isolated storage. |
+| Rollback and cleanup | Restore predecessor, validate map and routing; explicitly delete retained data, confirm unrelated assets and synthetic vault unchanged. |
+| Backup/restore | Clear temporary staging copies only, back up isolated instance; inspect actual Supervisor archive contains selection/configuration but not map_cache. Restore to a separate disposable instance; no automatic fetch/build, selected missing state, deliberate verified restore and synthetic vault check. |
+| Independent graph | Actual Valhalla build from a trusted public extract, fail/rollback and route smoke test; compare map evidence, measure real graph peak disk and RAM. |
+| Resource qualification | Capture baseline and peak usage, map load, median/p95 route/tile latency on each supported hardware profile. |
+
+Record the measured results in PROGRESS.md, including exact software/graph
+and package versions, test environment, request/byte/build counters,
+backup size, restoration time, sample count and peak allocated disk/RAM.
+Until every mandatory HAOS row is supported by evidence, leave RP02-A01/A02
+unchecked. RP02-A03 requires its own license and attribution review.
+
 ## HAOS resource and performance qualification
 
 Follow the [hardware benchmark matrix](HARDWARE_REQUIREMENTS.md#reference-benchmark-matrix-before-publishing-support). Compare lightweight and full Finland installations on actual representative HAOS hosts under normal HA workloads. Development-host Docker measurements are not HAOS support evidence. Record host and client resource peaks, latencies, failures and profile-specific limitations before stating minimum or recommended hardware.

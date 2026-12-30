@@ -6,9 +6,10 @@ RUN apt-get update \
 
 WORKDIR /
 COPY map_cache.py /map_cache.py
+COPY graph_lifecycle.py /graph_lifecycle.py
 COPY public_map.py /public_map.py
 COPY run.sh /run.sh
-RUN python3 -m py_compile /map_cache.py /public_map.py \
+RUN python3 -m py_compile /map_cache.py /graph_lifecycle.py /public_map.py \
     && chmod 0755 /run.sh
 ENTRYPOINT ["/run.sh"]
 CMD []

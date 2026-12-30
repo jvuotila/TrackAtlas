@@ -113,6 +113,10 @@ automatic network-coverage optimization is not a prerequisite.
   Keep optional contours default-uninstalled and compare compact variants.
   Complete national Digiroad packaging first; production distribution and
   package management remain subject to RP02 validation.
+- RP02.4: implement independent map package management in slices (inventory,
+  administration UI, trusted acquisition, update/rollback, real HAOS gates).
+  Share package identity and lifecycle contracts with future desktop hosts;
+  see [RP02.4](ROUTE_PLANNING.md#rp024--independent-map-package-management).
 - Establish and validate [HAOS hardware profiles](HARDWARE_REQUIREMENTS.md)
   on representative real systems before declaring minimum/recommended
   full-planner support; prefer prepared packages over mandatory HAOS builds.

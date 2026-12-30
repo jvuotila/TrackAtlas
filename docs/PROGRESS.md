@@ -4656,3 +4656,164 @@ requirements and decision records before starting work.
   Contours remain separately selectable and off initially.
 - Base remains usable without the relief package. No map data, service,
   add-on version or cache changes.
+
+
+### Session — 2026-12-30 / RP02.4.1 independent package inventory
+
+- Started isolated branch from main b5e27a0 (PR #116 merged; all four CI
+  checks passed). Existing dirty maintainer checkout and HAOS caches untouched.
+- Introduced stable Finland package identities and a versioned read-only
+  inventory function with injected cache root. It reports manifest/archive
+  size and checksum version, schema, free filesystem space, missing,
+  invalid and incompatible packages, known condition and KM10 source dates,
+  and independently available overview components. No new dependencies,
+  downloads, full archive rehash, cache mutations or private-data access.
+- Added fixed loopback endpoint and bounded authenticated HA administrator
+  proxy. Ordinary public tile access and app startup import unchanged.
+- 42 focused public-map/cache Python tests passed, including absence without
+  directory creation, incompatible dependencies, symlink rejection, cache
+  preservation and admin-only bounded HTTP proxy. Full Ruff lint/format
+  and targeted strict mypy passed. Python 3.10 syntax, panel TypeScript,
+  17 Node tests and frontend build also passed.
+- Documented RP02.4.1–5, stable package contracts and the desktop adapter
+  boundary. Next: administration UI and explicitly authorized local
+  install/update/remove; trusted catalog and resumable download after
+  distribution/license review. Existing routing graph selection behavior
+  remains independent. CI and real HAOS verification pending; no released
+  app version or package lifecycle acceptance change yet.
+
+
+### Session — 2026-12-30 / RP02.4.2a administration and local preflight
+
+- Continued on the isolated RP02.4 branch. Added a lazy, responsive, localized
+  administrator-only Map packages dialog under Map settings; no automatic
+  fetch during ordinary panel loading. Displays six package identities,
+  versions, sizes, states, dependencies, free space and available source dates.
+  A refresh is explicit; account change, lock, role revocation or close
+  cancels the request and clears its contents. Older app reports unavailable.
+- Extended the inventory with previews of fixed local staged files, size,
+  minimum free space, same-version detection, compatibility and affected
+  installed dependents. Bounded manifest/header inspection uses directory
+  descriptors, no-follow/nonblocking opens and regular-file checks, including
+  for the writable-by-host share. No preview claims full integrity verification.
+- No new dependencies, data operations, private data, automatic downloads,
+  version bump or changes to the existing manual startup import. RP02.4.2b
+  remains pending: authenticated command boundary, approved package-specific
+  mutations, generation-safe readers, persistence/rollback and no automatic
+  resurrection on restart. Do not mark RP02.4.2 or RP02-A01/A02 complete.
+- 47 focused Python/package tests and 20 Node tests passed; Ruff, targeted
+  mypy, TypeScript, JS syntax/build passed. Added 390/1440 px and old-app/
+  non-admin browser tests; local Chromium launch failed before execution
+  with macOS Mach-port permission denial (three setup errors). CI and real
+  HAOS/desktop visual validation remain pending.
+
+
+### Session — 2026-12-30 / RP02.4.2b local package management
+
+- Implemented fixed, approved SHA-256 install/update/remove commands for the
+  six independent Finland archive packages. Staging is read-only and no
+  external download or graph migration is performed. Verify free space,
+  dependencies and the entire candidate checksum before publication.
+- HA administrator authorization is checked server-side for each command;
+  a separate random 256-bit management key is required at the loopback app.
+  The development UI shows commands only when both sides agree on the key;
+  no service credentials are sent to the browser. The opt-in pairing uses
+  HA secrets and the app configuration, not the vault.
+- Parallel readers continue during copying, publication waits for active
+  reads, and managed archive reads are pinned to their SHA-256 generation.
+  Managed markers survive restart and normal backups; a failed verification
+  leaves the old package intact. A replacement interrupted before the new
+  directory exists is recovered on app startup. Full rollback history and
+  restored-package workflows remain RP02.4.4 work.
+- RP03 will occupy the full application viewport with its own planner-specific
+  tools; the existing history and heatmap controls are not all appropriate
+  for planning. Detailed layout is deferred per owner.
+- No commit, merge, app version bump or deployment performed. Local focused
+  tests and frontend checks are recorded below; HAOS and CI remain pending.
+  The full local Python suite could not be collected because sqlcipher3 was
+  unavailable in the test environment.
+- Final local validation: 54 targeted Python tests, 21 Node tests,
+  TypeScript check, build, Ruff, targeted mypy and Valhalla Python 3.10 syntax
+  check passed. The four selected Playwright tests could not start Chromium
+  due to a macOS Mach-port permission denial (not a browser assertion failure).
+
+
+### Session — 2026-12-30 / RP02.4.3 approved catalog and attribution
+
+- Added local schema-1 catalog with administrator-pinned SHA-256 and
+  explicitly configured HTTPS origin. No default endpoint, network
+  catalog fetch, auto-download, production artifact publication or
+  distribution/license approval. Strict fixed IDs, manifests, paths,
+  provenance and compatibility; no browser-supplied URLs.
+- Implemented explicit package download/install, byte progress, pause and
+  explicit resume keyed by package/version, bounded streaming, exact
+  Content-Range and full archive SHA-256 verification. Reuses local
+  publication and leaves other packages untouched. Requires additional
+  staging copy space; stale partial cleanup is deferred to RP02.4.4.
+- Added user-requested circled information icon beside Settings and
+  Data and licenses dialog, with local embedded library notices and
+  links to upstream data/other library licenses. Finnish and English
+  detail text provided; other locales have localized headings, English
+  detail fallback. Added RP02-A03 release criterion for full dataset
+  and transitive software notice review; no claim of license clearance.
+- 58 targeted Python tests including synthetic catalog selection,
+  wrong pin/path, no-write preview, paused/resumed download, corruption
+  and complete selected package publication passed. Node tests (21),
+  TypeScript, build, Ruff, targeted mypy and Python 3.10 syntax checked.
+  Browser tests added; actual HAOS and external HTTPS validation pending.
+  No commit, merge, app version bump or deployment.
+
+### Session — 2026-12-30 / RP02.4.4 recovery and independent graph lifecycle
+
+- Retain one prior map package generation; allow explicit, version-guarded
+  restoration, previous-generation deletion and retained-download cleanup
+  through the existing authenticated administrative command boundary.
+  Restoration uses the full verified staging path (extra copy space).
+- Persist selected hashes or explicit removal outside the backup-excluded
+  cache; report missing selections after restore without automatic downloads.
+  Recovery rehashes interrupted archive publication, quarantines invalid
+  candidates and restores the verified old archive where possible.
+- Add an experimental independent Valhalla graph maintenance path: local
+  checksum-approved PBF, country-scoped, one-time request, isolated build,
+  recovery journal and previous graph. Keep ordinary restart and unrelated
+  map package lifecycle separate. Managed missing graph starts map-only,
+  not an automatic download. Operator instructions in VALHALLA_SETUP.md.
+- Local tests: 62 targeted Python, 21 Node, TypeScript, build, Ruff,
+  targeted mypy and Python 3.10 syntax passed; Bash syntax checked.
+  The graph tests use synthetic graph files, not a real Valhalla build.
+  Real image compatibility, HAOS, full backup/restore, desktop platforms,
+  and CI remain pending; RP02-A01/A02/A03 not marked accepted.
+- Finnish and English control texts; other locales use English fallback
+  for new controls. No commit, merge, app version bump or deployment.
+
+### Session — 2026-12-30 / RP02.4.5 acceptance preflight
+
+- Fixed a release-blocking omission: the app download ZIP now includes
+  graph_lifecycle.py, with a regression verifying every Dockerfile COPY
+  input appears byte-identically in the ZIP. Existing integration test
+  updated accordingly.
+- Restricted implicit local staging import to an unused map installation;
+  ordinary restart/update never acquires an optional package merely because
+  it exists in the share. Existing archives are adopted without copying.
+  Avoid rewriting an already configured Valhalla configuration on restart.
+- Added real shell-entrypoint execution in isolated temporary directories
+  with synthetic builder/network/service commands and startup-recovery
+  tests. Verified no acquisition on restart, exact file identity reuse,
+  failed/approved graph builds, consumed requests, graph rollback,
+  simulated cache-excluded backup restore, independent Digiroad update,
+  insufficient space and rollback, and no implicit stale-share import.
+- Added explicitly invoked read-only `public_map.py --evidence <selection>`
+  with hashes, identity and allocated bytes of fixed public package/graph
+  files plus inventory and free bytes. No network or private vault access.
+  TESTING.md records the real disposable-HAOS acceptance sequence and
+  independent observations needed beyond file snapshots.
+- Local validation: 68 focused Python tests, 21 Node tests, TypeScript,
+  frontend build, Ruff lint/format (102 files), full mypy (32 files),
+  and Python 3.10 syntax passed. Full suite collection attempted: 614
+  collected before four SQLCipher-dependent module import errors
+  (sqlcipher3 not installed in this runtime). Relevant browser tests could
+  not start Chromium due to macOS Mach-port permission denial.
+  Docker socket access denied; no actual graph container, real HAOS
+  update, backup/restore, performance measurement or GitHub CI executed.
+  RP02-A01/A02/A03 remain blocking and unchecked. No commit, merge,
+  version bump, production HAOS changes or release.

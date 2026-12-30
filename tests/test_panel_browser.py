@@ -123,6 +123,55 @@ def test_local_preview_missing_package_preserves_history_map_mode(chromium):
     assert not unexpected
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+def test_package_inventory_is_explicit_and_handles_staged_candidates(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&packages")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.get_by_text("Map settings", exact=True).click()
+    assert page.evaluate("window.packageInventoryRequests ?? 0") == 0
+    page.get_by_role("button", name="Map packages", exact=True).click()
+    dialog = page.get_by_role("dialog", name="Map packages")
+    expect(dialog.get_by_text("Free space: 4.2 GB")).to_be_visible()
+    expect(dialog.get_by_role("listitem")).to_have_count(6)
+    expect(dialog.get_by_text("OSM basemap", exact=True)).to_be_visible()
+    expect(
+        dialog.get_by_text("Local candidate: Ready for verification")
+    ).to_be_visible()
+    expect(dialog.get_by_text("Required free space: 1.97 GB")).to_be_visible()
+    dialog.get_by_role("button", name="Refresh").click()
+    expect(dialog.get_by_text("Free space: 4.3 GB")).to_be_visible()
+    assert page.evaluate("window.packageInventoryRequests") == 2
+    page.keyboard.press("Escape")
+    expect(dialog).not_to_be_visible()
+    assert not unexpected
+
+
+def test_package_inventory_old_app_and_non_admin(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    for query in ("missingPackageApi", "nonAdmin"):
+        page.goto(f"{ORIGIN}/?locked&packages&{query}")
+        page.get_by_label("Vault passphrase").fill("synthetic current")
+        page.get_by_role("button", name="Unlock vault").click()
+        page.get_by_role("button", name="Integration settings", exact=True).click()
+        page.get_by_text("Map settings", exact=True).click()
+        button = page.get_by_role("button", name="Map packages", exact=True)
+        if query == "nonAdmin":
+            expect(button).not_to_be_visible()
+        else:
+            button.click()
+            dialog = page.get_by_role("dialog", name="Map packages")
+            expect(
+                dialog.get_by_text("Package inventory unavailable.", exact=False)
+            ).to_be_visible()
+            expect(dialog.get_by_role("listitem")).to_have_count(0)
+    assert not unexpected
+
+
 def test_panel_updates_when_home_assistant_language_changes(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
@@ -1543,6 +1592,7 @@ def serve_panel(page, tile_requests=None):
                     "barriers.mjs",
                     "digiroad-style.mjs",
                     "terrain-style.mjs",
+                    "package-inventory.mjs",
                 )
             },
             **{
@@ -3045,6 +3095,16 @@ def test_saved_poster_styles_can_be_reused_overwritten_and_deleted(
     page.goto(f"{ORIGIN}/?locked&bulk")
     page.get_by_label("Vault passphrase").fill("synthetic poster style test")
     unlock_and_open_activities(page)
+    if width == 320:
+        controls = page.locator(".map-library-controls")
+        assert controls.evaluate(
+            """element => {
+                const buttons = [...element.querySelectorAll("button")];
+                const tops = buttons.map(button => button.getBoundingClientRect().top);
+                return Math.max(...tops) - Math.min(...tops) < 2 &&
+                    element.scrollWidth <= element.clientWidth;
+            }"""
+        )
     selection = page.get_by_role(
         "checkbox", name="Select activity previously-imported.gpx"
     )
@@ -4811,7 +4871,9 @@ def test_owner_can_create_unlock_and_lock_in_ui(chromium):
         drawer.get_by_role("button", name="Integration settings", exact=True)
     ).to_have_count(0)
     settings = page.get_by_role("button", name="Integration settings", exact=True)
-    expect(settings.locator("xpath=following-sibling::button[1]")).to_have_attribute(
+    info = settings.locator("xpath=following-sibling::button[1]")
+    expect(info).to_have_attribute("aria-label", "Data and licenses")
+    expect(info.locator("xpath=following-sibling::button[1]")).to_have_attribute(
         "aria-label", "Lock vault"
     )
     settings.click()
@@ -9551,4 +9613,24 @@ def test_zip_import_counts_expanded_files_and_reviews_supported_entries(
         expect(
             page.get_by_role("button", name="Download FIT", exact=True)
         ).to_be_visible()
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_map_about_has_offline_credits_and_no_external_requests(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    button = page.get_by_role("button", name="Data and licenses")
+    expect(button).to_be_visible()
+    button.click()
+    dialog = page.get_by_role("dialog", name="Data and licenses")
+    expect(dialog.get_by_text("© OpenStreetMap contributors")).to_be_visible()
+    expect(dialog.get_by_text("MapLibre GL JS", exact=False)).to_be_visible()
+    expect(dialog.get_by_text("Digiroad / Fintraffic", exact=False)).to_be_visible()
+    expect(dialog.locator("[data-local-license]")).to_have_count(3)
+    page.keyboard.press("Escape")
+    expect(dialog).not_to_be_visible()
     assert not unexpected

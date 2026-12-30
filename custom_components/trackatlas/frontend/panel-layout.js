@@ -482,4 +482,33 @@ export const PANEL_LAYOUT_STYLES = `
   .workspace[data-area="activities"], .workspace[data-area="activities"]:has(.activity-grid[data-detail]), .workspace[data-area="settings"], .workspace[data-area="import"] { width: calc(100% - 24px); }
   .workspace #bulk-editor:not([hidden]) { padding: 12px; }
 }
+/* Application information shares the compact, theme-aware dialog layout. */
+:host .map-about-dialog {
+  width: min(560px, calc(100vw - 32px)); max-height: 85dvh;
+  padding: 20px; box-sizing: border-box; border: 1px solid var(--ta-border);
+  border-radius: 16px; background: var(--ta-surface); color: var(--ta-text);
+  box-shadow: var(--ta-shadow);
+}
+@container trackatlas-panel (max-width: 420px) {
+  /* Keep the toolbar to one row so the activity drawer retains usable height. */
+  :host .map-library-controls {
+    min-width: 0; max-width: 100%; gap: 5px; flex-wrap: nowrap; justify-content: flex-end;
+  }
+  :host .map-library-controls .map-icon-button { flex: none; }
+  :host .map-library-controls .activity-launcher { min-width: 0; gap: 4px; padding-inline: 8px; }
+  :host .activity-launcher svg, :host .activity-launcher::before { flex: none; }
+  :host .activity-launcher-label { min-width: 0; }
+  :host .activity-launcher-label :is(strong, small) {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+}
+:host .map-about-dialog::backdrop { background: rgb(0 0 0 / 60%); }
+:host .map-about-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+:host .map-about-header h2 { margin: 0; font-size: 1.25rem; }
+:host .map-about-content h3 { margin: 20px 0 8px; }
+:host .map-about-content ul { padding-inline-start: 20px; }
+:host .map-about-content li { margin-block: 8px; overflow-wrap: anywhere; }
+:host .map-about-content a { color: var(--ta-primary); }
+:host .map-about-content p { color: var(--ta-muted); }
+
 `;

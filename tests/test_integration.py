@@ -131,6 +131,7 @@ async def test_first_ui_setup_and_lifecycle(
             "valhalla_finland/Dockerfile",
             "valhalla_finland/run.sh",
             "valhalla_finland/map_cache.py",
+            "valhalla_finland/graph_lifecycle.py",
             "valhalla_finland/public_map.py",
         }
         run_script = archive.read("valhalla_finland/run.sh")

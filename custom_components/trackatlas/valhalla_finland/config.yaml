@@ -1,6 +1,6 @@
 name: Valhalla for TrackAtlas
 description: Local road matching with selected OpenStreetMap country extracts
-version: "1.5.0"
+version: "1.6.0"
 slug: valhalla_finland
 arch:
   - amd64
@@ -15,6 +15,14 @@ backup_exclude:
   - "map_cache/**"
 options:
   countries: ["finland"]
+  map_management_key: ""
+  map_catalog_sha256: ""
+  map_catalog_origin: ""
+  routing_graph_request: ""
 schema:
+  map_management_key: password
+  map_catalog_sha256: str
+  map_catalog_origin: str
+  routing_graph_request: str
   countries:
     - list(finland|sweden|norway|estonia)

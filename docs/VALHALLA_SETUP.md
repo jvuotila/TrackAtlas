@@ -11,7 +11,7 @@ start matching. Start with a synthetic GPX while TrackAtlas is in development.
 2. Select the countries you need (Finland, Sweden, Norway, Estonia) and
    select **Download Valhalla app**. Unzip it. You should have one folder
    named `valhalla_finland` containing `config.yaml`, `Dockerfile`,
-   `run.sh`, `map_cache.py`, and `public_map.py`.
+   `run.sh`, `map_cache.py`, `graph_lifecycle.py`, and `public_map.py`.
 3. If you have not already done so, install and start **Samba share** in
    Home Assistant. On a Mac, press **⌘K** in Finder and enter
    `smb://homeassistant.local` (or use your HA host's address). Open
@@ -94,9 +94,11 @@ private tracks, route drafts, vault files, secrets or unique settings there.
 - If an old directory and its destination both exist, startup stops rather
   than choosing between them or deleting either copy. Inspect the app log
   and resolve the conflict before retrying.
-- If a new app installation is restored without a public graph, normal
-  startup downloads the selected OSM extract and builds the graph again.
-  This requires network access and sufficient working storage.
+- Before RP02.4, restoring without a public graph caused a normal startup
+  download/rebuild. With the RP02.4.4 selection metadata present, recovery
+  instead requires an explicit graph build request; see the independent
+  graph workflow below. A brand-new, unmanaged routing installation retains
+  its initial setup behavior.
 - The previous app version does not use the new cache path. Do not silently
   downgrade it; a rollback needs a deliberate cache migration.
 
@@ -107,7 +109,8 @@ activity data. Upgrade and start the app; verify matching still works and
 existing graphs are reused. Create a full backup including the app,
 inspect the app data archive for absence of the public cache and presence
 of configuration, then restore to a fresh instance. Confirm the vault
-locks normally and the public graph rebuilds. Record backup sizes,
+locks normally, the selected public graph is reported missing and no build
+or download happens until explicitly requested. Record backup sizes,
 recovery time and the tested Supervisor version. Host or VM backups
 outside Supervisor may still include the cache.
 
@@ -143,7 +146,7 @@ Route Planner or automatic package manager.
 
 1. Install the updated TrackAtlas custom component and restart HA Core.
    Download and extract its updated Valhalla app ZIP with your current
-   country selection. Copy all five files over the existing local app folder
+   country selection. Copy all files from the ZIP over the existing local app folder
    and update the app in the App Store; do not uninstall or reset its data.
 2. In Samba's `share` share create `trackatlas-map-import`. Copy the
    already-built schema 5 Finland PMTiles archive and its corresponding
@@ -283,3 +286,162 @@ The build clips sea data to 15–35 E, 54–72 N. Host builds completed:
 sea 58,589,422 bytes and relief 3,495,659 bytes. Checksums, sample
 geometry and an offline overview render passed. Actual HAOS rendering,
 performance and deployment remain to be verified.
+
+
+### RP02.4 development: local package preflight
+
+The development inventory UI (not yet released) is under TrackAtlas settings,
+Map settings → Map packages, for HA administrators. It checks installed and
+locally staged packages in the existing `/share/trackatlas-map-import` folder
+without importing or altering them. It reports sizes, versions, free space,
+source compatibility and affected dependencies. A preview is not a checksum
+verification. The released 1.5.0 app does not expose this inventory; the view reports unavailable.
+
+### RP02.4.2b development: opt-in local package management
+
+This is development functionality, not a released app version. To activate
+commands, generate a unique random 256-bit management key on a trusted
+machine:
+
+```sh
+openssl rand -hex 32
+```
+
+Keep it private. Add the generated value to HA's `secrets.yaml` as
+`trackatlas_map_management_key`, then add the key reference to the existing
+`trackatlas:` section (do not duplicate the section) of `configuration.yaml`:
+
+```yaml
+trackatlas:
+  map_management_key: !secret trackatlas_map_management_key
+```
+
+In the Valhalla app Configuration, set `map_management_key` to the same
+value. Restart the app and HA Core after saving. Do not share the key in
+screenshots, logs or support requests. It grants only public package
+management, not private vault access. It is an appliance-local control
+credential and must be replaced if disclosed. Without a matching key,
+inventory is read-only and existing first-install behavior remains.
+
+Stage the fixed manifest and archive filenames in the same share directory.
+In Map packages, check the candidate version, size and compatibility, then
+confirm Install, Update or Remove for that package. Only one operation
+runs at a time; the UI may be closed while a verified copy is in progress.
+Refresh if the outcome is uncertain; do not blindly retry. No command
+downloads external data or changes the Valhalla routing graph. Managed
+packages do not reimport automatically after removal, even when their
+staged files remain. This also applies following backup restore (the markers
+are retained but the reproducible archives are backup-excluded); install
+them explicitly from the staged archives. Reopen the map after changes.
+For the earlier RP02.4.2b candidate, the first-install paths for
+unmanaged packages were unchanged. RP02.4.5 restricts automatic local
+staging import to a previously unused map installation; once any package
+has been selected, install further optional packages explicitly from Map
+packages. Full rollback and catalog behavior is described below. Actual HAOS app configuration and browser validation are pending.
+
+
+### RP02.4.3 development — approved catalog downloads
+
+No production catalog or hosting service is configured by default. Local
+staging remains supported. To test with an independently authorized HTTPS
+server, stage a schema-1 `catalog.json` in the same read-only share directory.
+For each supported ID, supply an absolute-origin-relative archive path
+(e.g. `/releases/finland/sea.pmtiles`), its unmodified existing manifest,
+source date in YYYY-MM-DD format, license and attribution fields. The
+top-level keys are `catalog_version: 1` and `packages` (array); each package
+has exactly `id`, `path`, `manifest`, `source_date`, `license`, `attribution`.
+Use a test artifact, not a publicly redistributed production package, until
+the package-specific license and distribution review is complete.
+
+Obtain the SHA-256 of the trusted catalog through an independent trusted
+channel. In the Valhalla app Configuration configure `map_catalog_sha256`
+and `map_catalog_origin` (HTTPS hostname only, no path or credentials).
+Restart the app to accept the new catalog configuration. The paired
+management key from RP02.4.2b remains required. Catalog updates require
+approval of a new pin; nothing is fetched merely by restarting the app.
+
+Open Map packages, inspect the source, version, remaining download and
+required free space and select Download and install. The server sees
+ordinary HTTPS connection metadata, not activity history or HA credentials.
+The download is streamed into the backup-excluded cache and can be paused.
+Select the same package and version to resume. The server must return
+correct Content-Length and 206 Content-Range on resume; a range-ignoring
+server is rejected rather than silently retransferring the entire archive.
+Once installation begins it finishes independently of the dialog. A corrupt
+full transfer is reset without replacing an installed package. The old
+version remains until the verified new archive is published. Allow up to
+twice the candidate size plus 256 MiB beyond the installed files; cleanup
+of old abandoned partial versions and rollback history are RP02.4.4.
+
+### RP02.4.4 development — recovery and rollback
+
+The RP02.4 candidate app version is 1.6.0. Update the integration and
+companion app together; retain all installed map archives and graph data.
+
+Each successfully replaced map package retains one preceding verified
+generation under the excluded cache. Map packages shows its version and
+size, Restore previous version and Delete previous version. Restoration
+checks the exact current and previous versions, compatibility and available
+space; it verifies a fresh staging copy before publication. It needs one
+additional previous-archive-sized copy plus 256 MiB during the operation.
+Removal of the active package does not silently delete the retained copy.
+Delete retained download releases a specific paused or abandoned download.
+Neither cleanup command removes the supplied files in the read-only share.
+
+Small per-package markers outside the excluded cache retain the desired
+archive SHA-256, or explicit removal. Existing installed packages are
+adopted on startup. From RP02.4.5, automatic import from the local share
+is allowed only on a previously unused map installation (no installed
+package and no managed markers). Stage all desired initial packages
+together, or use Map packages to install additional packages explicitly.
+An old staged optional archive must not be reimported by a software
+restart. After backup restore the inventory identifies missing
+selections; the administrator explicitly installs a verified local candidate
+or approves a matching catalog download. No automatic transfer is started.
+Update TrackAtlas and the app together because managed archive reads are
+version-pinned. A corrupt interrupted candidate is quarantined under
+`.failed-<kind>` for manual inspection; the verified old generation is
+restored. No private activity data is involved.
+
+#### Valhalla routing graph (experimental appliance maintenance)
+
+The graph is maintained independently of the six map packages. A normal app
+restart or update reuses the active graph. Each country selection has its
+own active graph, one previous generation and backed-up recovery metadata.
+A managed graph missing after backup restore does not download automatically;
+the public map service starts without routing until an explicitly requested
+graph build completes. Never change the country list merely to update a
+graph.
+
+The administrator supplies a trusted public OSM PBF covering exactly the
+selected countries, merged beforehand for a multi-country selection. Place
+it in the read-only share as `graph-finland.osm.pbf`, or for example
+`graph-finland-sweden.osm.pbf`. The app does not infer geography or snapshot
+consistency from the filename. On the Mac calculate the file SHA-256 with
+`shasum -a 256 <file>`; generate a unique 16-character hexadecimal request
+nonce using `openssl rand -hex 8`. Set the Valhalla app configuration field
+`routing_graph_request` to
+`update:finland:<64-character-sha256>:<16-character-nonce>` (substitute the
+actual sorted country selection). Restart the app once.
+
+The one-time request is consumed before copying/building. The existing
+graph remains on disk while the isolated candidate is built, checked for
+configuration and readable tar contents, and published by same-filesystem
+renames. Map and routing services are temporarily unavailable during this
+maintenance restart. The 2× PBF preflight is only a minimum; graph builders
+can require substantially more disk/RAM and time. A failed build is not
+automatically retried; inspect the app log and use a new nonce to request
+a retry. Clear the setting after the operation is verified.
+
+To restore the previous graph, use
+`rollback:finland:<previous-source-sha256>:<new-nonce>`. For a retained old
+graph whose PBF identity was not recorded, use 64 zeroes in place of its SHA
+(the explicit legacy identifier). This swaps the previous and current graph
+without acquiring new data. The graph source identity is not a cryptographic
+hash over the generated graph; actual routing smoke tests must verify the
+build. Do not copy graph directories manually while the app runs.
+
+This path is a development candidate, not an instruction to deploy before
+integration tests. The pinned real Valhalla image, graph-generation path
+compatibility, HAOS restart/restore and peak storage need validation before
+RP02.4.5 acceptance.
