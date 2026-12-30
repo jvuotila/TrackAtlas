@@ -57,3 +57,36 @@ Target: `0.1.0-alpha.1`. This checklist tracks release evidence; it does not rep
 - [ ] A19 — Maintainer explicitly authorizes release/tag. No automated publishing before approval.
 
 Use synthetic activity data until A02–A05 and A12 security controls are implemented and verified. Do not claim a formal audit or full accessibility conformance based solely on automated checks.
+
+## Route planning — mandatory RP02 and later release gate
+
+- [ ] RP02-A01 — **Zero map-package downloads on software update.** A normal
+  TrackAtlas integration (including HACS) or companion HAOS app software
+  update, restart or reload must reuse every installed compatible public map
+  package. No package artifact bytes may be downloaded, rebuilt, deleted or
+  replaced solely because the software version changed. Verify this on a
+  representative HAOS installation with installed base map, Digiroad,
+  contours and routing graph, both online and offline.
+- [ ] RP02-A02 — Independent map-package update management. Each package has
+  its own identity, data/schema version, compatibility, verified manifest
+  and persistent storage independent of software release versions.
+  Check/install/update/remove are separate owner-controlled operations;
+  automatic package updates are off by default. Update only the selected
+  package and explicitly approved incompatible dependencies, preserve
+  unrelated installed packages, support interrupted download resume and
+  atomic verification/rollback. When a package becomes incompatible or is
+  missing, report the issue without silently downloading or removing it.
+  Verify using the [HAOS package lifecycle test](TESTING.md#haos-software-updates-and-public-map-package-lifecycle).
+
+Both criteria are blocking for RP02 production acceptance and all later
+releases that ship or support map packages. A planning document or a local
+prototype is not evidence that these criteria pass.
+
+## Release gate
+
+- [ ] A16 — Relevant automated tests, lint, type checks, frontend build and HA/HACS metadata checks executed successfully; CI and reproducible commands documented.
+- [ ] A17 — No known critical/high security failures, failing mandatory checks or unusable core workflows; remaining non-blocking limitations explicitly documented.
+- [ ] A18 — Maintainer review completed; installation, configuration, privacy, recovery and release notes accurately reflect actual behavior; license and third-party notices preserved.
+- [ ] A19 — Maintainer explicitly authorizes release/tag. No automated publishing before approval.
+
+Use synthetic activity data until A02–A05 and A12 security controls are implemented and verified. Do not claim a formal audit or full accessibility conformance based solely on automated checks.

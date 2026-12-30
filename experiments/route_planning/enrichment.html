@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TrackAtlas – Tervakoski road data QA</title>
+  <link rel="stylesheet" href="/maplibre-gl.css">
+  <link rel="stylesheet" href="/preview.css">
+</head>
+<body class="qa-page">
+  <header>
+    <h1>Tervakoski · Road data QA</h1>
+    <div class="controls">
+      <label for="mode">Surface view</label>
+      <select id="mode"><option value="osm">OSM only</option><option value="enriched">OSM + Digiroad</option><option value="matching">Match quality</option></select>
+      <label><input id="condition" type="checkbox"> Road condition</label>
+      <label><input id="raw" type="checkbox"> Raw Digiroad geometry</label>
+      <label><input id="gates" type="checkbox" checked> Gates and barriers</label>
+      <label id="terrain-control" hidden><input id="contours" type="checkbox" checked> Contour lines</label>
+      <label><input id="dark" type="checkbox"> Dark map</label>
+      <button id="fit" type="button">Fit pilot area</button>
+    </div>
+  </header>
+  <main>
+    <div id="map" aria-label="Tervakoski road data comparison map"></div>
+    <aside aria-label="Map legend and road details">
+      <h2 id="legend-title">Surface</h2>
+      <ul id="legend"></ul>
+      <p class="note">Dashed grey rectangle: pilot area. Outside it only the original OSM map is evaluated visually.</p>
+      <section id="condition-legend" hidden><h2>Road condition</h2><ul id="conditions"></ul><p class="note">Uncolored: no reliable condition match. Dataset status 2025-12-31; not live measurements.</p></section>
+      <p class="note" id="raw-note" hidden>Dashed blue: original Digiroad line, including out-of-area observations.</p>
+      <h2>Road details</h2>
+      <p id="details" role="status">Click or tap a road to inspect its observations.</p>
+      <p class="note">Unvalidated public-data pilot. No access or rideability inference. Track colors describe OSM grade. In enriched mode, surface additions on tracks use candidate surface colors for QA. Road type and surface remain independent. © OpenStreetMap contributors; Väylävirasto / Digiroad.</p>
+      <p class="note" id="terrain-note" hidden></p>
+    </aside>
+  </main>
+  <p id="status" role="status">Loading local map…</p>
+  <script src="/maplibre-gl.js"></script>
+  <script src="/pmtiles.js"></script>
+  <script type="module" src="/enrichment.mjs"></script>
+</body>
+</html>

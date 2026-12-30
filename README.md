@@ -366,11 +366,18 @@ under **Map detail**. Fast draws fewer points, Balanced keeps the default
 detail, and High keeps finer bends where the drawing budget allows. The
 setting applies to Routes and Heatmap and saves per vault.
 
+### Experimental local Finland map
+
+See [route planning](docs/ROUTE_PLANNING.md), [HAOS hardware requirements (draft)](docs/HARDWARE_REQUIREMENTS.md) and [RP02.3b.1 setup](docs/VALHALLA_SETUP.md#rp023b1-experimental-finland-basemap).
+
 ### Optional local road matching
 
 On Home Assistant OS, open **TrackAtlas → Integration settings → Local road
 matching → Set up road matching** to choose countries and download the local
-Valhalla app. The package supports Finland, Sweden, Norway and Estonia.
+Valhalla app. The package supports Finland, Sweden, Norway and Estonia
+for historical road matching. The planned Route Planner and its detailed
+local map packages are limited to Finland; activity history remains
+geography-independent.
 
 Follow the [Valhalla installation guide](docs/VALHALLA_SETUP.md) to install or
 update the app, change coverage, and verify your first match. After importing

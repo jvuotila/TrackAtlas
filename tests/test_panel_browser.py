@@ -103,6 +103,25 @@ def test_panel_waits_for_status_and_handles_denial(chromium, query, message):
     assert not unexpected
 
 
+def test_local_preview_missing_package_preserves_history_map_mode(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    heatmap = page.get_by_role("button", name="Heatmap", exact=True)
+    heatmap.click()
+    page.get_by_role("button", name="Local map (test)", exact=True).click()
+    dialog = page.get_by_role("dialog", name="Finland local map (test)")
+    expect(dialog.get_by_role("status")).to_have_text(
+        "Finland map package is not installed."
+    )
+    page.keyboard.press("Escape")
+    expect(dialog).not_to_be_visible()
+    expect(heatmap).to_have_attribute("aria-pressed", "true")
+    assert not unexpected
+
+
 def test_panel_updates_when_home_assistant_language_changes(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
@@ -1513,6 +1532,12 @@ def serve_panel(page, tile_requests=None):
             "/activity-map.js": PANEL.with_name("activity-map.js"),
             "/route-colors.js": PANEL.with_name("route-colors.js"),
             "/panel-layout.js": PANEL.with_name("panel-layout.js"),
+            **{
+                f"/trackatlas-assets/local-map/{name}": PANEL.parent
+                / "local-map"
+                / name
+                for name in ("preview.mjs", "style.mjs", "barriers.mjs")
+            },
             **{
                 f"/locales/{code}.json": PANEL.parent / "locales" / f"{code}.json"
                 for code in (

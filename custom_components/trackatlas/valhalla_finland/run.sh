@@ -19,7 +19,8 @@ else
     export path_extension
     path_extension=$(jq -r 'join("-")' <<< "$countries_json")
 fi
-graph="/data/$path_extension"
+python3 /map_cache.py
+graph="/data/map_cache/$path_extension"
 mkdir -p "$graph"
 location="/custom_files/$path_extension"
 if [[ ! -L "$location" && -d "$location" ]]; then
@@ -64,4 +65,5 @@ fi
 
 jq '.httpd.service.listen = "tcp://127.0.0.1:8002"' "$config" > "$config.tmp"
 mv "$config.tmp" "$config"
+python3 /public_map.py &
 exec valhalla_service "$config" "$server_threads"

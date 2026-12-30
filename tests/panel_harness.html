@@ -275,6 +275,10 @@
           : {latitude: 0, longitude: 0, location_name: "Synthetic home"}),
       },
       fetchWithAuth: (path, options) => new Promise((resolve, reject) => {
+        if (path === "/api/trackatlas/public-map/status") {
+          resolve(Response.json({error: "not_installed"}, {status: 404}));
+          return;
+        }
         if (path === "/api/trackatlas/usage-report") {
           if (state !== "unlocked") {
             resolve(Response.json({error: "vault_locked"}, {status: 409}));

@@ -1553,3 +1553,625 @@ Superseded for Tracks mode by ADR-055.
 - Evaluate the estimate while reading the retained encrypted original
   for activity details. Profile inputs are transient. Only the derived
   estimate is returned, with its source identified as an estimate.
+
+### Route planning and local vector maps — 2026-12-29
+
+- **Accepted product direction:** integrate manual route planning with passive
+  filtered activity history in TrackAtlas. Plan on a local OSM-derived vector
+  map with independent history and gate/barrier toggles, surface-aware
+  routing and drag-to-insert waypoint editing. Keep plans separate from
+  recorded activities. Automated unvisited-road preferences and round-trip
+  optimization follow once network coverage is reliable.
+- The maintainer accepts a Finland storage planning budget of 20 GB including
+  build/update overhead. This is an estimate, not measured deployment evidence.
+- **Pending technical decision:** evaluate MapLibre, custom Planetiler tiles
+  and locally served PMTiles with the existing local Valhalla app. The prior
+  MapLibre feasibility experiment and current Canvas renderer do not establish
+  production suitability. Validate tile schema, routing constraints, resource
+  use, deployment and licenses before selecting dependencies or adding a
+  second routing engine. No change to encryption, owner access or local-first
+  requirements.
+- See [ROUTE_PLANNING.md](ROUTE_PLANNING.md) for requirements, candidate
+  references and RP01–RP06 exit gates.
+
+### Reproducible map assets and HA OS backups
+
+- Route planning must keep large public OSM downloads and generated tiles/
+  graphs separate from the backed-up encrypted private vault and app settings.
+  Use the Supervisor app backup exclusion mechanism as the preferred
+  candidate, with a dedicated public-data directory and a safe migration
+  of existing Valhalla graph directories.
+- Retain small recovery settings and network version metadata. Redownload or
+  rebuild missing public artifacts after restore; preserve saved geometry and
+  identify stale network-dependent coverage. Verify actual archive contents
+  and restore in HA OS before claiming backup exclusion works.
+- See [ROUTE_PLANNING.md](ROUTE_PLANNING.md#home-assistant-os-backup-and-restore-policy).
+
+### RP01 candidate vector-map pipeline — partial evidence
+
+- Use the isolated [RP01 spike](../experiments/route_planning/README.md)
+  to evaluate Planetiler's custom YAML schema, MapLibre GL JS 5.24.0 and
+  PMTiles JS 4.5.0. Public road surface values remain independent of
+  highway/track purpose; retain unknown tags rather than inferring them.
+  A read-only local archive keeps public maps separate from private
+  overlays. Candidate licenses: MapLibre and PMTiles BSD-3-Clause,
+  Planetiler Apache-2.0, Valhalla MIT; review transitive notices and OSM
+  ODbL attribution/distribution requirements before production use.
+- Socket-free tests passed for style construction and the HTTP range
+  handler, including fixed paths and actual requested bytes. The local
+  Valhalla probe contract passed synthetic stub tests only.
+- **Pending:** actual package installation (including lockfile), schema
+  compilation, real vector tiles, MapLibre rendering, network capture,
+  routing behavior, resource measurements, HA deployment and backup
+  verification. Environment restrictions prevent those checks. This is
+  not a renderer/engine selection or approval to add runtime dependencies.
+
+### RP01 synthetic archive evidence
+
+- The maintainer built and rendered a synthetic PMTiles archive with
+  Planetiler 0.12.0-SNAPSHOT and the pinned MapLibre/PMTiles candidates.
+  Decoded z16 MVT features preserve the test fixture's surface, highway,
+  tracktype, smoothness and barrier/access attributes. Missing surface
+  stays absent. Both map styles pass the installed style validator.
+- Retain the tested image digest for the real-data spike; the SNAPSHOT
+  build is not yet a production choice. Real-data coverage, browser
+  network/interaction tests, resource use and routing remain open.
+
+### RP01 real-data archive evidence
+
+- The pinned candidate pipeline successfully generated and visually
+  rendered a small Nuuksio map (1.365 MB, 1,419 addressed tiles).
+  Decoding confirmed useful surface/track/access/barrier attributes
+  in real MVT data. Keep this direction for further validation.
+- Explicit regional tile bounds are needed when the source includes
+  complete ways extending beyond the crop. Validate the corrected
+  bounds and the remaining map, routing and deployment gates before
+  adopting a production pipeline. Full basemap layers/labels are deferred
+  to RP02, not claimed by the spike.
+
+### RP01 synthetic routing evidence
+
+- The existing pinned Valhalla image (3.9.3-266e7d5da) successfully
+  served local motorcycle routing and edge-walk trace attributes.
+  In the synthetic parallel-road case, baseline and avoid-unpaved
+  chose the paved detour; adventure chose the shorter gravel road.
+- Continue evaluating this engine rather than introducing another
+  dependency now. One synthetic result does not establish strict
+  gravel-only, exclusion of unknown surfaces, access correctness,
+  or real-world route quality; those checks remain open.
+
+### RP01 real short-route evidence
+
+- Valhalla 3.9.3-266e7d5da successfully routed and returned edge-walk
+  attributes on a 542 m real Nuuksiontie route for all three profiles.
+  A different pair of road points in the same small extract returned
+  442. Keep routing and map coverage boundaries distinct in the spike;
+  use a wider graph sample to test whether missing connecting roads
+  explain the failure. No confirmed root cause or new engine choice.
+
+### RP01 wider-graph routing evidence
+
+- Increasing the public graph extract from the small Nuuksio crop to
+  the surrounding region resolved the original no-path case. All three
+  profiles produced the same 14.635 km paved route with successful
+  traces. Preserve adequate graph coverage around map areas; do not
+  treat a cropped graph's failure as proof of engine limitations.
+- The builder reported 172 restrictions exceeding max vias. The impact
+  and actual access/turn correctness remain open. Real-data gravel
+  behavior, strict constraints and HA OS suitability are not yet proven.
+
+### RP01 surface preference versus strict constraint
+
+- Real paved-to-gravel destination: all three motorcycle profiles used
+  gravel. The [Valhalla route API docs](https://valhalla.github.io/valhalla/api/route/api-reference/)
+  describe exclude_unpaved as allowing unpaved start/end sections and
+  use_trails as a preference. Do not equate either with a strict surface
+  rule. The observed case is consistent with the documentation, not
+  evidence of a true paved-only or gravel-only routing mode.
+- Keep soft preferences separate from strict rules in RP04. Strict
+  routing must verify known surface/access over the returned geometry
+  and never relax constraints silently; rejecting an invalid result alone
+  does not prove no compliant alternative exists. Investigate engine-level
+  custom costing if strict search cannot meet requirements. No new engine
+  selected at this point.
+
+### RP01 private access and normalized surface limitation
+
+- In the synthetic batch, Valhalla rejected destinations beyond the locked
+  gate and on the prohibited path. It allowed access=private way 105 to
+  its endpoint and reported paved_smooth even though the source surface
+  was absent. All three profiles behaved identically in this case.
+- Keep Valhalla as a candidate for ordinary routing, not authoritative
+  source-tag semantics. Use matching OSM dataset provenance and raw
+  access/surface/barrier metadata for strict validation and composition.
+  Do not permit a private destination exception to bypass project rules.
+  A compliant alternative route requires constrained search, not just
+  rejection of the first invalid result. RP04 must validate that capability
+  before exposing strict modes. Turn restrictions and complete coverage
+  remain separate unresolved checks.
+
+### Route planner: per-leg mode and explicitly drawn geometry
+
+- The maintainer requires independent routing mode selection between any
+  pair of waypoints, including arbitrary user-drawn geometry when the road
+  network cannot provide a route. Implement this in RP03 rather than as
+  a future optional feature. The default mode applies to new legs only;
+  edits to existing legs are local and keep the other modes intact.
+- Start with point-by-point free drawing using exact user coordinates,
+  no snapping or routing-engine requests. Preserve its provenance and
+  geometry during edits, save/reopen, network updates and GPX export.
+  Manual drawing is not automatic fallback, permission or verified access;
+  warnings and unknown surface/time status remain explicit. RP04 retains
+  strict routing validation independently of intentional manual drawing.
+
+### RP01 live map rendering evidence
+
+- The corrected regional PMTiles rendered successfully across phone,
+  tablet and desktop Chromium viewports. Touch/mouse gates, dark map
+  and zoom passed; all observed archive requests used the local service,
+  with HTTP 206 reads, zero external requests or page errors. Initial
+  readiness 343–453 ms on the maintainer's Mac. Keep the explicit
+  regional bounds and same-origin local tile delivery approach.
+- These are emulator results and a limited map schema, not complete
+  mobile device/HA OS compatibility or country-scale performance.
+  Wider-region resource measurement and deployment/license review remain.
+
+### RP01 decision — production map direction
+
+- Select MapLibre GL JS 5.24.0 and PMTiles 4.5.0 as tested renderer/delivery
+  baseline, Planetiler custom schema as tile generator and existing local
+  Valhalla as ordinary routing engine. Pin released production versions
+  after compatibility and notice review; the tested Planetiler digest is
+  a SNAPSHOT, not automatic production approval. Preserve OSM attribution
+  and source-tag semantics. The full planner remains gated by RP03/RP04.
+- Basis: actual synthetic and regional tile/graph builds, decoded raw tags,
+  successful local browser tests at three viewports (343–453 ms; no observed
+  external requests), real routing and quantified limitations of Valhalla.
+  Wider 23.49 MB public input produced 30.34 MB map and 42.51 MB graph;
+  sampled build RAM 868.7/303.3 MiB on the 6-vCPU ARM64 VM. Sampling is not
+  exact peak or country-scale evidence. See experiment README and PROGRESS.
+- Initial RP02 deployment choice: extend the existing optional local app
+  rather than add a second mandatory app; share the public OSM source and
+  manage reproducible maps/graphs under the excluded cache. Run heavy
+  generation outside Core, use a local range service and authorized Core
+  endpoint. No privileged container or Docker socket requirement. Validate
+  stable Java/Planetiler packaging, process lifecycle, local transport,
+  resource limits and backup exclusion on HA OS; retain build-elsewhere
+  option. Keep existing private vault and app settings outside the cache.
+- Preliminary licenses reviewed: [Planetiler Apache-2.0](https://github.com/onthegomap/planetiler/blob/main/LICENSE),
+  [Valhalla MIT](https://github.com/valhalla/valhalla/blob/master/COPYING),
+  installed MapLibre/PMTiles BSD-3-Clause and transitive npm package license
+  metadata (MIT/ISC/BSD/Apache alternative). [OSM ODbL](https://www.openstreetmap.org/copyright)
+  remains separate from TrackAtlas code, with attribution and applicable
+  data distribution obligations. [Supervisor backup exclusion docs](https://contributors.home-assistant.io/apps/reference/configuration/#backups)
+  identify the candidate mechanism, not proof it works for this deployment.
+  Complete actual bundle/image license and notice review before release.
+
+### RP02 decision — public cache migration and backup boundary
+
+- Keep the existing app slug and loopback endpoint. Version 1.2.0 moves
+  all 15 known country combinations from `/data/<selection>` into
+  `/data/map_cache/<selection>` before the routing service starts.
+  Preserve the container's existing logical `/custom_files/<selection>`
+  path so the graph configuration can continue to reference it.
+- Preflight every supported source and destination, fail on conflicts
+  or invalid directory paths, and rename on the same filesystem rather
+  than copy. A stopped migration can resume at the next startup. Do not
+  automatically delete either copy in a conflict or move unrelated data.
+- Declare only `map_cache` and `map_cache/**` as Supervisor backup
+  exclusions; leave options and unique settings outside. Future public
+  maps and scratch files use this boundary; source/build metadata and
+  private data must stay outside. Use the existing container Python
+  runtime (explicitly installed) and standard library only.
+- Local tests cover migration and packaged manifest, not live Supervisor
+  filtering, graph reuse or restoration. Require the actual HA OS test
+  before relying on backup exclusion; a rollback to 1.1.0 needs deliberate
+  cache migration. No vault schema or private-data flow changes.
+
+### RP02.2 decision — versioned Finland map candidate
+
+- Use the published Planetiler 0.12.0 multi-platform image digest
+  `sha256:299c15ae274958c668d5b8fce4c162582becf7c944e7639865dc44006c996e2c`
+  from the [upstream registry](https://github.com/onthegomap/planetiler/pkgs/container/planetiler).
+  This replaces the RP01 SNAPSHOT for this candidate only; live build and
+  HA packaging/notice review remain pending.
+- Maintain a separate version-1 country schema so the regional RP01
+  fixture remains reproducible. Add major roads at z6; preserve road
+  surface/access/track classification and gates independently. No
+  inferred surface or access permission. Road-centric cartography,
+  not a finished all-purpose basemap.
+- Build on the development host using one read-only public PBF source,
+  an isolated container without networking, limited CPU/RAM and an
+  output directory outside the repository. Record SHA-256 of source,
+  schema and artifact and available replication metadata; do not assume
+  a source download date establishes the exact snapshot. Stage results
+  and retain earlier versions. A map is ready only after the actual
+  PMTiles decoder and metadata/sample validation succeeds. Manifest
+  remains outside the public cache. This is a preparatory implementation
+  for the RP02.5 app build/update workflow, not an existing HA service.
+- Declare already installed transitive BSD-3-Clause packages
+  @mapbox/vector-tile 2.0.5 and pbf 4.0.2 explicitly as dependencies
+  of the isolated experiment for actual MVT inspection. No new Core
+  dependency or production asset bundling in this slice.
+
+- RP02.2 host build evidence: release 0.12.0 successfully created the
+  full Finland candidate (1,991,949,949 bytes; 4,816,278 addressed
+  tiles, z6–16). Country inspector passed independently. Maintain the
+  selected pinned image for this candidate. Sampled resource limits
+  were sufficient on the Mac; retain the conservative free-space
+  budget until graph/update and representative HA OS tests.
+
+### RP02.2 correction — usable country zoom pyramid
+
+- V1 browser checks passed at detail zoom but manual zoom-out showed
+  bare roads and then empty canvas. Promote the country profile to
+  version 2 with z4–16 coverage and earlier contextual layers and
+  road classes, without changing original access/surface tags.
+  Use the dated v1 output as a measured baseline; retain its artifact
+  until v2 succeeds. Do not equate visual continuity with routing.
+- Clamp view minimum to the actual archive header; low-detail maps
+  are intentional, disappearing approved coverage at the zoom-out
+  limit is not. Regional RP01 archives remain supported in the
+  preview. Require actual country v2 build, tile inspection and
+  zoom-out/zoom-in browser regression before proceeding.
+
+### RP02.2 correction — map context and names
+
+- V2 build and inspection succeeded but maintainer reports sparse overview
+  and absent place names. Include OSM coastline lines and named places
+  in v3; draw road labels at high zoom, with road-class width independent
+  of raw surface. Use system-local glyphs supported by installed
+  MapLibre, no glyph URL and no external fonts. Preserve v1/v2 archives.
+  Do not misrepresent coastline lines as filled oceans. V3 live build,
+  rendering and graphical quality pending.
+- Show actual archive schema version in preview; optional --preview
+  starts newly built validated file, avoiding accidental old-path reuse.
+
+### Route planner — local address search
+
+- Maintainer requires address/place search as a core RP03 capability.
+  Build a local public OSM search index with matched snapshot provenance;
+  no external geocoding by default (search locations are sensitive).
+  Choose result to center/highlight, explicitly confirm waypoint
+  insertion; no unsolicited route edits. No persistent private query
+  logs/history, lock clears search. Validate index technology, actual
+  address coverage, ranking, performance and mobile UX in RP03.
+
+### RP02.2 correction — unpaved road color
+
+- At maintainer request, display known gravel and other recognized unpaved
+  surfaces in the same brown (light) / amber (dark) color and a single
+  Gravel / unpaved legend item. Preserve raw OSM tags and unknown surfaces;
+  this is a visual grouping, not a gravel-only routing classification.
+  Road type, width, track grade and access remain independent of surface.
+
+### RP02.2 correction — gravel stroke width
+
+- Refine the previous color grouping: retain the common brown/amber
+  palette, but draw gravel and fine_gravel at 80% of the normal road-class
+  stroke width, with distinct same-color legend samples. This is a
+  maintainer-requested visual heuristic based on local observations, not
+  a physical-width estimate or a change to OSM tags, access or routing.
+
+- Finnish legend terminology: Hiekkatie for the thinner Gravel category,
+  Soratie for the wider Other unpaved category. This is a UI naming
+  preference, not an OSM material/width reclassification; original tags
+  stay visible in details. Apply when the planner is localized.
+
+- Add a dark 1.6 CSS-pixel wider casing behind the brown/amber Other
+  unpaved ordinary roads for clearer separation. Tracks and paths keep
+  their existing dash patterns; a wider dashed casing would not align
+  with the inner stroke. No changes to routing or source attributes.
+
+### RP02.2 correction — unified unpaved styling restored
+
+- Maintainer found both large and small roads under Other unpaved in
+  practice. Supersede the width, casing and separate Finnish legend
+  experiments: use identical colors and widths within each road class,
+  and a common legend item. Do not equate surface tags with road size.
+- Surface coverage is a separate data-quality problem. In six public
+  z14 tile neighborhoods, 5,596 ordinary-road feature occurrences lacked
+  surface and 24 had unrecognized surfaces, out of 15,984. Investigate
+  Finland-specific public sources (MML Maastotietokanta, Digiroad or its
+  successor) for reconciliation and provenance, subject to licensing,
+  accuracy/coverage and spatial matching validation. No new data source
+  or inference adopted yet.
+
+### RP02.3a decision — Finnish road attributes and condition
+
+- Maintainer approved adopting Digiroad and public road-condition data.
+  Pilot the enrichment before authenticated local tile delivery (now
+  RP02.3b); the remaining RP02 production gates are unchanged.
+- Select Kanta-Häme (Tervakoski–Riihimäki and surrounding road network)
+  as the initial public regional pilot.
+- Use Fintraffic Digiroad 2/2026 as the first surface/width/seasonal
+  attribute candidate (CC BY 4.0 per official data instructions). Also
+  evaluate Väylävirasto Päällysteiden kunto at published 100 m intervals
+  and Soratieluokka. Verify separate dataset licenses, vector retrieval,
+  observation dates, coverage and actual matching accuracy before use.
+- Keep surface, width, measured condition, OSM smoothness/tracktype,
+  seasonal risk and access independent. No gravel quality inferred from
+  importance class; preserve unknown, conflict and partial coverage.
+  Present condition separately as a default-off local layer; do not
+  change current routing costs. RP04 may evaluate condition-aware costs.
+- Keep public downloads/build artifacts outside backups under map_cache,
+  with small attribution/version manifests retained. Preserve OSM-only
+  operation with explicit status; no private data or online lookups.
+  No implementation, data acquisition or license changes in this decision.
+
+### Route planner — optional roadworks overlay
+
+- Maintainer requested roadworks visibility. Fintraffic Digitraffic's
+  documented simple GeoJSON ROAD_WORK endpoint and CC BY 4.0 terms are
+  suitable candidates. Actual response coverage, timing, geometry and
+  rate limits remain to be verified before implementation.
+- Treat notices as a changing public overlay, not baked-in map data.
+  Explicit network opt-in, fixed nationwide backend feed, public cache
+  excluded from backups, no private route/view-dependent queries, clear
+  freshness/validity and source attribution. Default-off map toggle.
+- Plan RP03–RP04 follow-up: display notices, locally warn about affected
+  planned routes and evaluate avoidance of verified applicable closures.
+  No silent route edits, no claims of complete coverage, no RP02 scope
+  expansion. Basic local planner remains usable offline.
+
+### RP02.3a — initial public regional pilot
+
+- Use fixed public bounds 24.40,60.68,24.91,60.87 for initial regional
+  measurements. Prefer bounded public OGC Features collection downloads
+  from Väylävirasto over downloading an entire country archive for the
+  first pilot. Digiroad API snapshot is frozen as of September 2026,
+  not verified identical to the separate 2/2026 release. The pavement
+  condition collection describes the 2025-12-31 snapshot. Also inspect
+  annual state-road frost damage inventory separately from gravel class.
+- Use an intentionally regional local metric approximation and fixed-cell
+  index, 10 m fragments, continuous aligned projection coverage within
+  5 m / 25 degrees, reject ambiguous source and parallel OSM candidates.
+  Reciprocal check sampled at three points; thresholds/accuracy are
+  unverified against actual roads, not a production matching guarantee.
+- Surface mapping is conservative: 1/2/10/20/99 paved, 40 unpaved;
+  30/50 and other codes unknown. Preserve raw attributes and conflicts;
+  no changes to route costs, access, OSM source or tile archive.
+- No new Python dependencies. Use existing Osmium Docker workflow and
+  standard library. OGC downloads, license review, live extraction and
+  map overlay remain pending; do not present candidate output as
+  confirmed road attributes or close RP02.3a.
+
+- CRS acquisition refinement: accept explicit known CRS84 and legacy
+  EPSG:4326 names for default GeoJSON responses, as described in
+  [GeoServer's OGC API documentation](https://docs.geoserver.geo-solutions.it/edu/en/ogcapi/features/filtering-extracting.html).
+  Verify WGS84 coordinate ranges and regional extent before dropping
+  the legacy declaration from normalized GeoJSON. Record source CRS
+  names in the manifest; reject unsupported declarations and axes
+  instead of guessing transformations. Actual provider response is
+  pending host validation.
+
+- Host validation subsequently showed valid longitude/latitude geometries
+  beyond the exact query rectangle in all six collections. Supersede the
+  requirement for every feature bbox to intersect the pilot: preserve
+  source features and report overlap/outside/null counts, enforce WGS84
+  ranges and check for clearly reversed Finnish axes separately. Retain
+  exact local OSM clipping and the existing 5 m source matching margin.
+  A successful download does not establish matching coverage.
+
+- Reuse verified public source snapshots for failed downstream pilot
+  runs rather than requesting unchanged data again. Explicit reuse
+  validates the original OSM input hash, region, collection identities,
+  file sizes and checksums, and copies to a fresh working directory.
+  Preserve acquisition metadata and unavailable-layer errors. No reuse
+  of unverified generated OSM or candidate geometry artifacts.
+
+- The completed regional acquisition contains surface codes 1, 3, 4 and
+  99. Replace the old code scheme with the newer one described in
+  [Fintraffic-hosted report 272](https://www.fintraffic.fi/sites/default/files/2025-03/Raportti-272-Yksityistietiedon-tietomallit.pdf)
+  and [report 278](https://www.metsateho.fi/wp-content/uploads/Raportti-278-Yksityistietiedon-tietolajit-ja-mallit.pdf):
+  1/2/99 paved, 3 unpaved, 4 mixed/unknown; 99 does not identify asphalt.
+  Do not assume missing rows mean unpaved. Treat this mapping as a pilot
+  interpretation until the exact snapshot and sample roads are validated.
+  Store raw codes and separate conflicts; no production routing change.
+
+- Visual QA uses the existing local Finland PMTiles map with a separate
+  loopback development page on port 8766. Verify matching OSM snapshot
+  and archive hashes; recalculate with the current code mapping. Include
+  unmatched and rejected fragments in compact regional GeoJSON; only
+  merge adjacent pieces with identical diagnostic properties. Compare
+  baseline, accepted additions/conflicts, surface-match status and raw
+  source geometry, with an independent default-off condition overlay
+  and width details. No production tile rebuild, routing cost changes,
+  private data, or network fallback. The regional GeoJSON is temporary
+  QA data, not a scalable nationwide map architecture.
+
+- Maintainer feedback (2026-12-29): Tervakoski pilot data quality is
+  acceptable for continuing development. Defer refinement of map colors,
+  road markings and other cartographic details to a later iteration.
+  This is qualitative regional feedback, not a waiver of licensing,
+  nationwide scaling, matching accuracy, browser or production gates.
+
+### RP02.3a — nationwide feasibility and cartographic follow-up
+
+- Retain the proven six OGC collections for a resumable public experiment;
+  use a single filtered Osmium GeoJSON sequence and disk-backed SQLite
+  R-tree, then fixed half-degree x quarter-degree public query cells with
+  capacity-driven subdivision. Process sequentially with 0.5 s delay per
+  page; sample Helsinki, Tervakoski area and Inari before full processing.
+  The separately published Digiroad nationwide release is not assumed to
+  match the OGC snapshot; assess offline bulk acquisition if API throughput
+  or provider usage limits warrant it. Exact supplemental dataset licenses
+  and redistribution review remain open; no redistribution or production use.
+- Use per-region latitude scaling, a query halo, reciprocal 10 m road
+  index margin and half-open region clipping to avoid double counting or
+  ignoring parallel competitors at seams. Checkpoint verified collections
+  and gzip candidate shards, keep original attributes, aggregate clipped
+  lengths rather than duplicated features. Preserve OSM-only map and routing;
+  no private data, runtime network lookup or HA cache/backup change. National
+  tile packaging follows measurement instead of sending all GeoJSON to a browser.
+- Maintainer requested visible national boundaries and wider road-condition
+  strokes. Country schema v4 adds tagged OSM level-2 administrative boundary
+  ways at z4+, dashed neutral violet-gray in both themes. Older v3 remains
+  usable without boundaries. Condition overlay alone becomes thicker; no
+  change to original road classification, colors, or routing. Full source
+  border coverage and visual verification remain pending host rebuild.
+
+- National acquisition correction: explicit `crs: null` can be accepted
+  only for a complete empty FeatureCollection, because no coordinates
+  need interpretation. Nonempty null CRS and malformed/incomplete empty
+  responses remain rejected. Preserve zero-feature provenance rather than
+  treating absence as a known attribute. Allow a narrow checkpoint upgrade
+  from the exact pre-fix code manifest with unchanged source/plan/algorithm;
+  preserve checksum guards and reject unknown previous versions. Reassess
+  this compatibility exception if future processing changes.
+
+### ADR-059 — Future desktop editions and one-time licensing
+
+- Date: 2026-12-29. Status: accepted product direction; implementation
+  and technical choices proposed. The maintainer approved independent
+  Windows and macOS editions with a one-time purchase and requested that
+  one license work on both platforms while discouraging license sharing.
+- Keep HA as the current primary deployment. Share frontend, domain,
+  vault format, map and routing logic; isolate host-specific integration
+  at practical boundaries during normal development. No parallel fork,
+  premature refactoring, runtime dependencies or reprioritization of RP02.
+- The candidate commercial design is a limited-device activation API with
+  digitally signed, device-bound grants verified locally. Two devices,
+  OS-protected device keys and periodic renewal are candidates, not fixed
+  requirements. Offline grant revocation and license-service continuity
+  are unresolved trade-offs requiring maintainer approval. Do not make
+  access to private data dependent on entitlement or transmit it to the
+  licensing service. Existing HA distribution and repo license unchanged.
+- Evidence: current source inspection shows reusable GPX/storage/map
+  modules, HA-dependent vault/API lifecycle and a synthetic frontend
+  harness rather than a standalone production runtime. No desktop build or
+  license implementation/validation yet. Follow the gates and legal review
+  in [ARCHITECTURE.md section 13](ARCHITECTURE.md#13-future-desktop-editions-and-licensing)
+  and [ROADMAP.md](ROADMAP.md).
+
+
+### ADR-060 — Optional local terrain and independent map overlays
+
+- Date: 2026-12-29. Status: accepted product direction; data sources,
+  cartography, packaging and performance remain candidates to validate.
+  The maintainer approved topographic contours and the shared map-layer
+  controls for activity-independent route planning.
+- Prefer an optional public terrain archive distinct from the OSM map
+  and road enrichment. Keep it local, reproducible and excluded from HA
+  backups. Do not transmit private geometry to an elevation provider.
+- Independent overlay visibility must not change routing or make private
+  history clickable. Preserve the existing network opt-in, authorization
+  and default-off roadworks/condition requirements.
+- Pilot contours before nationwide packaging; later assess reliable local
+  elevation profiles, ascent/descent and climb-aware routing. No
+  interruption to RP02.3a or new prerequisite for the basic planner.
+  See ROUTE_PLANNING.md and UI_GUIDELINES.md. No implementation or
+  measurements yet.
+
+
+### RP02.2 — Complete national boundary and interim road palette
+
+- Maintainer identified missing eastern boundary on schema v4 and asked for
+  prominent borders, a less gray basemap, the previously proposed road and
+  five-grade track palette, and a full-height desktop map.
+- Inspected the local public PBF: Finland relation 54224 includes 241
+  boundary ways; 77 lack admin_level=2. Decoded v4 near border locations:
+  Vaalimaa 9 features, Vartius 0, Raja-Jooseppi 0, Tornio 18 at z10.
+  Replace tagged-way selection with Osmium relation assembly and original
+  ring lines in schema v5; fail publication if border samples are absent.
+  No remote boundary requests or changes to the OSM input.
+- Use a violet solid boundary with halo, warm land background, greener
+  land cover and blue water. Use terracotta/gold/light paved hierarchy,
+  blue ordinary unpaved roads and explicit grade colors for tracks.
+  Unknown ordinary surfaces and unknown track grades remain separate from
+  known values. Preserve raw tags and semantics; no routing changes.
+- Use remaining desktop viewport height, not fixed 75dvh. Keep mobile
+  scrolling and legend accessible. No new runtime dependencies or
+  enrichment checkpoint changes. Host build and visual QA pending.
+
+### ADR-060 follow-up — regional KM10 prototype
+
+- Use MML Korkeusmalli 10 m (10 m raster, N2000, EPSG:3067;
+  stated vertical accuracy 1.4 m) as the initial source, under CC BY 4.0.
+  Record actual delivery date and input checksums. The resolution is
+  sufficient to trial 5 m contour spacing for route planning, not a
+  guarantee of road-grade or microtopographic accuracy.
+- Use manually acquired public GeoTIFFs and disposable GDAL tooling.
+  Mosaic before deriving contours; retain optional independent local
+  overlay. For regional QA only use bounded GeoJSON; nationwide tiling,
+  detailed elevation profiles and hillshade remain unverified follow-ups.
+- Keep the existing national enrichment run independent and unchanged.
+  See README in experiments/route_planning for host validation.
+
+### ADR-060 follow-up — nationwide terrain packaging prototype
+
+- Use the public CSC/Paituli 2019 MML KM10 snapshot for the first national
+  prototype, avoiding an API key and a new provider account. This is a
+  dated snapshot, not the current monthly MML product. Record data
+  supplier, original snapshot year, retrieval date, source and checksums.
+  The provider documents rsync bulk access; the public transfer is not
+  encrypted. Local hashes verify reuse, not remote authenticity.
+- Keep source acquisition and derived contours separate from road
+  enrichment. Use lazy GDAL mosaic, EPSG:3067/national N2000 heights,
+  5 m contours, 50/10/5 m zoom differentiation, intermediate GeoPackage
+  and separate local PMTiles. Reuse existing pinned Planetiler; no
+  additional runtime dependency. No private-data processing or remote
+  basemap requests in preview.
+- Require successful independent map-sheet-index and geographically
+  distributed MVT checks before publishing the national terrain
+  manifest. Host resource measurements and live visual QA remain pending.
+  Later evaluate current MML acquisition using its official keyed API.
+
+### ADR-061 — User-selectable public map packages
+
+Accepted by maintainer 2026-12-30. National inputs and intermediate files
+are substantially larger than final tiles; the observed 5 m contour
+archive alone is 1.775 GB versus approximately 2.1 GB for the basemap.
+
+- Separate public packages by region and purpose (basemap, routing,
+  Digiroad, optional terrain and later optional datasets). Selection is
+  independent of layer visibility. Contours are not installed by default.
+- Keep installed artifacts shareable across local views and make package
+  lifecycle independent of private vault data. No automatic external
+  fallback, implicit download or loss of user data when packages disappear.
+- Prefer prebuilt, independently versioned and verified artifacts for HAOS.
+  Decide distribution and exact package sizes after licensing, storage,
+  security and compatibility validation. Keep package semantics reusable
+  for future macOS/Windows editions.
+- Compare compact 10/20 m contour variants before choosing a delivery
+  variant; the suggested <500 MB target is not a measured result.
+- See ROUTE_PLANNING.md for lifecycle, compatibility, backup and acceptance
+  gates. Documentation only; no runtime package manager implemented.
+
+
+### ADR-061 addendum — Independent map updates are a blocking requirement
+
+Accepted by maintainer 2026-12-30. An ordinary integration/HACS or
+companion app software update must incur zero public map artifact
+downloads and must not rebuild, discard or replace compatible installed
+packages solely because the software version changed. Persistent package
+identity and data versions are independent of software releases.
+Package updates are separately owner-controlled; automatic package
+updates default off. Require explicit approval for affected dependencies
+and preserve other installed packages. Keep incompatible/missing
+artifacts and report unavailable functionality without silent download.
+These are mandatory RP02-A01/RP02-A02 release gates in ACCEPTANCE.md,
+including online/offline real HAOS update tests in TESTING.md.
+This addendum specifies future implementation and testing, not verified
+runtime behavior.
+
+### ADR-062 — Finland-only Route Planner
+
+Accepted by maintainer 2026-12-30. Prioritize a high-quality Finnish
+planner rather than a geographically broad planner with inconsistent data.
+
+- Finland is the supported scope for the Route Planner, its detailed local
+  basemap and automatic planning, enrichment, terrain/elevation, address
+  search, roadworks and related data pipelines. Foreign planner coverage
+  is not a committed follow-up.
+- Existing Valhalla Finland, Sweden, Norway and Estonia country selection
+  and historical road matching are explicitly retained; recorded activity
+  history/import/view/export remain independent of geographic coverage.
+- Keep package identifiers and generic architecture geographically explicit
+  and reusable. No automatic external fallback or new package downloads
+  when the planner reaches its coverage limits.
+- Additional planner countries require a separate product decision and
+  evidence of usable, legally distributable and sustainable data coverage,
+  maintenance effort and resource impact. No new licensing assumptions.
+- Supersedes the earlier direction to expand planner country selection
+  after the Finland candidate. See ROUTE_PLANNING.md.

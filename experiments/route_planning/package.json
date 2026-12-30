@@ -1,0 +1,15 @@
+{
+  "name": "trackatlas-rp01",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test *.test.mjs",
+    "start": "node serve.mjs"
+  },
+  "dependencies": {
+    "@mapbox/vector-tile": "2.0.5",
+    "maplibre-gl": "5.24.0",
+    "pbf": "4.0.2",
+    "pmtiles": "4.5.0"
+  }
+}

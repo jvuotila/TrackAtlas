@@ -1,0 +1,29 @@
+schema_name: trackatlas-finland-terrain
+schema_description: Public KM10 2019 elevation contours (N2000)
+version: 1
+is_overlay: true
+attribution: '© Maanmittauslaitos – Korkeusmalli 10 m, Paituli 2019 snapshot, CC BY 4.0'
+args:
+  minzoom: 9
+  maxzoom: 14
+sources:
+  terrain:
+    type: geopackage
+    local_path: /data/contours.gpkg
+    projection: EPSG:3067
+layers:
+  - id: contours
+    features:
+      - source: terrain
+        geometry: line
+        include_when:
+          detail: [major, intermediate, minor]
+        min_zoom:
+          default_value: 13
+          overrides:
+            9:
+              detail: major
+            11:
+              detail: intermediate
+        attributes:
+          - {key: elevation, tag_value: elevation, type: integer}

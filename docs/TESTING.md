@@ -146,6 +146,54 @@ embedded Home Assistant contexts. Do not
 equate an isolated staging or VFS experiment with an end-to-end portable backup
 test.
 
+## HAOS software updates and public map package lifecycle
+
+Mandatory release evidence for RP02-A01 and RP02-A02
+([ACCEPTANCE.md](ACCEPTANCE.md)); use a disposable supported HAOS instance
+with synthetic private data and verified public map packages, not the
+maintainer's production instance.
+
+1. Install compatible base, Digiroad, contours and routing packages.
+   Record package IDs, versions, sizes and SHA-256 checksums, active
+   selections, file locations, application versions and a baseline map
+   and routing smoke test. Disable scheduled map updates.
+2. With the network available, install a normal integration software
+   patch via the supported HACS workflow; reload/restart as required.
+   Repeat for a companion app/container-only software update. Monitor
+   package-provider requests and artifact transfer byte counts (backend
+   instrumentation or controlled test provider), local build invocations
+   and file state. Package artifact requests/bytes, builds, deletions and
+   replacements caused by each software update must all be zero.
+   A matching final checksum alone is not sufficient evidence.
+3. Repeat restart/reload and, after staging the new software locally,
+   software update without map-provider network access. The previously
+   installed compatible map and routing functionality remain available.
+   Verify unchanged package hashes, versions and selections, and
+   accessible synthetic vault contents.
+4. Test deliberately missing/incompatible package metadata after a
+   software upgrade. Show an actionable state, retain all existing
+   artifacts and do not initiate download or rebuild. Unavailable
+   functions must not silently fall back to external providers.
+5. Offer an independent Digiroad update compatible with the installed
+   basemap. Approve only that update; verify the exact selected package
+   is acquired, checked and atomically published, other package files
+   and versions remain unchanged and no optional unselected packages
+   are fetched. Test an update requiring an incompatible dependency:
+   show the dependency and total size and await explicit approval.
+6. Interrupt a package download, restart and resume the partial
+   download; simulate corrupt data and insufficient disk space. Keep
+   the last verified compatible package active until a replacement
+   passes integrity checks. Verify cancellation/rollback and no
+   changes to private route or activity data.
+7. Record real HAOS/Core/Supervisor and package versions, test commands,
+   artifact request and byte counts, unchanged hashes, build events,
+   offline behavior, peak staging space and any failures in PROGRESS.md.
+   Do not mark the gate passed until the real HAOS evidence exists.
+
+## HAOS resource and performance qualification
+
+Follow the [hardware benchmark matrix](HARDWARE_REQUIREMENTS.md#reference-benchmark-matrix-before-publishing-support). Compare lightweight and full Finland installations on actual representative HAOS hosts under normal HA workloads. Development-host Docker measurements are not HAOS support evidence. Record host and client resource peaks, latencies, failures and profile-specific limitations before stating minimum or recommended hardware.
+
 ## Responsive and accessibility checks
 
 Use the viewport and interaction matrix in `UI_GUIDELINES.md`. Automated browser tests must cover core journeys on a narrow phone and desktop at minimum; include tablet and wide desktop layout checks. Test touch emulation and keyboard use; supplement with actual Android/iOS device and HA Companion App checks before claiming support. Browser emulation is not a substitute for real-device verification. Test light/dark themes, Finnish/English, long labels and system/browser text scaling. Check horizontal document overflow, hidden/overlapping controls, scroll traps, map resize and modal action visibility. Automated accessibility scans plus manual keyboard/focus review; do not claim formal conformance from automated checks alone.
