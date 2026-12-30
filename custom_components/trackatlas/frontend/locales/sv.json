@@ -28,7 +28,6 @@
     "localMapDigiroadSurface": "Digiroad vägytor",
     "localMapDigiroadCoverage": "Digiroad täckning",
     "localMapDigiroadCondition": "Vägskick",
-    "localMapRelief": "Höjdfärger",
     "localMapTerrain": "Höjdkurvor",
     "localMapConditionRetrieved": "Vägskicksdata hämtades {date}. Nyligen utförd beläggning kanske inte visas.",
     "localMapConditionDateUnknown": "Hämtningsdatum för vägskicksdata saknas.",

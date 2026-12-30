@@ -28,7 +28,6 @@
     "localMapDigiroadSurface": "Επιφάνειες Digiroad",
     "localMapDigiroadCoverage": "Κάλυψη Digiroad",
     "localMapDigiroadCondition": "Κατάσταση δρόμων",
-    "localMapRelief": "Χρώματα υψομέτρου",
     "localMapTerrain": "Ισοϋψείς καμπύλες",
     "localMapConditionRetrieved": "Τα δεδομένα οδικού δικτύου ανακτήθηκαν στις {date}. Νέες ασφαλτοστρώσεις ενδέχεται να μην εμφανίζονται.",
     "localMapConditionDateUnknown": "Άγνωστη ημερομηνία ανάκτησης δεδομένων.",

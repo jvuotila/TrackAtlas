@@ -28,7 +28,6 @@
     "localMapDigiroadSurface": "Superficies Digiroad",
     "localMapDigiroadCoverage": "Cobertura Digiroad",
     "localMapDigiroadCondition": "Estado de carreteras",
-    "localMapRelief": "Colores de elevación",
     "localMapTerrain": "Curvas de nivel",
     "localMapConditionRetrieved": "Datos del estado de carreteras obtenidos el {date}. Es posible que no incluyan pavimentos recientes.",
     "localMapConditionDateUnknown": "Fecha de obtención de datos desconocida.",

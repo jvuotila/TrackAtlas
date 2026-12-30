@@ -28,7 +28,6 @@
     "localMapDigiroadSurface": "Digiroad veidekke",
     "localMapDigiroadCoverage": "Digiroad dekning",
     "localMapDigiroadCondition": "Veistandard",
-    "localMapRelief": "Høydefarger",
     "localMapTerrain": "Høydekurver",
     "localMapConditionRetrieved": "Veistandarddata hentet {date}. Ny asfalt vises kanskje ikke.",
     "localMapConditionDateUnknown": "Hentedato for veistandarddata er ukjent.",

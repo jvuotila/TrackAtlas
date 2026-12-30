@@ -48,10 +48,10 @@ test('condition overview switches to detailed data at zoom 10; both use one togg
 
 import { addTerrainStyle, setTerrainVisibility, conditionDateLabel } from '../custom_components/trackatlas/frontend/local-map/terrain-style.mjs';
 
-test('terrain overlays remain independent and water covers the terrain', () => {
+test('elevation tint is always visible with installed data and contours remain optional', () => {
   for (const dark of [true, false]) {
     const urls = { terrain: overlay, relief: overlay, sea: overlay };
-    const style = addTerrainStyle(mapStyle(archive, dark), urls, dark, { terrain: false, relief: true });
+    const style = addTerrainStyle(mapStyle(archive, dark), urls, dark, { terrain: false });
     const index = id => style.layers.findIndex(layer => layer.id === id);
     assert.ok(index('elevation-tint') < index('contours-major'));
     assert.ok(index('contours-major') < index('sea-fill'));
@@ -62,10 +62,13 @@ test('terrain overlays remain independent and water covers the terrain', () => {
     assert.equal(style.layers[index('background')].paint['background-color'], dark ? '#202b32' : '#f2f3f2');
     const updates = new Map();
     setTerrainVisibility({ getLayer: id => style.layers.find(layer => layer.id === id),
-      setLayoutProperty: (id, _, value) => updates.set(id, value) }, { terrain: true, relief: false });
-    assert.equal(updates.get('elevation-tint'), 'none');
+      setLayoutProperty: (id, _, value) => updates.set(id, value) }, { terrain: true });
+    assert.ok(!updates.has('elevation-tint'));
     assert.equal(updates.get('contours-major'), 'visible');
     assert.ok(!updates.has('sea-fill'));
+    const recreated = addTerrainStyle(mapStyle(archive, dark), urls, dark, { terrain: true });
+    assert.equal(recreated.layers.find(layer => layer.id === 'elevation-tint').layout.visibility, 'visible');
+    assert.equal(recreated.layers.find(layer => layer.id === 'contours-major').layout.visibility, 'visible');
   }
 });
 

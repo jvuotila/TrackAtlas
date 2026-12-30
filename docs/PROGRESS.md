@@ -4646,3 +4646,13 @@ requirements and decision records before starting work.
 - Updated the exact MapLibre GL JS pin and bundled browser distribution
   to 5.24.1 to fix GHSA-jrc7-96c5-q579. Prototype npm audit reports zero
   vulnerabilities; no forced dependency changes.
+
+
+### RP02.3b.3 — permanent elevation coloring
+
+- Maintainer approved the real HAOS elevation colors and requested them
+  as part of the default basemap. When the optional public relief package
+  is installed, display it automatically in both themes; remove its toggle.
+  Contours remain separately selectable and off initially.
+- Base remains usable without the relief package. No map data, service,
+  add-on version or cache changes.

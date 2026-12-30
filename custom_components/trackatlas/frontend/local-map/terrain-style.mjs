@@ -16,7 +16,7 @@ export function addTerrainStyle(style, archives, dark, options) {
   if (archives.relief) {
     source("relief", km10);
     aboveLand([{ id: "elevation-tint", type: "fill", source: "relief", "source-layer": "relief",
-      layout: { visibility: visibility(options.relief) },
+      layout: { visibility: "visible" },
       paint: { "fill-color": ["match", ["get", "band"], ...palette.flatMap((color, band) => [band, color]), palette[0]],
         "fill-opacity": dark ? 0.4 : 0.85, "fill-antialias": false } }]);
   }
@@ -51,10 +51,8 @@ export function addTerrainStyle(style, archives, dark, options) {
 }
 
 export function setTerrainVisibility(map, options) {
-  for (const [ids, enabled] of [[contourIds, options.terrain], [["elevation-tint"], options.relief]]) {
-    for (const id of ids) {
-      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", enabled ? "visible" : "none");
-    }
+  for (const id of contourIds) {
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", options.terrain ? "visible" : "none");
   }
 }
 

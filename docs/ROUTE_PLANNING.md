@@ -867,8 +867,8 @@ validation. This is not a production package lifecycle implementation.
 Keep sea, generalized elevation colors and detailed contours independent
 of the basemap and Valhalla graph. Sea must use actual coastline-derived
 water polygon geometry; unrepresented neighboring land stays neutral.
-The KM10 elevation tint is an optional generalized visualization, not
-an elevation measurement layer for routing. Keep roads, labels and
+The optional KM10 elevation package is an always-visible generalized
+visualization when installed, not an elevation measurement layer for routing. Keep roads, labels and
 restriction symbols legible above terrain. Contours are independently
 optional and off by default. Display road-condition package retrieval
 date (not measurement or publication date) when condition is enabled;
