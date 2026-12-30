@@ -2695,9 +2695,13 @@ class TrackAtlasPanel extends HTMLElement {
               <strong id="local-map-heading"></strong>
               <label><input class="local-map-gates" type="checkbox" checked><span></span></label>
               <label><input class="local-map-dark" type="checkbox"><span></span></label>
+              <label hidden><input class="local-map-digiroad-surface" type="checkbox"><span></span></label>
+              <label hidden><input class="local-map-digiroad-coverage" type="checkbox"><span></span></label>
+              <label hidden><input class="local-map-digiroad-condition" type="checkbox"><span></span></label>
               <button type="button" class="local-map-close" style="margin-inline-start:auto"></button>
             </div>
             <div class="local-map-canvas" style="position:relative;flex:1;min-height:0"></div>
+            <p class="local-map-digiroad-note" hidden style="margin:4px 12px"></p>
             <p class="local-map-status" role="status" style="margin:8px 12px"></p>
           </div>
         </dialog>
@@ -3400,6 +3404,9 @@ class TrackAtlasPanel extends HTMLElement {
     label("#local-map-heading", text.localMapTitle);
     label(".local-map-gates + span", text.localMapGates);
     label(".local-map-dark + span", text.localMapDark);
+    label(".local-map-digiroad-surface + span", text.localMapDigiroadSurface);
+    label(".local-map-digiroad-coverage + span", text.localMapDigiroadCoverage);
+    label(".local-map-digiroad-condition + span", text.localMapDigiroadCondition);
     label(".local-map-close", text.localMapClose);
     label(".local-map-status", text.localMapLoading);
     dialog.querySelector(".local-map-close")?.addEventListener("click", () => this.#closeLocalPreview(), { signal: controller.signal });

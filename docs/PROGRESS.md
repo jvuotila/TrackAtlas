@@ -4571,3 +4571,38 @@ requirements and decision records before starting work.
   and retaining the existing detailed points at z12+.
 - The 1.3.1 fix is verified on the maintainer's HAOS, but its CI/main
   publication and the remaining RP02 acceptance criteria are pending.
+
+### Session — 2026-12-30 / RP02.3b.2 independent Digiroad preview
+
+- PR #113: all four CI jobs succeeded; merge verified at main a89b81d.
+  Parent 1.3.1 repair and the actual HAOS test remain intact.
+- Started isolated branch from that commit; existing dirty worktree and
+  unrelated prototype color edits remain unchanged. Candidate app 1.4.0
+  imports an optional Digiroad package separately under
+  /data/map_cache/planner-digiroad, with the same size, checksum and atomic
+  publication constraints as the existing basemap; verifies the OSM
+  snapshot identity against installed base before import and delivery.
+- Added fixed authenticated range/status resources and three independently
+  controlled, initially hidden overlays: candidate surfaces, source
+  coverage and measured condition. No routing changes, no external
+  requests, no automatic downloads, no base replacement. Old app/absent
+  Digiroad continues showing the base alone. Candidate-only; dataset
+  license review and production acceptance gates remain pending.
+- Actual 558,223,666-byte nationwide archive copied to a temporary cache
+  and verified, with subsequent import reusing it. 30 focused Python
+  tests, 13 Node tests, targeted Ruff/mypy, panel TypeScript and MapLibre
+  style validation (both themes) passed. Local real-browser/HAOS checks
+  and full CI pending.
+- Added separate derived overview ZIP with z8–9 measured condition tiles
+  and z8–12 clustered barrier points; transition to detailed sources at
+  z10 and z12 respectively. The base and Digiroad checksums identify
+  compatible source archives. No additional downloads or dependencies;
+  fixed authenticated endpoints and bounded ZIP members. Real HAOS
+  verification still pending.
+- Verified real nationwide archive preparation and independent installation
+  and reuse; overview ZIP is 7,743,547 bytes, includes 45,366 mapped barrier
+  points, and is built only from the installed base and Digiroad archives.
+  Bounds are taken from the base, not Digiroad's world-wide header bounds.
+  Focused public-map tests (21), Node tests (14), Ruff, targeted strict
+  mypy, panel TypeScript, and both MapLibre style validations passed.
+  Full CI and actual Home Assistant deployment remain pending.

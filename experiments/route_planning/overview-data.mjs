@@ -134,3 +134,7 @@ export async function buildConditionOverviewTile(path, zoom, x, y) {
   });
   return encodeConditionTile(groups, extent);
 }
+
+export function conditionOverviewBounds(path, zoom) {
+  return withArchive(path, async archive => tileBounds(await archive.getHeader(), zoom));
+}

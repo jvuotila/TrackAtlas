@@ -1536,7 +1536,12 @@ def serve_panel(page, tile_requests=None):
                 f"/trackatlas-assets/local-map/{name}": PANEL.parent
                 / "local-map"
                 / name
-                for name in ("preview.mjs", "style.mjs", "barriers.mjs")
+                for name in (
+                    "preview.mjs",
+                    "style.mjs",
+                    "barriers.mjs",
+                    "digiroad-style.mjs",
+                )
             },
             **{
                 f"/locales/{code}.json": PANEL.parent / "locales" / f"{code}.json"

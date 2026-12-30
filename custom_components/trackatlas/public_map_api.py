@@ -11,6 +11,7 @@ _MAX_RANGE = 8 * 1024 * 1024
 _RANGE = re.compile(r"bytes=(\d{1,12})-(\d{1,12})")
 _CONTENT_RANGE = re.compile(r"bytes (\d{1,12})-(\d{1,12})/(\d{1,12})")
 _ORIGIN = "http://127.0.0.1:8003"
+_CONDITION_TILE = re.compile(r"condition-([89])-(\d{1,3})-(\d{1,3})\.mvt")
 _LIMIT_KEY = "trackatlas_public_map_requests"
 
 
@@ -40,11 +41,23 @@ class PublicMapView(HomeAssistantView):
             return web.Response(status=403)
         if not hass.config_entries.async_loaded_entries("trackatlas"):
             return web.Response(status=503)
-        if resource not in ("status", "finland.pmtiles"):
+        tile = _CONDITION_TILE.fullmatch(resource)
+        condition_tile = False
+        if tile:
+            zoom, x, y = map(int, tile.groups())
+            condition_tile = x < (1 << zoom) and y < (1 << zoom)
+        is_binary = resource == "barriers-overview" or condition_tile
+        if not is_binary and resource not in (
+            "status",
+            "finland.pmtiles",
+            "digiroad-status",
+            "overview-status",
+            "digiroad.pmtiles",
+        ):
             return web.Response(status=404)
         byte_range = None
         headers = {}
-        if resource == "finland.pmtiles":
+        if resource in ("finland.pmtiles", "digiroad.pmtiles"):
             byte_range = parse_range(request.headers.get("Range", ""))
             if byte_range is None:
                 return web.Response(status=416)
@@ -70,7 +83,7 @@ class PublicMapView(HomeAssistantView):
                     if response.status != expected:
                         return web.Response(status=503)
                     output_headers = {"Cache-Control": "no-store"}
-                    maximum = 4096
+                    maximum = _MAX_RANGE if is_binary else 4096
                     if byte_range is not None:
                         content_range = response.headers.get("Content-Range", "")
                         match = _CONTENT_RANGE.fullmatch(content_range)
@@ -99,14 +112,16 @@ class PublicMapView(HomeAssistantView):
                         body.extend(chunk)
                         if len(body) > maximum:
                             return web.Response(status=502)
-                    if byte_range is not None and len(body) != maximum:
+                    if len(body) != response.content_length or (
+                        byte_range is not None and len(body) != maximum
+                    ):
                         return web.Response(status=502)
                     return web.Response(
                         status=expected,
                         body=bytes(body),
                         headers=output_headers,
                         content_type="application/json"
-                        if byte_range is None
+                        if byte_range is None and not is_binary
                         else "application/octet-stream",
                     )
         except ClientError, TimeoutError:

@@ -1,5 +1,7 @@
 """Loopback-only Finland basemap preview using a verified local public archive."""
 
+from __future__ import annotations
+
 import hashlib
 import json
 import os
@@ -7,12 +9,20 @@ import re
 import shutil
 import stat
 import tempfile
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import BoundedSemaphore
 from typing import Any
 
 CACHE = Path("/data/map_cache/planner-finland")
+DIGIROAD_CACHE = CACHE.with_name("planner-digiroad")
+OVERVIEW_CACHE = CACHE.with_name("planner-overview")
+PACKAGE_FILES = {
+    "overview": ("overview.json", "overview.zip"),
+    "base": ("map.json", "finland.pmtiles"),
+    "digiroad": ("digiroad.json", "digiroad.pmtiles"),
+}
 IMPORT = Path("/share/trackatlas-map-import")
 MAX_RANGE = 8 * 1024 * 1024
 MAX_MANIFEST = 64 * 1024
@@ -20,7 +30,43 @@ RANGE = re.compile(r"bytes=(\d{1,12})-(\d{1,12})")
 REQUESTS = BoundedSemaphore(4)
 
 
-def read_manifest(path: Path) -> dict[str, Any]:
+CONDITION_TILE = re.compile(r"condition-([89])-(\d{1,3})-(\d{1,3})\.mvt")
+
+
+def is_condition_tile(name: str) -> bool:
+    match = CONDITION_TILE.fullmatch(name)
+    if not match:
+        return False
+    zoom, x, y = map(int, match.groups())
+    return x < (1 << zoom) and y < (1 << zoom)
+
+
+def validate_overview(path: Path) -> None:
+    """Bound ZIP contents; never extract or serve arbitrary member names."""
+    if path.stat().st_size > 256 * 1024 * 1024:
+        raise ValueError("Overview too large")
+    with zipfile.ZipFile(path) as archive:
+        members = archive.infolist()
+        names = {member.filename for member in members}
+        if (
+            sum(member.file_size for member in members) > 512 * 1024 * 1024
+            or len(members) > 4096
+            or len(names) != len(members)
+            or not {"barriers.geojson", "condition-empty.mvt"} <= names
+        ):
+            raise ValueError("Invalid overview inventory")
+        for member in members:
+            if (
+                member.file_size > MAX_RANGE
+                or member.filename not in {"barriers.geojson", "condition-empty.mvt"}
+                and not is_condition_tile(member.filename)
+            ):
+                raise ValueError("Invalid overview member")
+        if archive.testzip() is not None:
+            raise ValueError("Invalid overview checksum")
+
+
+def read_manifest(path: Path, kind: str = "base") -> dict[str, Any]:
     """Accept only the known Finland map schema and fixed archive identity."""
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as stream:
@@ -34,46 +80,98 @@ def read_manifest(path: Path) -> dict[str, Any]:
         raise ValueError("Invalid manifest")
     archive = manifest["archive"]
     if (
-        manifest["region"] != "finland"
-        or manifest["schema"]["version"] != 5
-        or archive["filename"] != "map_cache/finland.pmtiles"
-        or type(archive["bytes"]) is not int
+        type(archive["bytes"]) is not int
         or not 127 <= archive["bytes"] <= 20_000_000_000
         or not re.fullmatch(r"[a-f0-9]{64}", archive["sha256"])
     ):
-        raise ValueError("Unsupported Finland map manifest")
+        raise ValueError("Invalid archive identity")
+    if kind == "base":
+        if (
+            manifest["region"] != "finland"
+            or manifest["schema"]["version"] != 5
+            or archive["filename"] != "map_cache/finland.pmtiles"
+        ):
+            raise ValueError("Unsupported Finland map manifest")
+    elif kind == "digiroad":
+        if (
+            manifest["region"] != "Finland"
+            or manifest["schema"] != 1
+            or manifest["format"] != "pmtiles"
+            or manifest["status"] != "public-candidate-not-for-production"
+            or not re.fullmatch(r"[a-f0-9]{64}", manifest["osm_source"]["sha256"])
+        ):
+            raise ValueError("Unsupported Digiroad manifest")
+    elif kind == "overview":
+        if (
+            manifest["region"] != "Finland"
+            or manifest["schema"] != 1
+            or manifest["format"] != "zip"
+            or archive["bytes"] > 256 * 1024 * 1024
+            or not re.fullmatch(r"[a-f0-9]{64}", manifest["base_sha256"])
+            or not re.fullmatch(r"[a-f0-9]{64}", manifest["digiroad_sha256"])
+        ):
+            raise ValueError("Unsupported overview manifest")
+    else:
+        raise ValueError("Unknown map package")
     return manifest
 
 
-def archive_info(cache: Path) -> dict[str, Any]:
+def archive_info(cache: Path, kind: str = "base") -> dict[str, Any]:
     """Inspect only the fixed verified package, never an arbitrary path."""
     if cache.is_symlink() or not cache.is_dir():
         raise ValueError("Invalid cache directory")
-    manifest = read_manifest(cache / "map.json")
-    path = cache / "finland.pmtiles"
+    manifest_name, archive_name = PACKAGE_FILES[kind]
+    manifest = read_manifest(cache / manifest_name, kind)
+    path = cache / archive_name
     if path.is_symlink() or not path.is_file():
         raise ValueError("Invalid archive")
     if path.stat().st_size != manifest["archive"]["bytes"]:
         raise ValueError("Archive size mismatch")
     with path.open("rb") as stream:
-        if stream.read(8) != b"PMTiles\x03":
+        if not (
+            stream.read(8).startswith(b"PK\x03\x04")
+            if kind == "overview"
+            else stream.read(8) == b"PMTiles\x03"
+        ):
             raise ValueError("Invalid PMTiles header")
     return manifest
 
 
-def install_once(source: Path, cache: Path) -> bool:
+def check_osm_source(manifest: dict[str, Any], base: dict[str, Any]) -> None:
+    """Never display matched road data against an unrelated OSM snapshot."""
+    expected = base["source"]
+    actual = manifest["osm_source"]
+    if actual["sha256"] != expected["sha256"] or actual["bytes"] != expected["bytes"]:
+        raise ValueError("Digiroad OSM snapshot differs from basemap")
+
+
+def check_base(manifest: dict[str, Any], base: dict[str, Any], kind: str) -> None:
+    if kind == "overview":
+        if manifest["base_sha256"] != base["archive"]["sha256"]:
+            raise ValueError("Overview differs from basemap")
+    else:
+        check_osm_source(manifest, base)
+
+
+def install_once(
+    source: Path, cache: Path, kind: str = "base", base: dict[str, Any] | None = None
+) -> bool:
     """Copy a manually staged package, verify it, and publish atomically."""
+    if kind in ("digiroad", "overview") and base is None:
+        raise ValueError("Digiroad requires the installed basemap identity")
     if cache.exists() or cache.is_symlink():
-        archive_info(cache)
+        manifest = archive_info(cache, kind)
+        if base is not None:
+            check_base(manifest, base, kind)
         return False
     if source.is_symlink():
         raise ValueError("Invalid import directory")
-    if (
-        not (source / "map.json").is_file()
-        or not (source / "finland.pmtiles").is_file()
-    ):
+    manifest_name, archive_name = PACKAGE_FILES[kind]
+    if not (source / manifest_name).is_file() or not (source / archive_name).is_file():
         return False
-    manifest = read_manifest(source / "map.json")
+    manifest = read_manifest(source / manifest_name, kind)
+    if base is not None:
+        check_base(manifest, base, kind)
     expected = manifest["archive"]
     cache.parent.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(cache.parent).free < expected["bytes"] + 256 * 1024 * 1024:
@@ -85,12 +183,10 @@ def install_once(source: Path, cache: Path) -> bool:
         digest = hashlib.sha256()
         size = 0
         # Reject symlinks, special files and incomplete copies.
-        fd = os.open(
-            source / "finland.pmtiles", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-        )
+        fd = os.open(source / archive_name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with (
             os.fdopen(fd, "rb") as incoming,
-            (staging / "finland.pmtiles").open("xb") as out,
+            (staging / archive_name).open("xb") as out,
         ):
             if not stat.S_ISREG(os.fstat(incoming.fileno()).st_mode):
                 raise ValueError("Expected a regular public archive")
@@ -104,8 +200,10 @@ def install_once(source: Path, cache: Path) -> bool:
             os.fsync(out.fileno())
         if size != expected["bytes"] or digest.hexdigest() != expected["sha256"]:
             raise ValueError("Archive checksum mismatch")
-        (staging / "map.json").write_text(json.dumps(manifest), encoding="utf-8")
-        archive_info(staging)
+        (staging / manifest_name).write_text(json.dumps(manifest), encoding="utf-8")
+        archive_info(staging, kind)
+        if kind == "overview":
+            validate_overview(staging / archive_name)
         staging.rename(cache)
     return True
 
@@ -137,19 +235,32 @@ class Handler(BaseHTTPRequestHandler):
             REQUESTS.release()
 
     def _get(self) -> None:
-        if self.path not in ("/status", "/finland.pmtiles"):
+        name = self.path.removeprefix("/")
+        if name in ("overview-status", "barriers-overview") or is_condition_tile(name):
+            self._overview(name)
+            return
+        resources = {
+            "/status": (CACHE, "base", True),
+            "/finland.pmtiles": (CACHE, "base", False),
+            "/digiroad-status": (DIGIROAD_CACHE, "digiroad", True),
+            "/digiroad.pmtiles": (DIGIROAD_CACHE, "digiroad", False),
+        }
+        if self.path not in resources:
             self.send_error(404)
             return
+        cache, kind, is_status = resources[self.path]
         try:
-            manifest = archive_info(CACHE)
+            manifest = archive_info(cache, kind)
+            if kind == "digiroad":
+                check_osm_source(manifest, archive_info(CACHE))
         except (OSError, ValueError, KeyError, TypeError):
             self.send_error(404)
             return
-        if self.path == "/status":
+        if is_status:
             body = json.dumps(
                 {
                     "region": "finland",
-                    "schema": manifest["schema"]["version"],
+                    "schema": manifest["schema"]["version"] if kind == "base" else 1,
                     "bytes": manifest["archive"]["bytes"],
                     "sha256": manifest["archive"]["sha256"],
                 }
@@ -163,7 +274,7 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 self.send_error(416)
                 return
-            with (CACHE / "finland.pmtiles").open("rb") as stream:
+            with (cache / PACKAGE_FILES[kind][1]).open("rb") as stream:
                 stream.seek(start)
                 body = stream.read(end - start + 1)
             if len(body) != end - start + 1:
@@ -173,6 +284,49 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
             self.send_header("Accept-Ranges", "bytes")
+        self._write(body)
+
+    def _overview(self, name: str) -> None:
+        try:
+            manifest = archive_info(OVERVIEW_CACHE, "overview")
+            base = archive_info(CACHE)
+            check_base(manifest, base, "overview")
+            try:
+                digiroad = archive_info(DIGIROAD_CACHE, "digiroad")
+                check_osm_source(digiroad, base)
+                condition = manifest["digiroad_sha256"] == digiroad["archive"]["sha256"]
+            except (OSError, ValueError, KeyError, TypeError):
+                condition = False
+            if name == "overview-status":
+                body = json.dumps(
+                    {
+                        "region": "finland",
+                        "schema": 1,
+                        "barriers": True,
+                        "condition": condition,
+                    }
+                ).encode()
+                content_type = "application/json"
+            else:
+                if name != "barriers-overview" and not condition:
+                    self.send_error(404)
+                    return
+                member = "barriers.geojson" if name == "barriers-overview" else name
+                with zipfile.ZipFile(OVERVIEW_CACHE / "overview.zip") as archive:
+                    if member not in archive.namelist() and is_condition_tile(member):
+                        member = "condition-empty.mvt"
+                    if archive.getinfo(member).file_size > MAX_RANGE:
+                        raise ValueError("Overview member too large")
+                    body = archive.read(member)
+                content_type = "application/octet-stream"
+        except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile):
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self._write(body)
+
+    def _write(self, body: bytes) -> None:
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -195,4 +349,14 @@ if __name__ == "__main__":
             "Check staging and free space.",
             flush=True,
         )
+    try:
+        if install_once(IMPORT, DIGIROAD_CACHE, "digiroad", archive_info(CACHE)):
+            print("TrackAtlas Digiroad installed and checksum verified.", flush=True)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        print(f"TrackAtlas Digiroad unavailable: {type(error).__name__}.", flush=True)
+    try:
+        if install_once(IMPORT, OVERVIEW_CACHE, "overview", archive_info(CACHE)):
+            print("TrackAtlas overview installed and checksum verified.", flush=True)
+    except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
+        print(f"TrackAtlas overview unavailable: {type(error).__name__}.", flush=True)
     ThreadingHTTPServer(("127.0.0.1", 8003), Handler).serve_forever()
