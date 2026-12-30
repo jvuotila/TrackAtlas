@@ -1,5 +1,6 @@
 import { mapStyle } from "./style.mjs";
-import { bindBarrierIcons, setBarrierVisibility } from "./barriers.mjs";
+import { addDigiroadStyle, setDigiroadVisibility } from "./digiroad-style.mjs";
+import { bindBarrierIcons, setBarrierVisibility, expandBarrierCluster } from "./barriers.mjs";
 
 const base = "/trackatlas-assets/local-map/";
 const endpoint = "/api/trackatlas/public-map/";
@@ -45,14 +46,25 @@ export async function openPreview(dialog, hass, signal, text) {
   const container = dialog.querySelector(".local-map-canvas");
   const gates = dialog.querySelector(".local-map-gates");
   const dark = dialog.querySelector(".local-map-dark");
+  const surface = dialog.querySelector(".local-map-digiroad-surface");
+  const coverage = dialog.querySelector(".local-map-digiroad-coverage");
+  const condition = dialog.querySelector(".local-map-digiroad-condition");
+  const note = dialog.querySelector(".local-map-digiroad-note");
+  const controls = [surface, coverage, condition];
+  for (const control of controls) control.closest("label").hidden = true;
+  note.hidden = true;
+  const options = () => ({ surface: surface.checked, coverage: coverage.checked, condition: condition.checked });
   const start = performance.now();
   let map;
   let registered = false;
+  let overviewRegistered = false;
   const close = () => {
     map?.remove();
     map = undefined;
     if (registered) window.maplibregl.removeProtocol("pmtiles");
     registered = false;
+    if (overviewRegistered) window.maplibregl.removeProtocol("trackatlas-condition");
+    overviewRegistered = false;
   };
   signal.addEventListener("abort", close, { once: true });
   const active = () => !signal.aborted;
@@ -73,29 +85,29 @@ export async function openPreview(dialog, hass, signal, text) {
     await Promise.all([loadScript("maplibre-gl.js"), loadScript("pmtiles.js"), loadStyles(dialog)]);
     if (!active()) return;
     const archiveUrl = location.origin + endpoint + "finland.pmtiles";
-    const source = {
-      getKey: () => archiveUrl,
+    const source = (resource, packageInfo, url) => ({
+      getKey: () => url,
       async getBytes(offset, length, tileSignal) {
         const end = offset + length - 1;
         if (!active() || !Number.isSafeInteger(offset) || !Number.isSafeInteger(length) ||
-            offset < 0 || length < 1 || length > 8 * 1024 * 1024 || end >= info.bytes) {
+            offset < 0 || length < 1 || length > 8 * 1024 * 1024 || end >= packageInfo.bytes) {
           throw new Error("Invalid local map byte range");
         }
-        const result = await hass.fetchWithAuth(endpoint + "finland.pmtiles", {
+        const result = await hass.fetchWithAuth(endpoint + resource, {
           signal: tileSignal ? AbortSignal.any([signal, tileSignal]) : signal,
           headers: { Range: `bytes=${offset}-${end}` },
           cache: "no-store",
         });
         if (result.status !== 206 ||
-            result.headers.get("Content-Range") !== `bytes ${offset}-${end}/${info.bytes}`) {
+            result.headers.get("Content-Range") !== `bytes ${offset}-${end}/${packageInfo.bytes}`) {
           throw new Error("Invalid local map response");
         }
         const data = await result.arrayBuffer();
         if (data.byteLength !== length) throw new Error("Incomplete local map range");
-        return { data, etag: info.sha256 };
+        return { data, etag: packageInfo.sha256 };
       },
-    };
-    const archive = new window.pmtiles.PMTiles(source);
+    });
+    const archive = new window.pmtiles.PMTiles(source("finland.pmtiles", info, archiveUrl));
     const header = await archive.getHeader();
     const metadata = await archive.getMetadata();
     if (!active()) return;
@@ -105,9 +117,77 @@ export async function openPreview(dialog, hass, signal, text) {
     const layers = metadata.vector_layers.map(layer => layer.id).filter(id => id !== "barriers");
     const protocol = new window.pmtiles.Protocol();
     protocol.add(archive);
+    let digiroadUrl;
+    try {
+      const response = await hass.fetchWithAuth(endpoint + "digiroad-status", { signal });
+      if (response.ok) {
+        const info = await response.json();
+        if (info.region !== "finland" || info.schema !== 1 || !Number.isSafeInteger(info.bytes) || info.bytes < 127) {
+          throw new Error("Unsupported Digiroad package");
+        }
+        const url = location.origin + endpoint + "digiroad.pmtiles";
+        const digiroad = new window.pmtiles.PMTiles(source("digiroad.pmtiles", info, url));
+        const header = await digiroad.getHeader();
+        const metadata = await digiroad.getMetadata();
+        if (header.specVersion !== 3 || !metadata.vector_layers?.some(layer => layer.id === "digiroad")) {
+          throw new Error("Unsupported Digiroad archive");
+        }
+        protocol.add(digiroad);
+        digiroadUrl = url;
+        for (const control of controls) control.closest("label").hidden = false;
+        note.textContent = text.localMapDigiroadNote;
+        note.hidden = false;
+      } else {
+        throw new Error("Digiroad service unavailable");
+      }
+    } catch {
+      note.textContent = text.localMapDigiroadUnavailable;
+      note.hidden = false;
+    }
+    if (!active()) return;
+    let barrierOverview;
+    let conditionOverview = false;
+    const conditionUrl = /^trackatlas-condition:\/\/tile\/([89])\/(\d{1,3})\/(\d{1,3})$/;
+    try {
+      const result = await hass.fetchWithAuth(endpoint + "overview-status", { signal });
+      if (result.ok) {
+        const overview = await result.json();
+        if (overview.region === "finland" && overview.schema === 1) {
+          conditionOverview = overview.condition === true && Boolean(digiroadUrl);
+          if (overview.barriers === true) {
+            const response = await hass.fetchWithAuth(endpoint + "barriers-overview", { signal });
+            if (response.ok) {
+              const data = await response.json();
+              if (data.type === "FeatureCollection" && Array.isArray(data.features)) barrierOverview = data;
+            }
+          }
+        }
+      }
+    } catch {
+      // The base and detailed Digiroad layers remain usable without overviews.
+    }
+    if (!active()) return;
+    if (conditionOverview) {
+      window.maplibregl.addProtocol("trackatlas-condition", async (params, controller) => {
+        const match = conditionUrl.exec(params.url);
+        if (!match || !active()) throw new Error("Invalid condition overview tile");
+        const [, z, x, y] = match;
+        const response = await hass.fetchWithAuth(endpoint + `condition-${z}-${x}-${y}.mvt`, {
+          signal: AbortSignal.any([signal, controller.signal]), cache: "no-store",
+        });
+        if (!response.ok) throw new Error("Condition overview unavailable");
+        return { data: await response.arrayBuffer() };
+      });
+      overviewRegistered = true;
+    }
     window.maplibregl.addProtocol("pmtiles", protocol.tile);
     registered = true;
-    const style = () => mapStyle(archiveUrl, dark.checked, gates.checked, layers);
+    const style = () => {
+      const result = mapStyle(archiveUrl, dark.checked, gates.checked,
+        barrierOverview ? [...layers, "barriers"] : layers);
+      if (barrierOverview) result.sources["barrier-overview"].data = barrierOverview;
+      return addDigiroadStyle(result, digiroadUrl, dark.checked, options(), conditionOverview);
+    };
     map = new window.maplibregl.Map({
       container,
       center: [24.63, 60.81],
@@ -117,15 +197,18 @@ export async function openPreview(dialog, hass, signal, text) {
       style: style(),
       transformRequest(url) {
         // No external tiles, glyphs, fonts, sprites, or fallback.
-        if (url === "pmtiles://" + archiveUrl || url.startsWith("pmtiles://" + archiveUrl + "/")) {
+        if ([archiveUrl, digiroadUrl].filter(Boolean).some(resource => url === "pmtiles://" + resource || url.startsWith("pmtiles://" + resource + "/"))) {
           return { url };
         }
+        if (conditionOverview && conditionUrl.test(url)) return { url };
         throw new Error("Unexpected map resource blocked");
       },
     });
     bindBarrierIcons(map);
+    map.on("click", event => expandBarrierCluster(map, event.point));
     map.addControl(new window.maplibregl.NavigationControl());
     gates.addEventListener("change", () => { if (map) setBarrierVisibility(map, gates.checked); }, { signal });
+    for (const control of controls) control.addEventListener("change", () => { if (map) setDigiroadVisibility(map, options()); }, { signal });
     dark.addEventListener("change", () => map?.setStyle(style()), { signal });
     let loadMs;
     let failed = false;

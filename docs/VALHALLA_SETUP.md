@@ -183,3 +183,43 @@ pan/zoom and simultaneous HA workloads. In browser DevTools, verify
 `/api/trackatlas/public-map/finland.pmtiles` responds with HTTP 206,
 not a whole archive, and no external tile requests. Verify matching and
 Routes/Heatmap still work before marking this phase passed.
+
+## RP02.3b.2 development increment: optional Digiroad and overviews
+
+The candidate app 1.4.0 retains the independent Finland basemap and graph
+cache. Stage the existing, verified pair `digiroad.json` and
+`digiroad.pmtiles` in `/share/trackatlas-map-import` (no subdirectory).
+The optional archive is imported into `/data/map_cache/planner-digiroad`
+only if its manifest matches the installed base OSM SHA-256 and size.
+A restart reuses the installed archive without copying or downloading it.
+Do not overwrite or uninstall the base. Allow the staging copy to finish;
+its temporary storage is in addition to the cached copy. On successful
+import, the log says `TrackAtlas Digiroad installed and checksum verified.`
+The staging copies may then be manually removed.
+
+The experimental UI exposes independent surface additions/conflicts, raw
+surface coverage and condition toggles, all off by default. It distinguishes
+missing candidate data from ordinary base geometry and identifies the
+measurements as non-live, non-access information. The detailed PMTiles
+layer starts at zoom 10 (minor roads at zoom 12 according to the source
+schema). The optional overview package enables condition from z8 and
+clustered barriers from z8 (individual detailed barriers at z12).
+
+Generate the overview on the preparation machine, not on HAOS:
+
+```sh
+uv run --locked python -m experiments.route_planning.run_haos_overviews \
+  --base /path/to/base/map_cache \
+  --digiroad /path/to/digiroad/map_cache \
+  --output /path/to/new/overview-package
+```
+
+The two inputs must contain the existing archive and manifest pairs.
+Install the prototype Node dependencies first. Stage `overview.json`
+and `overview.zip` beside the Digiroad pair. Restart the app (no graph
+rebuild or base replacement). The log should report
+`TrackAtlas overview installed and checksum verified.` The independent
+cache is `/data/map_cache/planner-overview`. Barriers require the matching
+base; broad condition requires the matching Digiroad archive as well.
+Without the optional package, the previous detailed layers still work.
+This increment is not yet a tested HAOS deployment or production release.
