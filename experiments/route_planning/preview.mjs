@@ -1,0 +1,167 @@
+import { bindBarrierIcons, renderBarrierLegend, setBarrierVisibility, barrierHits, expandBarrierCluster, barrierPointLayers } from "./barriers.mjs";
+import { loadDigiroad, addDigiroadStyle, digiroadOptions, bindDigiroadControls, reportDigiroad, isDigiroadArchiveRequest, updateDigiroadLegend, digiroadDetailLayer } from "./digiroad.mjs";
+import { loadTerrain, addTerrainStyle, bindTerrainControl, reportTerrain, isTerrainArchiveRequest } from "./terrain.mjs";
+import { localMapRequest, mapStyle, roadLegend } from "./style.mjs";
+
+const status = document.querySelector("#status");
+const gates = document.querySelector("#gates");
+const dark = document.querySelector("#dark");
+const archiveUrl = new URL("/sample.pmtiles", location.origin).href;
+const start = performance.now();
+let loadingStage = "initializing local map libraries";
+
+function showLoadError(stage, error) {
+  // This isolated preview only serves public data. Keep detailed diagnostic
+  // errors here, not in the production integration or private-data logs.
+  status.dataset.loadError = stage;
+  status.textContent = `Could not load local map (${stage}): ${error?.message ?? String(error)}`;
+  console.error(`Local map failed while ${stage}`, error);
+}
+
+async function openMap() {
+  const protocol = new pmtiles.Protocol();
+  maplibregl.addProtocol("pmtiles", protocol.tile);
+  const archive = new pmtiles.PMTiles(archiveUrl);
+  protocol.add(archive);
+  loadingStage = "reading PMTiles header";
+  const header = await archive.getHeader();
+  loadingStage = "reading PMTiles metadata";
+  const metadata = await archive.getMetadata();
+  const contextLayers = (metadata.vector_layers ?? []).map(layer => layer.id);
+  const terrain = await loadTerrain();
+  loadingStage = "reading optional Digiroad manifest";
+  const digiroad = await loadDigiroad();
+  const style = () => addDigiroadStyle(
+    addTerrainStyle(mapStyle(archiveUrl, dark.checked, gates.checked, contextLayers),
+      terrain, dark.checked, document.querySelector("#contours").checked),
+    digiroad, dark.checked, digiroadOptions());
+  const schemaVersion = String(metadata.version ?? "unknown");
+  status.dataset.schemaVersion = schemaVersion;
+  // Fixed public test locations, never write the viewed position to the URL.
+  const countryViews = {
+    "#finland": { center: [header.centerLon, header.centerLat], zoom: header.minZoom },
+    "#helsinki": { center: [24.9384, 60.1699], zoom: 12 },
+    "#tervakoski": { center: [24.63, 60.81], zoom: 12.5 },
+    "#nuuksio": { center: [24.56, 60.29], zoom: 12 },
+    "#inari": { center: [27.0270, 68.9060], zoom: 12 },
+  };
+  const initialView = countryViews[location.hash] ?? {
+    center: [header.centerLon, header.centerLat],
+    zoom: Math.min(header.maxZoom, Math.max(header.centerZoom, 12)),
+  };
+  loadingStage = "initializing map renderer";
+  const map = new maplibregl.Map({
+    container: "map",
+    ...initialView,
+    // Vector tiles are not rendered below the archive's minimum zoom.
+    minZoom: header.minZoom,
+    style: style(),
+    transformRequest(url) {
+      if (isDigiroadArchiveRequest(url, location.origin, digiroad)) return { url };
+      if (isTerrainArchiveRequest(url, location.origin, terrain)) return { url };
+      // The registered protocol converts this local archive URL into range requests.
+      if (url === "pmtiles://" + archiveUrl) return { url };
+      if (url.startsWith("pmtiles://" + archiveUrl + "/")) return { url };
+      return localMapRequest(url, location.origin);
+    },
+  });
+  bindBarrierIcons(map);
+  renderBarrierLegend(document.querySelector("#barrier-legend"));
+  bindTerrainControl(map, terrain);
+  bindDigiroadControls(map, digiroad);
+  map.addControl(new maplibregl.NavigationControl());
+  let mapFailed = false;
+  map.on("error", event => {
+    mapFailed = true;
+    showLoadError("rendering map resources", event.error);
+  });
+  let initialLoadMs;
+  map.on("idle", () => {
+    if (mapFailed) return;
+    reportTerrain(map, terrain, status);
+    reportDigiroad(map, digiroad, status);
+    initialLoadMs ??= Math.round(performance.now() - start);
+    const roadFeatures = map.queryRenderedFeatures({
+      layers: ["roads", "better-tracks", "other-tracks", "paths"],
+    }).length;
+    const barrierFeatures = gates.checked
+      ? map.queryRenderedFeatures({ layers: barrierPointLayers.filter(id => map.getLayer(id)) }).length : 0;
+    const barrierClusters = gates.checked && map.getLayer("barrier-clusters")
+      ? map.queryRenderedFeatures({ layers: ["barrier-clusters"] }).length : 0;
+    status.dataset.barrierClusters = String(barrierClusters);
+    status.dataset.roadFeatures = String(roadFeatures);
+    status.dataset.barrierFeatures = String(barrierFeatures);
+    status.dataset.gates = String(gates.checked);
+    status.dataset.dark = String(dark.checked);
+    status.dataset.zoom = String(map.getZoom());
+    status.dataset.minZoom = String(map.getMinZoom());
+    status.dataset.schemaVersion = schemaVersion;
+    status.dataset.placeFeatures = contextLayers.includes("places")
+      ? String(map.queryRenderedFeatures({ layers: ["place-names"] }).length) : "0";
+    status.dataset.boundaryFeatures = contextLayers.includes("country_boundaries")
+      ? String(map.queryRenderedFeatures({ layers: ["country-boundaries"] }).length) : "0";
+    status.dataset.waterFeatures = String(map.queryRenderedFeatures({ layers: ["water"] }).length);
+    status.dataset.landFeatures = String(map.queryRenderedFeatures({ layers: ["land"] }).length);
+    status.textContent = `Local map ready in ${initialLoadMs} ms. ` +
+      `${roadFeatures} road features, ${barrierFeatures} barrier features, ${barrierClusters} barrier groups in view. Zoom ${map.getZoom().toFixed(1)}. Schema ${schemaVersion} (z${header.minZoom}–${header.maxZoom}).` +
+      (digiroad ? ` Digiroad: ${status.dataset.digiroadFeatures} matched features; ${status.dataset.conditionFeatures} condition features.` +
+        (status.dataset.coverage === "true" ? ` Coverage: ${status.dataset.coverageFeatures} surface features.` : "") : "");
+  });
+
+  function updateLegend() {
+    const legend = document.querySelector("#surfaces");
+    legend.replaceChildren();
+    for (const surface of roadLegend) {
+      const row = document.createElement("li");
+      const sample = document.createElement("span");
+      sample.className = "sample " + (surface.pattern ?? "");
+      sample.style.color = surface[dark.checked ? "dark" : "light"];
+      row.append(sample, surface.label);
+      legend.append(row);
+    }
+    // Keep dark-mode swatches readable outside the map.
+    legend.style.backgroundColor = dark.checked ? "#1c252c" : "";
+    legend.style.color = dark.checked ? "#ffffff" : "";
+    updateDigiroadLegend(dark.checked);
+  }
+  gates.addEventListener("change", () => setBarrierVisibility(map, gates.checked));
+  dark.addEventListener("change", () => {
+    updateLegend();
+    map.setStyle(style());
+  });
+  map.on("styledata", () => setBarrierVisibility(map, gates.checked));
+  map.on("click", event => {
+    if (!map.isStyleLoaded()) return;
+    const visibleLayers = ["roads", "better-tracks", "other-tracks", "paths"];
+    if (gates.checked && expandBarrierCluster(map, event.point)) return;
+    const gate = gates.checked && barrierHits(map, event.point)[0];
+    const base = map.queryRenderedFeatures(event.point, { layers: visibleLayers })[0];
+    const hit = digiroadDetailLayer(map, digiroad);
+    const supplemental = hit && map.queryRenderedFeatures(event.point, { layers: [hit] })[0];
+    const feature = gate || supplemental || base;
+    if (!feature) return;
+    const details = document.createElement("div");
+    for (const [name, value] of Object.entries(feature.properties)) {
+      const row = document.createElement("div");
+      if (feature.source === "digiroad" && (value === "" || value === 0)) continue;
+      row.textContent = `${name}: ${value}`;
+      details.append(row);
+    }
+    if (feature.source === "condition-overview") {
+      const heading = document.createElement("strong");
+      heading.textContent = "Road condition overview – zoom in for details";
+      details.prepend(heading);
+    }
+    if (feature.source === "digiroad") {
+      const heading = document.createElement("strong");
+      heading.textContent = "Digiroad – matched candidate";
+      details.prepend(heading);
+    }
+    new maplibregl.Popup().setLngLat(event.lngLat).setDOMContent(details).addTo(map);
+  });
+  updateLegend();
+}
+
+openMap().catch(error => {
+  showLoadError(loadingStage, error);
+});

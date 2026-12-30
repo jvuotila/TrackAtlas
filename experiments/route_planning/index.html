@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TrackAtlas RP01 — local road map</title>
+  <link rel="stylesheet" href="/maplibre-gl.css">
+  <link rel="stylesheet" href="/preview.css">
+</head>
+<body>
+  <header>
+    <h1>Local road map</h1>
+    <div class="controls">
+      <label><input id="gates" type="checkbox" checked> Gates and barriers</label>
+      <label id="digiroad-control" hidden><input id="digiroad-surface" type="checkbox" checked> Digiroad surfaces</label>
+      <label id="coverage-control" hidden><input id="digiroad-coverage" type="checkbox"> Digiroad coverage</label>
+      <label id="condition-control" hidden><input id="road-condition" type="checkbox"> Road condition</label>
+      <label id="terrain-control" hidden><input id="contours" type="checkbox" checked> Contour lines</label>
+      <label><input id="dark" type="checkbox"> Dark map</label>
+    </div>
+  </header>
+  <main>
+    <div id="map" aria-label="Public OpenStreetMap road map"></div>
+    <aside aria-label="Map legend">
+      <h2>Roads and tracks</h2>
+      <ul id="surfaces"></ul>
+      <section id="digiroad-legend" hidden><h2>Digiroad</h2><ul></ul></section>
+      <h2>Barriers</h2>
+      <ul id="barrier-legend"></ul>
+      <p class="note">Select a group to zoom in. Symbols show mapped barriers, not live closures.</p>
+      <p class="note">Track grade describes surface firmness, not current condition or access. Missing
+        data does not establish passability or permission.</p>
+      <p class="note" id="digiroad-note" hidden></p>
+      <p class="note" id="terrain-note" hidden></p>
+    </aside>
+  </main>
+  <p id="status" role="status">Loading local map…</p>
+  <script src="/maplibre-gl.js"></script>
+  <script src="/pmtiles.js"></script>
+  <script type="module" src="/preview.mjs"></script>
+</body>
+</html>

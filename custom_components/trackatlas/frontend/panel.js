@@ -528,6 +528,8 @@ class TrackAtlasPanel extends HTMLElement {
   /** @type {LanguageCode | undefined} */
   #settingsLanguage;
   #mapActions;
+  /** @type {AbortController | undefined} */
+  #localPreviewAbort;
   #mapClearFiltersButton;
   #mapClearFiltersCount;
   #drawerClose;
@@ -949,6 +951,9 @@ class TrackAtlasPanel extends HTMLElement {
         .map-ribbon { padding: 4px; justify-content: center; box-sizing: border-box; max-width: 100%; }
         .map-ribbon button { display: flex; align-items: center; gap: 7px; border: 0; }
         .map-ribbon button[hidden] { display: none; }
+        @media (max-width: 520px) {
+          .map-layers button[data-map="local-preview"] span { display: none; }
+        }
         .map-ribbon svg { width: 16px; height: 16px; flex: none; }
         .map-filters .map-chevron { width: 12px; height: 12px; }
         .map-filter-popover {
@@ -2205,6 +2210,9 @@ class TrackAtlasPanel extends HTMLElement {
                     <path d="M12 22a3 3 0 0 1-3-3c0-1.6 1.4-3 3-4.5 1.6 1.5 3 2.9 3 4.5a3 3 0 0 1-3 3Z"/>
                   </svg><span></span>
                 </button>
+                <button type="button" data-map="local-preview" aria-haspopup="dialog">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Zm6-2v16m6-14v16"/></svg><span></span>
+                </button>
               </div>
             </div>
             <div class="map-library-controls">
@@ -2679,6 +2687,18 @@ class TrackAtlasPanel extends HTMLElement {
               </form>
               <p class="archives-status" role="alert" hidden></p>
             </div>
+          </div>
+        </dialog>
+        <dialog class="local-map-dialog" aria-labelledby="local-map-heading" style="width:95vw;max-width:none;height:90dvh;max-height:none;padding:0;border:1px solid var(--divider-color,#aaa);border-radius:8px;background:var(--card-background-color,#fff);color:var(--primary-text-color,#222)">
+          <div style="display:flex;flex-direction:column;height:100%;min-height:0">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px">
+              <strong id="local-map-heading"></strong>
+              <label><input class="local-map-gates" type="checkbox" checked><span></span></label>
+              <label><input class="local-map-dark" type="checkbox"><span></span></label>
+              <button type="button" class="local-map-close" style="margin-inline-start:auto"></button>
+            </div>
+            <div class="local-map-canvas" style="position:relative;flex:1;min-height:0"></div>
+            <p class="local-map-status" role="status" style="margin:8px 12px"></p>
           </div>
         </dialog>
       </main>`;
@@ -3224,6 +3244,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#drawerClose.addEventListener("click", () => this.#closeDrawer(true));
     root.addEventListener("keydown", (event) => {
       if (!(event instanceof KeyboardEvent) || event.key !== "Escape") return;
+      if (root.querySelector("dialog.local-map-dialog[open]")) return;
       if (event.composedPath().some((item) => item instanceof HTMLDialogElement &&
           (item.classList.contains("poster-dialog") || item.classList.contains("recovery-dialog") ||
            item.classList.contains("recovery-reset-dialog") || item.classList.contains("archives-dialog")))) return;
@@ -3254,6 +3275,7 @@ class TrackAtlasPanel extends HTMLElement {
           } else this.#map.resetView();
         }
         else if (action === "home") this.#map.centerHome();
+        else if (action === "local-preview") void this.#openLocalPreview();
         else if (action === "routes" || action === "heatmap") {
           if (action === this.#mapMode && !this.#mapFailed) return;
           this.#mapMode = action;
@@ -3355,7 +3377,53 @@ class TrackAtlasPanel extends HTMLElement {
     this.#resetSession();
   }
 
+  #closeLocalPreview() {
+    this.#localPreviewAbort?.abort();
+    this.#localPreviewAbort = undefined;
+    const dialog = this.shadowRoot?.querySelector("dialog.local-map-dialog");
+    if (dialog instanceof HTMLDialogElement && dialog.open) dialog.close();
+  }
+
+  async #openLocalPreview() {
+    if (!this.#hass || this.#state !== "unlocked" || this.#closingVault || !this.#transportPermitted()) return;
+    const dialog = this.shadowRoot?.querySelector("dialog.local-map-dialog");
+    if (!(dialog instanceof HTMLDialogElement) || dialog.open) return;
+    const controller = new AbortController();
+    this.#localPreviewAbort = controller;
+    const hass = this.#hass;
+    const text = messages[this.#language()];
+    /** @param {string} selector @param {string} value */
+    const label = (selector, value) => {
+      const element = dialog.querySelector(selector);
+      if (element) element.textContent = value;
+    };
+    label("#local-map-heading", text.localMapTitle);
+    label(".local-map-gates + span", text.localMapGates);
+    label(".local-map-dark + span", text.localMapDark);
+    label(".local-map-close", text.localMapClose);
+    label(".local-map-status", text.localMapLoading);
+    dialog.querySelector(".local-map-close")?.addEventListener("click", () => this.#closeLocalPreview(), { signal: controller.signal });
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      this.#closeLocalPreview();
+    }, { signal: controller.signal });
+    dialog.addEventListener("close", () => {
+      controller.abort();
+      if (this.#localPreviewAbort === controller) this.#localPreviewAbort = undefined;
+    }, { once: true, signal: controller.signal });
+    dialog.showModal();
+    try {
+      // Keep vendor loading outside the ordinary history-map initialization.
+      const moduleUrl = "/trackatlas-assets/local-map/preview.mjs";
+      const { openPreview } = await import(moduleUrl);
+      if (!controller.signal.aborted) await openPreview(dialog, hass, controller.signal, text);
+    } catch {
+      if (!controller.signal.aborted) label(".local-map-status", text.localMapFailed);
+    }
+  }
+
   #resetSession() {
+    this.#closeLocalPreview();
     void this.#clearRecoverySetup();
     const resetDialog = this.shadowRoot?.querySelector(".recovery-reset-dialog");
     if (resetDialog instanceof HTMLDialogElement) {
@@ -7437,6 +7505,7 @@ class TrackAtlasPanel extends HTMLElement {
 
   /** @param {typeof messages.en} text @param {boolean} unlocked */
   #renderMap(text, unlocked) {
+    if (!unlocked) this.#closeLocalPreview();
     this.#mapSurface.hidden = !unlocked;
     this.#mapSurface.dataset.mode = this.#mapMode;
     const brandHost = unlocked ? this.#mapShortcuts : this.#mapSurface.parentElement;
@@ -7546,7 +7615,7 @@ class TrackAtlasPanel extends HTMLElement {
       import: "mapImport", manage: "mapManage", "road-matching": "roadQueueTitle", reports: "reports", activities: "mapActivityList",
       settings: "integrationSettings",
       "zoom-in": "mapZoomIn", "zoom-out": "mapZoomOut", "reset-view": "mapReset", home: "mapCenterHome",
-      routes: "mapRoutes", heatmap: "mapHeatmap",
+      routes: "mapRoutes", heatmap: "mapHeatmap", "local-preview": "mapLocalPreview",
     });
     let totalMapFilters = 0;
     for (const button of this.#mapActions) {
@@ -7595,10 +7664,10 @@ class TrackAtlasPanel extends HTMLElement {
             if (count === undefined) button.removeAttribute("aria-description");
             else button.setAttribute("aria-description", `${countLabel} · ${text.libraryHistory}`);
           }
-          if (action === "routes" || action === "heatmap") {
+          if (action === "routes" || action === "heatmap" || action === "local-preview") {
             const label = button.querySelector("span");
             if (label) label.textContent = title;
-            button.setAttribute("aria-pressed", String(this.#mapMode === action));
+            if (action !== "local-preview") button.setAttribute("aria-pressed", String(this.#mapMode === action));
           }
         }
       }

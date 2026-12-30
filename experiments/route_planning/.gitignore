@@ -1,0 +1,5 @@
+# Public, reproducible map artifacts are not source files.
+*.osm.pbf
+*.pmtiles
+*.mbtiles
+*.tar

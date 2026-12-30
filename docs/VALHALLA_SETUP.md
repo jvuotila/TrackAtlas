@@ -10,8 +10,8 @@ start matching. Start with a synthetic GPX while TrackAtlas is in development.
    Local road matching → Set up road matching**.
 2. Select the countries you need (Finland, Sweden, Norway, Estonia) and
    select **Download Valhalla app**. Unzip it. You should have one folder
-   named `valhalla_finland` containing `config.yaml`, `Dockerfile`, and
-   `run.sh`.
+   named `valhalla_finland` containing `config.yaml`, `Dockerfile`,
+   `run.sh`, `map_cache.py`, and `public_map.py`.
 3. If you have not already done so, install and start **Samba share** in
    Home Assistant. On a Mac, press **⌘K** in Finder and enter
    `smb://homeassistant.local` (or use your HA host's address). Open
@@ -77,6 +77,40 @@ input when their [snapshot timestamps agree](https://docs.osmcode.org/osmium/lat
 If its log reports different snapshots, retry later after Geofabrik finishes
 publishing updates.
 
+## Public map data and backups (RP02)
+
+The development app version 1.2.0 moves existing country graphs from
+`/data/<country-selection>` to `/data/map_cache/<country-selection>` on
+startup, including graphs for currently unselected countries. This is a
+same-filesystem rename rather than a copy. Existing country configuration
+(`/data/options.json`) remains outside the cache.
+
+The manifest declares `map_cache` and `map_cache/**` as Supervisor backup
+exclusions. The cache is dedicated to public, reproducible data. Never put
+private tracks, route drafts, vault files, secrets or unique settings there.
+
+- A successful app start is necessary to migrate the old graph directories.
+  Backups created before migration may still include them.
+- If an old directory and its destination both exist, startup stops rather
+  than choosing between them or deleting either copy. Inspect the app log
+  and resolve the conflict before retrying.
+- If a new app installation is restored without a public graph, normal
+  startup downloads the selected OSM extract and builds the graph again.
+  This requires network access and sufficient working storage.
+- The previous app version does not use the new cache path. Do not silently
+  downgrade it; a rollback needs a deliberate cache migration.
+
+**Validation pending:** local tests establish the migration behavior and
+manifest contents, not Supervisor's actual backup filter. Before relying
+on this policy, use a disposable HA OS instance containing synthetic
+activity data. Upgrade and start the app; verify matching still works and
+existing graphs are reused. Create a full backup including the app,
+inspect the app data archive for absence of the public cache and presence
+of configuration, then restore to a fresh instance. Confirm the vault
+locks normally and the public graph rebuilds. Record backup sizes,
+recovery time and the tested Supervisor version. Host or VM backups
+outside Supervisor may still include the cache.
+
 ## Troubleshoot
 
 - **The app doesn’t appear in Local apps.** Check that the copied folder is
@@ -95,3 +129,55 @@ publishing updates.
   on loopback and turn off request-body logging. Valhalla’s
   [container documentation](https://github.com/valhalla/valhalla/blob/master/docker/README.md)
   covers other regions and deployment methods.
+
+
+## RP02.3b.1 experimental Finland basemap
+
+The 1.3.0 app adds a separate loopback-only read service on port 8003.
+The integration exposes bounded authenticated byte ranges through HA; the
+browser never needs direct access to either Valhalla port. The historical
+matching port remains 8002. This is a development preview, not a released
+Route Planner or automatic package manager.
+
+1. Install the updated TrackAtlas custom component and restart HA Core.
+   Download and extract its updated Valhalla app ZIP with your current
+   country selection. Copy all five files over the existing local app folder
+   and update the app in the App Store; do not uninstall or reset its data.
+2. In Samba's `share` share create `trackatlas-map-import`. Copy the
+   already-built schema 5 Finland PMTiles archive and its corresponding
+   `map.json` into that folder (the archive must be named
+   `finland.pmtiles`, not nested in `map_cache`). Allow the transfer to
+   complete before restarting the app. Use the archive and manifest from the same verified build directory.
+
+3. Restart Valhalla and check its log for
+   `TrackAtlas Finland basemap installed and checksum verified.`
+   The importer verifies SHA-256, size and the PMTiles v3 header and
+   publishes the cache atomically in `/data/map_cache/planner-finland`.
+   No replacement occurs if a package has already been installed.
+   A failed import does not stop the historical routing service.
+4. After the successful import, remove **only the two staging copies**
+   from `share/trackatlas-map-import`. Do not delete the installed
+   app cache. The staging share can be included in HA backups; avoid
+   creating backups while the temporary large archive is there.
+   The 2.11 GB base requires roughly 4.23 GB of temporary storage while
+   both copies exist, in addition to the existing Valhalla data and
+   working space. The importer checks for an extra 256 MiB of free space.
+5. Unlock TrackAtlas and select **Local map (test)** next to Routes and
+   Heatmap. The initial benchmark location is Tervakoski. Test zooming,
+   panning, gate visibility and dark mode. The status shows the first
+   ready time and rendered road-feature count. This view does not
+   display private activities, enrichments, contours, or the
+   lower-zoom barrier overview yet.
+
+If it reports an unavailable service, check the app log and port 8003
+for conflicts. If the archive is missing, verify the staging names and
+restart. No automatic download is triggered. A damaged installed
+package or package replacement requires manual maintenance in this
+prototype; do not delete the cache to update merely the software.
+
+For the hardware baseline, record HA host architecture, CPU, RAM,
+storage and current Core/app versions; measure idle vs open map,
+pan/zoom and simultaneous HA workloads. In browser DevTools, verify
+`/api/trackatlas/public-map/finland.pmtiles` responds with HTTP 206,
+not a whole archive, and no external tile requests. Verify matching and
+Routes/Heatmap still work before marking this phase passed.

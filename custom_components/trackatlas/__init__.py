@@ -16,6 +16,7 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers.typing import ConfigType
 
+from .public_map_api import PublicMapView
 from .road_matching import ROAD_MATCH_PORT
 from .road_setup import RoadSetupDownloadView
 from .vault import PANEL_LANGUAGES, VaultRuntime
@@ -107,8 +108,24 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 str(frontend_path.parent / "brand" / "icon.png"),
                 cache_headers=False,
             ),
+            *[
+                StaticPathConfig(
+                    f"/trackatlas-assets/local-map/{name}",
+                    str(frontend_path / "local-map" / name),
+                    cache_headers=False,
+                )
+                for name in (
+                    "preview.mjs",
+                    "style.mjs",
+                    "barriers.mjs",
+                    "maplibre-gl.js",
+                    "maplibre-gl.css",
+                    "pmtiles.js",
+                )
+            ],
         ]
     )
+    hass.http.register_view(PublicMapView)
     hass.http.register_view(VaultView)
     hass.http.register_view(GPXImportView)
     hass.http.register_view(GPXFilesView)

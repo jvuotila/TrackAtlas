@@ -1,0 +1,57 @@
+:root {
+  color-scheme: light;
+  font: 15px system-ui, sans-serif;
+  color: #172127;
+  background: #f7f8f6;
+}
+body { margin: 0; }
+header { display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: .75rem; padding: 1rem; }
+h1 { font-size: 1.25rem; margin: 0; }
+.controls { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.controls label { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+.controls input { width: 20px; height: 20px; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 1rem; padding: 0 1rem; }
+#map { min-height: 360px; height: 75dvh; border: 1px solid #cbd5ca; border-radius: 8px; }
+aside { padding: .5rem; }
+h2 { font-size: 1rem; margin: .75rem 0 .4rem; }
+ul { padding: 0; list-style: none; margin: 0; }
+li { display: flex; align-items: center; gap: .6rem; padding: .3rem 0; }
+.sample { flex: 0 0 35px; border-top: 4px solid currentColor; }
+.paved-minor { outline: 1px solid #899381; }
+.long-dash { border-top-style: dashed; }
+.short-dash { border-top: 3px dashed currentColor; }
+.dots { border-top-style: dotted; }
+.dot { flex: 0 0 12px; height: 12px; border-radius: 50%; }
+.gate { background: #c83e3e; } .lift { background: #d76b20; } .other { background: #8652ad; }
+.note, #status { font-size: .85rem; }
+#status { margin: .75rem 1rem; }
+@media (max-width: 700px) {
+  main { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+  #map { height: 60dvh; min-height: 280px; }
+}
+
+.qa-page main { grid-template-columns: minmax(0, 1fr) 300px; }
+.qa-page header { align-items: flex-start; }
+.qa-page .controls { align-items: center; }
+.qa-page select, .qa-page button { min-height: 44px; font: inherit; max-width: 100%; }
+.qa-page #details { white-space: pre-line; overflow-wrap: anywhere; font-size: .9rem; }
+.qa-page.dark { color-scheme: dark; background: #1c252c; color: #e5e9ef; }
+@media (max-width: 850px) {
+  .qa-page main { grid-template-columns: minmax(0, 1fr); }
+  .qa-page .controls { gap: .25rem .75rem; }
+}
+
+/* Desktop maps fill the space between the actual header and status row.
+   Keep the legend scrollable independently, even when QA details grow. */
+@media (min-width: 851px) {
+  body { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100dvh; }
+  main { min-height: 0; }
+  #map { height: auto; min-height: 0; }
+  aside { min-height: 0; overflow-y: auto; }
+}
+
+.controls label[hidden] { display: none; }
+
+.barrier-swatch { width: 28px; height: 28px; flex: 0 0 28px; }
+.barrier-cluster-swatch { display: grid; place-items: center; width: 24px; height: 24px; flex: 0 0 24px; border-radius: 50%; border: 2px solid white; background: #263e51; color: white; font-size: 12px; }

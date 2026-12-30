@@ -168,3 +168,7 @@ Product identity: TrackAtlas; domain `trackatlas`; target `0.1.0-alpha.1`. Engli
 ## Explicitly out of scope for alpha
 
 Unvisited roads, road coverage statistics, explorer tiles, route planning and GPX planned-route export, waypoint notes/photos, maintenance reminders, FIT/TCX/KML, watched folders, Garmin/Strava/Traccar/OwnTracks, external ingest API/webhooks, sharing/multi-user vaults, auto-unlock, native HA map overlay, dashboard cards and sensitive HA stats/events. These must not block core MVP. Recovery keys remain experimental and must pass their security and HAOS release gates. See [ROADMAP.md](ROADMAP.md).
+
+The post-MVP [route planning and exploration plan](ROUTE_PLANNING.md) defines
+local vector maps, route editing, passive activity history and future
+history-aware routing. It does not change the 0.1.0 MVP scope.

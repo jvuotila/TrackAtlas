@@ -30,7 +30,7 @@ flowchart TD
     APP --> HA[Optional privacy-reviewed HA entities and events]
 ```
 
-The diagram shows logical responsibilities, not a requirement for a separate class, service, or module for every box. The default deployment should be a single custom integration inside Home Assistant, provided the selected encryption and frontend dependencies can be distributed reliably. Additional services require a documented technical reason and maintainer approval.
+The diagram shows logical responsibilities, not a requirement for a separate class, service, or module for every box. The default deployment should be a single custom integration inside Home Assistant, provided the selected encryption and frontend dependencies can be distributed reliably. Additional services require a documented technical reason and maintainer approval. Preserve the boundaries needed for the future standalone desktop editions described in [section 13](#13-future-desktop-editions-and-licensing).
 
 ## 3. Technology choices and validation gates
 
@@ -204,3 +204,173 @@ Record coverage by activity and matched segment or partial segment with a networ
 | Backup, migration and removal policy | Tested restore and failure handling, documented user choices |
 
 Do not mark these decisions as settled before their evidence is available. Update the roadmap and relevant documents as decisions are approved. Prefer small, reviewable implementation steps that preserve the architecture's security and maintainability properties.
+
+## 13. Future desktop editions and licensing
+
+**Status:** Product direction approved 2026-12-29; technical design proposed,
+not implemented or validated. Home Assistant remains the current deployment
+target. The desktop editions and commercial distribution are deferred.
+
+### Shared code and platform boundaries
+
+The target is one product with shared application behavior, not independent
+macOS, Windows and Home Assistant forks:
+
+```mermaid
+flowchart TD
+    HA[Home Assistant panel] --> UI[Shared TrackAtlas frontend]
+    MAC[macOS desktop shell] --> UI
+    WIN[Windows desktop shell] --> UI
+    UI --> HOST[Platform-specific authorized transport]
+    HOST --> CORE[Shared Python application logic]
+    CORE --> VAULT[Local encrypted vault]
+    CORE --> MAP[Local public map assets]
+    CORE --> ROUTE[Local routing engine]
+```
+
+During current development:
+
+- Keep GPX parsing, domain rules, statistics, spatial processing, routing
+  requests and route editing logic independent of Home Assistant where
+  practical. Pass explicit inputs such as timezone, paths and identity
+  instead of introducing new dependencies on HA globals in domain logic.
+- Keep HA authentication, config entries, lifecycle, executor integration,
+  transport and navigation at the platform boundary. Do not weaken existing
+  owner checks or vault locking to make later reuse easier.
+- Keep frontend map styles, route editing, history filtering, localization
+  and UI behavior reusable. Keep host-specific navigation, authentication,
+  file handling and theme integration separate when changing related code.
+- Use the same versioned encrypted data model and migration semantics.
+  Future cross-platform backup/import requires explicit compatibility and
+  owner-binding validation; never open one writable vault concurrently
+  from multiple hosts or share a live database over a network.
+- Keep reproducible public OSM/Digiroad, PMTiles and Valhalla assets separate
+  from private vault data, with platform-appropriate data locations and
+  exclusion from normal backups. Preserve route-planning privacy and
+  attribution requirements regardless of deployment.
+- Software and public map-package lifecycles are separate. Store each
+  package persistently outside integration/app installation artifacts,
+  version it independently and retain compatible installed data through
+  software upgrades, restarts and reloads without any artifact transfer
+  or rebuild. Use explicit package-level updates and dependency approval;
+  default automatic data updates off. Missing/incompatible packages do
+  not trigger implicit downloads. RP02-A01/A02 are blocking acceptance
+  gates, shared with future desktop editions.
+- Use user-selectable public map packages with shared versioned package
+  identity, compatibility and install/update/remove semantics across hosts.
+  Keep the package manager separate from private storage and map-layer
+  visibility. HAOS should consume validated ready-to-use artifacts rather
+  than require nationwide build intermediates; deployment and distribution
+  details remain subject to RP02 validation. See ROUTE_PLANNING.md.
+- Extract shared logic incrementally when there is a concrete benefit.
+  Do not move the existing integration, introduce speculative interfaces,
+  select a desktop framework or add licensing dependencies during RP02
+  solely for hypothetical reuse.
+
+The current frontend test harness demonstrates the panel in a controlled
+host with synthetic data; it is not a working standalone backend. The
+current vault and API still depend on HA lifecycle and authorization. A
+future desktop spike must verify real reuse rather than assume compatibility.
+Electron and Tauri are candidates, not selected dependencies. Evaluate their
+map rendering, secure process boundaries and Python/SQLCipher/Valhalla
+packaging on macOS and Windows before choosing.
+
+### Deployment modes
+
+- **Standalone (primary):** local backend, encrypted vault, downloaded
+  public maps and local routing. No HA or continuous internet connection
+  is required for normal use with installed maps and valid activation.
+  A licensing-only activation service is a candidate described below;
+  no hosted application backend or private-data processing is required.
+- **Connected (optional future candidate):** access the user's existing HA
+  vault through the authorized HA API, using its current owner and lock
+  policy and secure transport. Do not copy the vault or silently synchronize
+  private data. Authentication, session lifetime and cache clearing must be
+  separately validated before implementation.
+
+Desktop installers should eventually bundle required runtime components
+and offer reproducible map acquisition. Exact supported OS versions and
+CPU architectures, installation format, code signing, notarization and
+trusted update mechanism are pending platform validation.
+
+### Commercial desktop license
+
+The approved business direction is a one-time purchase with a perpetual
+entitlement to the purchased desktop version, not a subscription. One
+personal license must work across both macOS and Windows and allow the
+holder to use both. Deter casual sharing with other people without intrusive
+DRM or a continuous internet connection. Prefer optional paid major-version
+upgrades; exact version entitlement, price, device allowance, refund and
+update policies require later approval.
+
+Proposed implementation:
+
+- A purchase creates one platform-independent entitlement. A small
+  HTTPS activation API registers a limited number of devices per entitlement
+  (two concurrent registered devices is the initial candidate, not a final
+  limit). Registration must be atomic, rate-limited and idempotent.
+  Purchasing once must not require separate Windows and macOS entitlements.
+- Each installation generates a device key pair; prefer non-exportable
+  OS-protected keys where supported and verified. Do not collect hardware
+  serial numbers or build a hardware fingerprint. Bind the signed,
+  versioned activation grant to the device public key and verify possession
+  locally. Copying an activation file alone should not activate another
+  device. The device key is separate from the vault encryption key.
+- A maintained signature library (Ed25519 candidate for signing grants)
+  verifies grants locally against a bundled public verification key.
+  The service signing private key stays outside every shipped application
+  and repository; do not implement custom cryptography.
+- Allow the owner to inspect registered devices, deactivate an old device
+  and replace a lost or reinstalled computer using a securely authenticated
+  recovery mechanism. Do not disclose purchase credentials in URLs or logs.
+- Keep payment/issuance and entitlement verification separate from the
+  application core, vault encryption and authorization. The service only
+  needs minimal entitlement and device-registration information, not
+  private routes, coordinates, vault keys or payment card data. Minimize
+  IP/log retention; no usage analytics, route-dependent calls or tracking.
+- Evaluate a permanent device-bound grant versus a periodically renewed
+  grant (for example 90-day offline validity with a grace period). A
+  permanent grant cannot be remotely revoked on an offline device; renewal
+  bounds that risk but introduces service availability and offline-duration
+  trade-offs. Do not promise simultaneous-use detection while devices are
+  offline. No per-launch or continuous connection requirement. The exact
+  renewal, grace, offline activation, service outage and service retirement
+  policies must be agreed before implementation. Provide a lasting
+  activation/recovery path if the service is discontinued; a licensing-only
+  network dependency is a proposed exception requiring explicit approval,
+  not a relaxation of the current HA local-first requirements.
+- Missing, invalid or version-ineligible licenses must not grant paid
+  functionality, bypass authentication, prevent authorized recovery or
+  export of existing private data, or alter/delete the vault. A license is
+  not an encryption key or proof of vault ownership. Define a safe recovery
+  path and license reissue procedure before release.
+- Avoid intrusive DRM. Local verification cannot guarantee that a
+  modified desktop binary will enforce entitlement; do not claim otherwise.
+  If a license includes personal information, treat it under the applicable
+  privacy and sensitive-data storage requirements.
+
+The current repository retains PolyForm Noncommercial 1.0.0. No commercial
+grant, relicensing or change to the HA edition follows from this plan.
+Before selling an official desktop build, confirm rights to all included
+code and contributions, review native/software dependency licenses,
+commercial desktop terms, and the OSM/ODbL and supplemental public
+road-data obligations (including attribution, derived-data distribution
+and share-alike where applicable). Keep software entitlement distinct
+from public-data licensing. Review purchase, tax and consumer obligations
+with appropriate expertise before commercial release.
+
+### Desktop acceptance gates
+
+Require actual installed-build tests on each supported OS/architecture:
+real SQLCipher encryption, locked restart, owner authorization, stale
+request rejection, encrypted backup/restore and migration, no plaintext
+staging or persistent private frontend cache, trusted installation and
+updates, local map/routing operation and resource cleanup. For local backend
+IPC, isolate processes, restrict access to the authorized app session, and
+verify that other local or browser callers cannot bypass authorization.
+Test license tampering, cloned grants, concurrent activation requests,
+device limits and replacement, unsupported versions, offline operation,
+service outage, license loss/reissue and data recovery independently of
+entitlement. Connected mode
+requires additional HA API and transport tests. Synthetic browser previews
+and local Python tests alone do not establish desktop support.

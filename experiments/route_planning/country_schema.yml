@@ -1,0 +1,130 @@
+# RP02 country map candidate; public OSM data only.
+schema_name: trackatlas-country
+schema_description: TrackAtlas road surfaces, road types and barriers
+attribution: '© OpenStreetMap contributors'
+version: 5
+is_overlay: false
+args:
+  osm_path: /input/finland.osm.pbf
+  minzoom: 4
+  maxzoom: 16
+sources:
+  osm:
+    type: osm
+    local_path: '${ args.osm_path }'
+  finland_boundary:
+    type: geojson
+    local_path: /data/boundary.geojson
+layers:
+  - id: land
+    features:
+      - source: osm
+        geometry: polygon
+        min_zoom: 4
+        include_when:
+          natural: [wood, scrub, heath, grassland]
+          landuse: [forest, farmland, meadow, grass]
+  - id: water
+    features:
+      - source: osm
+        geometry: polygon
+        min_zoom: 4
+        include_when:
+          natural: water
+          waterway: riverbank
+  - id: coastline
+    features:
+      - source: osm
+        geometry: line
+        min_zoom: 4
+        min_size: 0
+        include_when:
+          natural: coastline
+  - id: country_boundaries
+    features:
+      - source: finland_boundary
+        geometry: line
+        min_zoom: 4
+        min_size: 0
+        include_when:
+          boundary: administrative
+        attributes:
+          - {key: boundary, tag_value: boundary}
+  - id: places
+    features:
+      - source: osm
+        geometry: point
+        min_zoom:
+          default_value: 10
+          overrides:
+            4:
+              place: city
+            6:
+              place: town
+            9:
+              place: village
+        include_when:
+          place: [city, town, village, hamlet, suburb]
+        attributes:
+          - {key: place, tag_value: place}
+          - {key: name, tag_value: name}
+  - id: roads
+    features:
+      - source: osm
+        geometry: line
+        min_zoom:
+          default_value: 12
+          overrides:
+            4:
+              highway: [motorway, motorway_link, trunk, trunk_link, primary, primary_link]
+            6:
+              highway: [secondary, secondary_link]
+            8:
+              highway: [tertiary, tertiary_link, unclassified]
+            10:
+              highway: [residential, living_street, service, road, track]
+        # Retain short main-road segments at overview zooms. The usual
+        # minimum feature length can otherwise leave visible gaps.
+        min_size:
+          default_value: 1
+          overrides:
+            0:
+              highway: [motorway, motorway_link, trunk, trunk_link, primary, primary_link,
+                        secondary, secondary_link]
+        include_when:
+          highway: [motorway, motorway_link, trunk, trunk_link, primary, primary_link,
+                    secondary, secondary_link, tertiary, tertiary_link, unclassified,
+                    residential, living_street, service, road, track, path, footway,
+                    cycleway, bridleway, pedestrian, steps]
+        attributes:
+          - {key: highway, tag_value: highway}
+          - {key: surface, tag_value: surface}
+          - {key: tracktype, tag_value: tracktype}
+          - {key: smoothness, tag_value: smoothness}
+          - {key: access, tag_value: access}
+          - {key: vehicle, tag_value: vehicle}
+          - {key: motor_vehicle, tag_value: motor_vehicle}
+          - {key: motorcycle, tag_value: motorcycle}
+          - {key: motorcar, tag_value: motorcar}
+          - {key: bicycle, tag_value: bicycle}
+          - {key: foot, tag_value: foot}
+          - {key: oneway, tag_value: oneway}
+          - {key: name, tag_value: name}
+  - id: barriers
+    features:
+      - source: osm
+        geometry: point
+        min_zoom: 12
+        include_when:
+          barrier: [gate, lift_gate, swing_gate, bollard, block]
+        attributes:
+          - {key: barrier, tag_value: barrier}
+          - {key: locked, tag_value: locked}
+          - {key: access, tag_value: access}
+          - {key: vehicle, tag_value: vehicle}
+          - {key: motor_vehicle, tag_value: motor_vehicle}
+          - {key: motorcycle, tag_value: motorcycle}
+          - {key: motorcar, tag_value: motorcar}
+          - {key: bicycle, tag_value: bicycle}
+          - {key: foot, tag_value: foot}
+          - {key: opening_hours, tag_value: opening_hours}

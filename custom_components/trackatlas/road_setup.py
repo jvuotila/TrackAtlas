@@ -21,7 +21,7 @@ def _app_archive(countries: tuple[str, ...]) -> bytes:
             'countries: ["finland"]', f"countries: {dumps(countries)}"
         )
         archive.writestr("valhalla_finland/config.yaml", config)
-        for name in ("Dockerfile", "run.sh"):
+        for name in ("Dockerfile", "run.sh", "map_cache.py", "public_map.py"):
             archive.write(_APP_FOLDER / name, f"valhalla_finland/{name}")
     return output.getvalue()
 

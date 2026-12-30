@@ -114,6 +114,14 @@ async def test_first_ui_setup_and_lifecycle(
     logo = await client.get("/trackatlas-assets/trackatlas-icon.png")
     assert logo.status == 200 and logo.content_type == "image/png"
 
+    preview_asset = await client.get("/trackatlas-assets/local-map/preview.mjs")
+    assert preview_asset.status == 200 and "javascript" in preview_asset.content_type
+    assert "fetchWithAuth" in await preview_asset.text()
+    missing_range = await client.get("/api/trackatlas/public-map/finland.pmtiles")
+    assert missing_range.status == 416
+    invalid_resource = await client.get("/api/trackatlas/public-map/not-a-map")
+    assert invalid_resource.status == 404
+
     setup = await client.get("/trackatlas-assets/valhalla-finland.zip")
     assert setup.status == 200 and setup.content_type == "application/zip"
     assert 'filename="valhalla-finland.zip"' in setup.headers["Content-Disposition"]
@@ -122,10 +130,15 @@ async def test_first_ui_setup_and_lifecycle(
             "valhalla_finland/config.yaml",
             "valhalla_finland/Dockerfile",
             "valhalla_finland/run.sh",
+            "valhalla_finland/map_cache.py",
+            "valhalla_finland/public_map.py",
         }
         run_script = archive.read("valhalla_finland/run.sh")
         assert b"download.geofabrik.de/europe/" in run_script
         assert b"tcp://127.0.0.1:8002" in run_script
+        assert b"python3 /map_cache.py" in run_script
+        assert b"/data/map_cache/" in run_script
+        assert b"backup_exclude:" in archive.read("valhalla_finland/config.yaml")
 
     selected = await client.get(
         "/trackatlas-assets/valhalla-finland.zip?countries=finland,sweden,estonia"

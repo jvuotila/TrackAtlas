@@ -146,3 +146,47 @@ All core functions must be available on both mobile and desktop: setup/unlock, G
   button. Use green text for success and red text for errors, with text and
   symbols as well as color. An uncertain result must remain visible on the
   lock or unavailable screen and explain how to verify access.
+
+## Route planner (planned)
+
+- Add Route planner as the third option in the existing map mode ribbon,
+  ordered Routes, Heatmap, Route planner. Keep Routes as the default view.
+- Initially use the existing Routes button icon for both Routes and Route
+  planner. Do not change the Routes icon until a separate design decision.
+- Follow the existing ribbon styling and active-state behavior. Keep the
+  three options accessible and usable on narrow screens with localized
+  labels. See [ROUTE_PLANNING.md](ROUTE_PLANNING.md).
+- Make the routing mode for the next leg visible while editing; selecting
+  any existing leg exposes that leg's own mode without changing the others.
+  Support the same workflow through mouse, touch and keyboard controls.
+- Include Manual / Free drawing (FI: Manuaalinen / Vapaa piirto) in the
+  per-leg mode control. Use click/tap points on the map without snapping,
+  retain ordinary map pan/zoom, and allow switching back to road routing.
+  Differentiate manual geometry with a line pattern and an accessible
+  status label, not color alone. Clearly distinguish unverified manual
+  sections from failed or pending automatic routing.
+
+- Group independent overlays in an accessible Map layers control, usable
+  with mouse, touch and keyboard. Show only implemented layers, preserve
+  map position and active route when toggling, and distinguish unavailable
+  from disabled layers. Keep the private history overlay non-interactive.
+- For optional terrain, use muted zoom-dependent contours with readable
+  index labels beneath road and route geometry. Maintain legibility in
+  both map themes; validate independently with other overlays enabled.
+
+
+## Map package management (planned)
+
+- Provide a localized Map packages settings view separate from Map layers.
+  Group by country and package purpose; show installed/available/update
+  status, size (actual or clearly labeled estimate), disk space, source,
+  coverage and freshness before download.
+- Support explicit install, update, cancel and remove actions with progress,
+  actionable failures and clear dependency/space warnings. Confirm removal
+  and explain which features become unavailable. Never download by merely
+  selecting a map-layer checkbox.
+- Keep optional contours uninstalled by default. Show unavailable layers
+  distinctly with a path to package settings; keep ordinary local history
+  usable without optional packages or network access. Preserve map center
+  and saved routes when a package becomes unavailable.
+- Use accessible, responsive controls in both themes and languages.

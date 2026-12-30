@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Invented public-test geometry, not an actual road network or user track. -->
+<osm version="0.6" generator="TrackAtlas RP01 synthetic fixture">
+  <bounds minlat="60.28" minlon="24.54" maxlat="60.30" maxlon="24.58"/>
+  <node id="1" version="1" lat="60.290" lon="24.545"/>
+  <node id="2" version="1" lat="60.290" lon="24.560"/>
+  <node id="3" version="1" lat="60.290" lon="24.575"/>
+  <node id="4" version="1" lat="60.298" lon="24.550"/>
+  <node id="5" version="1" lat="60.298" lon="24.570"/>
+  <node id="6" version="1" lat="60.285" lon="24.560">
+    <tag k="barrier" v="lift_gate"/>
+    <tag k="locked" v="yes"/>
+    <tag k="motor_vehicle" v="no"/>
+  </node>
+  <node id="7" version="1" lat="60.281" lon="24.560"/>
+  <node id="8" version="1" lat="60.285" lon="24.570"/>
+  <node id="9" version="1" lat="60.281" lon="24.575"/>
+  <node id="10" version="1" lat="60.283" lon="24.545">
+    <tag k="barrier" v="gate"/>
+    <tag k="access" v="private"/>
+  </node>
+  <node id="11" version="1" lat="60.286" lon="24.548"/>
+  <node id="12" version="1" lat="60.282" lon="24.551"/>
+  <node id="13" version="1" lat="60.299" lon="24.560">
+    <tag k="barrier" v="bollard"/>
+  </node>
+  <way id="101" version="1">
+    <nd ref="1"/><nd ref="2"/><nd ref="3"/>
+    <tag k="highway" v="unclassified"/>
+    <tag k="surface" v="gravel"/>
+  </way>
+  <way id="102" version="1">
+    <nd ref="1"/><nd ref="4"/><nd ref="5"/><nd ref="3"/>
+    <tag k="highway" v="tertiary"/>
+    <tag k="surface" v="asphalt"/>
+  </way>
+  <way id="103" version="1">
+    <nd ref="2"/><nd ref="6"/><nd ref="7"/>
+    <tag k="highway" v="track"/>
+    <tag k="surface" v="gravel"/>
+    <tag k="tracktype" v="grade2"/>
+    <tag k="smoothness" v="intermediate"/>
+  </way>
+  <way id="104" version="1">
+    <nd ref="3"/><nd ref="8"/><nd ref="9"/>
+    <tag k="highway" v="track"/>
+    <tag k="surface" v="ground"/>
+    <tag k="tracktype" v="grade4"/>
+  </way>
+  <way id="105" version="1">
+    <nd ref="1"/><nd ref="11"/><nd ref="10"/>
+    <tag k="highway" v="service"/>
+    <tag k="access" v="private"/>
+  </way>
+  <way id="106" version="1">
+    <nd ref="11"/><nd ref="12"/><nd ref="7"/>
+    <tag k="highway" v="path"/>
+    <tag k="surface" v="ground"/>
+    <tag k="motor_vehicle" v="no"/>
+  </way>
+  <way id="107" version="1">
+    <nd ref="5"/><nd ref="13"/><nd ref="4"/>
+    <tag k="highway" v="track"/>
+    <tag k="surface" v="asphalt"/>
+    <tag k="tracktype" v="grade1"/>
+  </way>
+</osm>

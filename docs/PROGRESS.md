@@ -3367,3 +3367,1178 @@ requirements and decision records before starting work.
 - Sixteen targeted Chromium tests passed.
 - Verified the filter chevron points down when closed and up when open
   in Chromium and in the offline preview at phone and desktop widths.
+
+### Session — 2026-12-29 / Route planning direction
+
+- Documented the agreed route-planning vision and requirements in
+  [ROUTE_PLANNING.md](ROUTE_PLANNING.md), including a local vector map,
+  drag-to-insert waypoints, surface preferences, independent gate and passive
+  history toggles, encrypted planned-route storage and GPX export.
+- Linked the post-MVP roadmap/specification and recorded the product
+  direction separately from candidate technology choices. Finland's 20 GB
+  storage allowance is accepted for planning, not yet benchmarked.
+- No implementation, dependencies, migrations or runtime changes in this
+  documentation-only task. Existing feature work is unchanged.
+- **Next:** RP01: prototype a small Finnish public OSM vector dataset with
+  surface/track/barrier attributes and probe local Valhalla routing, then
+  measure local map delivery, resource usage and desktop/mobile behavior.
+
+### Session — 2026-12-29 / Map backup planning
+
+- Added the requirement to exclude reproducible public map and routing assets
+  from full HA OS backups while retaining the encrypted vault and recovery
+  settings. The documented Supervisor `backup_exclude` mechanism is the
+  preferred candidate; existing country directories require migration.
+- Added real archive inspection and fresh restore/rebuild to the RP02 gate.
+  No runtime changes or HA OS backup tests in this documentation-only task.
+
+### Session — 2026-12-29 / Planner entry point
+
+- Specified Route planner as the third map ribbon option after Routes and
+  Heatmap. Routes stays the default; both route buttons initially share the
+  current Routes icon. A replacement icon for Routes is deferred.
+- Updated the route planning plan, RP03 acceptance gate and UI guidelines.
+  Documentation only; no frontend changes.
+
+### Session — 2026-12-29 / RP01 local vector map spike (partial)
+
+- Added an isolated, development-only prototype under
+  [experiments/route_planning](../experiments/route_planning/README.md).
+  The candidate Planetiler schema preserves public OSM surface, road type,
+  track grade, access and barrier attributes. MapLibre styling separates
+  surface color from road-purpose patterns, with light/dark styles, gate
+  visibility and public attribute inspection.
+- Added a loopback-only, fixed-asset PMTiles range server, synthetic OSM
+  network, Valhalla route/trace-attribute comparison probe and live browser
+  smoke check. No real user data, vault integration, runtime dependency,
+  migration or production UI changes. Generated public artifacts stay out
+  of Git and the private vault.
+- Executed five Node tests (range parsing, actual handler byte streaming,
+  local URL guard, styles and gate visibility), three Python unittest
+  probe-contract tests, Ruff, JavaScript syntax, YAML attribute and
+  synthetic XML consistency checks, and git diff --check; all passed.
+  The handler tests do not bind a socket; probe tests do not run Valhalla.
+- **Blocked:** the macOS ARM64 tool environment has Node 26.15.1/Python
+  3.9.6, no Java runtime, Docker or Osmium, no installed MapLibre/PMTiles
+  packages, and no permitted loopback bind/connect. Geofabrik download
+  failed DNS resolution and the real Valhalla probe returned PermissionError.
+  No public PBF or PMTiles archive could be built, no live browser test or
+  resource benchmark was executed, and no HA OS compatibility was verified.
+- **Next:** run the documented synthetic and small Finnish public-data
+  builds in an Internet/loopback-enabled environment with the required
+  tools; execute browser and Valhalla checks, measure resource usage,
+  inspect source-tag preservation and record findings before choosing
+  the production pipeline. RP01 exit gate remains open; do not start RP02
+  based on these limited tests.
+
+### Session — 2026-12-29 / RP01 Docker development environment
+
+- Maintainer installed Docker Desktop on the ARM64 Mac and confirmed a
+  downloaded ARM64 Alpine container prints aarch64, a loopback Nginx
+  server renders correctly, Geofabrik HEAD redirects to 200 OK
+  (782,241,041-byte Finland PBF), and npm resolves MapLibre/PMTiles.
+- The restricted coding environment can now locate Docker CLI 29.10.2,
+  but socket access still returns permission denied; DNS and loopback
+  bind also remain denied. Host tests do not establish sandbox access.
+- Added the small Terminal-run synthetic build script and quick-start
+  instructions under experiments/route_planning. Bash syntax and diff
+  check passed; the script has not run yet. No runtime changes.
+- Next: maintainer executes the synthetic build and opens the local map;
+  review output before real Finnish data and Valhalla tests.
+
+### Session — 2026-12-29 / RP01 synthetic map success
+
+- Maintainer ran the synthetic script on Docker Desktop (ARM64). Osmium
+  1.15.0 generated a 633-byte PBF. Planetiler 0.12.0-SNAPSHOT (image
+  sha256:b372fa22c37edbe49b34ed7dd01f864ed7d384d9a77f1e2004a361ae81dd74d9)
+  built a 26,594-byte PMTiles archive, 57 addressed tiles, z8–16;
+  reported 0.5 s build and 1.294 s Docker wall time. A nonfatal offline
+  hostname logging error did not prevent successful output.
+- Host npm install generated the isolated package lock and the five Node
+  tests passed. Maintainer supplied a browser screenshot showing road
+  surface/purpose distinctions and three barriers. Decoded the actual
+  PMTiles at z16 locally and confirmed all seven road attribute sets
+  and three barrier sets, including missing surface, access restrictions,
+  grades 1/2/4 and locked status. Both styles validated with zero errors
+  against installed MapLibre style spec.
+- Added real Finnish sample launcher using the exact Planetiler image
+  and existing npm lock. Its Bash syntax and diff check passed; real build
+  and actual routing tests remain open. No production changes.
+
+### Session — 2026-12-29 / RP01 real Finnish vector map
+
+- Maintainer generated and opened a real Nuuksio map on ARM64 Docker
+  Desktop: full Finland source 782,241,041 bytes, regional PBF 864,670
+  bytes, PMTiles 1,365,290 bytes with 1,419 addressed tiles. Planetiler
+  build 0.9 s, Docker wall 1.425 s. Browser screenshot status: 323 ms
+  initial map readiness, 2,245 road and 44 barrier features in view.
+- Decoded z16 MVT: 4,268 road and 49 barrier tile-feature occurrences,
+  2,367/45 distinct MVT IDs. Surface, grade1–5, smoothness, access,
+  one-way, barrier types, opening hours and locked status present.
+  Not source-object or unique-road counts. Node tests all passed.
+- Complete-way extract expanded inferred bounds; add explicit
+  bounds to subsequent builds. Syntax check only for that change.
+- Added disposable local Valhalla build/probe launcher, matching the
+  current app image digest; syntax-checked, not deployed/executed.
+  Next: run synthetic and real routing experiments, browser network
+  and mobile checks, resource measurements. RP01 remains open.
+
+### Session — 2026-12-29 / RP01 browser interaction and Valhalla startup
+
+- Maintainer confirmed gates toggle, dark map toggle, zoom/pan and
+  individual road/barrier inspection on the real Nuuksio preview.
+  Mobile/automated browser and network checks remain open.
+- The synthetic Valhalla graph built successfully on the pinned Docker
+  image (two tiles, 10,240-byte tar archive). The container exited with
+  `Not serving tiles. Exiting.` because the experiment passed
+  `serve_tiles=False`; no route or trace request was executed.
+- Corrected the experiment launcher and manual instructions to use
+  `serve_tiles=True`. The existing production graph-build flow is
+  unchanged. Live service startup and routing await the maintainer's rerun.
+
+### Session — 2026-12-29 / RP01 synthetic routing success
+
+- Maintainer reran the corrected launcher on ARM64 Docker Desktop.
+  Valhalla 3.9.3-266e7d5da built the two-tile graph in about 2 s,
+  started the service, returned HTTP 200 on /status and successfully
+  answered all three motorcycle route and edge-walk trace probes.
+- Baseline and avoid-unpaved both returned 2.967 km, 329.768 s and
+  three paved_smooth road edges. Adventure returned 1.656 km,
+  259.217 s and two gravel road edges. Individual route requests
+  took 19, 2 and 1 ms respectively. These are one synthetic case,
+  not representative production latency or distance-weighted surfaces.
+- Retained test directory used 137 MiB (du), mainly the bundled
+  time zone/admin databases, not routing graph tiles. Missing live
+  traffic data did not prevent successful routing. No HA OS test.
+- Next: repeat the probe on the existing public Nuuksio PBF, then
+  check restricted/unknown road cases and remaining RP01 browser,
+  network and resource gates. Strict gravel-only is not established.
+
+### Session — 2026-12-29 / RP01 real routing diagnostic
+
+- Maintainer built/started the real Nuuksio graph successfully (five
+  graph tiles, 788,480-byte tar, about 2 s tile build, 140 MiB retained
+  directory). /status returned HTTP 200; all three /route calls returned
+  HTTP 400. The original probe discarded the error response details.
+- Checked the local z16 PMTiles geometry: both requested test points
+  lie on mapped asphalt roads (Nuuksiontie tertiary and Nupurintie
+  secondary), but connectivity inside the extract remains unverified.
+- Recorded that the container's printed hash equals SHA-256 of the
+  input path string (`/custom_files/sample.osm.pbf`), not the file bytes.
+  Independently verified distinct synthetic and Nuuksio content hashes
+  and that the copied Nuuksio PBF matches the source. Fresh disposable
+  directories and graph sizes differ; no production update or cache
+  behavior was tested. Do not rely on that printed hash as a content ID.
+- Improved the public-only probe to report bounded engine error code
+  and message; the launcher now emits post-request logs when a probe
+  fails and retains its failure exit status. Next: retry with identical
+  points to identify the actual reason before changing routing settings.
+- Validation: five Python unittest probe tests passed; Bash syntax and
+  git diff --check passed. Live retry remains pending.
+
+### Session — 2026-12-29 / RP01 real routing no-path result
+
+- Maintainer reran the probe with the improved diagnostics: all three
+  profiles returned Valhalla 442 (No path could be found for input),
+  with reverse search exhausted. Service and graph loading succeeded.
+  The failure is reproducible for Nuuksiontie to Nupurintie; an extract
+  boundary disconnect is plausible but not yet established.
+- Decoded Nuuksiontie geometry in the actual regional PMTiles and chose
+  a second point on the same road (60.303738,24.550413), inside the crop.
+  Updated the experiment instructions. Next: isolate a short local route
+  using the same PBF before widening the graph sample. No production or
+  executable changes in this session.
+
+### Session — 2026-12-29 / RP01 real short-route success
+
+- Maintainer successfully routed between the two Nuuksiontie points
+  on the same small public PBF, using all three profiles and edge-walk
+  traces. Each returned 0.542 km, 59.348 s and five paved_smooth road
+  edges. Route latency was 17/1/1 ms, and the graph directory 140 MiB.
+- Real-road routing and trace attributes now demonstrated for one
+  short asphalt road. This does not resolve the original cross-network
+  442 error or validate real-data gravel preference.
+- Documented a wider regional PBF extract (24.35,60.15,24.85,60.45)
+  from the existing Finland file, followed by the same original probe.
+  No changes to the existing map, engine settings, or production code.
+  Wider extract and routing remain pending execution on the host.
+
+### Session — 2026-12-29 / RP01 wider regional routing success
+
+- Maintainer generated the wider public extract (23,491,635 bytes) and
+  built the eight-tile Valhalla graph (42,506,240-byte tar, about 3 s
+  tile build, 241 MiB retained directory). All three profiles returned
+  the original Nuuksiontie–Nupurintie route: 14.635 km, 1,468.641 s,
+  143 paved_smooth road edges; route latency 24/3/3 ms. This confirms
+  that enlarging the extract resolves the earlier 442 for these points.
+- Builder warned of 172 restrictions exceeding max vias. Their exact
+  impact is unverified; investigate before treating access/turn
+  restriction handling as validated. No production changes.
+- Decoded the small local PMTiles to select public test coordinates
+  on paved Heinästie/Brobackantie near the Hankalahdentie junction
+  (60.257226,24.581150) and within mapped gravel Hankalahdentie
+  (60.272199,24.562175). Test the mixed surface/gravel destination
+  on the existing wider PBF. This is an engine probe, not a riding
+  recommendation; access and actual surface remain unverified.
+
+### Session — 2026-12-29 / RP01 real gravel destination and restriction probes
+
+- Maintainer tested the paved-to-gravel Hankalahdentie case on the wider
+  graph. All profiles returned 2.057 km, 463.125 s, one paved_smooth
+  and six gravel road edges, with route latencies 27/2/1 ms. This
+  demonstrates routing to a real gravel destination, not strict exclusion
+  or a real-world preference contrast between alternative routes.
+- Reviewed the official Valhalla route API documentation: exclude_unpaved
+  permits unpaved portions at the start/end, and use_trails is a preference.
+  The observed end-on-gravel case is consistent with documented behavior;
+  the pinned binary's strict surface semantics are not validated.
+- Extended the public-only probe to report matched OSM way IDs and use
+  a 50 m search cutoff for the controlled on-road points. The launcher
+  accepts multiple independent start/end pairs per graph and reports
+  failure if any probe fails without skipping subsequent pairs. No
+  production changes or access settings relaxed. Next: test reversal,
+  locked gate, private way and prohibited path using the synthetic PBF.
+
+### Session — 2026-12-29 / RP01 synthetic access and unknown surface evidence
+
+- Maintainer ran all four synthetic cases with one graph, 50 m search
+  cutoff. Reverse route: baseline/avoid-unpaved chose way 102 (2.967 km,
+  paved); adventure chose way 101 (1.656 km, gravel). All profiles rejected
+  the destination beyond the locked motor_vehicle=no gate (442) and the
+  motor_vehicle=no path destination (171).
+- All profiles accepted the private destination on way 105, length
+  0.848 km, two service_road edges; source OSM access=private and no
+  surface tag, but engine reported paved_smooth. The destination is at
+  the gate, so this is not evidence that the gate itself was crossed.
+  This is concrete evidence that default routing/normalized surfaces
+  cannot enforce TrackAtlas strict access/known-surface rules alone.
+- Updated route plan and decisions to require authoritative, versioned
+  source tags and independent leg validation with no silent relaxation;
+  constrained search remains an RP04 requirement. No engine switch or
+  production changes.
+- Expanded browser smoke script to phone/tablet touch and desktop mouse
+  controls, with explicit network/range/error results. Live browser test
+  pending on maintainer host; the restricted shell lacks Playwright.
+
+### Session — 2026-12-29 / Planner mixed-mode and free drawing requirement
+
+- Maintainer requires changing routing modes between existing waypoints and
+  freely drawing geometry where engine routing is unavailable or unsuitable.
+  Refined RP03 scope, per-leg editor semantics, manual-mode UI and ownership
+  of exact coordinates; RP04 preserves manual geometry and provenance in
+  encrypted storage, summaries and GPX export.
+- Chose point-by-point drawing for the first implementation; continuous
+  freehand gestures are optional. Manual geometry is explicit and unverified,
+  never an automatic fallback for failed or forbidden routing. Updated
+  acceptance gates and regression cases in the route planning document,
+  roadmap, UI guidelines and decisions. Documentation only; RP01 remains
+  in progress and no editor implementation was started.
+
+### Session — 2026-12-29 / RP01 CSP-compatible browser smoke check
+
+- Maintainer installed uv and Chromium and launched the browser smoke
+  script; the first wait_for_function failed because the preview's
+  script-src 'self' CSP prohibits unsafe-eval. This is a smoke-test
+  mechanism failure, not evidence that the map itself failed to load.
+- Replaced evaluated string polling with Playwright locator assertions;
+  use Chromium layout metrics for overflow and numeric zoom validation.
+  Kept CSP unchanged and added actual handler test assertions for its
+  script restriction. No bypass or production changes.
+- Five Node tests and five Python probe tests passed, including the CSP
+  header assertions; browser script syntax checked. Attempted locally
+  launching installed Chromium, but macOS sandbox denied Mach port
+  registration. Live smoke test requires maintainer rerun.
+
+### Session — 2026-12-29 / RP01 browser initial map extent diagnosis
+
+- CSP-compatible browser smoke check reached map idle on the 390×844
+  viewport in 338 ms, but zero road/barrier features were visible.
+- Read actual original Nuuksio PMTiles header: inferred center
+  60.1497246,24.6313800 (outside the requested regional crop). At z12
+  its center tile 2328/1186 is absent. The intended crop center
+  60.29,24.56 has a z12 tile (2327/1182) with 974 road features.
+  The initial zoomed-in viewport therefore starts outside the data.
+- The current run_finland.sh already supplies explicit bounds to
+  Planetiler; the original archive predates that correction. Rebuild
+  from the previously downloaded public Finland PBF, stop the old
+  preview and rerun browser smoke checks against the new archive.
+  Bash syntax and diff check passed; no new code changes, rebuilt
+  header and browser outcome pending verification on the host.
+
+### Session — 2026-12-29 / RP01 corrected map bounds and local blob diagnostic
+
+- Maintainer rebuilt the regional archive; independently read its PMTiles
+  header: exact intended bounds 24.50,60.25,24.62,60.33, center
+  24.56,60.29 at z12, 1,269,910 bytes, 945 addressed tiles.
+- Phone viewport rendered 620 roads and 8 barrier features in 359 ms.
+  Touch gates/dark/zoom checks reached the network assertion successfully.
+  Assertion misclassified a same-origin blob worker URL as external.
+- Browser smoke now distinguishes same-origin HTTP requests and browser
+  blobs from all other URLs, without changing CSP or the request guard.
+  Added regression tests allowing only the preview origin and its blobs,
+  rejecting foreign/opaque blobs, other ports and origin lookalikes.
+  Seven Python and five Node tests passed; Ruff and formatting passed.
+  Full three-viewport live rerun remains pending.
+
+### Session — 2026-12-29 / RP01 live browser checks passed
+
+- Maintainer ran the corrected live Chromium smoke check against the
+  corrected Nuuksio archive. Phone 390×844: 453 ms, 620 roads, 8 barriers,
+  7 HTTP 206 responses. Tablet 820×1180: 344 ms, 1,481 roads, 25 barriers,
+  13 HTTP 206 responses. Desktop 1440×900: 343 ms, 1,526 roads, 29
+  barriers, 13 HTTP 206 responses. All three passed touch/mouse toggles,
+  dark map, zoom and horizontal overflow checks; each observed one local
+  blob, zero external requests and zero page errors. Rendered feature
+  counts are not unique road IDs. Emulation, not real-device/HA support.
+- Added a public-only resource-check launcher for the existing wider
+  regional PBF with the same pinned Planetiler/Valhalla images; records
+  Docker VM capacity, sampled CPU/RAM, allocated working-directory size,
+  output bytes and elapsed time. Samples are not exact peaks, container
+  image/VM storage is excluded from work-directory readings. No production
+  changes; run on host to measure before final RP01 review.
+
+### Session — 2026-12-29 / RP01 regional feasibility completed
+
+- Maintainer ran the wider-region resource check on ARM64 Docker Desktop
+  (6 vCPUs, 8,319,963,136 bytes VM RAM). Input was 23,491,635 bytes.
+  Planetiler 0.12.0-SNAPSHOT: 4 s stage time, 5 s monitored wall time,
+  868.7 MiB maximum sampled memory, 570.47% maximum sampled CPU;
+  52,700 KiB maximum sampled working-directory allocation including input.
+  PMTiles output 30,343,161 bytes, 13,621 addressed tiles. Independently
+  checked archive header: exact intended bounds and center [24.60,60.30].
+- Valhalla 3.9.3-266e7d5da: 3 s tile build, 14 s monitored startup,
+  303.3 MiB maximum sampled memory, 122.31% maximum sampled CPU,
+  320,024 KiB maximum sampled directory allocation, final 246,712 KiB;
+  graph archive 42,506,240 bytes, 8 graph tiles. After routing: 159.8 MiB
+  RAM, 0.06% sampled CPU. All three profiles returned the same 14.635 km
+  route with 143 paved_smooth edges; 25/3/3 ms route latency. The previous
+  warnings about complex turn restrictions and absent traffic persist.
+- Sampling is not an exact peak measurement, includes input and retained
+  work files, excludes image/VM storage. This is not a country-scale build,
+  final basemap schema or HA OS benchmark; retain the 20 GB planning budget.
+- Preliminary license review: installed npm candidate metadata for all
+  packages lists permissive MIT/ISC/BSD or MIT OR Apache-2.0 licenses;
+  upstream Planetiler Apache-2.0 and Valhalla MIT, OSM ODbL attribution and
+  public data distribution obligations. Full bundled notice and container
+  transitive review remains required before distribution; TrackAtlas
+  PolyForm license unchanged.
+- **RP01 complete (regional feasibility, not production release):** select
+  MapLibre/Planetiler/PMTiles, existing Valhalla for ordinary routing,
+  and extend existing app as initial shared public-data deployment target.
+  No production implementation started. RP02 next: stable build artifacts,
+  local authenticated tile delivery, same-source/versioned country maps,
+  resource controls, public cache migration/exclusion, actual HA OS
+  install/update/restore and existing history/heatmap regression tests.
+  RP03/RP04 retain per-leg manual drawing, strict surface/access and raw
+  source-tag validation requirements. No release/security guarantee from RP01.
+
+### Session — 2026-12-29 / RP02 public cache foundation
+
+- First RP02 slice implemented: app 1.2.0 adopts `/data/map_cache`,
+  migrates all 15 existing supported country selections by directory
+  rename, preserves options and unrelated data, and declares public
+  cache backup exclusions. Startup stops on conflicts/invalid paths.
+  The setup ZIP includes the migration helper; the existing slug,
+  country options, and loopback routing endpoint remain unchanged.
+- Local test results: 12 passed in `tests/test_map_cache.py` (all
+  selections, inode/data preservation, repeated/partial migration,
+  invalid paths, conflict, fresh cache, manifest and ZIP packaging).
+  Targeted Ruff lint/format, mypy for helper and ZIP handler, Bash
+  syntax, and tracked diff whitespace checks passed. Initial direct
+  test import hit missing SQLCipher; app helper tests now execute
+  independently of Core, matching the app's runtime. The HA integration
+  lifecycle test could not bind a local test socket in the restricted
+  development environment; its HTTP assertions are not verified here.
+- No Docker build, existing graph startup, actual HA OS app upgrade,
+  backup or restore verified in this slice. Follow VALHALLA_SETUP.md
+  on a disposable HA OS instance before depending on exclusions.
+  Previous backups may include the old directories until migration.
+- Next: build and measure the Finland-wide PMTiles artifact, including
+  production generator version selection and source provenance; keep
+  all reproducible artifacts under the public cache. Then implement
+  authenticated local tile delivery and MapLibre integration. RP02
+  remains in progress.
+
+### Session — 2026-12-29 / RP02.2 Finland build tooling
+
+- Added `experiments/route_planning/run_country_map.py` and versioned
+  country schema with road overview from z6 and detail through z16.
+  Reuses the existing 782 MB Finland PBF, pins published Planetiler
+  0.12.0, limits container resources (4 CPU, 6 GiB, 4 GiB JVM heap),
+  mounts public source read-only and disables container networking.
+  Uses fresh directories outside source tree, samples usage, retains
+  logs, and checks exact content hashes. No HA or private storage changes.
+- Added real PMTiles/MVT file inspector for header, metadata, layers,
+  six Finnish regions at three zoom levels, surface/track/path and
+  barrier observations. A failed build/inspection or changed source
+  cannot publish a ready map. The JSON manifest remains outside cache.
+  Added fixed public preview locations and country-mode browser checks.
+- Validation: 19 Python tests and 6 subtests passed (country build
+  orchestration, RP01 browser helper, RP02.1 cache); 6 Node tests passed
+  including truncated archive rejection; Ruff lint/format and JS syntax
+  checks passed. Verified existing RP01 archive can be decoded locally
+  with the selected Node libraries; country inspector correctly rejects
+  RP01 archive (minzoom 8 instead of 6). Orchestration tests use simulated
+  Docker/decoder boundaries, not evidence of a valid country map.
+- Docker socket access is denied in the restricted tool environment;
+  full Finland build and new live browser measurements remain pending
+  maintainer execution. Follow experiment README RP02.2 steps. Do not
+  revise storage estimates or claim complete map coverage until measured.
+  Next: record build and browser evidence, fix any issues, then RP02.3
+  authenticated local tile delivery.
+
+### Session — 2026-12-29 / RP02.2 Finland build succeeded
+
+- Maintainer successfully built the full 782,241,041-byte Geofabrik
+  Finland extract using the pinned Planetiler 0.12.0 image on ARM64
+  Docker Desktop (6 vCPUs, 8,319,963,136 bytes VM RAM; container limit
+  4 CPUs/6 GiB, JVM heap 4 GiB). Planetiler reported 156 s build time;
+  launcher monitored 161 s, 26 samples. Max sampled CPU 406.91% and
+  memory 4.75 GiB; max sampled allocated cache 4,452,932 KiB (4.25 GiB),
+  final cache 1,949,724 KiB (1.86 GiB), excluding source and VM/images.
+  Source plus sampled peak cache is about 4.98 GiB, not exact peak or
+  a combined map/graph/update measurement. Keep the 20 GB planning
+  budget pending those checks.
+- Artifact 1,991,949,949 bytes (1.86 GiB), 4,816,278 addressed tiles,
+  z6–16, bounds 19.02427,59.28783,31.615904,70.09959.
+  Source replication timestamp 2026-12-28T21:21:02Z, sequence 5015.
+  Source SHA-256 0d9f4f8d60cbeed16072495007066143732d148e338f9bb1bc0f077eb565a311;
+  archive SHA-256 34b89a7440a6e55795274644f6bb9f576aac999bc0939a24066cdf98eef3ae39
+  (recorded by the launcher).
+- Independently reran the actual country inspector against the retained
+  archive; it passed all 18 location/zoom samples, with 9,483 barrier
+  tile-feature occurrences, paved/gravel surfaces, tracks and paths.
+  These are sampled features, not unique OSM IDs, exhaustive coverage,
+  or confirmed permissions. Keep unmapped/unrecognized/mixed surfaces
+  distinct from known surfaces.
+- Next: open the local preview against the Finland artifact and run
+  `browser_check --country`. Country-wide rendering and HA OS tests
+  remain pending. No new private data or integration changes.
+
+### Session — 2026-12-29 / RP02.2 zoom-out correction
+
+- Maintainer reported country-schema v1 browser checks passed on all
+  three viewports: Helsinki phone 480 ms, 10,723 roads, 3,076 barriers,
+  9 range reads; Nuuksio tablet 353 ms, 1,481 roads, 25 barriers, 15
+  range reads; Inari desktop 337 ms, 484 roads, 12 barriers, 17 range
+  reads. Each had one local blob, zero external requests/page errors.
+  Manual zoom-out exposed missing land/water below z8, sparse
+  major-road-only rendering and blank canvas below archive minzoom 6.
+  Those behaviors were not covered by the original zoom-in smoke test.
+- Country schema v2 extends the pyramid to z4, with major road links
+  at matching road zoom, secondary at z6, tertiary/unclassified at
+  z8, residential/service/track at z10 and paths/barriers at z12.
+  Water/land from z4, using size-based rendering; lower feature-length
+  floor for main/secondary road segments to reduce visual gaps.
+  Generalization still reduces detail; this does not assert routing
+  connectivity or exhaustive coverage. Preserve original raw tags.
+- Preview constrains zoom-out to archive minimum (including old
+  archives), uses archive center for Finland overview and reports
+  zoom/visible land and water. Country inspector now validates schema
+  v2 and 36 location/zoom samples, including overview water and land.
+  Desktop smoke tests now verify road visibility at each descending
+  zoom, land/water at z4, disabled zoom-out and zoom-in again.
+- 19 Python tests + 6 subtests, 6 Node tests, targeted Ruff lint/format,
+  JS syntax, and tracked whitespace checks passed. Docker build and
+  browser v2 regression remain pending; rerun the previous builder
+  with the same PBF (creates a fresh directory, retains the v1 archive).
+  RP02.2 remains open until the corrected country overview is verified.
+
+### Session — 2026-12-29 / RP02.2 context and search requirements
+
+- Inspected the retained v2 manifest: 2,046,814,065-byte PMTiles,
+  4,816,333 addressed tiles, z4–16, 168 s monitored, 27 samples,
+  4,608,184 KiB maximum sampled cache allocation, 4.96 GiB maximum
+  sampled RAM. All 36 inspection samples including z4 water/land
+  passed on the host. Maintainer reported overview still too sparse
+  and no place names; unable to verify which archive the preview was
+  serving (local socket unavailable in restricted environment).
+- V3 country schema adds OSM coastline lines, city names at z4,
+  towns z6, villages z9, hamlets/suburbs z10 and road labels at z14.
+  Style varies road width by highway type without losing surface
+  colors. Uses MapLibre local system glyph rendering without a
+  glyph URL, no new data source or external request. Actual sea fill
+  and full cartography remain open. Preview reports archive schema
+  version and launcher --preview serves the exact successful build.
+- Added real decoder checks for overview coastline and named places,
+  browser checks for rendered labels and archive version. 19 Python
+  tests + 6 subtests, 7 Node tests, Ruff lint/format and both themes'
+  MapLibre style-spec validation passed. V3 build/live rendering
+  and zoom-out regression still require host execution.
+- Maintainer requires address search in Route planner. Documented
+  local address/place/road-name search, explicit result-to-waypoint
+  confirmation, local index/version/backup and privacy requirements
+  in ROUTE_PLANNING.md and ROADMAP.md. RP03 focused slice, not
+  implemented in RP02.2; geocoder technology remains to be validated.
+
+### Session — 2026-12-29 / RP02.2 v3 preview startup failure
+
+- V3 host build completed (2,108,785,330 bytes, z4–16, 4,887,145
+  addressed tiles). Independently reran the actual decoder against the
+  retained archive: all 36 location/zoom samples passed, including the
+  coastline and places layers. Maintainer reports blank preview and the
+  generic startup error. The live HTTP/browser error is not yet isolated;
+  local socket access is restricted. No map rebuild indicated by the
+  decoder results.
+- Preview now reports the failing startup stage and actual exception in
+  its public-only status/console; server prints the exact public archive
+  path at startup. Browser smoke test reports the status on failure.
+  Regression test simulates a failed header read and checks the diagnostic.
+  Eight Node tests, two Python browser-helper tests and JS syntax checks
+  passed. Retry the existing v3 preview and capture the specific error;
+  live rendering is still unverified. No production/privacy changes.
+
+### Session — 2026-12-29 / RP02.2 browser diagnosis
+
+- Opened the active local preview in the connected browser; confirmed
+  `reading PMTiles header: Bad response code: 404`. The problem occurs
+  before renderer initialization, not in place-label styling or zoom.
+  The current server's archive argument could not be inspected; wrong
+  or inaccessible archive path remains a likely cause, not confirmed.
+- Startup now verifies the selected public archive is a readable file
+  with room for a complete header before binding the loopback port;
+  prints the absolute path and file size on success, fails immediately
+  with a terminal error otherwise. No external resources or dependencies.
+  Nine Node tests, JS syntax and tracked whitespace checks passed.
+  Attempted to start the exact v3 path from the tool: preflight passed,
+  but listen failed EPERM. Maintainer must restart host preview, then
+  verify the browser; v3 map rendering remains unverified.
+
+### Session — 2026-12-29 / RP02.2 v3 preview restored
+
+- Maintainer restarted the preview successfully. Independently verified
+  in the connected in-app browser at 1280×720: schema 3, z4–16. At
+  Finland overview z4, ready in 563 ms, 20,343 road, 553 land, 206
+  water and 11 place feature occurrences; zoomed to z5 and back to z4
+  with visible roads and disabled zoom-out control at the minimum.
+- Nuuksio z12 ready in 327 ms, 1,630 road, 26 barrier, 408 land,
+  66 water and 3 place feature occurrences. Verified visible labels,
+  surface colors and barriers; toggled barriers off (0) and back (26),
+  switched dark and light style, and observed no browser console errors
+  in that view. No new code changes. Counts are rendered features,
+  not unique OSM objects. Full overview still lacks sea fill and can
+  clip northern Finland at small viewports; label hierarchy needs polish.
+- The earlier 404 disappeared after restart; original server argument
+  remains unverified. Full `browser_check --country` across the three
+  viewports remains pending, as does live HA OS compatibility. Do not
+  close RP02.2 or assert zero external network requests on this manual
+  smoke test alone.
+
+### Session — 2026-12-29 / RP02.2 unpaved surface styling
+
+- Combined Gravel and Other unpaved into a single Gravel / unpaved
+  legend entry using the existing gravel colors in both themes. This is
+  a presentation-only change; unknown surfaces, raw OSM tags, road
+  purpose, width and track-grade patterns are unchanged. No archive
+  rebuild, routing change or new dependencies.
+- All 10 Node tests passed, including the new color grouping regression;
+  JS syntax and tracked whitespace checks passed. Verified existing
+  schema 3 Nuuksio preview visually in both themes at 1280×720, with
+  1,630 road and 26 barrier features and no console errors. Full
+  country multi-viewport browser regression remains pending.
+
+### Session — 2026-12-29 / RP02.2 gravel stroke refinement
+
+- At maintainer request, kept the common unpaved colors but made
+  gravel/fine_gravel strokes 20% thinner than otherwise equivalent
+  roads at all zoom levels. Separate same-color legend samples clarify
+  the distinction. This is a visual heuristic, not actual road width;
+  raw OSM tags, access, routing and other widths are unchanged.
+- All 11 Node tests passed, including real MapLibre style-spec validation
+  and width expression evaluation at z4, 10, 13 and 16 in both themes.
+  JS syntax and tracked whitespace checks passed. Verified schema 3
+  Nuuksio rendering and legend visually in both themes, no console errors.
+  No new dependencies or archive rebuild; full multi-viewport test pending.
+
+- Recorded Finnish legend terminology for the localized planner:
+  Hiekkatie (Gravel) and Soratie (Other unpaved). English prototype
+  labels and raw OSM classification remain unchanged.
+
+### Session — 2026-12-29 / RP02.2 two-tone unpaved roads
+
+- Added dark casing 1.6 CSS px wider than the existing brown/amber
+  stroke for Other unpaved ordinary roads, with matching legend sample.
+  Gravel remains single-color; tracks and paths retain their existing
+  dashed patterns. No changes to the archive, routing or raw OSM tags.
+- All 12 Node tests passed, including actual MapLibre casing filter,
+  layer order, theme and stroke-width checks. JS syntax and tracked
+  whitespace checks passed. Visually confirmed both themes on the
+  schema 3 Nuuksio preview at 1280×720, no console errors.
+  Full country multi-viewport browser regression remains pending.
+
+### Session — 2026-12-29 / RP02.2 surface styling and coverage
+
+- Restored the single Gravel / unpaved legend item and identical
+  brown/amber strokes for recognized unpaved surfaces within each
+  road class. Removed the experimental width difference and casing
+  after maintainer observed mixed road sizes in both categories.
+  Raw OSM attributes, unknowns, routing and tile archive are unchanged.
+- Inspected the retained Finland schema 3 archive at z14, using a
+  3×3 tile neighborhood around Helsinki, Tampere, Joensuu, Rovaniemi,
+  Nuuksio and Inari. Excluding tracks, path types and pedestrian ways,
+  10,364 of 15,984 road feature occurrences had recognized surfaces,
+  5,596 lacked surface (35.0%), and 24 had unrecognized tags (0.15%).
+  Nuuksio: 153 missing out of 256 (59.8%). These are tile-feature
+  counts, not unique roads, road length or a nationwide estimate.
+  Unknowns predominantly reflect missing source tags in this sample.
+- Documented possible supplementary public Finnish data sources in
+  ROUTE_PLANNING.md and DECISIONS.md. Evaluate coverage, licensing,
+  matching and provenance before adopting any enrichment; do not
+  present inferred surfaces as confirmed. No new data source added.
+- All 10 Node tests and JS syntax checks passed, including MapLibre
+  style validation and same-class stroke width regression in both
+  themes. Connected browser confirmed the updated legend and schema 3
+  Nuuksio preview (1,630 roads, 26 barriers), dark toggle and no
+  console errors. No rebuild or dependencies; full country
+  multi-viewport browser regression remains pending.
+
+### Session — 2026-12-29 / RP02.3a road attribute and condition scope
+
+- Maintainer approved Digiroad and public pavement-condition data.
+  Updated ROUTE_PLANNING.md, ROADMAP.md and DECISIONS.md with regional
+  pilot scope, independent condition layer, segment matching, provenance,
+  licensing, storage and validation gates. Existing authenticated tile
+  delivery retained as RP02.3b; no production gate removed.
+- Fintraffic confirms Digiroad 2/2026 and CC BY 4.0; source date caveat
+  and planned spring 2027 successor recorded. The public condition
+  dataset catalog describes 100 m pavement classes; full vector source,
+  exact license, data dates and coverage have not yet been verified.
+- Documentation only: no downloaded dataset, build, code changes or
+  runtime tests. Next: complete pending RP02.2 browser validation and
+  obtain the regional public sources for the RP02.3a pilot.
+
+- Pilot region corrected to Kanta-Häme, around Tervakoski and Riihimäki.
+  No implementation changes or data acquisition.
+
+### Session — 2026-12-29 / Roadworks requirement
+
+- Documented an optional roadworks overlay and later route warnings in
+  ROUTE_PLANNING.md, ROADMAP.md and DECISIONS.md. Official Digitraffic
+  documentation lists a simple GeoJSON roadworks feed and CC BY 4.0
+  terms; actual response/limits and routing intersection behavior not
+  verified. Explicit opt-in local backend refreshes, excluded cache,
+  no route-dependent outbound requests, stale/expired state handling.
+- Documentation only; no code, network feed activation or runtime tests.
+  RP02.3a static enrichment remains the next pilot after RP02.2 checks.
+
+### Session — 2026-12-29 / RP02.3a initial pilot implementation
+
+- Identified six public OGC collections for Digiroad surface/width/frost
+  risk, state pavement condition, gravel class and state gravel-road
+  annual frost inventory. Implemented bounded regional downloads,
+  provenance/error manifests, public OSM extraction using Osmium,
+  offline conservative geometric matching and length-based QA report
+  in experiments/route_planning/run_enrichment_pilot.py and
+  road_enrichment.py. Reuse existing Finland PBF, no new dependencies.
+- Candidate GeoJSON and all raw data in a new public map_cache outside
+  the repository; small manifests outside that cache. No changes to
+  existing map renderer, routing, HA app, private data or licenses.
+- Executed locally: 26 experiment pytest tests and 11 subtests passed,
+  including 14 new pilot regressions; Ruff check passed on new files.
+  DNS/network and Docker socket are restricted here. Real retrieval,
+  actual API schema/CRS and pagination, Docker export, real road accuracy,
+  measurements, exact dataset licenses and condition-layer UI remain
+  pending. Follow experiment README RP02.3a host command; return report
+  and source errors. Do not mark RP02.2/RP02.3a complete.
+
+### Session — 2026-12-29 / RP02.3a CRS download correction
+
+- Host run rejected all six source collections with `Unexpected coordinate
+  reference system`; the original error did not expose the declaration.
+  GeoServer documentation confirms that default CRS84 GeoJSON may be
+  described as EPSG:4326. Accept exact known WGS84 names and validate
+  coordinate ranges and intersection with the regional bounds before
+  publishing each collection. Unknown/projected CRSs and reversed axes
+  remain rejected; no automatic reprojection or axis swapping.
+- Source manifest now records CRS names and diagnostic errors identify
+  unexpected declarations or out-of-region bounds. No new dependencies,
+  production changes or additional external requests.
+- Ran 34 experiment pytest tests and 11 subtests successfully, including
+  eight new parameterized CRS cases; Ruff check and format check passed.
+  Direct public endpoint DNS lookup failed in the restricted environment.
+  Actual provider CRS and full regional execution remain unverified;
+  rerun the documented host command and inspect its report or errors.
+
+### Session — 2026-12-29 / RP02.3a boundary-feature correction
+
+- Maintainer host run got past CRS declaration checks for all six layers,
+  but each collection contained a correctly ordered WGS84 geometry just
+  outside the rectangle. The per-feature extent check was too strict.
+  Retain valid outside features, count bbox-overlap/outside/null geometry
+  in the manifest and console, and let existing local clipping limit
+  matching and road-length statistics. Keep projected coordinates and
+  clearly reversed Finnish axes rejected. No new dependencies or changes
+  to the query area, matching algorithm or production integration.
+- Regression tests cover valid features beyond the west/north boundary,
+  preserved counts, unchanged matches, and reversed axes beyond the
+  rectangle. Ran 36 experiment pytest tests and 11 subtests successfully;
+  Ruff check, format check and git diff --check passed. Direct API DNS
+  lookup still failed in the restricted environment. Actual full retrieval
+  and reconciliation remain pending.
+
+### Session — 2026-12-29 / RP02.3a acquisition succeeded, export correction
+
+- Host verified all six downloads: surface 6,156, width 11,132, seasonal
+  491, condition 3,827, gravel class 5 and frost inventory 452 features.
+  Read original sources.json; all declare `urn:ogc:def:crs:EPSG::4326`.
+  Public layer files total 26,725,329 bytes; all source hashes and original
+  OSM checksum verified using the new reuse path in a temporary directory.
+  The host also created region.osm.pbf and roads.osm.pbf successfully.
+- Debian Osmium 1.15 rejected `--add-unique-id=type`; corrected to
+  `type_id`. Added explicit `--reuse-sources` option to copy verified
+  downloads and preserve provenance in a new pilot directory, without
+  another API retrieval. Regional OSM extraction/export is rebuilt.
+  No new dependencies or production changes.
+- 38 experiment tests and 11 subtests passed; Ruff check and format
+  check passed. Docker socket remains inaccessible in this environment;
+  corrected export and actual offline reconciliation await host run.
+  Use the reuse command in the experiment README, then assess coverage
+  and matching accuracy before implementing the condition overlay.
+
+### Session — 2026-12-29 / RP02.3a successful regional reconciliation
+
+- Host run completed: 12,211 OSM features, 2,020.167 km of eligible road
+  geometry, 119,531 candidate fragments, 16.3 s elapsed (reused sources),
+  124,563,334 bytes of public cache. All six layers available. Source
+  code distribution revealed current Digiroad surface scheme (1/3/4/99),
+  superseding the historical mapping. Confirmed newer codes in reports
+  272 and 278; corrected interpretation and added regression cases.
+- Re-executed offline reconciliation on the host's exported public
+  roads.geojson and six checksum-verified sources, without Docker/network
+  or changes to original artifacts. 9.3 s reconciliation; corrected
+  OSM unknown 896.580 km -> candidate unknown 848.260 km (net -48.320 km),
+  6.002 km conflicts, candidate paved 566.348 km and unpaved 605.560 km.
+  Surface matched 385.030 km, width 1,037.124 km, pavement condition
+  154.668 km, seasonal 77.472 km, gravel class 6.530 km, frost 0.219 km.
+  These are candidate lengths, not validated accuracy or completeness.
+  Existing host report/candidate files still contain the prior mapping.
+- 46 experiment tests and 11 subtests passed; Ruff check passed. Next:
+  visually inspect candidate matches/conflicts/missing roads in the
+  Tervakoski pilot, then implement the default-off Road condition preview
+  and assess official unpaved/private-road coverage. RP02.3a is not closed;
+  licenses, real-world accuracy, display validation and scale remain open.
+
+### Session — 2026-12-29 / RP02.3a visual QA preview
+
+- Added `preview_enrichment.py`, `enrichment.html`, `enrichment.mjs` and
+  `enrichment-style.mjs` plus an optional allow-listed QA serving mode in
+  the existing preview server. Baseline/candidate/match quality modes,
+  raw surface toggle, default-off four-class condition overlay, road
+  details with width/source/status, gates, dark theme and fit controls.
+  No new dependencies, original artifacts unchanged; no production UI,
+  routing, private data or HA OS changes. English prototype labels.
+- Verified actual schema-v3 PMTiles archive hash and same OSM source
+  checksum as the completed pilot. Rebuilt QA from checksum-verified
+  regional sources and existing OSM export in 11.4 s including archive
+  verification: 78,721 merged diagnostic lines, 35,979,264-byte QA file
+  and 6,019,976-byte raw surface file; unchanged road-length statistics
+  versus corrected reconciliation. Files were produced in temporary
+  public working storage, not the repository.
+- Added geometry/status, source/PMTiles checksum, style and server
+  allow-list regressions and `browser_check --enrichment` for desktop,
+  tablet and phone viewports. Local loopback bind failed with EPERM,
+  Chromium launch failed in the restricted environment. Live rendering,
+  touch/click behavior, external-request check and manual sample-road
+  accuracy await maintainer run; see experiment README. No claim of
+  production or HA compatibility.
+- Final validation: 50 experiment tests and 11 subtests passed using the
+  existing virtual environment; all 11 Node tests passed. Ruff lint and
+  formatting passed for the four changed Python files. Directory-wide
+  lint reports an unrelated existing E501 in `test_probe.py:46`; left
+  unchanged. `uv run --locked` could not write its external cache in
+  this environment, so validation used the existing `.venv` executables.
+  `git diff --check` passed.
+
+### Session — 2026-12-29 / RP02.3a maintainer visual feedback
+
+- Maintainer reviewed the Tervakoski test map and considered the data
+  quality acceptable. Map colors, road markings and other cartographic
+  refinements can be substantially improved later; defer cosmetic work
+  in favor of the production map foundation and planner workflows.
+- Qualitative regional approval is not quantitative matching validation,
+  nationwide coverage evidence, or browser-test output. The remaining
+  RP02.3a exit checks (source licenses, coverage/accuracy and scale) and
+  RP02.3b authenticated delivery/update/rollback and HA OS backup/restore
+  gates still apply. Next: settle the nationwide enrichment packaging
+  and remaining pilot checks, then proceed with RP02.3b.
+- Documentation-only update; no runtime behavior or dependencies changed.
+
+### Session — 2026-12-29 / RP02.3a host browser validation
+
+- Maintainer successfully launched the local enrichment preview from the
+  verified 2,108,785,330-byte Finland archive and 78,721 diagnostic lines.
+  The server remains running until interrupted; launch the browser check
+  in a separate terminal.
+- Maintainer-reported `browser_check --enrichment`: all three Chromium
+  viewports passed (390x844: 7,617 visible diagnostic lines; 820x1180:
+  19,445; 1440x900: 36,218). The executed checks cover QA modes, road
+  condition, raw source toggle, dark theme, gates, stable map center/zoom,
+  horizontal overflow, no external requests and no page errors.
+- This resolves the pending regional browser smoke check. Real mobile
+  devices, individual road accuracy, national scaling and production/HA
+  OS validation remain separate gates. Next: nationwide enrichment
+  feasibility and packaging, then RP02.3b. No runtime changes.
+
+### Session — 2026-12-29 / RP02.3a nationwide candidate and map refinements
+
+- Implemented `run_country_enrichment.py` and synthetic regression tests.
+  Fixed 1,170-cell geographic grid covers the known Finland archive extent;
+  initial three-location sample, single nationwide Osmium export, SQLite R-tree,
+  per-region projection, seam halo and boundary ownership, explicit capacity
+  subdivision, sequential source acquisition and checksummed restart checkpoints.
+  Output gzip candidate shards and aggregate coverage/resource reports. Work
+  directory outside repository; no changes to production integration, OSM
+  baseline archive or routing. No new Python or JS dependencies (standard
+  sqlite3/rtree and existing Osmium). Existing source API terms/coverage and
+  throughput for bulk use need assessment, no claim of country-wide accuracy.
+- Actual offline Tervakoski source benchmark: indexed 12,211 public OSM lines
+  in 0.33 s, 6,938,624-byte index; R-tree query plan verified. Compacted
+  candidates 34,573 features, 2,376,233-byte gzip, 10.76 s for reconciliation
+  and compression; identical reported road lengths to earlier corrected
+  pilot (2,020.167 km total; unknown 896.580 -> 848.260 km; conflicts 6.002 km).
+  This is not a national-size performance benchmark. Full sample and nationwide
+  export/API download remain unverified due to Docker socket restrictions.
+- Maintainer also requested country border emphasis and widened condition
+  line. Schema v4 includes OSM level-2 boundary ways; conditional styling in
+  both themes, v3 archive remains readable. QA condition line width increases
+  to 5 px at z10, 8 px at z14 and 12 px at z17. New archive requires host
+  regeneration from the existing PBF; border continuity and visual result
+  unverified. README includes the commands for both experiments.
+- Validation: 57 experiment Python tests and 11 subtests, 13 Node tests
+  passed; Ruff lint/format passed for all seven changed Python files and
+  `git diff --check` passed. Actual existing schema-v3 Finland archive
+  decoded successfully with updated inspector. No full v4 build, national
+  API run or new live browser validation in this environment. Next host
+  steps: three-region `--sample`, then full run after reviewing resource
+  report; independently build v4 and inspect boundary visibility. Remain
+  in RP02.3a until evidence is available.
+
+### Session — 2026-12-29 / RP02.3a national sample empty CRS correction
+
+- Host successfully exported and indexed the entire Finland PBF:
+  verified index 2,272,466 OSM lines, 1,320,349,696 bytes. First Helsinki
+  batch selected 178,096 OSM lines. Verified original PBF, index and
+  already downloaded surface (37,460 features), width (31,036), seasonal
+  (155), condition (5,569) checksums and source bounds. Acquisition stopped
+  at gravel_class with `Unexpected coordinate reference system: None`.
+- Accept explicit null CRS only for empty feature arrays; reject nonempty
+  null CRS, inconsistent counts and incomplete pagination. A valid zero-
+  feature layer means unknown, not an inferred gravel class. Direct API
+  request from the restricted environment could not resolve the host;
+  the original failing response is not available for inspection.
+- Added narrow manifest compatibility transition from the exact previous
+  three code hashes; all other plan fields and reconciliation hash must
+  match. Existing index/source integrity checks remain mandatory. Verified
+  migration on a temporary copy of the maintainer plan, original unchanged.
+  Log reuse explicitly. No production changes or new dependencies.
+- 63 Python tests and 11 subtests passed; changed files pass Ruff lint and
+  formatting. Resume identical `--sample` command on host, then examine
+  empty-layer handling and dense Helsinki subdivision before national run.
+
+### Session — 2026-12-29 / RP02.3a national three-region sample succeeded
+
+- Maintainer host run completed all three sampled root regions: Helsinki
+  (automatically split into four leaves), Tervakoski area and Inari.
+  All six source collections acquired for each of the six leaves; the
+  previous empty-CRS failure and resume migration are resolved in practice.
+- Sample totals: 7,383.577 km eligible OSM roads, unknown surface
+  2,445.630 -> 2,356.339 km (net -89.291 km), 11.385 km conflict;
+  matched surface 1,388.363 km, width 2,648.295 km, condition 268.358 km,
+  seasonal 111.890 km, gravel class 22.428 km, frost inventory 2.221 km.
+  Track-class unknown reduction is only 0.647 km; sources do not solve
+  sparse minor-road surface coverage. Matching is not a ground-truth check.
+- Reported resumed-run elapsed 194 s, peak Python RSS 2,210,791,424 bytes,
+  six gzip candidate shards 7,314,660 bytes, total cache 1,490,842,096 bytes
+  (including 1,320,349,696-byte national index and raw sources). These are
+  sample measurements, not full-country totals. Host free space about 127 GB
+  when checked. All three code hashes still match the active plan.
+- Next: run the same command without --sample, preserving the work directory;
+  monitor disk space and provider throughput. Country result is needed before
+  nationwide tile packaging, production license/distribution review and
+  RP02.3b. No runtime changes in this session.
+- Independently verified all six candidate and 36 leaf source file hashes;
+  aggregate recomputation equals saved report. 96,710 merged features,
+  14 complete zero-feature collections. `git diff --check` passed.
+
+### Session — 2026-12-29 / Long-term desktop and commercial direction
+
+- Maintainer approved future standalone macOS and Windows editions, a
+  one-time purchase, and one personal license covering both operating
+  systems while deterring casual sharing. Documented shared architecture,
+  staged desktop feasibility and security gates, candidate device-bound
+  activation service, offline/renewal trade-offs and commercial licensing
+  review in ARCHITECTURE.md section 13, ROADMAP.md and ADR-059. Route-planning
+  design should preserve practical host-independent boundaries.
+- Documentation only. No desktop framework selected, pricing or device
+  count fixed, licensing dependency added, code or data migration changed,
+  or current integration license altered. RP02.3a remains in progress;
+  the nationwide enrichment run and its checkpoint code are unaffected.
+
+
+### Session — 2026-12-29 / Terrain and map-layer direction
+
+- Maintainer approved topographic elevation contours and shared independent
+  map-layer controls. Documented optional local terrain data, regional
+  pilot, map styling, backup exclusion and later elevation analysis in
+  ROUTE_PLANNING.md, ROADMAP.md, UI_GUIDELINES.md and ADR-060.
+- Documentation only. No terrain assets downloaded, code/dependencies
+  changed, or active national enrichment checkpoints touched. The
+  nationwide RP02.3a run remains the current priority.
+
+
+### Session — 2026-12-29 / National boundary, road style and map height
+
+- Local source and v4 tile inspection confirms missing eastern boundaries:
+  77 of 241 boundary member ways lack admin_level=2; Vartius and
+  Raja-Jooseppi z10 samples contain zero boundary features. v5 candidate
+  uses complete Finland relation 54224 via Osmium and tiled ring lines,
+  with distributed border validation before publication.
+- Applied maintainer-approved road/track palette in both previews,
+  stronger solid violet borders, warmer background, greener land and
+  clearer water. Desktop grid uses remaining viewport height and scrollable
+  legend; mobile layout remains scrollable.
+- Added relation-ring, style-expression and browser-resizing checks.
+  Docker socket and local server binding are denied in the agent sandbox,
+  so new v5 host build and browser check remain pending. Existing archive
+  and active Digiroad nationwide processing untouched. No new dependencies.
+- Validation: 67 experiment Python tests and 11 subtests, 13 Node
+  tests passed; Ruff lint/format and git diff --check passed.
+
+### Session — 2026-12-29 / KM10 terrain pilot implementation
+
+- Added bounded regional KM10 GeoTIFF-to-contour build in disposable GDAL
+  container, with input checksums, delivery-date attribution, raster
+  coverage check, and contour geometry validation. No new application
+  runtime dependencies; manual public-data acquisition is required.
+- Optional independent local contour layer in both map previews:
+  50/10/5 m zoom-dependent detail, index labels, light/dark colors,
+  under roads and water. Existing country archive and Digiroad checkpoints
+  are unchanged. Combined QA preview on 8766 exposes road condition and
+  terrain simultaneously when the public terrain cache is provided.
+- Regional GeoJSON is limited to 64 MiB pending national PMTiles design.
+  71 Python experiment tests, 11 subtests and 14 Node tests passed.
+  Added host browser check for terrain and road-condition independence.
+  No real KM10 data available in this session; Docker and live browser
+  validation pending. Next: download Tervakoski KM10 sheets and visually
+  validate combined QA map, then benchmark national packaging.
+
+### Session — 2026-12-29 / Nationwide terrain acquisition and packaging
+
+- Implemented `run_country_terrain`: fixed public CSC/Paituli KM10 2019
+  snapshot via provider-documented rsync, partial transfer reuse, SHA-256
+  source and completed-stage checkpoints, independent published map-sheet
+  index check, dedicated cache and exclusive build lock.
+- `km10_country_gdal.py` generates 5 m contour lines from a lazy nationwide
+  mosaic with bounded Docker resources. A separate GeoPackage feeds the
+  existing pinned Planetiler custom schema; national PMTiles decoder
+  checks sampled geography, elevations and zoom differentiation before
+  publication. Entire national contour/tile stages are independently
+  restartable, not checkpointed within a stage.
+- Both previews optionally consume the national vector archive through
+  fixed local range URLs. Regional GeoJSON remains supported. Explicit
+  2019 snapshot attribution and retrieval date; current MML product not
+  automatically acquired. No new application runtime dependencies.
+- National Digiroad processing unchanged (695/1170 regions at the
+  observed checkpoint). Host had about 100 GiB free before terrain build;
+  actual nationwide storage and run time remain unmeasured.
+- Validation: 75 Python experiment tests, 11 subtests, 15 Node tests;
+  Ruff and git diff --check passed. Sandbox DNS prohibits live CSC
+  transfer and Docker is unavailable to the agent; host acquisition,
+  real raster conversion, tile generation and browser tests are pending.
+  Next: run the documented host command and inspect actual build report.
+
+### Session — 2026-12-29 / KM10 rsync module correction
+
+- Host download failed before transferring data: the FUNET rsync URL
+  omitted the `ftp` module. Corrected it to the CSC-documented
+  `rsync://rsync.nic.funet.fi/ftp/index/geodata/mml/dem10m/2019/`.
+- An otherwise empty work directory with the exact previous plan is
+  safely migrated under the build lock; existing source/build data
+  prevents automatic migration. The maintainer can rerun the same command.
+- Validation: 77 Python experiment tests and 11 subtests passed; Ruff
+  lint/format and git diff --check passed. Live acquisition remains
+  pending on the host; no terrain data or enrichment checkpoints changed.
+
+### Session — 2026-12-30 / National terrain host validation
+
+- Host acquisition succeeded: 1,523 indexed KM10 sheets and 8,158,158
+  contour lines (GDAL stage 683.4 s). Planetiler produced a 1,775,074,866
+  byte candidate with 423,286 tiles in 3m37s.
+- Initial publication failed on a -100 m contour. Read-only inspection of
+  the GeoPackage found a range of -160 to 1,320 m, all multiples of 5 m;
+  247 contours below -10 m, with deepest values concentrated in three
+  small areas consistent with open pits (e.g. Parainen). The previous
+  lower bound incorrectly excluded legitimate below-sea-level terrain.
+- National validation now permits -200 to 1,500 m for this snapshot,
+  retains integer/interval checks and handles negative zero in JS modulo.
+  Regression tests cover negative elevations and reject out-of-range,
+  missing, noninteger and wrong-interval values.
+- The corrected inspector passed on the actual unpublished candidate
+  at eight locations and three zoom levels (21,617 sampled features);
+  all 17 Node tests passed. No source or contour data was changed.
+  Rerun the host builder to reuse source and contour checkpoints and
+  rebuild/publish the archive; live visual QA still pending.
+- The national Digiroad report independently confirms completion of
+  all 1,170 root regions (550,483 km; 11,662 km net reduction in unknown
+  surface; 34,714 km matched condition). Country-scale packaging
+  remains a separate next task.
+
+### Session — 2026-12-30 / Modular public map packages
+
+- Maintainer approved user-selectable downloads. Recorded ADR-061,
+  package/dependency and lifecycle requirements in ROUTE_PLANNING.md,
+  shared architecture direction, ROADMAP.md and UI_GUIDELINES.md.
+- Optional contours off by default at install time, distinct from layer
+  visibility. Preserve base-only/offline/no-map use and private data;
+  prefer ready-to-use verified packages without HAOS build intermediates.
+- Documentation only; no new dependencies, runtime code or data changes.
+  Digiroad nationwide packaging remains the next implementation task.
+  Compact terrain variants and package delivery/storage/backup validation
+  remain follow-ups before production use.
+
+### Session — 2026-12-30 / RP02.3a national Digiroad packaging
+
+- Implemented independent candidate digest/coverage verification,
+  compact matched-fragment export, GDAL conversion, and separate
+  Planetiler PMTiles packaging, with resumable verified stages.
+  Tile zoom range z10–14, ordinary minor roads from z12. No changes
+  to the existing OSM base archive, terrain archive or routing graph.
+- Verified the actual completed nationwide source: 1,170 root cells,
+  1,182 leaves, all candidate gzip checksums and aggregate coverage.
+  Checked flattening on 443,459 real features across sampled regions
+  including the five densest shards; no errors.
+- Ten new unit tests passed (including simulated archive publication
+  failure and checksum/resume). Real GDAL/Planetiler build and tile
+  inspection are pending: Docker socket access denied in agent
+  environment. Final archive size is unknown. Host reproduction
+  command in experiment README.
+- National overlay preview binding and production module installation
+  remain separate tasks; this candidate is not yet a production map.
+
+### Session — 2026-12-30 / Digiroad GDAL compatibility fix
+
+- Host run produced 9,449,822 compact fragments (584,803,971-byte
+  compressed sequence). GDAL 3.6.2 rejected the newer ogr2ogr `-if`
+  option before conversion. Replaced that invocation with GDAL Python
+  OpenEx/VectorTranslate, including a compressed two-feature smoke
+  test in the container before national conversion.
+- Exact prior recipe migration verifies the saved sequence and refuses
+  changed inputs or completed downstream checkpoints. Verified the
+  actual host sequence checksum without changing the existing cache.
+- 91 experiment Python tests and 11 subtests passed. The container
+  smoke test and national conversion still require the host run.
+
+### Session — 2026-12-30 / Combined national map preview
+
+- Maintainer confirmed national packaging succeeded. Independently
+  verified actual OSM and Digiroad archive SHA-256 values, matching
+  OSM snapshot, and decoded samples across six Finnish locations
+  at z10, z12 and z14. Digiroad: 558,223,666 bytes, 292,378 tiles.
+- Combined local preview on port 8765 now accepts `--digiroad CACHE`
+  and `--terrain CACHE` together. Independent surface and condition
+  toggles, conflict legend, wide condition overlay and candidate
+  attribute popup; preserves base road/track styling and KM10.
+- Current base + Digiroad + contours total 4,445,421,227 bytes
+  (4.45 GB), excluding routing and search. No new downloads.
+- 91 Python tests, 11 subtests and 20 Node tests passed. Actual
+  browser interaction needs host verification using the combined
+  preview command; old server must be restarted on port 8765.
+
+
+### Session — 2026-12-30 / Mandatory independent map update lifecycle
+
+- Maintainer approved zero map artifact downloads on ordinary software
+  upgrades as a blocking acceptance requirement. Added RP02-A01 and
+  RP02-A02, ADR-061 addendum, architecture and roadmap requirements,
+  and real HAOS online/offline upgrade and independent package update
+  test procedure. Automatic data updates default off; explicit per-package
+  updates and compatible dependency approval; preserve installed data
+  and retain verified old packages on failure.
+- Documentation only. Package manager implementation and HAOS release
+  evidence remain pending; neither acceptance criterion is marked passed.
+
+### Session — 2026-12-30 / Digiroad surface coverage preview
+
+- Added independent, default-off Digiroad coverage toggle in the combined
+  preview. Highlights matched source surface observations including roads
+  with unchanged OSM information, additions and conflicts. Raw surface
+  codes distinguish paved, unpaved and unclear observations in both themes.
+  No new data, packaging, routing or integration runtime changes.
+- Decoded nine existing z12 tiles around Tervakoski: 5,039 matched
+  surface fragments (4,878 paved, 60 unpaved, 101 unclear); 4,285 are
+  unchanged, 650 additions and 104 conflicts. Tile fragment counts
+  are not road counts or length coverage percentages.
+- 91 Python tests, 11 subtests and 21 Node tests passed.
+  Extended browser checks for coverage toggling and theme persistence;
+  live host browser verification remains pending.
+
+### Session — 2026-12-30 / Regional planning overview
+
+- Replaced tiny gate circles with high-contrast, locally drawn pictograms.
+  Added z8–12 clustered barrier overview from existing z12 points,
+  returning to original detailed points at z12. Gate/condition displays
+  remain independent of other layers, with barrier popups and cluster zoom.
+- Extended pavement condition from z10 down to z8 with on-demand local
+  vector tiles assembled from the installed Digiroad z10 line data.
+  Classes and geometry are preserved; the overview is not a new
+  measurement or a route-access statement. No archive rebuild, extra
+  downloads or permanent map package storage.
+- Actual nationwide base: 45,366 non-buffer-duplicate barrier points
+  (1,089,757-byte gzip overview); Tervakoski-area z8 condition tile
+  372,554 bytes, z9 92,267 bytes; decoded all five classes. Endpoint
+  smoke check returned HTTP 200 for both overviews and 404 for invalid
+  zoom. 91 Python tests, 11 subtests and 25 Node tests passed.
+- Browser launch blocked by macOS sandbox Mach-port permissions;
+  actual visual and performance verification on host is pending.
+  Updated browser test to cover overview zoom and toggles. Restart
+  preview on port 8765 to enable new endpoints.
+
+### Session — 2026-12-30 / Draft HAOS hardware profiles
+
+- Added HARDWARE_REQUIREMENTS.md with proposed lightweight, local-map,
+  full Finland planner and heavy-use profiles; precise current map package
+  sizes, distinction between map preparation and normal serving, and a
+  representative HAOS benchmark matrix. Linked from README, roadmap,
+  route planning and testing guidance.
+- No compatibility or performance guarantee. 4–16 GB RAM and 12/20/32 GB
+  free-space recommendations are provisional planning targets; actual HAOS
+  benchmarks, routing/search sizes and numeric pass limits remain pending.
+  No runtime changes for this document update.
+
+### Session — 2026-12-30 / Finland-only planner geographic scope
+
+- Maintainer approved focusing Route Planner and supporting map features
+  on Finland, while retaining Finland/Sweden/Norway/Estonia Valhalla
+  historical matching and geography-independent activity history.
+- Recorded ADR-062 and aligned README, planner scope, roadmap and
+  hardware profiles. Foreign planner expansion is not committed; any
+  future decision requires data quality, licensing and resource review.
+- Documentation only; no runtime geographic restrictions, existing
+  country selections, API behavior, packages or user data changed.
+
+
+### Session — 2026-12-30 / RP02.3b.1 HAOS experimental Finland basemap
+
+- Implemented an independent local-map test dialog (lazy MapLibre GL JS
+  5.24.0 and PMTiles 4.5.0, locally bundled); no change to default Routes
+  or Heatmap, historical matching or vault storage. View closes on lock,
+  account change or disconnect. Test location is Tervakoski.
+- Valhalla app 1.3.0 introduces a loopback-only public archive range
+  service on 8003, with fixed paths, bounded reads, and authentication
+  via the integration HTTP proxy. Public schema 5 base archive is imported
+  once from a manually copied read-only share; size and SHA-256 verified
+  before atomic publication under the existing backup-excluded map cache.
+  No download or automatic replacement logic added.
+- Base map only: Digiroad, terrain, barrier overview, package manager
+  and package update/rollback are separate follow-ups. See VALHALLA_SETUP.md
+  for staging, backup caution, installation and live measurement guidance.
+- 24 targeted public-map/cache tests passed, including a real loopback
+  proxy request with a synthetic authenticated user and no credential forwarding. Real 2.11 GB PMTiles archive
+  header, metadata and sampled tile reads succeeded using eight ranges
+  (380,880 bytes total, largest 302,233 bytes). Ruff, strict mypy for the
+  two new service files, JS and shell syntax checks passed. Full HA
+  integration lifecycle tests are blocked in the current Mac environment
+  because sqlcipher3 is missing (two translation tests passed). Frontend
+  strict type-check could not run because tsc is not installed. Real authenticated browser delivery, HAOS
+  resource measurements, restart/reuse and actual Supervisor backup
+  exclusion remain pending. RP02-A01/A02 not marked passed.

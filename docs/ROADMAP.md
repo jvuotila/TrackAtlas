@@ -84,13 +84,99 @@ Technical gate: validate map matching quality, resource requirements, licensing,
 
 ## 0.5.x and later - Route planning and expansion
 
-- Plan routes using explored and unexplored network data.
-- Prefer new segments, optionally include favorite or highly rated routes.
-- Export planned routes as GPX for external navigation.
-- Keep planned routes distinct from immutable recorded activities.
-- Explore additional activity formats, richer metrics, and optional map sources.
+See [ROUTE_PLANNING.md](ROUTE_PLANNING.md) for the agreed product direction,
+technical candidates, storage budget, requirements and incremental validation
+gates. The first planner combines route editing with passive activity history;
+automatic network-coverage optimization is not a prerequisite.
+
+- RP01: regional local vector-map feasibility completed (2026-12-29).
+- **Geographic scope:** Route Planner and its detailed map, enrichment,
+  terrain, search and roadworks packages are Finland-only. Preserve existing
+  Finland/Sweden/Norway/Estonia Valhalla historical matching and worldwide
+  activity history. Foreign planner expansion is not on the current roadmap.
+- RP02 (in progress): introduce production OSM vector maps with surface, road type
+  and barrier layers, country installation/update/rollback and backup
+  exclusion; preserve existing history and heatmap behavior. RP02.3a pilots
+  Digiroad and public road-condition enrichment before RP02.3b authenticated
+  tile delivery. Introduce a separate Road condition layer only after
+  validation; condition-aware routing remains an RP04 candidate.
+- **Mandatory RP02 and later release gates (RP02-A01/A02):** ordinary
+  integration/HACS and companion app software updates trigger zero map
+  artifact downloads or rebuilds; retain installed compatible packages
+  through updates and restarts. Independent per-package version/update
+  management with explicit dependency approval, offline reuse and
+  automatic package updates off by default. Verify on real HAOS before
+  production release; see ACCEPTANCE.md and TESTING.md.
+- RP02 public map delivery: user-selectable Finland planner/purpose packages,
+  independent installation and layer visibility, verified local package
+  lifecycle, measured storage/update budgets and HAOS backup/restore.
+  Keep optional contours default-uninstalled and compare compact variants.
+  Complete national Digiroad packaging first; production distribution and
+  package management remain subject to RP02 validation.
+- Establish and validate [HAOS hardware profiles](HARDWARE_REQUIREMENTS.md)
+  on representative real systems before declaring minimum/recommended
+  full-planner support; prefer prepared packages over mandatory HAOS builds.
+- RP03–RP04: point-and-click planner with drag-to-insert waypoints, per-leg
+  independently selectable surface-aware routing and explicit manual free
+  drawing without snapping, passive filtered history and gates toggles,
+  local address/place search,
+  planned route storage, GPX export and route summaries. Optional follow-up:
+  local Roadworks layer from opt-in Digitraffic refreshes, route warnings
+  and validated closure avoidance; no dependency for basic planning.
+- Optional terrain follow-up: regional contour pilot, local independently
+  installable terrain layers, zoom-aware cartography and a shared Map layers
+  control with independent switches. Later evaluate elevation profiles,
+  ascent/descent, gradients and climb-aware cycling routing. Do not block
+  RP02.3b or basic route editing; see ROUTE_PLANNING.md.
+- RP05–RP06: versioned road coverage, prefer new segments and optionally
+  favorite/highly rated routes, then history-aware round-trip generation.
+- Explore additional activity formats, richer metrics and optional map sources.
 
 Routing must respect known access restrictions and disclose uncertainty. It must not claim that mapped routes are necessarily legal, safe, or physically suitable.
+
+## Long-term - Standalone desktop applications and commercial licensing
+
+Approved product direction (2026-12-29); no release version or date assigned.
+Continue the existing Home Assistant and route-planning milestones first.
+
+- Provide independently installable macOS and Windows editions of TrackAtlas,
+  without requiring Home Assistant, Docker, or a separately installed Python
+  runtime for normal desktop use.
+- Reuse the same application logic, frontend, encrypted vault format, local
+  maps, routing and future exploration features across all editions. Keep
+  Home Assistant integration and platform-specific packaging at their
+  respective boundaries. See [desktop architecture](ARCHITECTURE.md#13-future-desktop-editions-and-licensing).
+- Prioritize fully local standalone use. Evaluate an optional connected mode
+  that accesses an existing Home Assistant TrackAtlas vault via its authorized
+  API; independent desktop use must not depend on this mode.
+- Offer an official desktop edition under a one-time purchase model, with
+  permanent entitlement to the purchased version and local license
+  verification. One personal license must cover both macOS and Windows.
+  Deter casual license sharing through a limited number of registered devices
+  and a possible activation API, while preserving offline use between
+  activation checks. Device limit, renewal policy, major-version upgrades,
+  pricing and distribution channels remain open.
+  Preserve the existing Home Assistant distribution and licensing during
+  current development; no paid-license requirement for the integration.
+
+Future implementation gates, in order:
+
+1. Validate reuse of the real backend and frontend outside Home Assistant,
+   initially with synthetic data. Select the desktop shell and packaging
+   approach only after testing both target operating systems.
+2. Verify secure vault operation, local maps, routing, native dependencies,
+   storage/backup/recovery, installer and update behavior on supported targets.
+3. Validate a minimal device activation service, signed device-bound
+   entitlements, device replacement, offline behavior and recovery, with no
+   impact on ownership, access to private data or export. Approve any
+   licensing-network dependency and service retirement policy explicitly.
+4. Review software and map-data distribution rights, commercial terms,
+   payment/tax obligations, installer signing and release readiness before
+   any paid distribution.
+
+These are future milestones, not prerequisites for RP02 or the Home Assistant
+release. Do not start a parallel implementation or add desktop dependencies
+until the maintainer approves that milestone.
 
 ## Ongoing requirements
 
