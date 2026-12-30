@@ -8,6 +8,7 @@ WORKDIR /
 COPY map_cache.py /map_cache.py
 COPY public_map.py /public_map.py
 COPY run.sh /run.sh
-RUN chmod 0755 /run.sh
+RUN python3 -m py_compile /map_cache.py /public_map.py \
+    && chmod 0755 /run.sh
 ENTRYPOINT ["/run.sh"]
 CMD []

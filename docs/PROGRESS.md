@@ -4542,3 +4542,32 @@ requirements and decision records before starting work.
   strict type-check could not run because tsc is not installed. Real authenticated browser delivery, HAOS
   resource measurements, restart/reuse and actual Supervisor backup
   exclusion remain pending. RP02-A01/A02 not marked passed.
+
+### Session — 2026-12-30 / Valhalla app Python compatibility fix
+
+- HAOS 1.3.0 built and started, but the public map process failed with a
+  SyntaxError because Python 3.14 exception syntax was used in the app.
+- Restored parenthesized exception tuples, pinned the app files to Python
+  3.10 syntax in Ruff, added a grammar test and compile checks at Docker
+  build time. Bumped the app to 1.3.1; no changes to cache paths or data.
+- Both scripts parsed and imported on the local Python 3.9 runtime;
+  25 focused tests and targeted Ruff checks passed. Docker socket access
+  unavailable; actual HAOS upgrade and map display remain to be verified.
+
+### Session — 2026-12-30 / First successful real HAOS map preview
+
+- Maintainer confirmed app 1.3.1 map preview renders and responds without
+  perceptible lag when panning and zooming across Finland. Screenshots
+  show 444 ms at z12.0 (6,619 road features) and 448 ms at z8.6
+  (61,043 road features). These are UI readiness indicators, not
+  controlled benchmark measurements.
+- Maintainer confirmed map data remained available after HAOS restart.
+  This is a real-use restart/reuse check; backup/restore, software-update
+  download behavior and resource measurements are still pending.
+- Detailed barriers visible at z12; no barriers at z8.6 despite the
+  checkbox being enabled. Confirmed the HA integration deliberately omits
+  the prototype's separate clustered barrier overview source. Bring the
+  z8–12 overview to HAOS as a follow-up, using authenticated local data
+  and retaining the existing detailed points at z12+.
+- The 1.3.1 fix is verified on the maintainer's HAOS, but its CI/main
+  publication and the remaining RP02 acceptance criteria are pending.

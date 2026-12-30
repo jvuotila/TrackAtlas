@@ -142,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             manifest = archive_info(CACHE)
-        except OSError, ValueError, KeyError, TypeError:
+        except (OSError, ValueError, KeyError, TypeError):
             self.send_error(404)
             return
         if self.path == "/status":
@@ -178,7 +178,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(body)
-        except BrokenPipeError, ConnectionResetError:
+        except (BrokenPipeError, ConnectionResetError):
             pass
 
 

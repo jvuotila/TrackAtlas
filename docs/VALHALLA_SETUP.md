@@ -133,7 +133,9 @@ outside Supervisor may still include the cache.
 
 ## RP02.3b.1 experimental Finland basemap
 
-The 1.3.0 app adds a separate loopback-only read service on port 8003.
+Use app 1.3.1 or later for the separate loopback-only read service on port 8003.
+Version 1.3.0 used exception syntax unsupported by the app Python runtime;
+1.3.1 also validates both Python service files during the container build.
 The integration exposes bounded authenticated byte ranges through HA; the
 browser never needs direct access to either Valhalla port. The historical
 matching port remains 8002. This is a development preview, not a released
