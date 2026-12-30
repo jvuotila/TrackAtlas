@@ -22,6 +22,10 @@ spike = ["sqlcipher3==0.6.5"]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 
+[tool.ruff.per-file-target-version]
+# Valhalla uses its own Python runtime, independent of Home Assistant Core.
+"custom_components/trackatlas/valhalla_finland/*.py" = "py310"
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]
 

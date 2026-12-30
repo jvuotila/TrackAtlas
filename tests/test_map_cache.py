@@ -1,5 +1,6 @@
 """Verify migration and the public-only backup exclusion declaration."""
 
+import ast
 from io import BytesIO
 from pathlib import Path
 from runpy import run_path
@@ -13,6 +14,12 @@ APP_DIRECTORY = (
 )
 # The app runs independently of Core and must not require vault dependencies.
 migrate_map_cache = run_path(str(APP_DIRECTORY / "map_cache.py"))["migrate_map_cache"]
+
+
+def test_app_scripts_support_python_310():
+    for script in APP_DIRECTORY.glob("*.py"):
+        ast.parse(script.read_text(encoding="utf-8"), feature_version=(3, 10))
+
 
 COUNTRY_SELECTIONS = (
     "estonia",
