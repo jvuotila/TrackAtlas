@@ -861,3 +861,17 @@ dialog is intentionally limited to the public OSM basemap; optional
 Digiroad, contour and barrier overview delivery follow after measuring
 the real host baseline. See VALHALLA_SETUP.md for manual import and
 validation. This is not a production package lifecycle implementation.
+
+### RP02.3b.3 — Terrain presentation and condition freshness candidate
+
+Keep sea, generalized elevation colors and detailed contours independent
+of the basemap and Valhalla graph. Sea must use actual coastline-derived
+water polygon geometry; unrepresented neighboring land stays neutral.
+The KM10 elevation tint is an optional generalized visualization, not
+an elevation measurement layer for routing. Keep roads, labels and
+restriction symbols legible above terrain. Contours are independently
+optional and off by default. Display road-condition package retrieval
+date (not measurement or publication date) when condition is enabled;
+do not infer freshness from the app build or install time. Test the
+real packages for coastline accuracy, regional coverage, visual
+readability, storage/RAM and offline behavior before acceptance.

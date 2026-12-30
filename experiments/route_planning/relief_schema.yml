@@ -1,0 +1,20 @@
+schema_name: trackatlas-finland-relief
+schema_description: Generalized KM10 elevation colors, N2000
+version: 1
+is_overlay: true
+attribution: '© Maanmittauslaitos – Korkeusmalli 10 m, Paituli 2019, CC BY 4.0'
+args:
+  minzoom: 4
+  maxzoom: 10
+sources:
+  relief:
+    type: geopackage
+    local_path: /data/relief.gpkg
+    projection: EPSG:3067
+layers:
+  - id: relief
+    features:
+      - source: relief
+        geometry: polygon
+        attributes:
+          - {key: band, tag_value: band, type: integer}

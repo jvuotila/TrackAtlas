@@ -223,3 +223,62 @@ cache is `/data/map_cache/planner-overview`. Barriers require the matching
 base; broad condition requires the matching Digiroad archive as well.
 Without the optional package, the previous detailed layers still work.
 This increment is not yet a tested HAOS deployment or production release.
+
+## RP02.3b.3 candidate: independent elevation and sea packages
+
+The candidate app version is 1.5.0. The light basemap uses #f2f3f2;
+existing land-cover green and road colors remain unchanged. Previously
+installed base, Digiroad and overview packages are not replaced.
+The condition toggle displays the last condition-source retrieval date
+from the installed Digiroad manifest (browser-local date), or explicitly
+states that it is unknown. This is not the road measurement or publication
+date; recent paving may not be reflected.
+
+The following package pairs are independently optional, staged in the same
+`/share/trackatlas-map-import` directory and installed into separate public
+caches on app restart:
+
+| Package pair | Installed cache |
+| --- | --- |
+| terrain.json + contours.pmtiles | planner-terrain |
+| relief.json + relief.pmtiles | planner-relief |
+| sea.json + sea.pmtiles | planner-sea |
+
+Use the existing KM10 contour package directly. No KM10 re-download or
+routing graph rebuild is necessary. For each import, allow free space for
+both staging and the new installed copy plus the 256 MiB reserve; keep a
+verified copy on the preparation machine. Only remove staging files after
+successful import has been confirmed. Backups exclude the installed public
+caches. Contours and elevation colors are initially off and independent.
+Sea geometry, if installed, is always drawn below roads.
+
+Build the elevation colors on the preparation machine with Docker and
+prototype Node dependencies installed:
+
+```sh
+uv run --locked python -m experiments.route_planning.run_haos_terrain \
+  --km10 "$HOME/trackatlas-rp02-finland-terrain" \
+  --work "$HOME/trackatlas-rp02-finland-relief"
+```
+
+This verifies the already downloaded KM10 snapshot and generalizes it to
+a 250 m grid, then packages seven elevation bands (0–100–200–400–600–
+800–1000–1300 m, with extremes clamped). It is an overview visualization,
+not a new elevation analysis dataset.
+
+Sea requires a separate Coastline-derived OSM water polygon shapefile
+(e.g. OSM Data's water-polygons-split dataset, with its Shapefile
+sidecar files). Do not use administrative boundaries, an OSM coastline
+line layer, or zero altitude as a substitute for sea geometry. Use an
+extracted local source and retain its original provenance and license:
+
+```sh
+uv run --locked python -m experiments.route_planning.run_haos_terrain \
+  --sea-shapefile /path/to/water_polygons.shp \
+  --work "$HOME/trackatlas-rp02-finland-sea"
+```
+
+The build clips sea data to 15–35 E, 54–72 N. Host builds completed:
+sea 58,589,422 bytes and relief 3,495,659 bytes. Checksums, sample
+geometry and an offline overview render passed. Actual HAOS rendering,
+performance and deployment remain to be verified.

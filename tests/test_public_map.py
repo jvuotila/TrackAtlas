@@ -390,3 +390,41 @@ def test_overview_rejects_unexpected_members_and_base(tmp_path):
     assert not cache.exists()
     with pytest.raises(ValueError, match="basemap"):
         install_once(source, cache, "overview", {"archive": {"sha256": "c" * 64}})
+
+
+@pytest.mark.parametrize("kind", ["terrain", "relief", "sea"])
+def test_optional_terrain_package_install_and_reuse(tmp_path, kind):
+    manifest_name, archive_name = MODULE["PACKAGE_FILES"][kind]
+    source = tmp_path / "import"
+    source.mkdir()
+    payload = b"PMTiles\x03" + bytes(200)
+    (source / archive_name).write_bytes(payload)
+    manifest = {
+        "region": "Finland",
+        "format": "pmtiles",
+        "schema": 1,
+        "snapshot": 2019,
+        "vertical_datum": "N2000",
+        "interval_m": 5,
+        "retrieved": "2026-12-29",
+        "license": "ODbL" if kind == "sea" else "CC BY 4.0",
+        "archive": {
+            "bytes": len(payload),
+            "sha256": hashlib.sha256(payload).hexdigest(),
+        },
+    }
+    (source / manifest_name).write_text(json.dumps(manifest))
+    cache = tmp_path / kind
+    assert install_once(source, cache, kind)
+    assert archive_info(cache, kind) == manifest
+    (source / archive_name).unlink()
+    assert not install_once(source, cache, kind)
+
+
+def test_condition_retrieval_date_is_optional_and_validated():
+    extract = MODULE["condition_retrieved"]
+    assert extract({}) is None
+    for value in ("invalid", "2026-12-29", None, 123):
+        assert extract({"sources": {"condition": {"last_retrieved": value}}}) is None
+    value = "2026-12-29T22:01:21.689470+00:00"
+    assert extract({"sources": {"condition": {"last_retrieved": value}}}) == value

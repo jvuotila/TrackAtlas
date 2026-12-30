@@ -119,6 +119,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                     "style.mjs",
                     "barriers.mjs",
                     "digiroad-style.mjs",
+                    "terrain-style.mjs",
                     "maplibre-gl.js",
                     "maplibre-gl.css",
                     "pmtiles.js",

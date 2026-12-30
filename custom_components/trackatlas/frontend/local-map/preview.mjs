@@ -1,3 +1,4 @@
+import { addTerrainStyle, setTerrainVisibility, conditionDateLabel } from "./terrain-style.mjs";
 import { mapStyle } from "./style.mjs";
 import { addDigiroadStyle, setDigiroadVisibility } from "./digiroad-style.mjs";
 import { bindBarrierIcons, setBarrierVisibility, expandBarrierCluster } from "./barriers.mjs";
@@ -49,6 +50,16 @@ export async function openPreview(dialog, hass, signal, text) {
   const surface = dialog.querySelector(".local-map-digiroad-surface");
   const coverage = dialog.querySelector(".local-map-digiroad-coverage");
   const condition = dialog.querySelector(".local-map-digiroad-condition");
+  const terrain = dialog.querySelector(".local-map-terrain");
+  const relief = dialog.querySelector(".local-map-relief");
+  const received = dialog.querySelector(".local-map-condition-date");
+  received.hidden = true;
+  const terrainControls = [terrain, relief];
+  for (const control of terrainControls) {
+    control.closest("label").hidden = true;
+    control.checked = false;
+  }
+  const terrainOptions = () => ({ terrain: terrain.checked, relief: relief.checked });
   const note = dialog.querySelector(".local-map-digiroad-note");
   const controls = [surface, coverage, condition];
   for (const control of controls) control.closest("label").hidden = true;
@@ -137,12 +148,39 @@ export async function openPreview(dialog, hass, signal, text) {
         for (const control of controls) control.closest("label").hidden = false;
         note.textContent = text.localMapDigiroadNote;
         note.hidden = false;
+        received.textContent = conditionDateLabel(info.condition_retrieved, text, hass.language);
+        received.hidden = !condition.checked;
       } else {
         throw new Error("Digiroad service unavailable");
       }
     } catch {
       note.textContent = text.localMapDigiroadUnavailable;
       note.hidden = false;
+    }
+    if (!active()) return;
+    const terrainArchives = {};
+    for (const [kind, resource, layer, control] of [
+      ["sea", "sea.pmtiles", "sea"],
+      ["relief", "relief.pmtiles", "relief", relief],
+      ["terrain", "contours.pmtiles", "contours", terrain],
+    ]) {
+      try {
+        const response = await hass.fetchWithAuth(endpoint + kind + "-status", { signal });
+        if (!response.ok || !active()) continue;
+        const info = await response.json();
+        if (info.region !== "finland" || info.schema !== 1 || !Number.isSafeInteger(info.bytes) || info.bytes < 127) continue;
+        const url = location.origin + endpoint + resource;
+        const optional = new window.pmtiles.PMTiles(source(resource, info, url));
+        const header = await optional.getHeader();
+        const metadata = await optional.getMetadata();
+        if (!active()) return;
+        if (header.specVersion !== 3 || !metadata.vector_layers?.some(item => item.id === layer)) continue;
+        protocol.add(optional);
+        terrainArchives[kind] = url;
+        if (control) control.closest("label").hidden = false;
+      } catch {
+        // Optional data never prevents the base from opening.
+      }
     }
     if (!active()) return;
     let barrierOverview;
@@ -186,6 +224,7 @@ export async function openPreview(dialog, hass, signal, text) {
       const result = mapStyle(archiveUrl, dark.checked, gates.checked,
         barrierOverview ? [...layers, "barriers"] : layers);
       if (barrierOverview) result.sources["barrier-overview"].data = barrierOverview;
+      addTerrainStyle(result, terrainArchives, dark.checked, terrainOptions());
       return addDigiroadStyle(result, digiroadUrl, dark.checked, options(), conditionOverview);
     };
     map = new window.maplibregl.Map({
@@ -197,7 +236,7 @@ export async function openPreview(dialog, hass, signal, text) {
       style: style(),
       transformRequest(url) {
         // No external tiles, glyphs, fonts, sprites, or fallback.
-        if ([archiveUrl, digiroadUrl].filter(Boolean).some(resource => url === "pmtiles://" + resource || url.startsWith("pmtiles://" + resource + "/"))) {
+        if ([archiveUrl, digiroadUrl, ...Object.values(terrainArchives)].filter(Boolean).some(resource => url === "pmtiles://" + resource || url.startsWith("pmtiles://" + resource + "/"))) {
           return { url };
         }
         if (conditionOverview && conditionUrl.test(url)) return { url };
@@ -209,6 +248,12 @@ export async function openPreview(dialog, hass, signal, text) {
     map.addControl(new window.maplibregl.NavigationControl());
     gates.addEventListener("change", () => { if (map) setBarrierVisibility(map, gates.checked); }, { signal });
     for (const control of controls) control.addEventListener("change", () => { if (map) setDigiroadVisibility(map, options()); }, { signal });
+    for (const control of terrainControls) control.addEventListener("change", () => {
+      if (map) setTerrainVisibility(map, terrainOptions());
+    }, { signal });
+    condition.addEventListener("change", () => {
+      received.hidden = !condition.checked || !digiroadUrl;
+    }, { signal });
     dark.addEventListener("change", () => map?.setStyle(style()), { signal });
     let loadMs;
     let failed = false;

@@ -11,6 +11,7 @@ import stat
 import tempfile
 import zipfile
 import zlib
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import BoundedSemaphore
@@ -19,8 +20,14 @@ from typing import Any
 CACHE = Path("/data/map_cache/planner-finland")
 DIGIROAD_CACHE = CACHE.with_name("planner-digiroad")
 OVERVIEW_CACHE = CACHE.with_name("planner-overview")
+TERRAIN_CACHE = CACHE.with_name("planner-terrain")
+RELIEF_CACHE = CACHE.with_name("planner-relief")
+SEA_CACHE = CACHE.with_name("planner-sea")
 PACKAGE_FILES = {
     "overview": ("overview.json", "overview.zip"),
+    "terrain": ("terrain.json", "contours.pmtiles"),
+    "relief": ("relief.json", "relief.pmtiles"),
+    "sea": ("sea.json", "sea.pmtiles"),
     "base": ("map.json", "finland.pmtiles"),
     "digiroad": ("digiroad.json", "digiroad.pmtiles"),
 }
@@ -120,6 +127,26 @@ def read_manifest(path: Path, kind: str = "base") -> dict[str, Any]:
             or not re.fullmatch(r"[a-f0-9]{64}", manifest["digiroad_sha256"])
         ):
             raise ValueError("Unsupported overview manifest")
+    elif kind in ("terrain", "relief"):
+        if (
+            manifest["region"] != "Finland"
+            or manifest["format"] != "pmtiles"
+            or manifest["snapshot"] != 2019
+            or manifest["vertical_datum"] != "N2000"
+            or manifest["license"] != "CC BY 4.0"
+            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", manifest["retrieved"])
+            or (kind == "terrain" and manifest["interval_m"] != 5)
+            or (kind == "relief" and manifest["schema"] != 1)
+        ):
+            raise ValueError("Unsupported KM10 manifest")
+    elif kind == "sea":
+        if (
+            manifest["region"] != "Finland"
+            or manifest["format"] != "pmtiles"
+            or manifest["schema"] != 1
+            or manifest["license"] != "ODbL"
+        ):
+            raise ValueError("Unsupported sea manifest")
     else:
         raise ValueError("Unknown map package")
     return manifest
@@ -144,6 +171,20 @@ def archive_info(cache: Path, kind: str = "base") -> dict[str, Any]:
         ):
             raise ValueError("Invalid PMTiles header")
     return manifest
+
+
+def condition_retrieved(manifest: dict[str, Any]) -> str | None:
+    """Return a verified ISO retrieval timestamp, not a measurement date."""
+    try:
+        value = manifest["sources"]["condition"]["last_retrieved"]
+        if not isinstance(value, str) or len(value) > 40:
+            return None
+        parsed = datetime.fromisoformat(value)
+        if parsed.tzinfo is None:
+            return None
+        return parsed.isoformat()
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def check_osm_source(manifest: dict[str, Any], base: dict[str, Any]) -> None:
@@ -253,6 +294,12 @@ class Handler(BaseHTTPRequestHandler):
             "/finland.pmtiles": (CACHE, "base", False),
             "/digiroad-status": (DIGIROAD_CACHE, "digiroad", True),
             "/digiroad.pmtiles": (DIGIROAD_CACHE, "digiroad", False),
+            "/terrain-status": (TERRAIN_CACHE, "terrain", True),
+            "/contours.pmtiles": (TERRAIN_CACHE, "terrain", False),
+            "/relief-status": (RELIEF_CACHE, "relief", True),
+            "/relief.pmtiles": (RELIEF_CACHE, "relief", False),
+            "/sea-status": (SEA_CACHE, "sea", True),
+            "/sea.pmtiles": (SEA_CACHE, "sea", False),
         }
         if self.path not in resources:
             self.send_error(404)
@@ -272,6 +319,11 @@ class Handler(BaseHTTPRequestHandler):
                     "schema": manifest["schema"]["version"] if kind == "base" else 1,
                     "bytes": manifest["archive"]["bytes"],
                     "sha256": manifest["archive"]["sha256"],
+                    **(
+                        {"condition_retrieved": condition_retrieved(manifest)}
+                        if kind == "digiroad"
+                        else {}
+                    ),
                 }
             ).encode()
             self.send_response(200)
@@ -376,4 +428,14 @@ if __name__ == "__main__":
             print("TrackAtlas overview installed and checksum verified.", flush=True)
     except (OSError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
         print(f"TrackAtlas overview unavailable: {type(error).__name__}.", flush=True)
+    for kind, cache in (
+        ("terrain", TERRAIN_CACHE),
+        ("relief", RELIEF_CACHE),
+        ("sea", SEA_CACHE),
+    ):
+        try:
+            if install_once(IMPORT, cache, kind):
+                print(f"TrackAtlas {kind} installed and checksum verified.", flush=True)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(f"TrackAtlas {kind} unavailable: {type(error).__name__}.", flush=True)
     ThreadingHTTPServer(("127.0.0.1", 8003), Handler).serve_forever()

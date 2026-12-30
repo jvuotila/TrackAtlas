@@ -1,0 +1,18 @@
+schema_name: trackatlas-finland-sea
+schema_description: Sea polygons derived from OpenStreetMap coastline
+version: 1
+is_overlay: true
+attribution: '© OpenStreetMap contributors (ODbL)'
+args:
+  minzoom: 4
+  maxzoom: 14
+sources:
+  sea:
+    type: geopackage
+    local_path: /data/sea.gpkg
+    projection: EPSG:4326
+layers:
+  - id: sea
+    features:
+      - source: sea
+        geometry: polygon
