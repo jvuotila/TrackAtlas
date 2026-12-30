@@ -133,7 +133,17 @@ def test_package_inventory_is_explicit_and_handles_staged_candidates(chromium, w
     page.get_by_role("button", name="Integration settings", exact=True).click()
     page.get_by_text("Map settings", exact=True).click()
     assert page.evaluate("window.packageInventoryRequests ?? 0") == 0
-    page.get_by_role("button", name="Map packages", exact=True).click()
+    launcher = page.get_by_role("button", name="Map packages", exact=True)
+    expect(launcher).to_have_attribute("aria-haspopup", "dialog")
+    expect(launcher).to_have_attribute("aria-controls", "map-packages-dialog")
+    launcher_box = launcher.bounding_box()
+    framing_box = page.locator(".framing-settings").bounding_box()
+    assert launcher_box is not None and framing_box is not None
+    assert abs(launcher_box["width"] - framing_box["width"]) <= 1
+    assert abs(launcher_box["x"] - framing_box["x"]) <= 1
+    assert launcher_box["height"] >= 44
+    launcher.focus()
+    page.keyboard.press("Enter")
     dialog = page.get_by_role("dialog", name="Map packages")
     expect(dialog.get_by_text("Free space: 4.2 GB")).to_be_visible()
     expect(dialog.get_by_role("listitem")).to_have_count(6)
@@ -142,6 +152,20 @@ def test_package_inventory_is_explicit_and_handles_staged_candidates(chromium, w
         dialog.get_by_text("Local candidate: Ready for verification")
     ).to_be_visible()
     expect(dialog.get_by_text("Required free space: 1.97 GB")).to_be_visible()
+    expect(
+        dialog.get_by_text("Public distribution of prepared map packages", exact=False)
+    ).to_be_visible()
+    expect(
+        dialog.get_by_text("overview.json + overview.zip", exact=False)
+    ).to_be_visible()
+    setup = dialog.locator(".map-management-setup")
+    expect(setup).to_be_visible()
+    setup.locator("summary").click()
+    expect(setup.get_by_text("openssl rand -hex 32", exact=True)).to_be_visible()
+    expect(
+        setup.get_by_text("map_management_key: !secret", exact=False)
+    ).to_be_visible()
+    expect(setup.get_by_text("Keep the key private.", exact=False)).to_be_visible()
     dialog.get_by_role("button", name="Refresh").click()
     expect(dialog.get_by_text("Free space: 4.3 GB")).to_be_visible()
     assert page.evaluate("window.packageInventoryRequests") == 2

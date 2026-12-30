@@ -63,10 +63,22 @@ test("package action is enabled only with management pairing and sends exact app
     const execute = command => commands.push(command);
     renderInventory(container, inventory, text, "en", execute);
     assert.equal(container.querySelectorAll("button").length, 0);
+    assert.equal(container.querySelectorAll("details").length, 1);
+    const paragraphs = container.querySelectorAll("p").map(node => node.textContent);
+    assert.ok(paragraphs.includes("mapPackagesNoCatalog"));
+    assert.ok(paragraphs.includes("mapPackageRequiredFiles: terrain.json + contours.pmtiles"));
+    assert.ok(paragraphs.includes("mapPackageRequiredFiles: overview.json + overview.zip"));
+    assert.ok(!paragraphs.includes("mapPackageRequiredFiles: sea.json + sea.pmtiles"));
+    assert.deepEqual(container.querySelectorAll("pre").map(node => node.textContent), [
+      "openssl rand -hex 32",
+      'trackatlas_map_management_key: "YOUR_64_CHARACTER_KEY"',
+      "trackatlas:\n  map_management_key: !secret trackatlas_map_management_key",
+    ]);
     inventory.management_enabled = true;
     inventory.operation = {state: "running"};
     renderInventory(container, inventory, text, "en", execute);
     assert.equal(container.querySelectorAll("button").length, 0);
+    assert.equal(container.querySelectorAll("details").length, 0);
     inventory.operation = {state: "idle"};
     renderInventory(container, inventory, text, "en", execute);
     const button = container.querySelectorAll("button").find(item => item.textContent === "mapOperationUpdate");
@@ -83,6 +95,7 @@ test("package action is enabled only with management pairing and sends exact app
       required_free_bytes: 500, source_date: "2026-12-30", license: "ODbL", attribution: "Synthetic",
     };
     renderInventory(container, inventory, text, "en", execute);
+    assert.ok(!container.querySelectorAll("p").some(node => node.textContent === "mapPackagesNoCatalog"));
     const download = container.querySelectorAll("button").find(item => item.textContent === "mapDownloadInstall");
     assert.ok(download);
     download.click();

@@ -299,9 +299,10 @@ verification. The released 1.5.0 app does not expose this inventory; the view re
 
 ### RP02.4.2b development: opt-in local package management
 
-This is development functionality, not a released app version. To activate
-commands, generate a unique random 256-bit management key on a trusted
-machine:
+The local package-management UI is available with the RP02.4 integration
+and app 1.6.0. Open Settings → Map settings → Map packages. Until paired,
+the inventory is read-only and the setup instructions explain the following
+steps. Generate a unique random 256-bit management key on a trusted machine:
 
 ```sh
 openssl rand -hex 32
@@ -337,7 +338,11 @@ For the earlier RP02.4.2b candidate, the first-install paths for
 unmanaged packages were unchanged. RP02.4.5 restricts automatic local
 staging import to a previously unused map installation; once any package
 has been selected, install further optional packages explicitly from Map
-packages. Full rollback and catalog behavior is described below. Actual HAOS app configuration and browser validation are pending.
+packages. The dialog identifies missing package filenames and explains that
+public distribution is not yet available without an approved catalog.
+Full rollback and catalog behavior is described below. Real HAOS local
+installation, contour removal/reinstallation and restart functional tests
+passed (see PROGRESS.md); production acceptance remains open.
 
 
 ### RP02.4.3 development — approved catalog downloads

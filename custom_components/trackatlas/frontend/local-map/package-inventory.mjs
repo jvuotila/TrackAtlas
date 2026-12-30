@@ -4,6 +4,11 @@ const names = {
   overview: "mapPackageOverview", sea: "mapPackageSea",
   relief: "mapPackageRelief", terrain: "localMapTerrain",
 };
+const localFiles = {
+  base: "map.json + finland.pmtiles", digiroad: "digiroad.json + digiroad.pmtiles",
+  overview: "overview.json + overview.zip", sea: "sea.json + sea.pmtiles",
+  relief: "relief.json + relief.pmtiles", terrain: "terrain.json + contours.pmtiles",
+};
 const states = {
   installed: "mapPackageInstalled", missing: "mapPackageMissing",
   invalid: "mapPackageInvalid", incompatible: "mapPackageIncompatible",
@@ -100,6 +105,9 @@ export function renderInventory(container, inventory, text, language, onChange) 
       }
       item.append(info);
     }
+    if (row.state === "missing" && (!staged || staged.state === "missing") && (!remote || remote.state === "missing")) {
+      item.append(element("p", `${text.mapPackageRequiredFiles}: ${localFiles[row.kind]}`));
+    }
     const previous = row.previous;
     if (previous && previous.state !== "missing" && Object.hasOwn(states, previous.state)) {
       item.append(element("p", text.mapPreviousVersion + ": " + formatBytes(previous.archive_bytes, language) +
@@ -158,8 +166,31 @@ export function renderInventory(container, inventory, text, language, onChange) 
     list.append(item);
   }
   container.replaceChildren(element("p", `${text.mapPackagesFree}: ${formatBytes(inventory.free_bytes, language)}`),
-    element("p", text.mapPackagesLocalNote));
-  if (!management) container.append(element("p", text.mapOperationDisabled));
+    element("p", `${text.mapPackagesLocalNote} ${text.mapPackagesLocalInstructions}`));
+  if (inventory.catalog_state !== "ready" && inventory.packages.some(row => row.state === "missing" && (!row.staged || row.staged.state === "missing"))) {
+    container.append(element("p", text.mapPackagesNoCatalog));
+  }
+  if (!management) {
+    const setup = element("details", "", "map-management-setup");
+    setup.append(element("summary", text.mapManagementSetup),
+      element("p", text.mapManagementIntro));
+    const steps = element("ol", "", "map-management-steps");
+    for (const [instruction, example] of [
+      [text.mapManagementGenerate, "openssl rand -hex 32"],
+      [text.mapManagementSecrets, 'trackatlas_map_management_key: "YOUR_64_CHARACTER_KEY"'],
+      [text.mapManagementConfig, "trackatlas:\n  map_management_key: !secret trackatlas_map_management_key"],
+      [text.mapManagementApp],
+      [text.mapManagementRestart],
+    ]) {
+      const step = element("li", instruction);
+      if (example) step.append(element("pre", example));
+      steps.append(step);
+    }
+    setup.append(steps, element("p", text.mapManagementKeepPrivate, "map-management-private"));
+    container.append(setup);
+  } else {
+    container.append(element("p", text.mapManagementEnabled, "map-management-enabled"));
+  }
   if (management && inventory.catalog_state === "invalid") container.append(element("p", text.mapCatalogInvalid));
   if (management && inventory.catalog_state === "ready" && typeof inventory.catalog_origin === "string")
     container.append(element("p", text.mapCatalog + ": " + inventory.catalog_origin));
