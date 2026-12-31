@@ -2289,3 +2289,61 @@ Native service completion is not acceptance of the new version or proof
 of data preservation: refresh native state and verify archive and graph
 checksums in HAOS. No automatic HA restart, graph rebuild, data download,
 cache cleanup or map selection changes are requested by this action.
+
+### RP02/RP03–RP04 — surface defaults, Finnish barriers, hillshade and avoidances
+
+Maintainer approved the following follow-ups on 2026-12-31. These are
+planned changes, not implemented or validated capabilities.
+
+- **Surface display:** when a compatible Digiroad package is installed,
+  use reliable, unambiguous matched Finnish road-surface observations
+  automatically; fall back to recognized OSM surface if absent, uncertain,
+  incompatible or not installed, otherwise show unknown. Preserve raw
+  provenance, conflicting values, dates and matching confidence. Do not
+  conflate surface with track grade, condition or access. Validate
+  conflicting/partial/stale cases and both themes; remove the normal
+  Digiroad surface toggle after validation. Keep package install/remove
+  independent. Move the coverage layer to diagnostics (default off).
+  The previous Digiroad release ended in September 2026; the successor
+  Digitraffic Road Network is planned to phase in during 2027, so avoid
+  assuming Digiroad is always newer than OSM; retain a replaceable
+  source/adapter boundary and validate freshness, schema and licensing
+  before adopting the successor.
+- **Barriers:** evaluate the National Land Survey (MML) Maastotietokanta
+  Esterakenelma (12200, road barrier points) and Portti (45200, public-use
+  fence gates), plus available Digiroad/successor closure-device records,
+  alongside OSM. Pilot local point packaging, spatial deduplication
+  with provenance and uncertainty retained, source dates, coverage and
+  map/cluster rendering. A mapped gate is not proof of locked status
+  or legal access; do not infer a prohibition or permit from its
+  presence. Initially visualization only; route exclusion needs
+  separately validated matching and access semantics. MML open data
+  is CC BY 4.0; verify dataset-specific terms, notices and ODbL
+  implications before distributing any combined database.
+- **Hillshade:** evaluate MML's ready-made open grayscale hillshade
+  raster, initially 8 m and 32 m with coarser overview levels. Pilot
+  separate local raster PMTiles, measured size/rendering/RAM and
+  visual compatibility with elevation tint, contours, labels and
+  both map themes. Default visible when installed, independently
+  switchable; optional installation. Do not assume nationwide 2 m
+  is viable or treat hillshade as elevation measurements. Preserve
+  package lifecycle, offline operation and backup-exclusion rules.
+- **Routing avoidances (RP03–RP04):** consider highways, toll roads,
+  ferries/lossis, unpaved roads, poor condition, gates/barriers and
+  private roads as explicit per-route/profile preferences, with
+  independently validated strict exclusions where supported. Native
+  Valhalla options are candidates; test the pinned engine and each
+  costing profile. A preference is not a guarantee of exclusion:
+  inspect returned edges for strict exclusions and disclose no-route
+  or unknown outcomes without silently relaxing them. Respect access
+  restrictions regardless of preferences. Condition-aware routing,
+  MML barriers and history-aware traversal require additional evidence;
+  keep display and routing independent.
+
+Official references for future source verification:
+- [MML terrain object definitions](https://www.maanmittauslaitos.fi/media/31472/download)
+- [MML open data CC BY 4.0 terms](https://www.maanmittauslaitos.fi/avoindata-lisenssi-cc40)
+- [MML hillshade product](https://www.maanmittauslaitos.fi/kartat-ja-paikkatieto/aineistot-ja-rajapinnat/tuotekuvaukset/rinnevarjostus)
+- [Fintraffic successor service news](https://www.fintraffic.fi/fi/digitaalisetpalvelut-30)
+- [Fintraffic closure-device data description](https://www.fintraffic.fi/fi/digitaalisetpalvelut-25)
+- [Valhalla route API](https://valhalla.github.io/valhalla/api/route/api-reference/)

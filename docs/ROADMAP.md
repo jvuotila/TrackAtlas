@@ -120,6 +120,16 @@ automatic network-coverage optimization is not a prerequisite.
 - RP02.5: app store and GHCR software distribution before the remaining
   RP02.4.5 acceptance tests; native app update controls and a verified
   local-to-store migration without map or graph downloads.
+- RP02 map/UI follow-ups (approved 2026-12-31): finish RP02.5.4 map
+  inventory layout; automatically prefer validated Digiroad surface
+  data with OSM fallback, move coverage to diagnostics; pilot MML road
+  barriers/gates and optional MML raster hillshade. Validate before
+  adopting new sources or packaging; see DECISIONS.md for requirements.
+  RP02.4.5 real HAOS acceptance remains mandatory.
+- RP03–RP04 routing preferences: evaluate avoid highways, tolls, ferries,
+  unpaved/poor-condition roads, gates and private roads. Distinguish
+  preferences from verified strict exclusion; no silent relaxation.
+  See DECISIONS.md for source and access constraints.
 - Establish and validate [HAOS hardware profiles](HARDWARE_REQUIREMENTS.md)
   on representative real systems before declaring minimum/recommended
   full-planner support; prefer prepared packages over mandatory HAOS builds.
