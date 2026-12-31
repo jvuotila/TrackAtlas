@@ -107,13 +107,20 @@ class GraphLifecycle:
             raise ValueError("Invalid graph version")
         return digest
 
-    def record_selection(self) -> None:
+    def record_selection(self, *, approved: bool = False) -> None:
         if valid_graph(self.active):
             metadata = self.metadata()
             selected = self.source_version(self.active)
-            if metadata.get("selected") != selected:
-                metadata["selected"] = selected
-                self.save_metadata(metadata)
+            if metadata["selected"] is None or approved:
+                if metadata["selected"] != selected:
+                    metadata["selected"] = selected
+                    self.save_metadata(metadata)
+            elif metadata["selected"] != selected:
+                print(
+                    "TrackAtlas routing graph differs from saved selection; "
+                    "explicit restore required.",
+                    flush=True,
+                )
 
     def record_request(self, request: str) -> bool:
         """Consume once before build; a crash never triggers a repeated build."""
@@ -132,6 +139,7 @@ class GraphLifecycle:
             if not self.active.exists():
                 self.journal.rename(self.active)
             elif valid_graph(self.active):
+                self.record_selection(approved=True)
                 self.rotate()
             else:
                 raise ValueError(
@@ -143,6 +151,17 @@ class GraphLifecycle:
         self.record_selection()
 
     def rotate(self) -> None:
+        if not valid_graph(self.journal):
+            # Never replace a usable rollback generation with an incomplete graph.
+            quarantine = Path(
+                tempfile.mkdtemp(
+                    prefix=f".graph-invalid-{self.selection}-", dir=self.cache
+                )
+            )
+            self.journal.rename(quarantine / "graph")
+            sync_directory(quarantine)
+            sync_directory(self.cache)
+            return
         if self.previous.exists():
             shutil.rmtree(self.previous)
         self.journal.rename(self.previous)
@@ -162,9 +181,16 @@ class GraphLifecycle:
                 raise ValueError("Insufficient graph staging space")
             checksum = hashlib.sha256()
             with (self.candidate / "selected.osm.pbf").open("xb") as output:
-                while chunk := incoming.read(1024 * 1024):
+                remaining = info.st_size
+                while remaining:
+                    chunk = incoming.read(min(1024 * 1024, remaining))
+                    if not chunk:
+                        raise ValueError("Extract size changed during staging")
                     checksum.update(chunk)
                     output.write(chunk)
+                    remaining -= len(chunk)
+                if incoming.read(1):
+                    raise ValueError("Extract size changed during staging")
                 output.flush()
                 os.fsync(output.fileno())
             if checksum.hexdigest() != digest:
@@ -183,8 +209,6 @@ class GraphLifecycle:
                 os.fsync(stream.fileno())
         sync_directory(source)
         if self.active.exists():
-            if not valid_graph(self.active):
-                raise ValueError("Existing graph requires inspection")
             self.active.rename(self.journal)
             sync_directory(self.cache)
         try:
@@ -195,9 +219,9 @@ class GraphLifecycle:
                 sync_directory(self.cache)
             raise
         sync_directory(self.cache)
+        self.record_selection(approved=True)
         if self.journal.exists():
             self.rotate()
-        self.record_selection()
 
     def rollback(self, expected: str) -> None:
         version = self.source_version(self.previous)

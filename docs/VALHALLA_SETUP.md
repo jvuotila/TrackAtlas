@@ -380,7 +380,7 @@ of old abandoned partial versions and rollback history are RP02.4.4.
 
 ### RP02.4.4 development — recovery and rollback
 
-The RP02.4 candidate app version is 1.6.0. Update the integration and
+The RP02.4 review-hardening app version is 1.6.1. Update the integration and
 companion app together; retain all installed map archives and graph data.
 
 Each successfully replaced map package retains one preceding verified
@@ -450,3 +450,22 @@ This path is a development candidate, not an instruction to deploy before
 integration tests. The pinned real Valhalla image, graph-generation path
 compatibility, HAOS restart/restore and peak storage need validation before
 RP02.4.5 acceptance.
+
+### Damaged package recovery
+
+When the inventory identifies an invalid generation, an administrator can
+explicitly quarantine it from Map packages. The command checks the damaged
+fixed-file identity again before moving it; it does not delete the data or
+replace a usable previous generation. Quarantined files remain under the
+app's backup-excluded map cache and still occupy disk space. Afterward,
+explicitly restore the previous version or install a verified candidate.
+A damaged dependent must be addressed before changing the basemap. Review
+remaining quarantined data before manually reclaiming disk space.
+
+An incomplete active routing graph can be replaced by an explicitly
+approved build while preserving the incomplete data separately. Saved
+selections are not changed by an ordinary restart if a different cached
+version exists. Inspect the reported mismatch and explicitly restore or
+approve a new version. These recovery changes require the matching
+integration and companion app 1.6.1; no production HAOS acceptance
+or release is asserted by local tests alone.

@@ -66,7 +66,10 @@ export function renderInventory(container, inventory, text, language, onChange) 
       if (!Number.isNaN(date.getTime())) item.append(element("p", text.localMapConditionRetrieved.replace("{date}", date.toLocaleDateString(language))));
     }
     if (row.provenance) {
-      item.append(element("p", [row.provenance.source_date, row.provenance.license, row.provenance.attribution].join(" · ")));
+      const { source_date, retrieved, license, attribution } = row.provenance;
+      const details = [source_date, license, attribution].filter(Boolean);
+      if (retrieved) details.push(`${text.mapPackageRetrieved}: ${retrieved}`);
+      if (details.length) item.append(element("p", details.join(" · ")));
     }
     const remote = inventory.catalog_state === "ready" ? row.catalog : undefined;
     if (remote && Object.hasOwn(states, remote.state)) {
@@ -115,6 +118,7 @@ export function renderInventory(container, inventory, text, language, onChange) 
       if (previous.state === "ready") item.append(element("p", text.mapPackageRequired + ": " + formatBytes(previous.required_free_bytes, language)));
     }
     if (row.restore_required) item.append(element("p", text.mapRestoreRequired + " " + row.desired_version?.slice(0, 12)));
+    if (row.removed_selection_mismatch) item.append(element("p", text.mapRemovedSelectionMismatch));
     if (row.selection_invalid) item.append(element("p", text.mapPackageInvalid));
     for (const download of row.downloads ?? []) {
       item.append(element("p", text.mapRetainedDownload + ": " + formatBytes(download.archive_bytes, language) +
@@ -126,6 +130,7 @@ export function renderInventory(container, inventory, text, language, onChange) 
       const addAction = (action, label, expectedCurrent, expectedCandidate) => {
         const button = element("button", label);
         button.type = "button";
+        button.setAttribute("data-package-focus", `${row.kind}:${action}:${expectedCandidate ?? expectedCurrent}`);
         button.addEventListener("click", () => {
           const versions = [expectedCurrent?.slice(0, 12), expectedCandidate?.slice(0, 12)].filter(Boolean).join(" → ");
           const warning = row.kind === "digiroad" && action !== "install" ? "\n" + text.mapOperationConditionWarning : "";
@@ -139,6 +144,10 @@ export function renderInventory(container, inventory, text, language, onChange) 
         });
         item.append(button);
       };
+      if (row.state === "invalid" && /^[a-f0-9]{64}$/.test(row.damage_token) && !(row.kind === "base" && baseHasDependents)) {
+        item.append(element("p", text.mapPackageQuarantineNote));
+        addAction("quarantine", text.mapPackageQuarantine, row.damage_token, null);
+      }
       if (staged?.state === "ready" && candidateVersion && !staged.affected_packages?.length) {
         if (row.state === "missing") addAction("install", text.mapOperationInstall, null, candidateVersion);
         if (row.state === "installed" && currentVersion) addAction("update", text.mapOperationUpdate, currentVersion, candidateVersion);
@@ -172,7 +181,9 @@ export function renderInventory(container, inventory, text, language, onChange) 
   }
   if (!management) {
     const setup = element("details", "", "map-management-setup");
-    setup.append(element("summary", text.mapManagementSetup),
+    const summary = element("summary", text.mapManagementSetup);
+    summary.setAttribute("data-package-focus", "setup");
+    setup.append(summary,
       element("p", text.mapManagementIntro));
     const steps = element("ol", "", "map-management-steps");
     for (const [instruction, example] of [
@@ -200,6 +211,12 @@ export function renderInventory(container, inventory, text, language, onChange) 
     const status = element("p", label + operationText[inventory.operation.state]);
     status.setAttribute("role", "status");
     container.append(status);
+    if (inventory.operation.state === "failed") {
+      const failures = {checksum: text.mapFailureChecksum, space: text.mapFailureSpace, dependency: text.mapFailureDependency,
+        transfer: text.mapFailureTransfer, stale: text.mapFailureStale, storage: text.mapFailureStorage,
+        recovery: text.mapFailureRecovery, invalid: text.mapFailureInvalid};
+      if (Object.hasOwn(failures, inventory.operation.failure_code)) container.append(element("p", failures[inventory.operation.failure_code]));
+    }
     if (running && inventory.operation.action === "download") {
       const operation = inventory.operation;
       if (Number.isSafeInteger(operation.downloaded_bytes) && Number.isSafeInteger(operation.download_bytes)) {
@@ -208,6 +225,7 @@ export function renderInventory(container, inventory, text, language, onChange) 
       if (operation.phase === "downloading" && Object.hasOwn(names, operation.kind) && /^[a-f0-9]{64}$/.test(operation.data_version)) {
         const cancel = element("button", text.mapDownloadPause);
         cancel.type = "button";
+        cancel.setAttribute("data-package-focus", `pause:${operation.kind}:${operation.data_version}`);
         cancel.addEventListener("click", () => {
           cancel.disabled = true;
           void onChange({kind: operation.kind, action: "cancel", expected_current: null, expected_candidate: operation.data_version});
@@ -220,10 +238,30 @@ export function renderInventory(container, inventory, text, language, onChange) 
 }
 
 export async function loadInventory(container, load, signal, text, language, onChange) {
-  container.textContent = text.localMapLoading;
+  if (!container.childElementCount) container.textContent = text.localMapLoading;
   try {
     const inventory = await load(signal);
-    if (!signal.aborted) renderInventory(container, inventory, text, language, onChange);
+    if (!signal.aborted) {
+      if (!container.childElementCount) {
+        renderInventory(container, inventory, text, language, onChange);
+        return inventory?.operation?.state === "running";
+      }
+      // A polling refresh must not reset scroll or remove keyboard focus.
+      const dialog = container.closest("dialog");
+      const scrollTop = dialog?.scrollTop;
+      const active = container.getRootNode().activeElement;
+      const focusKey = container.contains(active) ? active?.getAttribute("data-package-focus") : null;
+      const setupOpen = container.querySelector("details.map-management-setup")?.open;
+      renderInventory(container, inventory, text, language, onChange);
+      const setup = container.querySelector("details.map-management-setup");
+      if (setup && setupOpen) setup.open = true;
+      if (focusKey) {
+        const replacement = [...container.querySelectorAll("[data-package-focus]")]
+          .find(node => node.getAttribute("data-package-focus") === focusKey);
+        (replacement ?? dialog?.querySelector(".map-packages-close"))?.focus({preventScroll: true});
+      }
+      if (dialog && scrollTop !== undefined) dialog.scrollTop = scrollTop;
+    }
     return inventory?.operation?.state === "running";
   } catch {
     if (!signal.aborted) container.textContent = text.mapPackagesUnavailable;

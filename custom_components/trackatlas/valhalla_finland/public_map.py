@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import hmac
 import http.client
@@ -64,6 +65,7 @@ OPERATION: dict[str, Any] = {"state": "idle"}
 COMMAND_LIMIT = 1024
 CATALOG_PIN: str | None = None
 CATALOG_ORIGIN: str | None = None
+CATALOG_CONFIG_INVALID = False
 CATALOG_LIMIT = 512 * 1024
 DOWNLOAD_CANCEL = Event()
 
@@ -130,6 +132,7 @@ def parse_command(raw: bytes) -> dict[str, Any]:
         "rollback",
         "discard_previous",
         "discard_download",
+        "quarantine",
     ):
         raise ValueError("Invalid operation")
     for field in ("expected_current", "expected_candidate"):
@@ -141,7 +144,14 @@ def parse_command(raw: bytes) -> dict[str, Any]:
     return command
 
 
+class PackageFailure(ValueError):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+
+
 def run_package_operation(command: dict[str, Any]) -> None:
+    failure = None
     try:
         if command["action"] == "download":
             run_catalog_download(command)
@@ -149,6 +159,8 @@ def run_package_operation(command: dict[str, Any]) -> None:
             change_package(CACHE.parent, IMPORT, **command)
     except DownloadPaused:
         state = "paused"
+    except PackageFailure as error:
+        state, failure = "failed", error.code
     except (
         OSError,
         ValueError,
@@ -157,12 +169,28 @@ def run_package_operation(command: dict[str, Any]) -> None:
         RecursionError,
         zipfile.BadZipFile,
         http.client.HTTPException,
-    ):
+    ) as error:
         state = "failed"
+        if isinstance(error, OSError) and error.errno == errno.ENOSPC:
+            failure = "space"
+        elif (
+            command["action"] == "download" and OPERATION.get("phase") == "downloading"
+        ):
+            failure = "transfer"
+        elif isinstance(error, OSError):
+            failure = "storage"
+        else:
+            failure = "invalid"
     else:
         state = "succeeded"
     with OPERATION_LOCK:
         OPERATION["state"] = state
+        if failure is not None:
+            OPERATION["failure_code"] = failure
+            print(
+                f"TrackAtlas {command['kind']} package operation failed: {failure}.",
+                flush=True,
+            )
 
 
 CONDITION_TILE = re.compile(r"condition-([89])-(\d{1,3})-(\d{1,3})\.mvt")
@@ -332,15 +360,56 @@ def check_osm_source(manifest: dict[str, Any], base: dict[str, Any]) -> None:
     expected = base["source"]
     actual = manifest["osm_source"]
     if actual["sha256"] != expected["sha256"] or actual["bytes"] != expected["bytes"]:
-        raise ValueError("Digiroad OSM snapshot differs from basemap")
+        raise PackageFailure("dependency", "Digiroad OSM snapshot differs from basemap")
 
 
 def check_base(manifest: dict[str, Any], base: dict[str, Any], kind: str) -> None:
     if kind == "overview":
         if manifest["base_sha256"] != base["archive"]["sha256"]:
-            raise ValueError("Overview differs from basemap")
+            raise PackageFailure("dependency", "Overview differs from basemap")
     else:
         check_osm_source(manifest, base)
+
+
+def recovery_pending(cache_root: Path, kind: str) -> bool:
+    return any(
+        path.exists() or path.is_symlink()
+        for path in (cache_root / f".rollback-{kind}", cache_root / f".removed-{kind}")
+    )
+
+
+def damaged_generation(cache_root: Path, kind: str) -> str:
+    """Guard approval against replacement of damaged fixed files."""
+    identity: list[tuple[int, int, int, int, int, int] | None] = []
+    for path in (
+        cache_root / PACKAGE_DIRECTORIES[kind],
+        cache_root / f".rollback-{kind}",
+        cache_root / f".removed-{kind}",
+    ):
+        for item in (
+            path,
+            *(
+                path / name
+                for name in PACKAGE_FILES[kind]
+                if path.is_dir() and not path.is_symlink()
+            ),
+        ):
+            try:
+                info = item.lstat()
+            except FileNotFoundError:
+                identity.append(None)
+            else:
+                identity.append(
+                    (
+                        info.st_dev,
+                        info.st_ino,
+                        info.st_mode,
+                        info.st_size,
+                        info.st_mtime_ns,
+                        info.st_ctime_ns,
+                    )
+                )
+    return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
 def package_inventory(cache_root: Path, source: Path | None = None) -> dict[str, Any]:
@@ -370,11 +439,17 @@ def package_inventory(cache_root: Path, source: Path | None = None) -> dict[str,
         entries[kind] = entry
         packages.append(entry)
         try:
+            if recovery_pending(cache_root, kind):
+                raise PackageFailure("recovery", "Package recovery required")
             if not cache.exists() and not cache.is_symlink():
                 continue
             manifest = archive_info(cache, kind)
         except (OSError, ValueError, KeyError, TypeError, RecursionError):
             entry["state"] = "invalid"
+            try:
+                entry["damage_token"] = damaged_generation(cache_root, kind)
+            except OSError:
+                pass
             continue
         manifests[kind] = manifest
         entry.update(
@@ -392,6 +467,14 @@ def package_inventory(cache_root: Path, source: Path | None = None) -> dict[str,
                 field: distribution[field]
                 for field in ("source_date", "license", "attribution")
             }
+        else:
+            provenance = {
+                field: manifest[field]
+                for field in ("license", "retrieved", "attribution")
+                if isinstance(manifest.get(field), str) and len(manifest[field]) <= 500
+            }
+            if provenance:
+                entry["provenance"] = provenance
         if kind == "digiroad":
             entry["condition_retrieved"] = condition_retrieved(manifest)
         if kind in ("terrain", "relief"):
@@ -435,6 +518,8 @@ def package_inventory(cache_root: Path, source: Path | None = None) -> dict[str,
                     selection["selected"] is not None
                     and entry["data_version"] != selection["selected"]
                 )
+                if selection["selected"] is None and entry["state"] != "missing":
+                    entry["removed_selection_mismatch"] = True
     return {"inventory_version": 1, "free_bytes": free_bytes, "packages": packages}
 
 
@@ -704,7 +789,7 @@ def download_archive(
     directory = download_directory(cache_root, kind, version)
     offset = partial_bytes(cache_root, kind, manifest)
     if shutil.disk_usage(cache_root).free < 2 * total - offset + IMPORT_RESERVE:
-        raise ValueError("Insufficient free space")
+        raise PackageFailure("space", "Insufficient free space")
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / PACKAGE_FILES[kind][1]
     flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -739,14 +824,14 @@ def download_archive(
                         != f"bytes {offset}-{total - 1}/{total}"
                     )
                 ):
-                    raise ValueError("Unexpected download response")
+                    raise PackageFailure("transfer", "Unexpected download response")
                 try:
                     while offset < total:
                         if cancel.is_set():
                             raise DownloadPaused
                         chunk = response.read1(min(1024 * 1024, total - offset))
                         if not chunk:
-                            raise ValueError("Incomplete download")
+                            raise PackageFailure("transfer", "Incomplete download")
                         output.write(chunk)
                         offset += len(chunk)
                         progress(offset, total)
@@ -766,7 +851,7 @@ def download_archive(
             output.truncate(0)
             output.flush()
             os.fsync(output.fileno())
-            raise ValueError("Downloaded archive checksum mismatch")
+            raise PackageFailure("checksum", "Downloaded archive checksum mismatch")
     manifest_path = directory / PACKAGE_FILES[kind][0]
     # The cache is host-owned. A manifest is written only after verification.
     fd = os.open(
@@ -792,7 +877,7 @@ def run_catalog_download(command: dict[str, Any]) -> None:
     entry = entries[kind]
     version = entry["manifest"]["archive"]["sha256"]
     if version != command["expected_candidate"]:
-        raise ValueError("Catalog candidate changed")
+        raise PackageFailure("stale", "Catalog candidate changed")
     cache_root = CACHE.parent
     cache_root.mkdir(parents=True, exist_ok=True)
     inventory = package_inventory(cache_root)
@@ -803,7 +888,12 @@ def run_catalog_download(command: dict[str, Any]) -> None:
         or row["catalog"]["state"] != "ready"
         or row["catalog"].get("affected_packages")
     ):
-        raise ValueError("Catalog candidate not ready")
+        reason = {
+            "insufficient_space": "space",
+            "incompatible": "dependency",
+            "invalid": "invalid",
+        }.get(row["catalog"]["state"], "stale")
+        raise PackageFailure(reason, "Catalog candidate not ready")
 
     def progress(received: int, total: int) -> None:
         with OPERATION_LOCK:
@@ -840,7 +930,9 @@ def install_once(
 ) -> bool:
     """Copy a manually staged package, verify it, and publish atomically."""
     if kind in ("digiroad", "overview") and base is None:
-        raise ValueError("Digiroad requires the installed basemap identity")
+        raise PackageFailure(
+            "dependency", "Digiroad requires the installed basemap identity"
+        )
     if cache.exists() or cache.is_symlink():
         manifest = archive_info(cache, kind)
         if base is not None:
@@ -871,10 +963,10 @@ def install_once(
             check_base(manifest, base, kind)
         expected = manifest["archive"]
         if expected_sha is not None and expected["sha256"] != expected_sha:
-            raise ValueError("Candidate changed since approval")
+            raise PackageFailure("stale", "Candidate changed since approval")
         cache.parent.mkdir(parents=True, exist_ok=True)
         if shutil.disk_usage(cache.parent).free < expected["bytes"] + IMPORT_RESERVE:
-            raise ValueError("Insufficient free space")
+            raise PackageFailure("space", "Insufficient free space")
         with tempfile.TemporaryDirectory(
             prefix=".planner-import-", dir=cache.parent
         ) as temp:
@@ -885,13 +977,15 @@ def install_once(
                 while chunk := incoming.read(1024 * 1024):
                     size += len(chunk)
                     if size > expected["bytes"]:
-                        raise ValueError("Archive exceeds manifest size")
+                        raise PackageFailure(
+                            "checksum", "Archive exceeds manifest size"
+                        )
                     digest.update(chunk)
                     out.write(chunk)
                 out.flush()
                 os.fsync(out.fileno())
             if size != expected["bytes"] or digest.hexdigest() != expected["sha256"]:
-                raise ValueError("Archive checksum mismatch")
+                raise PackageFailure("checksum", "Archive checksum mismatch")
             (staging / manifest_name).write_text(json.dumps(manifest), encoding="utf-8")
             archive_info(staging, kind)
             if kind == "overview":
@@ -997,56 +1091,82 @@ def recover_package_changes(cache_root: Path) -> None:
     if not cache_root.exists():
         return
     for kind, directory in PACKAGE_DIRECTORIES.items():
-        active = cache_root / directory
-        rollback = cache_root / f".rollback-{kind}"
-        removed = cache_root / f".removed-{kind}"
-        if rollback.is_symlink() or removed.is_symlink():
-            raise ValueError("Unsafe package recovery directory")
-        if active.is_symlink():
-            if rollback.exists() or removed.exists():
+        try:
+            active = cache_root / directory
+            rollback = cache_root / f".rollback-{kind}"
+            removed = cache_root / f".removed-{kind}"
+            if (
+                rollback.is_symlink()
+                or removed.is_symlink()
+                or (removed.exists() and (active.exists() or rollback.exists()))
+            ):
                 raise ValueError("Unsafe package recovery directory")
-            # An unrelated invalid optional package must not prevent startup.
-            continue
-        if rollback.exists():
-            if not active.exists():
-                verify_recovery_archive(rollback, kind)
-                rollback.rename(active)
-                sync_directory(cache_root)
-            else:
-                # The candidate was verified before publication; only the
-                # interrupted journal is rotated, never a missing candidate.
-                try:
-                    verify_recovery_archive(active, kind)
-                except (OSError, ValueError, KeyError, TypeError):
-                    failed = cache_root / f".failed-{kind}"
-                    if failed.exists() or failed.is_symlink():
-                        raise ValueError("Package recovery requires inspection")
+            if active.is_symlink():
+                if rollback.exists() or removed.exists():
+                    raise ValueError("Unsafe package recovery directory")
+                # An unrelated invalid optional package must not prevent startup.
+                continue
+            if rollback.exists():
+                if not active.exists():
                     verify_recovery_archive(rollback, kind)
-                    active.rename(failed)
                     rollback.rename(active)
                     sync_directory(cache_root)
                 else:
-                    rotate_previous(cache_root, kind)
-        if removed.exists():
-            write_selection(cache_root, kind, None)
-            shutil.rmtree(removed)
-            sync_directory(cache_root)
-        if active.exists() and managed_marker(cache_root, kind).exists():
-            try:
-                manifest = archive_info(active, kind)
-            except (OSError, ValueError, KeyError, TypeError, RecursionError):
-                continue
-            selected = manifest["archive"]["sha256"]
-            try:
-                selection = read_selection(cache_root, kind)
-            except (OSError, ValueError):
-                continue
-            if selection != {"version": 1, "selected": selected}:
-                write_selection(cache_root, kind, selected)
+                    # The candidate was verified before publication; only the
+                    # interrupted journal is rotated, never a missing candidate.
+                    try:
+                        verify_recovery_archive(active, kind)
+                    except (OSError, ValueError, KeyError, TypeError):
+                        failed = cache_root / f".failed-{kind}"
+                        if failed.exists() or failed.is_symlink():
+                            raise ValueError("Package recovery requires inspection")
+                        verify_recovery_archive(rollback, kind)
+                        active.rename(failed)
+                        rollback.rename(active)
+                        sync_directory(cache_root)
+                    else:
+                        verify_recovery_archive(rollback, kind)
+                        write_selection(
+                            cache_root,
+                            kind,
+                            archive_info(active, kind)["archive"]["sha256"],
+                        )
+                        rotate_previous(cache_root, kind)
+            if removed.exists():
+                write_selection(cache_root, kind, None)
+                shutil.rmtree(removed)
+                sync_directory(cache_root)
+            if active.exists() and managed_marker(cache_root, kind).exists():
+                try:
+                    manifest = archive_info(active, kind)
+                except (OSError, ValueError, KeyError, TypeError, RecursionError):
+                    continue
+                selected = manifest["archive"]["sha256"]
+                try:
+                    selection = read_selection(cache_root, kind)
+                except (OSError, ValueError):
+                    continue
+                if selection is None:
+                    write_selection(cache_root, kind, selected)
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            RecursionError,
+            zipfile.BadZipFile,
+        ):
+            print(f"TrackAtlas {kind} recovery requires inspection.", flush=True)
     for prefix in (".planner-change-", ".planner-import-"):
         for path in cache_root.glob(prefix + "*"):
             if path.is_dir() and not path.is_symlink():
-                shutil.rmtree(path)
+                try:
+                    shutil.rmtree(path)
+                except OSError:
+                    print(
+                        "TrackAtlas package scratch cleanup requires inspection.",
+                        flush=True,
+                    )
 
 
 def change_package(
@@ -1069,13 +1189,14 @@ def change_package(
         "rollback",
         "discard_previous",
         "discard_download",
+        "quarantine",
     ):
         raise ValueError("Unsupported package operation")
     if (action == "install" and expected_current is not None) or (
         action in ("update", "remove") and expected_current is None
     ):
         raise ValueError("Expected current version required")
-    if (action == "remove") != (expected_candidate is None):
+    if (action in ("remove", "quarantine")) != (expected_candidate is None):
         raise ValueError("Expected candidate version required")
     for version in (expected_current, expected_candidate):
         if version is not None and not SHA256.fullmatch(version):
@@ -1085,6 +1206,42 @@ def change_package(
         inventory = package_inventory(cache_root, source)
         entries = {entry["kind"]: entry for entry in inventory["packages"]}
         entry = entries[kind]
+        if action == "quarantine":
+            if (
+                entry["state"] != "invalid"
+                or not expected_current
+                or entry.get("damage_token") != expected_current
+            ):
+                raise PackageFailure(
+                    "stale", "Damaged generation changed since approval"
+                )
+            if kind == "base" and any(
+                entries[dependent]["state"] != "missing"
+                for dependent in ("digiroad", "overview")
+            ):
+                raise PackageFailure("dependency", "Remove dependent packages first")
+            # Keep damaged data separate; never replace the verified previous version.
+            if not managed_marker(cache_root, kind).exists():
+                write_selection(cache_root, kind, None)
+            with package_publish():
+                if damaged_generation(cache_root, kind) != expected_current:
+                    raise PackageFailure(
+                        "stale", "Damaged generation changed since approval"
+                    )
+                quarantine = Path(
+                    tempfile.mkdtemp(prefix=f".quarantine-{kind}-", dir=cache_root)
+                )
+                for name in (
+                    f".rollback-{kind}",
+                    f".removed-{kind}",
+                    PACKAGE_DIRECTORIES[kind],
+                ):
+                    path = cache_root / name
+                    if path.exists() or path.is_symlink():
+                        path.rename(quarantine / name)
+                        sync_directory(quarantine)
+                        sync_directory(cache_root)
+            return
         allowed = (
             ("missing", "installed", "incompatible")
             if action in ("remove", "discard_previous", "discard_download")
@@ -1093,7 +1250,7 @@ def change_package(
         if entry["state"] not in allowed:
             raise ValueError("Invalid or incompatible installed package")
         if entry["data_version"] != expected_current:
-            raise ValueError("Installed version changed since approval")
+            raise PackageFailure("stale", "Installed version changed since approval")
         previous = cache_root / f".previous-{kind}"
         if action in ("discard_previous", "discard_download"):
             if action == "discard_previous":
@@ -1123,7 +1280,14 @@ def change_package(
                 candidate["state"] != "ready"
                 or candidate["data_version"] != expected_candidate
             ):
-                raise ValueError("Candidate not ready or changed since approval")
+                reason = {
+                    "insufficient_space": "space",
+                    "incompatible": "dependency",
+                    "invalid": "invalid",
+                }.get(candidate["state"], "stale")
+                raise PackageFailure(
+                    reason, "Candidate not ready or changed since approval"
+                )
             if candidate.get("affected_packages") or (
                 kind == "base"
                 and any(
@@ -1131,7 +1295,9 @@ def change_package(
                     for dependent in ("digiroad", "overview")
                 )
             ):
-                raise ValueError("Remove incompatible dependent packages first")
+                raise PackageFailure(
+                    "dependency", "Remove incompatible dependent packages first"
+                )
         if (
             kind == "base"
             and action == "remove"
@@ -1140,12 +1306,12 @@ def change_package(
                 for dependent in ("digiroad", "overview")
             )
         ):
-            raise ValueError("Remove dependent packages first")
+            raise PackageFailure("dependency", "Remove dependent packages first")
         active = cache_root / PACKAGE_DIRECTORIES[kind]
         rollback = cache_root / f".rollback-{kind}"
         removed = cache_root / f".removed-{kind}"
         if any(path.exists() or path.is_symlink() for path in (rollback, removed)):
-            raise ValueError("Package recovery required")
+            raise PackageFailure("recovery", "Package recovery required")
         base = (
             archive_info(cache_root / PACKAGE_DIRECTORIES["base"])
             if kind in ("digiroad", "overview") and action != "remove"
@@ -1201,21 +1367,21 @@ def change_package(
                             sync_directory(cache_root)
                         raise
                     sync_directory(cache_root)
-            # Readers now see only the new generation or a missing package.
-            try:
-                write_selection(cache_root, kind, expected_candidate)
-                if rollback.exists():
-                    rotate_previous(cache_root, kind)
-                elif action == "rollback" and previous.exists():
-                    # Restored after removal; avoid keeping an identical copy.
-                    shutil.rmtree(previous)
-                if removed.exists():
-                    shutil.rmtree(removed)
-                sync_directory(cache_root)
-            except OSError:
-                # The operation has been published durably. Cleanup is retried
-                # on startup; don't misreport the committed change as failed.
-                print("TrackAtlas package cleanup pending restart.", flush=True)
+                # Finish recovery journals before releasing inventory readers.
+                try:
+                    write_selection(cache_root, kind, expected_candidate)
+                    if rollback.exists():
+                        rotate_previous(cache_root, kind)
+                    elif action == "rollback" and previous.exists():
+                        # Restored after removal; avoid keeping an identical copy.
+                        shutil.rmtree(previous)
+                    if removed.exists():
+                        shutil.rmtree(removed)
+                    sync_directory(cache_root)
+                except OSError:
+                    # The operation has been published durably. Cleanup is retried
+                    # on startup; don't misreport the committed change as failed.
+                    print("TrackAtlas package cleanup pending restart.", flush=True)
 
 
 def parse_range(value: str, size: int) -> tuple[int, int]:
@@ -1336,7 +1502,9 @@ class Handler(BaseHTTPRequestHandler):
                     except (OSError, ValueError, TypeError, KeyError, RecursionError):
                         inventory["catalog_state"] = "invalid"
                 else:
-                    inventory["catalog_state"] = "disabled"
+                    inventory["catalog_state"] = (
+                        "invalid" if CATALOG_CONFIG_INVALID else "disabled"
+                    )
             body = json.dumps(inventory).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -1362,6 +1530,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         cache, kind, is_status = resources[self.path]
         try:
+            if recovery_pending(cache.parent, kind) or (
+                kind == "digiroad" and recovery_pending(cache.parent, "base")
+            ):
+                raise PackageFailure("recovery", "Package recovery required")
             manifest = archive_info(cache, kind)
             if kind == "digiroad":
                 check_osm_source(manifest, archive_info(CACHE))
@@ -1416,10 +1588,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def _overview(self, name: str) -> None:
         try:
+            if any(
+                recovery_pending(CACHE.parent, kind) for kind in ("base", "overview")
+            ):
+                raise PackageFailure("recovery", "Package recovery required")
             manifest = archive_info(OVERVIEW_CACHE, "overview")
             base = archive_info(CACHE)
             check_base(manifest, base, "overview")
             try:
+                if recovery_pending(CACHE.parent, "digiroad"):
+                    raise PackageFailure("recovery", "Package recovery required")
                 digiroad = archive_info(DIGIROAD_CACHE, "digiroad")
                 check_osm_source(digiroad, base)
                 condition = manifest["digiroad_sha256"] == digiroad["archive"]["sha256"]
@@ -1497,11 +1675,15 @@ def initialize_packages(cache_root: Path, source: Path) -> None:
         (cache_root / directory).exists() or (cache_root / directory).is_symlink()
         for directory in PACKAGE_DIRECTORIES.values()
     )
-    initial_import = not managed and not existing
+    initial_import = (
+        not managed
+        and not existing
+        and not any(recovery_pending(cache_root, kind) for kind in PACKAGE_DIRECTORIES)
+    )
     for kind, directory in PACKAGE_DIRECTORIES.items():
         cache = cache_root / directory
         marker = managed_marker(cache_root, kind)
-        if marker.exists() or marker.is_symlink():
+        if marker.exists() or marker.is_symlink() or recovery_pending(cache_root, kind):
             continue
         try:
             if initial_import:
@@ -1619,6 +1801,11 @@ if __name__ == "__main__":
             CATALOG_ORIGIN = catalog_origin(options.get("map_catalog_origin"))
             CATALOG_PIN = pin
     except (OSError, ValueError, AttributeError):
-        pass
+        CATALOG_CONFIG_INVALID = True
+        print(
+            "TrackAtlas catalog configuration invalid: check map_catalog_sha256 "
+            "and map_catalog_origin (HTTPS origin without path).",
+            flush=True,
+        )
     initialize_packages(CACHE.parent, IMPORT)
     ThreadingHTTPServer(("127.0.0.1", 8003), Handler).serve_forever()

@@ -123,6 +123,16 @@ test("package action is enabled only with management pairing and sends exact app
     inventory.operation.phase = "installing";
     renderInventory(container, inventory, text, "en", execute);
     assert.equal(container.querySelectorAll("button").length, 0);
+    sea.state = "invalid";
+    sea.data_version = null;
+    sea.damage_token = "c".repeat(64);
+    inventory.operation = {state: "failed", kind: "sea", failure_code: "checksum"};
+    renderInventory(container, inventory, text, "en", execute);
+    assert.ok(container.querySelectorAll("p").some(node => node.textContent === "mapFailureChecksum"));
+    const quarantine = container.querySelectorAll("button").find(node => node.textContent === "mapPackageQuarantine");
+    assert.ok(quarantine);
+    quarantine.click();
+    assert.deepEqual(commands.at(-1), {kind: "sea", action: "quarantine", expected_current: sea.damage_token, expected_candidate: null});
   } finally {
     globalThis.document = originalDocument;
     globalThis.window = originalWindow;

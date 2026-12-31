@@ -4865,3 +4865,41 @@ requirements and decision records before starting work.
   was blocked by macOS Mach-port permissions, so real browser results
   depend on CI. The earlier real HAOS functional test evidence above
   applies to the merged RP02.4 version, not this new UI follow-up.
+
+### Session — 2026-12-31 / RP02.4 review hardening
+
+- Implemented fixes for the ten Copilot findings. Bounded graph extract
+  staging to its inspected size; preserve incomplete graph generations in
+  a separate quarantine without rotating out a valid predecessor. Ordinary
+  restart preserves saved map and graph selections and reports mismatches.
+- Isolate optional-package journal failures, keep unresolved packages
+  unavailable, and provide an explicitly confirmed quarantine command with
+  a fixed-file identity token. Retain damaged files separately; do not
+  silently delete them or overwrite the previous verified generation.
+- Report bounded failure codes for checksum, space, dependency, transfer,
+  stale approval, storage, recovery and invalid data, with FI/EN guidance.
+  Log invalid catalog configuration without echoing its values. Expose
+  local manifest license/retrieval metadata separately from snapshot dates.
+- Preserve package dialog scroll, setup expansion and control focus during
+  refresh, and let Escape close the two modals before background drawers.
+- Focused Python tests (75), Node (21), TypeScript, build, Ruff and mypy
+  passed locally. Chromium still cannot start under macOS Mach-port
+  restrictions; browser regressions await CI. Real interrupted-operation
+  and appliance upgrade acceptance remain open. No app version bump,
+  commit, push, merge or HAOS deployment. A future release needs a
+  coordinated integration and companion app update for the new command.
+
+### Session — 2026-12-31 / RP02.4 review release candidate 1.6.1
+
+- Bumped the companion app to 1.6.1 for the graph/map lifecycle and UI
+  review fixes; update the integration and app together. No map schema or
+  archive version change, and no new map download is required by design.
+- Addressed the PR #118 push-only TCX browser failure: calculate the
+  sensor chart bounds and dispatch the pointer event on the same live SVG
+  in one browser evaluation. Keep the existing visibility, cursor, marker
+  and plaintext-download assertions; no retries or skipped assertions.
+- Local lint/format (102 files), mypy (32 sources), TypeScript, build,
+  21 Node tests and 75 focused Python tests passed. The TCX browser test
+  could not launch locally due to the existing macOS Mach-port restriction;
+  its regression and new dialog tests must pass in both CI workflows.
+  Real HAOS update and production acceptance gates remain pending.

@@ -3314,7 +3314,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#drawerClose.addEventListener("click", () => this.#closeDrawer(true));
     root.addEventListener("keydown", (event) => {
       if (!(event instanceof KeyboardEvent) || event.key !== "Escape") return;
-      if (root.querySelector("dialog.local-map-dialog[open]")) return;
+      if (root.querySelector("dialog.local-map-dialog[open], dialog.map-packages-dialog[open], dialog.map-about-dialog[open]")) return;
       if (event.composedPath().some((item) => item instanceof HTMLDialogElement &&
           (item.classList.contains("poster-dialog") || item.classList.contains("recovery-dialog") ||
            item.classList.contains("recovery-reset-dialog") || item.classList.contains("archives-dialog")))) return;

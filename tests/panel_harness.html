@@ -282,7 +282,8 @@
             resolve(Response.json({}, {status: 404}));
             return;
           }
-          resolve(Response.json({inventory_version: 1, free_bytes: window.packageInventoryRequests === 1 ? 4200000000 : 4300000000, packages:
+          resolve(Response.json({inventory_version: 1, free_bytes: window.packageInventoryRequests === 1 ? 4200000000 : 4300000000,
+            ...(params.has("packageDownload") ? {management_enabled: true, operation: {state: "running", action: "download", phase: "downloading", kind: "sea", data_version: "c".repeat(64), downloaded_bytes: window.packageInventoryRequests * 1000, download_bytes: 10000}} : {}), packages:
             ["base", "digiroad", "overview", "sea", "relief", "terrain"].map(kind => ({
               kind, id: `finland.${kind}`, state: kind === "base" ? "installed" : "missing",
               archive_bytes: kind === "base" ? 2100000000 : null,
