@@ -279,3 +279,29 @@ Use the viewport and interaction matrix in `UI_GUIDELINES.md`. Automated browser
 - No skipped or expected-failing security tests may count as passing acceptance. Explain any skipped tests and unsupported environment. Regression fixes include a test that would have failed before the fix where practical.
 - Benchmark on a documented reference environment, with reproducible synthetic track counts/point counts, latency and resource usage. Agree budgets after the initial architecture spike; do not invent performance results or claim arbitrary device compatibility.
 - Do not use real private tracks until encrypted storage, authorization, lock behavior and backup/restore are verified. No release with known critical/high security failures, failing required checks or unusable core flows on mobile/desktop. Report what actually ran, failures, coverage gaps and manual checks still pending.
+
+### RP02.5.3 cross-slug migration
+
+On disposable HAOS with both app identities installed, follow the offline
+preflight and copy flow in VALHALLA_SETUP.md. Preserve the source data until
+a successful rollback and repeat cutover. Record exact slugs and software
+versions, all package identities, graph archive hash, required/free bytes,
+actual copy duration and peak available disk. Test absent options file at
+fresh target, mismatched settings, offline state guards, insufficient space,
+corrupt archive, nonempty target, a copy interrupted before publication,
+and original app restart after each failure. Require matching package and
+graph hashes before and after new app startup, no map-provider requests or
+graph builds, successful map/routing smoke tests, rollback to old app,
+repeat startup, and HAOS restart with only the store app enabled. Never
+include credentials or private activity data in evidence. Synthetic tests
+alone do not establish HAOS acceptance.
+
+Reference appliance outcome (2026-12-31): PASS for the real local 1.6.0
+to store 1.6.1 happy path on HAOS 18.4/Proxmox, including verified copy,
+map layers and road matching, rollback, repeat cutover, full reboot, and
+approved removal of the old app and quarantine with matching archive
+hashes. The maintainer observed no archive downloads or graph rebuild;
+provider request counters, copy duration, peak disk and the full physical
+failure-injection matrix were not measured. Synthetic failure tests passed
+locally; this reference acceptance does not satisfy all RP02.4.5 or general
+production acceptance requirements.

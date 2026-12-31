@@ -470,7 +470,7 @@ approve a new version. These recovery changes require the matching
 integration and companion app 1.6.1; no production HAOS acceptance
 or release is asserted by local tests alone.
 
-## RP02.5 — planned app store distribution
+## RP02.5 — app store distribution
 
 The app sources remain in `custom_components/trackatlas/valhalla_finland`.
 Do not maintain a second copy. The maintainer generates a clean distribution
@@ -480,8 +480,8 @@ repository from a reviewed source revision:
 uv run --locked python scripts/package_valhalla_app.py /tmp/trackatlas-app-store
 ```
 
-The destination must not exist. The generated repository is intended for
-`https://github.com/jvuotila/TrackAtlas-Apps` (not yet published). It contains
+The destination must not exist. The generated repository is published at
+`https://github.com/jvuotila/TrackAtlas-Apps` (first release 1.6.1). It contains
 only the public app configuration, runtime sources and software notices,
 not map archives, graph extracts, secrets or user data. The local ZIP remains
 unchanged for development. The generated manifest references the multi-arch
@@ -501,7 +501,7 @@ Keep source access available for as long as distributed binaries require it.
 Only then publish the matching configuration and release notes to the store
 repository. Never publish a config pointing at a missing or private image.
 
-Once the store exists, a **new** HAOS installation adds its stable repository
+A **new** HAOS installation adds its stable repository
 URL via Settings → Apps → Install app → Repositories. Install Valhalla for
 TrackAtlas and choose coverage in its configuration. The Supervisor offers
 future app updates through its native update UI; it pulls software images,
@@ -509,7 +509,7 @@ not TrackAtlas map archives. HACS/Marketplace still manages the integration.
 Catalog/map versions remain separate. Do not enable unattended app updates
 until compatibility and interrupted-update behavior are accepted.
 
-**Existing local installs: do not uninstall or start a second app yet.**
+**Existing local installs: do not uninstall the original app or run both apps concurrently.**
 The Supervisor prefixes the slug with a repository ID derived from its URL;
 `local_valhalla_finland` and a store-installed `valhalla_finland` therefore
 have separate data directories. Both also bind host ports 8002 and 8003.
@@ -521,5 +521,129 @@ retained original data, and verified selection markers and public file hashes
 before inviting existing users to switch. Do not grant the integration host
 filesystem/Docker access, or weaken Supervisor protections for migration.
 
-The store-based update UI and migration are not yet accepted. Until then,
-use the existing local app update flow, without uninstalling the app.
+The cross-slug migration was accepted on the reference HAOS/Proxmox
+appliance on 2026-12-31 (see below). The in-integration store update UI
+and broader production qualification remain separate gates.
+
+### RP02.5.3 — offline local-to-store migration
+
+**Reference HAOS acceptance complete (2026-12-31):** local Valhalla 1.6.0
+was migrated to store Valhalla 1.6.1 on HAOS 18.4/Proxmox without rebuilding
+the graph or downloading map archives. Preserve the local app until all
+checks and rollback pass on each installation. This result is not general
+production qualification for all hardware or future versions. If the appliance can be snapshotted, take an offline VM/disk
+snapshot including app data; a Supervisor backup alone excludes the map cache.
+
+The migration helper is a standalone, standard-library Python script:
+`scripts/migrate_valhalla_cache.py`. It is not executed by either app or HA.
+Use the already installed store image with its entrypoint overridden. No
+network or Docker socket is exposed to the helper. It checks every source
+cache file (including inactive graph selections, previous package generations
+and retained downloads), the active package archive SHA-256 values and the
+selected graph, and refuses configuration or selection mismatches. It first
+reports the required and free space, and only writes on an explicit
+`--copy` invocation. The original directory is mounted read-only and kept
+intact, so the rollback procedure does not depend on copying data back.
+Unlike a rename-only approach this requires room for a second complete cache
+and a 256 MiB reserve plus per-file overhead. **If space is insufficient,
+stop; expand the test disk rather than delete valuable cache files.**
+
+Preconditions, in order:
+
+1. Record the six installed package versions, test local maps and routing,
+   and record the old graph evidence (see TESTING.md). Verify the local app
+   is 1.6.0 or 1.6.1 and the store app is 1.6.1. Do not start the store app.
+2. In Supervisor, configure identical country selections, management key and
+   catalog settings; clear `routing_graph_request` in both apps. Do not share
+   these settings in logs or chat. Disable automatic boot and watchdog on
+   both, ensure no package operation is running, and stop both apps.
+   If a successful stop leaves the **old** app in Supervisor's `error`
+   state, the host operator must independently verify that both Valhalla
+   containers are absent in `docker ps -a` and that no running container
+   mounts either app data directory. Only a host wrapper that checks these
+   conditions immediately before the operation may pass
+   `--old-error-confirmed`. The new app must still be `stopped`; both
+   must have manual boot and watchdog disabled. Never pass the flag merely
+   because Supervisor reports an error, or while there is any uncertainty.
+3. On the isolated test host's existing local console, identify the exact
+   old and new Supervisor slugs (not their duplicate friendly names) and
+   verify their data directory locations. Use only already-authorized host
+   access; do not enable SSH, disable protection, expose Docker or grant
+   privileged access to the integration just to migrate. The HAOS console
+   can enter the host shell via `login` at the `ha >` prompt; see the
+   [developer documentation](https://developers.home-assistant.io/docs/operating-system/network/).
+   HAOS 18.4 uses `apps/data` and `ha apps info`; verify on the actual host.
+4. Copy **only** the reviewed migration script to the test host's share,
+   e.g. `/mnt/data/supervisor/share/migrate_valhalla_cache.py`. Verify
+   the exact script checksum against the reviewed source. Do not stage
+   credentials or copy `options.json` into share.
+
+Example host-console preflight, replacing the new slug with the actual
+Supervisor value and verifying the data paths and target image locally first.
+This reads Supervisor options via a pipe directly to the helper; do not run
+the raw app-info commands separately in a logged console.
+
+```sh
+OLD=local_valhalla_finland
+NEW=REPLACE_WITH_EXACT_STORE_SLUG
+DATA=/mnt/data/supervisor/apps/data
+SCRIPT=/mnt/data/supervisor/share/migrate_valhalla_cache.py
+IMAGE=ghcr.io/jvuotila/trackatlas-valhalla:1.6.1
+
+# Verify directories exist and belong to the exact apps before proceeding.
+# --mount (unlike -v) refuses a nonexistent source rather than creating it.
+test -d "$DATA/$OLD" && test -d "$DATA/$NEW" && test -f "$SCRIPT" || exit 1
+docker image inspect "$IMAGE" --format '{{.Id}}' || exit 1
+
+# Both app-info responses are read from stdin. Never echo their options.
+{ ha apps info "$OLD" --raw-json; ha apps info "$NEW" --raw-json; } |
+  docker run --rm -i --pull never --network none --read-only \
+    --mount "type=bind,src=$DATA/$OLD,dst=/old,readonly" \
+    --mount "type=bind,src=$DATA/$NEW,dst=/new,readonly" \
+    --mount "type=bind,src=$SCRIPT,dst=/migration.py,readonly" \
+    --entrypoint python3 "$IMAGE" /migration.py /old /new \
+    --old-slug "$OLD" --new-slug "$NEW"
+```
+
+The preflight is strictly read-only. Check all expected package digests,
+graph archive digest, `fits: true`, and the reported bytes. A new installed
+app may have no on-disk options file until first start; use Supervisor's
+current options rather than creating or editing that file manually. A
+nonempty destination, unexpected Supervisor response, unavailable source
+or any mismatch blocks the operation. Do not bypass these checks.
+
+After reviewing successful preflight on that **same** offline test appliance,
+run the same command with the destination mount writable (omit only its
+`,readonly`) and append `--copy` to the Python arguments. Recheck that both
+apps are stopped before invocation, keep both stopped until the helper exits
+successfully with `copied: true`, and retain the output locally. The copied
+cache is staged and verified before its atomic directory publication;
+selection markers are copied without overwriting. The old app's data and
+Supervisor-managed options are untouched. A failed/interrupted copy may
+leave a staging directory and/or new target markers. The helper refuses an
+automatic retry against a populated destination. Do not start the new app
+or delete anything; retain the old app and inspect the failed destination
+offline. To restore service, start only the old app. Cleanup/retry requires
+separate explicit approval of the failed **new** destination.
+
+After successful copy, start only the store app. Confirm no download/build
+messages in the log, all six original map package versions and the same graph
+digest, map/routing smoke tests and matching settings. Stop the store app
+before testing rollback by starting the old app. Repeat store startup and a
+HAOS restart, with only the store app set to auto boot. Do not uninstall the
+old app until the maintainer explicitly accepts the migration and separately
+authorizes reclaiming its duplicate storage. Use Supervisor to uninstall the
+exact old slug, not a manual recursive deletion of its private data. If a
+new app cache was created before migration, keep its separate quarantine
+until the same acceptance and explicit cleanup approval. Reverify the
+store app and the original archive digests before and after each cleanup.
+Do not remove the VM snapshot as part of this operation.
+
+The reference run verified 1,448 files, all six map archive SHA-256 values
+and the 1,422-tile graph, successful road matching and map layers, rollback
+to local 1.6.0, repeat cutover, and a full HAOS restart with only store
+1.6.1 auto-starting. After explicit maintainer approval, the old app and
+separate 1.3 GiB quarantine were removed and all seven archive hashes
+verified again. Free space increased from 14.4 to 22.8 GiB. See PROGRESS.md
+for the recorded evidence and remaining gates. The migration script does
+not add a UI, alter HA permissions or require a new Valhalla software release.

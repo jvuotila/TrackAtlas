@@ -4949,3 +4949,91 @@ requirements and decision records before starting work.
 - The maintainer approved the follow-up publication subject to passing CI,
   both native builds and public image verification. Publication remains
   pending these gates. No HAOS changes.
+
+### Session — 2026-12-31 / RP02.5.3 offline migration
+
+- PR #120 was merged at `7c71202`. Publication workflow 52927266689 attempt
+  2 passed both native builds and GHCR publication; public image index
+  `sha256:6b5b9dc2470dbfaa0473cdebd2010be6ecccd39451b4d048e82eb27afc6a773a`.
+  TrackAtlas-Apps main published 1.6.1 at `f56d953`.
+- Maintainer installed store 1.6.1 beside local 1.6.0 and updated integration.
+  Screenshot showed six previously installed packages (about 4.52 GB) and
+  6.38 GB free. Historical log showed 1422 graph tiles loaded, but no
+  post-migration test or graph archive hash yet.
+- Implemented standalone offline copy candidate with explicit Supervisor
+  identity/configuration/stopped-state checks, source read-only mount guard,
+  all-file hashes, active package manifest/selection checks, graph checks,
+  space preflight, verified staging and no source mutation. Old app retained
+  for rollback. Low space blocks copy. No new runtime or image required.
+- Local tests cover synthetic success, all six packages and retained files,
+  low disk, mismatched settings and checksum, symlinks, unresolved operations,
+  interruption and offline Supervisor identity validation. Ruff lint/format
+  (112 files), mypy (32 sources) and 38 focused Python tests passed (18 new).
+  Real HAOS paths,
+  command responses, image invocation and migration/rollback remain pending.
+- Maintainer supplied the preferred settings-card design for software versions
+  and data retention; preserve this visual reference for RP02.5.4. No UI
+  changes in this migration slice. Public map data distribution remains
+  separate. No HAOS changes or release authorized for this new slice.
+- HAOS 18.4/Proxmox preflight succeeded on 2026-12-31 using
+  `/mnt/data/supervisor/apps/data` and `ha apps info`. Local 1.6.0 retained
+  Supervisor error state after successful stop; both Docker containers were
+  absent, no running container directly mounted either app data directory,
+  both apps had manual boot/watchdog disabled and their options matched.
+  The store's already-generated 1.3 GiB cache was preserved separately
+  by the maintainer. Preflight verified all six packages and 1,448 files,
+  graph SHA-256 `30b83f5b851d230e7dde2116e781c4766a1653b829785b91e2efafce954939b3`,
+  required 7,421,698,795 bytes and free 22,606,266,368 bytes (fits: true).
+  Original cache remains intact. Copy, store startup, routing/map smoke
+  tests, rollback and restart validation remain pending.
+- Maintainer then completed the real offline copy (report `copied: true`).
+  All 1,448 source and published target files matched, including all six
+  packages and the same preflight graph SHA-256. No source was modified.
+  Reported free bytes before copy were 22,606,188,544. Store startup,
+  post-start checksums, routing smoke tests, rollback and restart remain
+  pending.
+- Store Valhalla 1.6.1 startup observed: the log reports loading all 1,422
+  graph tiles. Supplied excerpt contains no graph rebuild or missing
+  Digiroad/overview messages; missing traffic.tar warnings remain.
+  Inventory screenshot confirms all six original version prefixes and
+  enabled management, with 15.46 GB free. Post-start archive checksums,
+  actual map/routing tests, rollback and HAOS restart remain pending.
+- Maintainer confirmed all migrated map layers (sea, automatic relief,
+  contours toggle, Digiroad surfaces/condition, gates/clusters) and
+  Valhalla-backed road matching operate normally on store 1.6.1.
+  Post-start host checksum comparison passed all six map archives and
+  the original routing graph against local 1.6.0; graph also matched
+  the preflight digest. Host filesystem reports 46.5 GiB capacity,
+  30.2 GiB used and 14.4 GiB available. Rollback and HAOS restart remain
+  pending; original app is retained.
+- Real rollback test passed: maintainer restarted local Valhalla 1.6.0,
+  confirmed all map packages and road matching work, and supplied a log
+  showing the 1,422 routing tiles loaded. Only existing traffic.tar
+  warnings were reported in the supplied excerpt. Repeat store startup
+  and HAOS restart with only the store app enabled remain pending.
+- Subsequent host checksum report again passed all six map archives and
+  original routing graph, with 14.4 GiB available. The screenshot alone
+  does not establish that the full HAOS reboot occurred, only store 1.6.1
+  automatically started, or post-reboot map and matching tests passed;
+  awaiting maintainer confirmation before accepting reboot/cleanup.
+- Maintainer confirmed full HAOS reboot: only store 1.6.1 started
+  automatically, local 1.6.0 stayed stopped, all map layers and road
+  matching worked and no data download/graph build occurred. The post-reboot
+  checksum report matches the original archives. The maintainer explicitly
+  approved removal of local 1.6.0 and the separate 1.3 GiB quarantined
+  store cache. Cleanup execution and final smoke test remain pending.
+- Cleanup succeeded on the reference HAOS host. Supervisor removed
+  `local_valhalla_finland` (1.6.0); the separately preserved 1.3 GiB
+  quarantine was removed. Store `b14f2bd8_valhalla_finland` (1.6.1)
+  remained started with auto boot and watchdog on. All six map archive
+  SHA-256 values and the original graph SHA-256 matched before old app
+  removal, after old app removal and after quarantine removal. Available
+  space increased from 14.4 to 22.8 GiB (+8.4 GiB); capacity 46.5 GiB,
+  used 21.8 GiB, utilization 49%. Maintainer confirmed the acceptance
+  checks are in order. RP02.5.3 reference HAOS migration/rollback/reboot/
+  cleanup acceptance is complete (8/8). No further cleanup is required.
+- Remaining: review and CI of this development branch; RP02.5.4 software
+  version and map package management UI; broader RP02.4.5 and production
+  gates including measured provider requests/resource usage and physical
+  failure-injection tests. No commit, push or release performed in this
+  session.

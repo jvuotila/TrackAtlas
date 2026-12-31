@@ -2240,3 +2240,19 @@ administrators to the native update UI or use an authorized, exact native
 update entity with explicit approval. Do not infer the target from its
 friendly name. Production migration, direct update controls, publication,
 third-party redistribution review and appliance tests remain separate gates.
+
+### RP02.5.3 — preserve local app during cross-slug migration
+
+Use an operator-run, offline copy rather than destructive cache moves across
+Supervisor app identities. Preserve the full original public cache until
+real migration and rollback acceptance. A standalone helper in an already
+installed image, with no network, an explicit read-only source mount and a
+fresh destination, checks Supervisor identities/settings, hashes cache files,
+rejects unresolved journals, preflights disk space and publishes a verified
+staged copy only on explicit approval. It never writes Supervisor's options,
+private HA data or the source. Never permit a partially populated target to
+start or retry automatically. A low-space host must expand storage or use a
+separately reviewed migration strategy; no silent sacrifice of the original.
+The reference HAOS 18.4/Proxmox migration from local 1.6.0 to store 1.6.1
+passed on 2026-12-31, including rollback, reboot and approved cleanup.
+Broad production qualification and the update UI remain separate gates.
