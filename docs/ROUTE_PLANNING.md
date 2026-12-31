@@ -284,6 +284,30 @@ and independent of local map and route planning availability.
 This is a later slice, not a prerequisite for the static RP02.3a pilot or
 basic point-and-click planner. No external traffic feed is enabled yet.
 
+### Approved map and routing follow-ups (2026-12-31)
+
+The detailed source and acceptance requirements are recorded in
+[DECISIONS.md](DECISIONS.md#rp02rp03rp04--surface-defaults-finnish-barriers-hillshade-and-avoidances).
+For RP02, automatically use reliable matched Digiroad surface attributes
+with OSM fallback, preserve unknowns/conflicts/provenance, and keep
+coverage as a diagnostic rather than a normal layer control. Pilot MML
+road-barrier and gate points as complementary OSM map data, and optional
+local MML raster hillshade with a default-on visibility switch when
+installed. Also pilot optional MML natural-color orthophoto raster
+PMTiles as a switchable offline basemap, retaining road, route, label
+and barrier overlays. Compare target 4/2/1/0.5 m resolution, regional
+scope and measured storage before deciding national packaging.
+These are separate follow-ups, not prerequisites for the
+inventory layout or grounds to bypass existing HAOS acceptance gates.
+
+For RP03–RP04, plan routing preference controls for highways, tolls,
+ferries/lossis, unpaved roads, poor condition, gates and private roads.
+Distinguish a preference from a strict exclusion; verify returned route
+edges for strict exclusions and report failure/uncertainty explicitly.
+Evaluate pinned Valhalla support by profile; map overlays alone do not
+alter routing. No new sources or capabilities are implemented by this
+planning amendment.
+
 ### Optional terrain and independent map layers (follow-up)
 
 The maintainer approved a topographic presentation and independent layer

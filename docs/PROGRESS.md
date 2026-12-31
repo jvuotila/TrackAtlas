@@ -5108,3 +5108,24 @@ requirements and decision records before starting work.
   this non-administrator harness. No application behavior changed.
 - Both CI workflows must be rerun and pass before merging; the original
   failure skipped the SQLCipher probe. Production HAOS remains unchanged.
+
+### Session — 2026-12-31 / approved map and routing follow-ups
+
+- PR #122 merged into main at 38fd52e65ce49a96d07c7a290efc624eab067d19
+  after both Validate TrackAtlas runs 52971744214 (push) and
+  52971751180 (pull request), all four jobs and all steps passed.
+  Production HAOS software-update preservation acceptance remains open.
+- Maintainer approved automatic Digiroad surface priority with OSM
+  fallback, coverage moved to diagnostics, MML road barrier/gate
+  enrichment and optional raster hillshade, and RP03–RP04 route
+  avoidance preferences/verified exclusions. Requirements, official
+  source references and validation boundaries recorded in DECISIONS.md,
+  ROADMAP.md and ROUTE_PLANNING.md.
+- Maintainer also approved optional MML aerial imagery (orthophoto)
+  as an RP02 follow-up: regional resolution/storage pilot, independent
+  offline package and selectable basemap. Do not use Esri World Imagery
+  for offline redistribution under its standard terms.
+- Resume with RP02.5.4 inventory layout, then plan the RP02 map
+  follow-ups separately; no new dataset download, runtime change,
+  build, release or HAOS action performed. Documentation-only
+  changes prepared for a separate pull request with maintainer approval.
