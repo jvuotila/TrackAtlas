@@ -5096,3 +5096,15 @@ requirements and decision records before starting work.
   update acceptance. For real tests, avoid simultaneous external
   Supervisor/host changes or pending graph requests, and verify all
   six archive checksums and routing graph identity before and after.
+
+### Session — 2026-12-31 / PR #122 browser regression correction
+
+- PR #122's original push and pull-request validation runs (52969132226
+  and 52969165312) passed hassfest and pre-pytest checks, but failed the
+  existing map-framing browser case. Its closed-card selector included
+  the new hidden administrator-only software card. Kept the expected
+  visible card list unchanged, restricted the selector to visible cards,
+  and explicitly asserted that the software card remains hidden in
+  this non-administrator harness. No application behavior changed.
+- Both CI workflows must be rerun and pass before merging; the original
+  failure skipped the SQLCipher probe. Production HAOS remains unchanged.

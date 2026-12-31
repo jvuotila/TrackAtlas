@@ -8262,7 +8262,10 @@ def test_map_framing_settings_and_zoom_request_details(chromium):
     expect(page.locator(".settings-section[open] > summary")).to_have_text(
         "General settings"
     )
-    expect(page.locator(".settings-section:not([open]) > summary")).to_have_text(
+    expect(page.locator(".software-versions")).to_be_hidden()
+    expect(
+        page.locator(".settings-section:not([open]):visible > summary")
+    ).to_have_text(
         [
             "Map settings",
             "Activity details",
