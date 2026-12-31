@@ -2328,6 +2328,22 @@ planned changes, not implemented or validated capabilities.
   switchable; optional installation. Do not assume nationwide 2 m
   is viable or treat hillshade as elevation measurements. Preserve
   package lifecycle, offline operation and backup-exclusion rules.
+- **Aerial imagery (RP02):** evaluate MML's nationwide natural-color
+  orthophoto (open CC BY 4.0, native 0.5 m pixels, normally renewed
+  every three years and every twelve years in Upper Lapland). Preserve
+  source attribution, acquisition and imagery dates separately.
+  Use an optional, independently versioned offline raster PMTiles
+  basemap with OSM roads, names, routes, barriers and surface overlays;
+  allow switching between standard and aerial maps without changing
+  routing or private history. Pilot representative areas first:
+  compare 4, 2, 1 and 0.5 m target resolution, zoom limits, compression,
+  regional packages, storage, download/build cost and rendering.
+  Do not assume nationwide full-resolution packaging is practical on
+  HAOS. Retain the same explicit installation, integrity, offline,
+  update/rollback and backup-exclusion requirements. Reject Esri World
+  Imagery as an offline redistribution source under its current
+  standard terms; no tile harvesting, self-hosting or distribution
+  without separate explicit licensing.
 - **Routing avoidances (RP03–RP04):** consider highways, toll roads,
   ferries/lossis, unpaved roads, poor condition, gates/barriers and
   private roads as explicit per-route/profile preferences, with
@@ -2344,6 +2360,8 @@ Official references for future source verification:
 - [MML terrain object definitions](https://www.maanmittauslaitos.fi/media/31472/download)
 - [MML open data CC BY 4.0 terms](https://www.maanmittauslaitos.fi/avoindata-lisenssi-cc40)
 - [MML hillshade product](https://www.maanmittauslaitos.fi/kartat-ja-paikkatieto/aineistot-ja-rajapinnat/tuotekuvaukset/rinnevarjostus)
+- [MML orthophoto product](https://www.maanmittauslaitos.fi/kartat-ja-paikkatieto/aineistot-ja-rajapinnat/tuotekuvaukset/ortokuva)
+- [Esri hosted item terms summary](https://www.esri.com/content/dam/arcgisonline/docs/tou_summary.pdf)
 - [Fintraffic successor service news](https://www.fintraffic.fi/fi/digitaalisetpalvelut-30)
 - [Fintraffic closure-device data description](https://www.fintraffic.fi/fi/digitaalisetpalvelut-25)
 - [Valhalla route API](https://valhalla.github.io/valhalla/api/route/api-reference/)

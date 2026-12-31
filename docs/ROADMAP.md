@@ -123,7 +123,8 @@ automatic network-coverage optimization is not a prerequisite.
 - RP02 map/UI follow-ups (approved 2026-12-31): finish RP02.5.4 map
   inventory layout; automatically prefer validated Digiroad surface
   data with OSM fallback, move coverage to diagnostics; pilot MML road
-  barriers/gates and optional MML raster hillshade. Validate before
+  barriers/gates, optional MML raster hillshade and aerial imagery
+  (orthophoto). Validate before
   adopting new sources or packaging; see DECISIONS.md for requirements.
   RP02.4.5 real HAOS acceptance remains mandatory.
 - RP03–RP04 routing preferences: evaluate avoid highways, tolls, ferries,

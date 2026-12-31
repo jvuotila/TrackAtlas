@@ -293,7 +293,11 @@ with OSM fallback, preserve unknowns/conflicts/provenance, and keep
 coverage as a diagnostic rather than a normal layer control. Pilot MML
 road-barrier and gate points as complementary OSM map data, and optional
 local MML raster hillshade with a default-on visibility switch when
-installed. These are separate follow-ups, not prerequisites for the
+installed. Also pilot optional MML natural-color orthophoto raster
+PMTiles as a switchable offline basemap, retaining road, route, label
+and barrier overlays. Compare target 4/2/1/0.5 m resolution, regional
+scope and measured storage before deciding national packaging.
+These are separate follow-ups, not prerequisites for the
 inventory layout or grounds to bypass existing HAOS acceptance gates.
 
 For RP03–RP04, plan routing preference controls for highways, tolls,

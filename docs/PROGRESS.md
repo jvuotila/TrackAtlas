@@ -5121,6 +5121,10 @@ requirements and decision records before starting work.
   avoidance preferences/verified exclusions. Requirements, official
   source references and validation boundaries recorded in DECISIONS.md,
   ROADMAP.md and ROUTE_PLANNING.md.
+- Maintainer also approved optional MML aerial imagery (orthophoto)
+  as an RP02 follow-up: regional resolution/storage pilot, independent
+  offline package and selectable basemap. Do not use Esri World Imagery
+  for offline redistribution under its standard terms.
 - Resume with RP02.5.4 inventory layout, then plan the RP02 map
   follow-ups separately; no new dataset download, runtime change,
   build, release or HAOS action performed. Documentation-only
