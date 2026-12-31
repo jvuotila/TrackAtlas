@@ -5148,3 +5148,9 @@ requirements and decision records before starting work.
   The two updated browser cases were attempted, but Chromium's local
   Mach-port permission denial prevented startup. CI verification
   remains required; no HAOS changes.
+
+- PR #124's first push validation failed a legacy locale contract
+  assertion referencing the removed roadSetupCopy key. Replaced that
+  assertion with checks for the current app/repository names and absence
+  of obsolete local-install guidance in every locale. Matching keys
+  and placeholders are still checked. No runtime changes.
