@@ -4926,3 +4926,26 @@ requirements and decision records before starting work.
   TypeScript, 19 focused Python tests and workflow YAML parsing passed.
   Docker daemon access was denied by the execution environment; actual
   image builds and CI are unverified.
+
+### Session — 2026-12-31 / RP02.5.2 native builds and distribution notices
+
+- Main `a192026` unpublished workflow 52922108040 completed successfully:
+  source CI, hassfest, native amd64/arm64 builds, architecture checks,
+  Python compilation and Bash syntax. No image was published.
+- Downloaded and verified the pinned base index, both architecture manifests
+  and all layer digests. Both contained Valhalla `266e7d5da` and identical
+  package identities (188 Ubuntu packages). Build logs show exact versions
+  for the two added packages, Osmium and Boost. The 190 binary packages
+  map to 134 exact Ubuntu source publication pages; all advertise source
+  archive links. All 385 distinct source-file URLs returned HTTP 200 after
+  redirects; the dated evidence is included. Full archives were not downloaded
+  or checksum-verified.
+- Collected pinned upstream notices (Valhalla, prime_server, submodules,
+  nanobind robin-map) and source references. The store bundle and Docker
+  image now include the review records, and native build verification
+  rejects any binary package version drift. No local ZIP or runtime change.
+  Local Ruff, format and 20 targeted Python tests passed. The updated
+  distribution build needs fresh CI and native verification before release.
+- The maintainer approved the follow-up publication subject to passing CI,
+  both native builds and public image verification. Publication remains
+  pending these gates. No HAOS changes.

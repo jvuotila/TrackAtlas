@@ -1,0 +1,1459 @@
+[
+  {
+    "source": "acl",
+    "version": "2.3.2-1build1.1",
+    "url": "https://launchpad.net/ubuntu/+source/acl/2.3.2-1build1.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/acl/2.3.2-1build1.1/acl_2.3.2-1build1.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/acl/2.3.2-1build1.1/acl_2.3.2-1build1.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/acl/2.3.2-1build1.1/acl_2.3.2.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "apparmor",
+    "version": "4.0.1really4.0.1-0ubuntu0.24.04.9",
+    "url": "https://launchpad.net/ubuntu/+source/apparmor/4.0.1really4.0.1-0ubuntu0.24.04.9",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/apparmor/4.0.1really4.0.1-0ubuntu0.24.04.9/apparmor_4.0.1really4.0.1-0ubuntu0.24.04.9.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/apparmor/4.0.1really4.0.1-0ubuntu0.24.04.9/apparmor_4.0.1really4.0.1-0ubuntu0.24.04.9.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/apparmor/4.0.1really4.0.1-0ubuntu0.24.04.9/apparmor_4.0.1really4.0.1.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "apt",
+    "version": "2.8.4ubuntu0.1",
+    "url": "https://launchpad.net/ubuntu/+source/apt/2.8.4ubuntu0.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/apt/2.8.4ubuntu0.1/apt_2.8.4ubuntu0.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/apt/2.8.4ubuntu0.1/apt_2.8.4ubuntu0.1.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "attr",
+    "version": "1:2.5.2-1ubuntu0.1",
+    "url": "https://launchpad.net/ubuntu/+source/attr/1%3A2.5.2-1ubuntu0.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/attr/1:2.5.2-1ubuntu0.1/attr_2.5.2-1ubuntu0.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/attr/1:2.5.2-1ubuntu0.1/attr_2.5.2-1ubuntu0.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/attr/1:2.5.2-1ubuntu0.1/attr_2.5.2.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "audit",
+    "version": "1:3.1.2-2.1ubuntu0.1",
+    "url": "https://launchpad.net/ubuntu/+source/audit/1%3A3.1.2-2.1ubuntu0.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/audit/1:3.1.2-2.1ubuntu0.1/audit_3.1.2-2.1ubuntu0.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/audit/1:3.1.2-2.1ubuntu0.1/audit_3.1.2-2.1ubuntu0.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/audit/1:3.1.2-2.1ubuntu0.1/audit_3.1.2.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "base-files",
+    "version": "13ubuntu10.5",
+    "url": "https://launchpad.net/ubuntu/+source/base-files/13ubuntu10.5",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/base-files/13ubuntu10.5/base-files_13ubuntu10.5.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/base-files/13ubuntu10.5/base-files_13ubuntu10.5.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "base-passwd",
+    "version": "3.6.3build1",
+    "url": "https://launchpad.net/ubuntu/+source/base-passwd/3.6.3build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/base-passwd/3.6.3build1/base-passwd_3.6.3build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/base-passwd/3.6.3build1/base-passwd_3.6.3build1.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "bash",
+    "version": "5.2.21-2ubuntu4",
+    "url": "https://launchpad.net/ubuntu/+source/bash/5.2.21-2ubuntu4",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/bash/5.2.21-2ubuntu4/bash_5.2.21-2ubuntu4.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/bash/5.2.21-2ubuntu4/bash_5.2.21-2ubuntu4.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/bash/5.2.21-2ubuntu4/bash_5.2.21.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "boost1.83",
+    "version": "1.83.0-2.1ubuntu3.3",
+    "url": "https://launchpad.net/ubuntu/+source/boost1.83/1.83.0-2.1ubuntu3.3",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/boost1.83/1.83.0-2.1ubuntu3.3/boost1.83_1.83.0-2.1ubuntu3.3.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/boost1.83/1.83.0-2.1ubuntu3.3/boost1.83_1.83.0-2.1ubuntu3.3.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/boost1.83/1.83.0-2.1ubuntu3.3/boost1.83_1.83.0.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "brotli",
+    "version": "1.1.0-2ubuntu0.1",
+    "url": "https://launchpad.net/ubuntu/+source/brotli/1.1.0-2ubuntu0.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/brotli/1.1.0-2ubuntu0.1/brotli_1.1.0-2ubuntu0.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/brotli/1.1.0-2ubuntu0.1/brotli_1.1.0-2ubuntu0.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/brotli/1.1.0-2ubuntu0.1/brotli_1.1.0.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "bzip2",
+    "version": "1.0.8-5.1ubuntu0.1",
+    "url": "https://launchpad.net/ubuntu/+source/bzip2/1.0.8-5.1ubuntu0.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/bzip2/1.0.8-5.1ubuntu0.1/bzip2_1.0.8-5.1ubuntu0.1.debian.tar.bz2",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/bzip2/1.0.8-5.1ubuntu0.1/bzip2_1.0.8-5.1ubuntu0.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/bzip2/1.0.8-5.1ubuntu0.1/bzip2_1.0.8.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "ca-certificates",
+    "version": "20261130ubuntu0.24.04.1",
+    "url": "https://launchpad.net/ubuntu/+source/ca-certificates/20261130ubuntu0.24.04.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/ca-certificates/20261130ubuntu0.24.04.1/ca-certificates_20261130ubuntu0.24.04.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/ca-certificates/20261130ubuntu0.24.04.1/ca-certificates_20261130ubuntu0.24.04.1.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "cdebconf",
+    "version": "0.271ubuntu3",
+    "url": "https://launchpad.net/ubuntu/+source/cdebconf/0.271ubuntu3",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/cdebconf/0.271ubuntu3/cdebconf_0.271ubuntu3.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/cdebconf/0.271ubuntu3/cdebconf_0.271ubuntu3.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "chardet",
+    "version": "5.2.0+dfsg-1",
+    "url": "https://launchpad.net/ubuntu/+source/chardet/5.2.0%2Bdfsg-1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/chardet/5.2.0+dfsg-1/chardet_5.2.0+dfsg-1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/chardet/5.2.0+dfsg-1/chardet_5.2.0+dfsg-1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/chardet/5.2.0+dfsg-1/chardet_5.2.0+dfsg.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "coreutils",
+    "version": "9.4-3ubuntu6.3",
+    "url": "https://launchpad.net/ubuntu/+source/coreutils/9.4-3ubuntu6.3",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/coreutils/9.4-3ubuntu6.3/coreutils_9.4-3ubuntu6.3.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/coreutils/9.4-3ubuntu6.3/coreutils_9.4-3ubuntu6.3.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/coreutils/9.4-3ubuntu6.3/coreutils_9.4.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "curl",
+    "version": "8.5.0-2ubuntu10.17",
+    "url": "https://launchpad.net/ubuntu/+source/curl/8.5.0-2ubuntu10.17",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/curl/8.5.0-2ubuntu10.17/curl_8.5.0-2ubuntu10.17.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/curl/8.5.0-2ubuntu10.17/curl_8.5.0-2ubuntu10.17.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/curl/8.5.0-2ubuntu10.17/curl_8.5.0.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "cyrus-sasl2",
+    "version": "2.1.28+dfsg1-5ubuntu3.2",
+    "url": "https://launchpad.net/ubuntu/+source/cyrus-sasl2/2.1.28%2Bdfsg1-5ubuntu3.2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/cyrus-sasl2/2.1.28+dfsg1-5ubuntu3.2/cyrus-sasl2_2.1.28+dfsg1-5ubuntu3.2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/cyrus-sasl2/2.1.28+dfsg1-5ubuntu3.2/cyrus-sasl2_2.1.28+dfsg1-5ubuntu3.2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/cyrus-sasl2/2.1.28+dfsg1-5ubuntu3.2/cyrus-sasl2_2.1.28+dfsg1.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "czmq",
+    "version": "4.2.1-2build1",
+    "url": "https://launchpad.net/ubuntu/+source/czmq/4.2.1-2build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/czmq/4.2.1-2build1/czmq_4.2.1-2build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/czmq/4.2.1-2build1/czmq_4.2.1-2build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/czmq/4.2.1-2build1/czmq_4.2.1.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "dash",
+    "version": "0.5.12-6ubuntu5",
+    "url": "https://launchpad.net/ubuntu/+source/dash/0.5.12-6ubuntu5",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/dash/0.5.12-6ubuntu5/dash_0.5.12-6ubuntu5.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/dash/0.5.12-6ubuntu5/dash_0.5.12-6ubuntu5.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/dash/0.5.12-6ubuntu5/dash_0.5.12.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "db5.3",
+    "version": "5.3.28+dfsg2-7",
+    "url": "https://launchpad.net/ubuntu/+source/db5.3/5.3.28%2Bdfsg2-7",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/db5.3/5.3.28+dfsg2-7/db5.3_5.3.28+dfsg2-7.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/db5.3/5.3.28+dfsg2-7/db5.3_5.3.28+dfsg2-7.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/db5.3/5.3.28+dfsg2-7/db5.3_5.3.28+dfsg2.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "debconf",
+    "version": "1.5.86ubuntu1",
+    "url": "https://launchpad.net/ubuntu/+source/debconf/1.5.86ubuntu1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/debconf/1.5.86ubuntu1/debconf_1.5.86ubuntu1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/debconf/1.5.86ubuntu1/debconf_1.5.86ubuntu1.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "debianutils",
+    "version": "5.17build1",
+    "url": "https://launchpad.net/ubuntu/+source/debianutils/5.17build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/debianutils/5.17build1/debianutils_5.17build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/debianutils/5.17build1/debianutils_5.17build1.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "diffutils",
+    "version": "1:3.10-1ubuntu0.1",
+    "url": "https://launchpad.net/ubuntu/+source/diffutils/1%3A3.10-1ubuntu0.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/diffutils/1:3.10-1ubuntu0.1/diffutils_3.10-1ubuntu0.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/diffutils/1:3.10-1ubuntu0.1/diffutils_3.10-1ubuntu0.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/diffutils/1:3.10-1ubuntu0.1/diffutils_3.10.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "dpkg",
+    "version": "1.22.6ubuntu6.6",
+    "url": "https://launchpad.net/ubuntu/+source/dpkg/1.22.6ubuntu6.6",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/dpkg/1.22.6ubuntu6.6/dpkg_1.22.6ubuntu6.6.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/dpkg/1.22.6ubuntu6.6/dpkg_1.22.6ubuntu6.6.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "e2fsprogs",
+    "version": "1.47.0-2.4~exp1ubuntu4.1",
+    "url": "https://launchpad.net/ubuntu/+source/e2fsprogs/1.47.0-2.4~exp1ubuntu4.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/e2fsprogs/1.47.0-2.4~exp1ubuntu4.1/e2fsprogs_1.47.0-2.4~exp1ubuntu4.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/e2fsprogs/1.47.0-2.4~exp1ubuntu4.1/e2fsprogs_1.47.0-2.4~exp1ubuntu4.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/e2fsprogs/1.47.0-2.4~exp1ubuntu4.1/e2fsprogs_1.47.0.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "expat",
+    "version": "2.6.1-2ubuntu0.9",
+    "url": "https://launchpad.net/ubuntu/+source/expat/2.6.1-2ubuntu0.9",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/expat/2.6.1-2ubuntu0.9/expat_2.6.1-2ubuntu0.9.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/expat/2.6.1-2ubuntu0.9/expat_2.6.1-2ubuntu0.9.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/expat/2.6.1-2ubuntu0.9/expat_2.6.1.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "findutils",
+    "version": "4.9.0-5build1",
+    "url": "https://launchpad.net/ubuntu/+source/findutils/4.9.0-5build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/findutils/4.9.0-5build1/findutils_4.9.0-5build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/findutils/4.9.0-5build1/findutils_4.9.0-5build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/findutils/4.9.0-5build1/findutils_4.9.0.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "freexl",
+    "version": "2.0.0-1build2",
+    "url": "https://launchpad.net/ubuntu/+source/freexl/2.0.0-1build2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/freexl/2.0.0-1build2/freexl_2.0.0-1build2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/freexl/2.0.0-1build2/freexl_2.0.0-1build2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/freexl/2.0.0-1build2/freexl_2.0.0.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "gcc-14",
+    "version": "14.2.0-4ubuntu2~24.04.2",
+    "url": "https://launchpad.net/ubuntu/+source/gcc-14/14.2.0-4ubuntu2~24.04.2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gcc-14/14.2.0-4ubuntu2~24.04.2/gcc-14_14.2.0-4ubuntu2~24.04.2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gcc-14/14.2.0-4ubuntu2~24.04.2/gcc-14_14.2.0-4ubuntu2~24.04.2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gcc-14/14.2.0-4ubuntu2~24.04.2/gcc-14_14.2.0.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "gdbm",
+    "version": "1.23-5.1build1",
+    "url": "https://launchpad.net/ubuntu/+source/gdbm/1.23-5.1build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gdbm/1.23-5.1build1/gdbm_1.23-5.1build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gdbm/1.23-5.1build1/gdbm_1.23-5.1build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gdbm/1.23-5.1build1/gdbm_1.23.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "geos",
+    "version": "3.12.1-3build1",
+    "url": "https://launchpad.net/ubuntu/+source/geos/3.12.1-3build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/geos/3.12.1-3build1/geos_3.12.1-3build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/geos/3.12.1-3build1/geos_3.12.1-3build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/geos/3.12.1-3build1/geos_3.12.1.orig.tar.bz2"
+    ],
+    "verified": true
+  },
+  {
+    "source": "glibc",
+    "version": "2.39-0ubuntu8.13",
+    "url": "https://launchpad.net/ubuntu/+source/glibc/2.39-0ubuntu8.13",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/glibc/2.39-0ubuntu8.13/glibc_2.39-0ubuntu8.13.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/glibc/2.39-0ubuntu8.13/glibc_2.39-0ubuntu8.13.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/glibc/2.39-0ubuntu8.13/glibc_2.39.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "gmp",
+    "version": "2:6.3.0+dfsg-2ubuntu6.1",
+    "url": "https://launchpad.net/ubuntu/+source/gmp/2%3A6.3.0%2Bdfsg-2ubuntu6.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gmp/2:6.3.0+dfsg-2ubuntu6.1/gmp_6.3.0+dfsg-2ubuntu6.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gmp/2:6.3.0+dfsg-2ubuntu6.1/gmp_6.3.0+dfsg-2ubuntu6.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gmp/2:6.3.0+dfsg-2ubuntu6.1/gmp_6.3.0+dfsg.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "gnupg2",
+    "version": "2.4.4-2ubuntu17.7",
+    "url": "https://launchpad.net/ubuntu/+source/gnupg2/2.4.4-2ubuntu17.7",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gnupg2/2.4.4-2ubuntu17.7/gnupg2_2.4.4-2ubuntu17.7.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gnupg2/2.4.4-2ubuntu17.7/gnupg2_2.4.4-2ubuntu17.7.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gnupg2/2.4.4-2ubuntu17.7/gnupg2_2.4.4.orig.tar.bz2"
+    ],
+    "verified": true
+  },
+  {
+    "source": "gnutls28",
+    "version": "3.8.3-1.1ubuntu3.6",
+    "url": "https://launchpad.net/ubuntu/+source/gnutls28/3.8.3-1.1ubuntu3.6",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gnutls28/3.8.3-1.1ubuntu3.6/gnutls28_3.8.3-1.1ubuntu3.6.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gnutls28/3.8.3-1.1ubuntu3.6/gnutls28_3.8.3-1.1ubuntu3.6.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gnutls28/3.8.3-1.1ubuntu3.6/gnutls28_3.8.3.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "grep",
+    "version": "3.11-4build1",
+    "url": "https://launchpad.net/ubuntu/+source/grep/3.11-4build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/grep/3.11-4build1/grep_3.11-4build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/grep/3.11-4build1/grep_3.11-4build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/grep/3.11-4build1/grep_3.11.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "gzip",
+    "version": "1.12-1ubuntu3.2",
+    "url": "https://launchpad.net/ubuntu/+source/gzip/1.12-1ubuntu3.2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gzip/1.12-1ubuntu3.2/gzip_1.12-1ubuntu3.2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gzip/1.12-1ubuntu3.2/gzip_1.12-1ubuntu3.2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/gzip/1.12-1ubuntu3.2/gzip_1.12.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "hostname",
+    "version": "3.23+nmu2ubuntu2",
+    "url": "https://launchpad.net/ubuntu/+source/hostname/3.23%2Bnmu2ubuntu2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/hostname/3.23+nmu2ubuntu2/hostname_3.23+nmu2ubuntu2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/hostname/3.23+nmu2ubuntu2/hostname_3.23+nmu2ubuntu2.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "icu",
+    "version": "74.2-1ubuntu3.3",
+    "url": "https://launchpad.net/ubuntu/+source/icu/74.2-1ubuntu3.3",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/icu/74.2-1ubuntu3.3/icu_74.2-1ubuntu3.3.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/icu/74.2-1ubuntu3.3/icu_74.2-1ubuntu3.3.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/icu/74.2-1ubuntu3.3/icu_74.2.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "init-system-helpers",
+    "version": "1.66ubuntu1",
+    "url": "https://launchpad.net/ubuntu/+source/init-system-helpers/1.66ubuntu1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/init-system-helpers/1.66ubuntu1/init-system-helpers_1.66ubuntu1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/init-system-helpers/1.66ubuntu1/init-system-helpers_1.66ubuntu1.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "jbigkit",
+    "version": "2.1-6.1ubuntu2",
+    "url": "https://launchpad.net/ubuntu/+source/jbigkit/2.1-6.1ubuntu2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/jbigkit/2.1-6.1ubuntu2/jbigkit_2.1-6.1ubuntu2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/jbigkit/2.1-6.1ubuntu2/jbigkit_2.1-6.1ubuntu2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/jbigkit/2.1-6.1ubuntu2/jbigkit_2.1.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "jq",
+    "version": "1.7.1-3ubuntu0.24.04.3",
+    "url": "https://launchpad.net/ubuntu/+source/jq/1.7.1-3ubuntu0.24.04.3",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/jq/1.7.1-3ubuntu0.24.04.3/jq_1.7.1-3ubuntu0.24.04.3.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/jq/1.7.1-3ubuntu0.24.04.3/jq_1.7.1-3ubuntu0.24.04.3.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/jq/1.7.1-3ubuntu0.24.04.3/jq_1.7.1.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "keyutils",
+    "version": "1.6.3-3build1",
+    "url": "https://launchpad.net/ubuntu/+source/keyutils/1.6.3-3build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/keyutils/1.6.3-3build1/keyutils_1.6.3-3build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/keyutils/1.6.3-3build1/keyutils_1.6.3-3build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/keyutils/1.6.3-3build1/keyutils_1.6.3.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "krb5",
+    "version": "1.20.1-6ubuntu2.12",
+    "url": "https://launchpad.net/ubuntu/+source/krb5/1.20.1-6ubuntu2.12",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/krb5/1.20.1-6ubuntu2.12/krb5_1.20.1-6ubuntu2.12.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/krb5/1.20.1-6ubuntu2.12/krb5_1.20.1-6ubuntu2.12.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/krb5/1.20.1-6ubuntu2.12/krb5_1.20.1.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "lapack",
+    "version": "3.12.0-3build1.1",
+    "url": "https://launchpad.net/ubuntu/+source/lapack/3.12.0-3build1.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/lapack/3.12.0-3build1.1/lapack_3.12.0-3build1.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/lapack/3.12.0-3build1.1/lapack_3.12.0-3build1.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/lapack/3.12.0-3build1.1/lapack_3.12.0.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "lerc",
+    "version": "4.0.0+ds-4ubuntu2",
+    "url": "https://launchpad.net/ubuntu/+source/lerc/4.0.0%2Bds-4ubuntu2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/lerc/4.0.0+ds-4ubuntu2/lerc_4.0.0+ds-4ubuntu2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/lerc/4.0.0+ds-4ubuntu2/lerc_4.0.0+ds-4ubuntu2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/lerc/4.0.0+ds-4ubuntu2/lerc_4.0.0+ds.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libassuan",
+    "version": "2.5.6-1build1",
+    "url": "https://launchpad.net/ubuntu/+source/libassuan/2.5.6-1build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libassuan/2.5.6-1build1/libassuan_2.5.6-1build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libassuan/2.5.6-1build1/libassuan_2.5.6-1build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libassuan/2.5.6-1build1/libassuan_2.5.6.orig.tar.bz2"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libbsd",
+    "version": "0.12.1-1build1.1",
+    "url": "https://launchpad.net/ubuntu/+source/libbsd/0.12.1-1build1.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libbsd/0.12.1-1build1.1/libbsd_0.12.1-1build1.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libbsd/0.12.1-1build1.1/libbsd_0.12.1-1build1.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libbsd/0.12.1-1build1.1/libbsd_0.12.1.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libcap-ng",
+    "version": "0.8.4-2build2",
+    "url": "https://launchpad.net/ubuntu/+source/libcap-ng/0.8.4-2build2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libcap-ng/0.8.4-2build2/libcap-ng_0.8.4-2build2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libcap-ng/0.8.4-2build2/libcap-ng_0.8.4-2build2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libcap-ng/0.8.4-2build2/libcap-ng_0.8.4.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libcap2",
+    "version": "1:2.66-5ubuntu2.4",
+    "url": "https://launchpad.net/ubuntu/+source/libcap2/1%3A2.66-5ubuntu2.4",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libcap2/1:2.66-5ubuntu2.4/libcap2_2.66-5ubuntu2.4.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libcap2/1:2.66-5ubuntu2.4/libcap2_2.66-5ubuntu2.4.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libcap2/1:2.66-5ubuntu2.4/libcap2_2.66.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libdeflate",
+    "version": "1.19-1build1.1",
+    "url": "https://launchpad.net/ubuntu/+source/libdeflate/1.19-1build1.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libdeflate/1.19-1build1.1/libdeflate_1.19-1build1.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libdeflate/1.19-1build1.1/libdeflate_1.19-1build1.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libdeflate/1.19-1build1.1/libdeflate_1.19.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libffi",
+    "version": "3.4.6-1build1",
+    "url": "https://launchpad.net/ubuntu/+source/libffi/3.4.6-1build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libffi/3.4.6-1build1/libffi_3.4.6-1build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libffi/3.4.6-1build1/libffi_3.4.6-1build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libffi/3.4.6-1build1/libffi_3.4.6.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libgcrypt20",
+    "version": "1.10.3-2ubuntu0.2",
+    "url": "https://launchpad.net/ubuntu/+source/libgcrypt20/1.10.3-2ubuntu0.2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libgcrypt20/1.10.3-2ubuntu0.2/libgcrypt20_1.10.3-2ubuntu0.2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libgcrypt20/1.10.3-2ubuntu0.2/libgcrypt20_1.10.3-2ubuntu0.2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libgcrypt20/1.10.3-2ubuntu0.2/libgcrypt20_1.10.3.orig.tar.bz2"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libgeotiff",
+    "version": "1.7.1-5build1",
+    "url": "https://launchpad.net/ubuntu/+source/libgeotiff/1.7.1-5build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libgeotiff/1.7.1-5build1/libgeotiff_1.7.1-5build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libgeotiff/1.7.1-5build1/libgeotiff_1.7.1-5build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libgeotiff/1.7.1-5build1/libgeotiff_1.7.1.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libgpg-error",
+    "version": "1.47-3build2.1",
+    "url": "https://launchpad.net/ubuntu/+source/libgpg-error/1.47-3build2.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libgpg-error/1.47-3build2.1/libgpg-error_1.47-3build2.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libgpg-error/1.47-3build2.1/libgpg-error_1.47-3build2.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libgpg-error/1.47-3build2.1/libgpg-error_1.47.orig.tar.bz2"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libidn2",
+    "version": "2.3.7-2build1.1",
+    "url": "https://launchpad.net/ubuntu/+source/libidn2/2.3.7-2build1.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libidn2/2.3.7-2build1.1/libidn2_2.3.7-2build1.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libidn2/2.3.7-2build1.1/libidn2_2.3.7-2build1.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libidn2/2.3.7-2build1.1/libidn2_2.3.7.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libio-pty-perl",
+    "version": "1:1.20-1build2",
+    "url": "https://launchpad.net/ubuntu/+source/libio-pty-perl/1%3A1.20-1build2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libio-pty-perl/1:1.20-1build2/libio-pty-perl_1.20-1build2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libio-pty-perl/1:1.20-1build2/libio-pty-perl_1.20-1build2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libio-pty-perl/1:1.20-1build2/libio-pty-perl_1.20.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libipc-run-perl",
+    "version": "20231003.0-1",
+    "url": "https://launchpad.net/ubuntu/+source/libipc-run-perl/20231003.0-1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libipc-run-perl/20231003.0-1/libipc-run-perl_20231003.0-1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libipc-run-perl/20231003.0-1/libipc-run-perl_20231003.0-1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libipc-run-perl/20231003.0-1/libipc-run-perl_20231003.0.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libjpeg-turbo",
+    "version": "2.1.5-2ubuntu2",
+    "url": "https://launchpad.net/ubuntu/+source/libjpeg-turbo/2.1.5-2ubuntu2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libjpeg-turbo/2.1.5-2ubuntu2/libjpeg-turbo_2.1.5-2ubuntu2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libjpeg-turbo/2.1.5-2ubuntu2/libjpeg-turbo_2.1.5-2ubuntu2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libjpeg-turbo/2.1.5-2ubuntu2/libjpeg-turbo_2.1.5.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libjpeg8-empty",
+    "version": "8c-2ubuntu11",
+    "url": "https://launchpad.net/ubuntu/+source/libjpeg8-empty/8c-2ubuntu11",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libjpeg8-empty/8c-2ubuntu11/libjpeg8-empty_8c-2ubuntu11.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libjpeg8-empty/8c-2ubuntu11/libjpeg8-empty_8c-2ubuntu11.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libmd",
+    "version": "1.1.0-2build1.1",
+    "url": "https://launchpad.net/ubuntu/+source/libmd/1.1.0-2build1.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libmd/1.1.0-2build1.1/libmd_1.1.0-2build1.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libmd/1.1.0-2build1.1/libmd_1.1.0-2build1.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libmd/1.1.0-2build1.1/libmd_1.1.0.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libonig",
+    "version": "6.9.9-1build1",
+    "url": "https://launchpad.net/ubuntu/+source/libonig/6.9.9-1build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libonig/6.9.9-1build1/libonig_6.9.9-1build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libonig/6.9.9-1build1/libonig_6.9.9-1build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libonig/6.9.9-1build1/libonig_6.9.9.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libpgm",
+    "version": "5.3.128~dfsg-2.1build1",
+    "url": "https://launchpad.net/ubuntu/+source/libpgm/5.3.128~dfsg-2.1build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libpgm/5.3.128~dfsg-2.1build1/libpgm_5.3.128~dfsg-2.1build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libpgm/5.3.128~dfsg-2.1build1/libpgm_5.3.128~dfsg-2.1build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libpgm/5.3.128~dfsg-2.1build1/libpgm_5.3.128~dfsg.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libpsl",
+    "version": "0.21.2-1.1build1",
+    "url": "https://launchpad.net/ubuntu/+source/libpsl/0.21.2-1.1build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libpsl/0.21.2-1.1build1/libpsl_0.21.2-1.1build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libpsl/0.21.2-1.1build1/libpsl_0.21.2-1.1build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libpsl/0.21.2-1.1build1/libpsl_0.21.2.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "librttopo",
+    "version": "1.1.0-3build2",
+    "url": "https://launchpad.net/ubuntu/+source/librttopo/1.1.0-3build2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/librttopo/1.1.0-3build2/librttopo_1.1.0-3build2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/librttopo/1.1.0-3build2/librttopo_1.1.0-3build2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/librttopo/1.1.0-3build2/librttopo_1.1.0.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libseccomp",
+    "version": "2.5.5-1ubuntu3.1",
+    "url": "https://launchpad.net/ubuntu/+source/libseccomp/2.5.5-1ubuntu3.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libseccomp/2.5.5-1ubuntu3.1/libseccomp_2.5.5-1ubuntu3.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libseccomp/2.5.5-1ubuntu3.1/libseccomp_2.5.5-1ubuntu3.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libseccomp/2.5.5-1ubuntu3.1/libseccomp_2.5.5.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libselinux",
+    "version": "3.5-2ubuntu2.1",
+    "url": "https://launchpad.net/ubuntu/+source/libselinux/3.5-2ubuntu2.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libselinux/3.5-2ubuntu2.1/libselinux_3.5-2ubuntu2.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libselinux/3.5-2ubuntu2.1/libselinux_3.5-2ubuntu2.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libselinux/3.5-2ubuntu2.1/libselinux_3.5.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libsemanage",
+    "version": "3.5-1build5",
+    "url": "https://launchpad.net/ubuntu/+source/libsemanage/3.5-1build5",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libsemanage/3.5-1build5/libsemanage_3.5-1build5.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libsemanage/3.5-1build5/libsemanage_3.5-1build5.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libsemanage/3.5-1build5/libsemanage_3.5.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libsepol",
+    "version": "3.5-2build1",
+    "url": "https://launchpad.net/ubuntu/+source/libsepol/3.5-2build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libsepol/3.5-2build1/libsepol_3.5-2build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libsepol/3.5-2build1/libsepol_3.5-2build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libsepol/3.5-2build1/libsepol_3.5.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libsodium",
+    "version": "1.0.18-1ubuntu0.24.04.1",
+    "url": "https://launchpad.net/ubuntu/+source/libsodium/1.0.18-1ubuntu0.24.04.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libsodium/1.0.18-1ubuntu0.24.04.1/libsodium_1.0.18-1ubuntu0.24.04.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libsodium/1.0.18-1ubuntu0.24.04.1/libsodium_1.0.18-1ubuntu0.24.04.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libsodium/1.0.18-1ubuntu0.24.04.1/libsodium_1.0.18.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libssh",
+    "version": "0.10.6-2ubuntu0.6",
+    "url": "https://launchpad.net/ubuntu/+source/libssh/0.10.6-2ubuntu0.6",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libssh/0.10.6-2ubuntu0.6/libssh_0.10.6-2ubuntu0.6.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libssh/0.10.6-2ubuntu0.6/libssh_0.10.6-2ubuntu0.6.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libssh/0.10.6-2ubuntu0.6/libssh_0.10.6.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libtasn1-6",
+    "version": "4.19.0-3ubuntu0.24.04.2",
+    "url": "https://launchpad.net/ubuntu/+source/libtasn1-6/4.19.0-3ubuntu0.24.04.2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libtasn1-6/4.19.0-3ubuntu0.24.04.2/libtasn1-6_4.19.0-3ubuntu0.24.04.2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libtasn1-6/4.19.0-3ubuntu0.24.04.2/libtasn1-6_4.19.0-3ubuntu0.24.04.2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libtasn1-6/4.19.0-3ubuntu0.24.04.2/libtasn1-6_4.19.0.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libtime-duration-perl",
+    "version": "1.21-2",
+    "url": "https://launchpad.net/ubuntu/+source/libtime-duration-perl/1.21-2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libtime-duration-perl/1.21-2/libtime-duration-perl_1.21-2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libtime-duration-perl/1.21-2/libtime-duration-perl_1.21-2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libtime-duration-perl/1.21-2/libtime-duration-perl_1.21.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libtimedate-perl",
+    "version": "2.3300-2",
+    "url": "https://launchpad.net/ubuntu/+source/libtimedate-perl/2.3300-2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libtimedate-perl/2.3300-2/libtimedate-perl_2.3300-2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libtimedate-perl/2.3300-2/libtimedate-perl_2.3300-2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libtimedate-perl/2.3300-2/libtimedate-perl_2.3300.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libunistring",
+    "version": "1.1-2build1.1",
+    "url": "https://launchpad.net/ubuntu/+source/libunistring/1.1-2build1.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libunistring/1.1-2build1.1/libunistring_1.1-2build1.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libunistring/1.1-2build1.1/libunistring_1.1-2build1.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libunistring/1.1-2build1.1/libunistring_1.1.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libwebp",
+    "version": "1.3.2-0.4build3",
+    "url": "https://launchpad.net/ubuntu/+source/libwebp/1.3.2-0.4build3",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libwebp/1.3.2-0.4build3/libwebp_1.3.2-0.4build3.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libwebp/1.3.2-0.4build3/libwebp_1.3.2-0.4build3.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libwebp/1.3.2-0.4build3/libwebp_1.3.2.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libxcrypt",
+    "version": "1:4.4.36-4build1",
+    "url": "https://launchpad.net/ubuntu/+source/libxcrypt/1%3A4.4.36-4build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libxcrypt/1:4.4.36-4build1/libxcrypt_4.4.36-4build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libxcrypt/1:4.4.36-4build1/libxcrypt_4.4.36-4build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libxcrypt/1:4.4.36-4build1/libxcrypt_4.4.36.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libxml2",
+    "version": "2.9.14+dfsg-1.3ubuntu3.10",
+    "url": "https://launchpad.net/ubuntu/+source/libxml2/2.9.14%2Bdfsg-1.3ubuntu3.10",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libxml2/2.9.14+dfsg-1.3ubuntu3.10/libxml2_2.9.14+dfsg-1.3ubuntu3.10.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libxml2/2.9.14+dfsg-1.3ubuntu3.10/libxml2_2.9.14+dfsg-1.3ubuntu3.10.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libxml2/2.9.14+dfsg-1.3ubuntu3.10/libxml2_2.9.14+dfsg.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "libzstd",
+    "version": "1.5.5+dfsg2-2ubuntu0.1",
+    "url": "https://launchpad.net/ubuntu/+source/libzstd/1.5.5%2Bdfsg2-2ubuntu0.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libzstd/1.5.5+dfsg2-2ubuntu0.1/libzstd_1.5.5+dfsg2-2ubuntu0.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libzstd/1.5.5+dfsg2-2ubuntu0.1/libzstd_1.5.5+dfsg2-2ubuntu0.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/libzstd/1.5.5+dfsg2-2ubuntu0.1/libzstd_1.5.5+dfsg2.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "luajit",
+    "version": "2.1.0+git20231223.c525bcb+dfsg-1ubuntu0.1",
+    "url": "https://launchpad.net/ubuntu/+source/luajit/2.1.0%2Bgit20231223.c525bcb%2Bdfsg-1ubuntu0.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/luajit/2.1.0+git20231223.c525bcb+dfsg-1ubuntu0.1/luajit_2.1.0+git20231223.c525bcb+dfsg-1ubuntu0.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/luajit/2.1.0+git20231223.c525bcb+dfsg-1ubuntu0.1/luajit_2.1.0+git20231223.c525bcb+dfsg-1ubuntu0.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/luajit/2.1.0+git20231223.c525bcb+dfsg-1ubuntu0.1/luajit_2.1.0+git20231223.c525bcb+dfsg.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "lz4",
+    "version": "1.9.4-1build1.1",
+    "url": "https://launchpad.net/ubuntu/+source/lz4/1.9.4-1build1.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/lz4/1.9.4-1build1.1/lz4_1.9.4-1build1.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/lz4/1.9.4-1build1.1/lz4_1.9.4-1build1.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/lz4/1.9.4-1build1.1/lz4_1.9.4.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "mawk",
+    "version": "1.3.4.20240123-1build1",
+    "url": "https://launchpad.net/ubuntu/+source/mawk/1.3.4.20240123-1build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/mawk/1.3.4.20240123-1build1/mawk_1.3.4.20240123-1build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/mawk/1.3.4.20240123-1build1/mawk_1.3.4.20240123-1build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/mawk/1.3.4.20240123-1build1/mawk_1.3.4.20240123.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "media-types",
+    "version": "10.1.0",
+    "url": "https://launchpad.net/ubuntu/+source/media-types/10.1.0",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/media-types/10.1.0/media-types_10.1.0.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/media-types/10.1.0/media-types_10.1.0.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "moreutils",
+    "version": "0.69-1",
+    "url": "https://launchpad.net/ubuntu/+source/moreutils/0.69-1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/moreutils/0.69-1/moreutils_0.69-1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/moreutils/0.69-1/moreutils_0.69-1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/moreutils/0.69-1/moreutils_0.69.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "ncurses",
+    "version": "6.4+20240113-1ubuntu2.2",
+    "url": "https://launchpad.net/ubuntu/+source/ncurses/6.4%2B20240113-1ubuntu2.2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/ncurses/6.4+20240113-1ubuntu2.2/ncurses_6.4+20240113-1ubuntu2.2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/ncurses/6.4+20240113-1ubuntu2.2/ncurses_6.4+20240113-1ubuntu2.2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/ncurses/6.4+20240113-1ubuntu2.2/ncurses_6.4+20240113.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "netbase",
+    "version": "6.4",
+    "url": "https://launchpad.net/ubuntu/+source/netbase/6.4",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/netbase/6.4/netbase_6.4.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/netbase/6.4/netbase_6.4.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "nettle",
+    "version": "3.9.1-2.2build1.1",
+    "url": "https://launchpad.net/ubuntu/+source/nettle/3.9.1-2.2build1.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/nettle/3.9.1-2.2build1.1/nettle_3.9.1-2.2build1.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/nettle/3.9.1-2.2build1.1/nettle_3.9.1-2.2build1.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/nettle/3.9.1-2.2build1.1/nettle_3.9.1.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "nghttp2",
+    "version": "1.59.0-1ubuntu0.5",
+    "url": "https://launchpad.net/ubuntu/+source/nghttp2/1.59.0-1ubuntu0.5",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/nghttp2/1.59.0-1ubuntu0.5/nghttp2_1.59.0-1ubuntu0.5.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/nghttp2/1.59.0-1ubuntu0.5/nghttp2_1.59.0-1ubuntu0.5.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/nghttp2/1.59.0-1ubuntu0.5/nghttp2_1.59.0.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "norm",
+    "version": "1.5.9+dfsg-3.1build1",
+    "url": "https://launchpad.net/ubuntu/+source/norm/1.5.9%2Bdfsg-3.1build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/norm/1.5.9+dfsg-3.1build1/norm_1.5.9+dfsg-3.1build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/norm/1.5.9+dfsg-3.1build1/norm_1.5.9+dfsg-3.1build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/norm/1.5.9+dfsg-3.1build1/norm_1.5.9+dfsg.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "npth",
+    "version": "1.6-3.1build1",
+    "url": "https://launchpad.net/ubuntu/+source/npth/1.6-3.1build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/npth/1.6-3.1build1/npth_1.6-3.1build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/npth/1.6-3.1build1/npth_1.6-3.1build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/npth/1.6-3.1build1/npth_1.6.orig.tar.bz2"
+    ],
+    "verified": true
+  },
+  {
+    "source": "numpy",
+    "version": "1:1.26.4+ds-6ubuntu1",
+    "url": "https://launchpad.net/ubuntu/+source/numpy/1%3A1.26.4%2Bds-6ubuntu1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/numpy/1:1.26.4+ds-6ubuntu1/numpy_1.26.4+ds-6ubuntu1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/numpy/1:1.26.4+ds-6ubuntu1/numpy_1.26.4+ds-6ubuntu1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/numpy/1:1.26.4+ds-6ubuntu1/numpy_1.26.4+ds.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "openldap",
+    "version": "2.6.10+dfsg-0ubuntu0.24.04.1",
+    "url": "https://launchpad.net/ubuntu/+source/openldap/2.6.10%2Bdfsg-0ubuntu0.24.04.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/openldap/2.6.10+dfsg-0ubuntu0.24.04.1/openldap_2.6.10+dfsg-0ubuntu0.24.04.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/openldap/2.6.10+dfsg-0ubuntu0.24.04.1/openldap_2.6.10+dfsg-0ubuntu0.24.04.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/openldap/2.6.10+dfsg-0ubuntu0.24.04.1/openldap_2.6.10+dfsg.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "openssl",
+    "version": "3.0.13-0ubuntu3.18",
+    "url": "https://launchpad.net/ubuntu/+source/openssl/3.0.13-0ubuntu3.18",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/openssl/3.0.13-0ubuntu3.18/openssl_3.0.13-0ubuntu3.18.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/openssl/3.0.13-0ubuntu3.18/openssl_3.0.13-0ubuntu3.18.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/openssl/3.0.13-0ubuntu3.18/openssl_3.0.13.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "osmium-tool",
+    "version": "1.16.0-1build1",
+    "url": "https://launchpad.net/ubuntu/+source/osmium-tool/1.16.0-1build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/osmium-tool/1.16.0-1build1/osmium-tool_1.16.0-1build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/osmium-tool/1.16.0-1build1/osmium-tool_1.16.0-1build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/osmium-tool/1.16.0-1build1/osmium-tool_1.16.0.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "p11-kit",
+    "version": "0.25.3-4ubuntu2.2",
+    "url": "https://launchpad.net/ubuntu/+source/p11-kit/0.25.3-4ubuntu2.2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/p11-kit/0.25.3-4ubuntu2.2/p11-kit_0.25.3-4ubuntu2.2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/p11-kit/0.25.3-4ubuntu2.2/p11-kit_0.25.3-4ubuntu2.2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/p11-kit/0.25.3-4ubuntu2.2/p11-kit_0.25.3.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "pam",
+    "version": "1.5.3-5ubuntu5.7",
+    "url": "https://launchpad.net/ubuntu/+source/pam/1.5.3-5ubuntu5.7",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/pam/1.5.3-5ubuntu5.7/pam_1.5.3-5ubuntu5.7.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/pam/1.5.3-5ubuntu5.7/pam_1.5.3-5ubuntu5.7.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/pam/1.5.3-5ubuntu5.7/pam_1.5.3.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "pcre2",
+    "version": "10.42-4ubuntu2.2",
+    "url": "https://launchpad.net/ubuntu/+source/pcre2/10.42-4ubuntu2.2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/pcre2/10.42-4ubuntu2.2/pcre2_10.42-4ubuntu2.2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/pcre2/10.42-4ubuntu2.2/pcre2_10.42.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "perl",
+    "version": "5.38.2-3.2ubuntu0.9",
+    "url": "https://launchpad.net/ubuntu/+source/perl/5.38.2-3.2ubuntu0.9",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/perl/5.38.2-3.2ubuntu0.9/perl_5.38.2-3.2ubuntu0.9.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/perl/5.38.2-3.2ubuntu0.9/perl_5.38.2-3.2ubuntu0.9.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/perl/5.38.2-3.2ubuntu0.9/perl_5.38.2.orig-regen-configure.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/perl/5.38.2-3.2ubuntu0.9/perl_5.38.2.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "procps",
+    "version": "2:4.0.4-4ubuntu3.3",
+    "url": "https://launchpad.net/ubuntu/+source/procps/2%3A4.0.4-4ubuntu3.3",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/procps/2:4.0.4-4ubuntu3.3/procps_4.0.4-4ubuntu3.3.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/procps/2:4.0.4-4ubuntu3.3/procps_4.0.4-4ubuntu3.3.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/procps/2:4.0.4-4ubuntu3.3/procps_4.0.4.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "proj",
+    "version": "9.4.0-1build2",
+    "url": "https://launchpad.net/ubuntu/+source/proj/9.4.0-1build2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/proj/9.4.0-1build2/proj_9.4.0-1build2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/proj/9.4.0-1build2/proj_9.4.0-1build2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/proj/9.4.0-1build2/proj_9.4.0.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "protobuf",
+    "version": "3.21.12-8.2ubuntu0.4",
+    "url": "https://launchpad.net/ubuntu/+source/protobuf/3.21.12-8.2ubuntu0.4",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/protobuf/3.21.12-8.2ubuntu0.4/protobuf_3.21.12-8.2ubuntu0.4.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/protobuf/3.21.12-8.2ubuntu0.4/protobuf_3.21.12-8.2ubuntu0.4.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/protobuf/3.21.12-8.2ubuntu0.4/protobuf_3.21.12.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "publicsuffix",
+    "version": "20231001.0357-0.1",
+    "url": "https://launchpad.net/ubuntu/+source/publicsuffix/20231001.0357-0.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/publicsuffix/20231001.0357-0.1/publicsuffix_20231001.0357-0.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/publicsuffix/20231001.0357-0.1/publicsuffix_20231001.0357-0.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/publicsuffix/20231001.0357-0.1/publicsuffix_20231001.0357.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "python-certifi",
+    "version": "2023.11.17-1",
+    "url": "https://launchpad.net/ubuntu/+source/python-certifi/2023.11.17-1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python-certifi/2023.11.17-1/python-certifi_2023.11.17-1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python-certifi/2023.11.17-1/python-certifi_2023.11.17-1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python-certifi/2023.11.17-1/python-certifi_2023.11.17.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "python-idna",
+    "version": "3.6-2ubuntu0.2",
+    "url": "https://launchpad.net/ubuntu/+source/python-idna/3.6-2ubuntu0.2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python-idna/3.6-2ubuntu0.2/python-idna_3.6-2ubuntu0.2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python-idna/3.6-2ubuntu0.2/python-idna_3.6-2ubuntu0.2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python-idna/3.6-2ubuntu0.2/python-idna_3.6.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "python-shapely",
+    "version": "2.0.3-1build2",
+    "url": "https://launchpad.net/ubuntu/+source/python-shapely/2.0.3-1build2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python-shapely/2.0.3-1build2/python-shapely_2.0.3-1build2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python-shapely/2.0.3-1build2/python-shapely_2.0.3-1build2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python-shapely/2.0.3-1build2/python-shapely_2.0.3.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "python-urllib3",
+    "version": "2.0.7-1ubuntu0.8",
+    "url": "https://launchpad.net/ubuntu/+source/python-urllib3/2.0.7-1ubuntu0.8",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python-urllib3/2.0.7-1ubuntu0.8/python-urllib3_2.0.7-1ubuntu0.8.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python-urllib3/2.0.7-1ubuntu0.8/python-urllib3_2.0.7-1ubuntu0.8.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python-urllib3/2.0.7-1ubuntu0.8/python-urllib3_2.0.7.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "python3-defaults",
+    "version": "3.12.3-0ubuntu2.1",
+    "url": "https://launchpad.net/ubuntu/+source/python3-defaults/3.12.3-0ubuntu2.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python3-defaults/3.12.3-0ubuntu2.1/python3-defaults_3.12.3-0ubuntu2.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python3-defaults/3.12.3-0ubuntu2.1/python3-defaults_3.12.3-0ubuntu2.1.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "python3.12",
+    "version": "3.12.3-1ubuntu0.19",
+    "url": "https://launchpad.net/ubuntu/+source/python3.12/3.12.3-1ubuntu0.19",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python3.12/3.12.3-1ubuntu0.19/python3.12_3.12.3-1ubuntu0.19.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python3.12/3.12.3-1ubuntu0.19/python3.12_3.12.3-1ubuntu0.19.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/python3.12/3.12.3-1ubuntu0.19/python3.12_3.12.3.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "readline",
+    "version": "8.2-4build1",
+    "url": "https://launchpad.net/ubuntu/+source/readline/8.2-4build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/readline/8.2-4build1/readline_8.2-4build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/readline/8.2-4build1/readline_8.2-4build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/readline/8.2-4build1/readline_8.2.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "readosm",
+    "version": "1:1.1.0a+dfsg-2build1",
+    "url": "https://launchpad.net/ubuntu/+source/readosm/1%3A1.1.0a%2Bdfsg-2build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/readosm/1:1.1.0a+dfsg-2build1/readosm_1.1.0a+dfsg-2build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/readosm/1:1.1.0a+dfsg-2build1/readosm_1.1.0a+dfsg-2build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/readosm/1:1.1.0a+dfsg-2build1/readosm_1.1.0a+dfsg.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "requests",
+    "version": "2.31.0+dfsg-1ubuntu1.2",
+    "url": "https://launchpad.net/ubuntu/+source/requests/2.31.0%2Bdfsg-1ubuntu1.2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/requests/2.31.0+dfsg-1ubuntu1.2/requests_2.31.0+dfsg-1ubuntu1.2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/requests/2.31.0+dfsg-1ubuntu1.2/requests_2.31.0+dfsg-1ubuntu1.2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/requests/2.31.0+dfsg-1ubuntu1.2/requests_2.31.0+dfsg.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "rtmpdump",
+    "version": "2.4+20151223.gitfa8646d.1-2build7",
+    "url": "https://launchpad.net/ubuntu/+source/rtmpdump/2.4%2B20151223.gitfa8646d.1-2build7",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/rtmpdump/2.4+20151223.gitfa8646d.1-2build7/rtmpdump_2.4+20151223.gitfa8646d.1-2build7.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/rtmpdump/2.4+20151223.gitfa8646d.1-2build7/rtmpdump_2.4+20151223.gitfa8646d.1-2build7.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/rtmpdump/2.4+20151223.gitfa8646d.1-2build7/rtmpdump_2.4+20151223.gitfa8646d.1.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "sed",
+    "version": "4.9-2ubuntu0.24.04.1",
+    "url": "https://launchpad.net/ubuntu/+source/sed/4.9-2ubuntu0.24.04.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sed/4.9-2ubuntu0.24.04.1/sed_4.9-2ubuntu0.24.04.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sed/4.9-2ubuntu0.24.04.1/sed_4.9-2ubuntu0.24.04.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sed/4.9-2ubuntu0.24.04.1/sed_4.9.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "sensible-utils",
+    "version": "0.0.22",
+    "url": "https://launchpad.net/ubuntu/+source/sensible-utils/0.0.22",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sensible-utils/0.0.22/sensible-utils_0.0.22.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sensible-utils/0.0.22/sensible-utils_0.0.22.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "setuptools",
+    "version": "68.1.2-2ubuntu1.3",
+    "url": "https://launchpad.net/ubuntu/+source/setuptools/68.1.2-2ubuntu1.3",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/setuptools/68.1.2-2ubuntu1.3/setuptools_68.1.2-2ubuntu1.3.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/setuptools/68.1.2-2ubuntu1.3/setuptools_68.1.2-2ubuntu1.3.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/setuptools/68.1.2-2ubuntu1.3/setuptools_68.1.2.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "shadow",
+    "version": "1:4.13+dfsg1-4ubuntu3.2",
+    "url": "https://launchpad.net/ubuntu/+source/shadow/1%3A4.13%2Bdfsg1-4ubuntu3.2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/shadow/1:4.13+dfsg1-4ubuntu3.2/shadow_4.13+dfsg1-4ubuntu3.2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/shadow/1:4.13+dfsg1-4ubuntu3.2/shadow_4.13+dfsg1-4ubuntu3.2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/shadow/1:4.13+dfsg1-4ubuntu3.2/shadow_4.13+dfsg1.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "spatialite",
+    "version": "5.1.0-3build1",
+    "url": "https://launchpad.net/ubuntu/+source/spatialite/5.1.0-3build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/spatialite/5.1.0-3build1/spatialite_5.1.0-3build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/spatialite/5.1.0-3build1/spatialite_5.1.0-3build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/spatialite/5.1.0-3build1/spatialite_5.1.0.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "spatialite-tools",
+    "version": "5.1.0a-1build2",
+    "url": "https://launchpad.net/ubuntu/+source/spatialite-tools/5.1.0a-1build2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/spatialite-tools/5.1.0a-1build2/spatialite-tools_5.1.0a-1build2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/spatialite-tools/5.1.0a-1build2/spatialite-tools_5.1.0a-1build2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/spatialite-tools/5.1.0a-1build2/spatialite-tools_5.1.0a.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "sqlite3",
+    "version": "3.45.1-1ubuntu2.12",
+    "url": "https://launchpad.net/ubuntu/+source/sqlite3/3.45.1-1ubuntu2.12",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sqlite3/3.45.1-1ubuntu2.12/sqlite3_3.45.1-1ubuntu2.12.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sqlite3/3.45.1-1ubuntu2.12/sqlite3_3.45.1-1ubuntu2.12.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sqlite3/3.45.1-1ubuntu2.12/sqlite3_3.45.1.orig-www.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sqlite3/3.45.1-1ubuntu2.12/sqlite3_3.45.1.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "sudo",
+    "version": "1.9.15p5-3ubuntu5.24.04.5",
+    "url": "https://launchpad.net/ubuntu/+source/sudo/1.9.15p5-3ubuntu5.24.04.5",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sudo/1.9.15p5-3ubuntu5.24.04.5/sudo_1.9.15p5-3ubuntu5.24.04.5.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sudo/1.9.15p5-3ubuntu5.24.04.5/sudo_1.9.15p5-3ubuntu5.24.04.5.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sudo/1.9.15p5-3ubuntu5.24.04.5/sudo_1.9.15p5.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "systemd",
+    "version": "255.4-1ubuntu8.19",
+    "url": "https://launchpad.net/ubuntu/+source/systemd/255.4-1ubuntu8.19",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/systemd/255.4-1ubuntu8.19/systemd_255.4-1ubuntu8.19.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/systemd/255.4-1ubuntu8.19/systemd_255.4-1ubuntu8.19.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/systemd/255.4-1ubuntu8.19/systemd_255.4.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "sysvinit",
+    "version": "3.08-6ubuntu3",
+    "url": "https://launchpad.net/ubuntu/+source/sysvinit/3.08-6ubuntu3",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sysvinit/3.08-6ubuntu3/sysvinit_3.08-6ubuntu3.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sysvinit/3.08-6ubuntu3/sysvinit_3.08-6ubuntu3.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/sysvinit/3.08-6ubuntu3/sysvinit_3.08.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "tar",
+    "version": "1.35+dfsg-3ubuntu0.5",
+    "url": "https://launchpad.net/ubuntu/+source/tar/1.35%2Bdfsg-3ubuntu0.5",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/tar/1.35+dfsg-3ubuntu0.5/tar_1.35+dfsg-3ubuntu0.5.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/tar/1.35+dfsg-3ubuntu0.5/tar_1.35+dfsg-3ubuntu0.5.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/tar/1.35+dfsg-3ubuntu0.5/tar_1.35+dfsg.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "tiff",
+    "version": "4.5.1+git230720-4ubuntu2.7",
+    "url": "https://launchpad.net/ubuntu/+source/tiff/4.5.1%2Bgit230720-4ubuntu2.7",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/tiff/4.5.1+git230720-4ubuntu2.7/tiff_4.5.1+git230720-4ubuntu2.7.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/tiff/4.5.1+git230720-4ubuntu2.7/tiff_4.5.1+git230720-4ubuntu2.7.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/tiff/4.5.1+git230720-4ubuntu2.7/tiff_4.5.1+git230720.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "tzdata",
+    "version": "2026f-0ubuntu0.24.04.1",
+    "url": "https://launchpad.net/ubuntu/+source/tzdata/2026f-0ubuntu0.24.04.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/tzdata/2026f-0ubuntu0.24.04.1/tzdata_2026f-0ubuntu0.24.04.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/tzdata/2026f-0ubuntu0.24.04.1/tzdata_2026f-0ubuntu0.24.04.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/tzdata/2026f-0ubuntu0.24.04.1/tzdata_2026f.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "ubuntu-keyring",
+    "version": "2023.11.28.1",
+    "url": "https://launchpad.net/ubuntu/+source/ubuntu-keyring/2023.11.28.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/ubuntu-keyring/2023.11.28.1/ubuntu-keyring_2023.11.28.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/ubuntu-keyring/2023.11.28.1/ubuntu-keyring_2023.11.28.1.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "unminimize",
+    "version": "0.2.1",
+    "url": "https://launchpad.net/ubuntu/+source/unminimize/0.2.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/unminimize/0.2.1/unminimize_0.2.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/unminimize/0.2.1/unminimize_0.2.1.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "unzip",
+    "version": "6.0-28ubuntu4.1",
+    "url": "https://launchpad.net/ubuntu/+source/unzip/6.0-28ubuntu4.1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/unzip/6.0-28ubuntu4.1/unzip_6.0-28ubuntu4.1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/unzip/6.0-28ubuntu4.1/unzip_6.0-28ubuntu4.1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/unzip/6.0-28ubuntu4.1/unzip_6.0.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "util-linux",
+    "version": "2.39.3-9ubuntu6.7",
+    "url": "https://launchpad.net/ubuntu/+source/util-linux/2.39.3-9ubuntu6.7",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/util-linux/2.39.3-9ubuntu6.7/util-linux_2.39.3-9ubuntu6.7.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/util-linux/2.39.3-9ubuntu6.7/util-linux_2.39.3-9ubuntu6.7.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/util-linux/2.39.3-9ubuntu6.7/util-linux_2.39.3.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "what-is-python",
+    "version": "14",
+    "url": "https://launchpad.net/ubuntu/+source/what-is-python/14",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/what-is-python/14/what-is-python_14.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/what-is-python/14/what-is-python_14.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "xxhash",
+    "version": "0.8.2-2build1",
+    "url": "https://launchpad.net/ubuntu/+source/xxhash/0.8.2-2build1",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/xxhash/0.8.2-2build1/xxhash_0.8.2-2build1.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/xxhash/0.8.2-2build1/xxhash_0.8.2-2build1.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/xxhash/0.8.2-2build1/xxhash_0.8.2.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "xz-utils",
+    "version": "5.6.1+really5.4.5-1ubuntu0.4",
+    "url": "https://launchpad.net/ubuntu/+source/xz-utils/5.6.1%2Breally5.4.5-1ubuntu0.4",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/xz-utils/5.6.1+really5.4.5-1ubuntu0.4/xz-utils_5.6.1+really5.4.5-1ubuntu0.4.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/xz-utils/5.6.1+really5.4.5-1ubuntu0.4/xz-utils_5.6.1+really5.4.5-1ubuntu0.4.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/xz-utils/5.6.1+really5.4.5-1ubuntu0.4/xz-utils_5.6.1+really5.4.5.orig.tar.xz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "zeromq3",
+    "version": "4.3.5-1build2",
+    "url": "https://launchpad.net/ubuntu/+source/zeromq3/4.3.5-1build2",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/zeromq3/4.3.5-1build2/zeromq3_4.3.5-1build2.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/zeromq3/4.3.5-1build2/zeromq3_4.3.5-1build2.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/zeromq3/4.3.5-1build2/zeromq3_4.3.5.orig.tar.gz"
+    ],
+    "verified": true
+  },
+  {
+    "source": "zlib",
+    "version": "1:1.3.dfsg-3.1ubuntu2.3",
+    "url": "https://launchpad.net/ubuntu/+source/zlib/1%3A1.3.dfsg-3.1ubuntu2.3",
+    "files": [
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/zlib/1:1.3.dfsg-3.1ubuntu2.3/zlib_1.3.dfsg-3.1ubuntu2.3.debian.tar.xz",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/zlib/1:1.3.dfsg-3.1ubuntu2.3/zlib_1.3.dfsg-3.1ubuntu2.3.dsc",
+      "https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/zlib/1:1.3.dfsg-3.1ubuntu2.3/zlib_1.3.dfsg.orig.tar.xz"
+    ],
+    "verified": true
+  }
+]
