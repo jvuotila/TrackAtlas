@@ -247,6 +247,23 @@ export const PANEL_LAYOUT_STYLES = `
 .workspace .settings-content { padding: 8px 16px 20px; }
 .workspace .settings-panel:not([hidden]) { gap: 16px; margin-top: 20px; }
 .workspace .map-settings { padding: 8px 16px 16px; }
+.workspace .software-version-list { display: grid; }
+.workspace .software-version-row { display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--ta-border); }
+.workspace .software-version-row > div { min-width: 0; overflow-wrap: anywhere; }
+.workspace .software-version-row h3 { margin: 0 0 6px; font-size: 14px; }
+.workspace .software-version-row p { margin: 4px 0; color: var(--ta-muted); font-size: 12px; }
+.workspace .software-version-status { font-size: 12px; padding: 4px 8px; border-radius: 8px; background: var(--ta-inset); }
+.workspace .software-version-status[data-state="up_to_date"] { background: var(--ta-tint); color: var(--ta-primary); }
+.workspace .software-versions-refresh { margin-top: 12px; min-height: 40px; }
+.workspace .software-update-button { min-height: 40px; padding: 8px 14px; border-radius: 8px;
+  background: var(--ta-primary); color: var(--ta-on-primary); border-color: var(--ta-primary); }
+.workspace .software-retention { margin-top: 12px; padding: 12px; border-radius: 8px; background: var(--ta-inset); }
+.workspace .software-retention strong { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.workspace .software-retention svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--ta-primary); stroke-width: 1.8; }
+.workspace .software-retention p, .workspace .software-update-result { margin: 6px 0 0; color: var(--ta-muted); font-size: 12px; line-height: 1.5; }
+
+
 .workspace .map-settings > :is(.map-packages-open, .framing-settings, .heatmap-settings) {
   padding: 18px; border: 1px solid var(--ta-border); border-radius: 12px;
   background: var(--ta-page);

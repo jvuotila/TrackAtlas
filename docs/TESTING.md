@@ -305,3 +305,17 @@ provider request counters, copy duration, peak disk and the full physical
 failure-injection matrix were not measured. Synthetic failure tests passed
 locally; this reference acceptance does not satisfy all RP02.4.5 or general
 production acceptance requirements.
+
+### RP02.5.4 settings card and explicit software updates
+
+In addition to the preservation evidence above, verify administrator-only
+visibility and mutation; exact HACS/Supervisor identity; unknown, stale,
+disabled or ambiguous states; confirmation cancellation; native progress;
+failure and refreshed installed version. Confirm HACS receives the
+selected version and Supervisor receives no unsupported version argument.
+Test that active TrackAtlas package operations block Valhalla updates and
+that package mutation dispatch is blocked while native updates run.
+On the test HAOS instance, make no concurrent Supervisor/host changes
+or pending routing graph requests; retain a backup and measure the
+data-preservation evidence before declaring acceptance. Native service
+completion by itself is insufficient.

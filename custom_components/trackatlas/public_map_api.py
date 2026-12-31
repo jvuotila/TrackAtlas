@@ -23,6 +23,8 @@ _ARCHIVES = (
 _VERSION = re.compile(r'"[0-9a-f]{64}"')
 MANAGEMENT_KEY = "trackatlas_map_management_key"
 _LIMIT_KEY = "trackatlas_public_map_requests"
+# Shared with software_versions.py to prevent overlapping host-local changes.
+_OPERATION_LOCK = "trackatlas_software_package_lock"
 
 
 def parse_range(value: str) -> tuple[int, int] | None:
@@ -173,7 +175,11 @@ class PublicMapView(HomeAssistantView):
             return web.Response(status=403)
         if not hass.config_entries.async_loaded_entries("trackatlas"):
             return web.Response(status=503)
-        return await self._operation(request)
+        lock = hass.data.setdefault(_OPERATION_LOCK, asyncio.Lock())
+        if lock.locked():
+            return web.Response(status=409)
+        async with lock:
+            return await self._operation(request)
 
     async def _operation(self, request: web.Request) -> web.Response:
         key = request.app[KEY_HASS].data.get(MANAGEMENT_KEY)

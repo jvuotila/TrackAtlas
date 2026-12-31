@@ -19,6 +19,7 @@ from homeassistant.helpers.typing import ConfigType
 from .public_map_api import MANAGEMENT_KEY, PublicMapView
 from .road_matching import ROAD_MATCH_PORT
 from .road_setup import RoadSetupDownloadView
+from .software_versions import SoftwareVersionsView
 from .vault import PANEL_LANGUAGES, VaultRuntime
 from .vault_api import (
     ActivityBulkDeleteView,
@@ -135,6 +136,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         ]
     )
     hass.http.register_view(PublicMapView)
+    hass.http.register_view(SoftwareVersionsView)
     hass.http.register_view(VaultView)
     hass.http.register_view(GPXImportView)
     hass.http.register_view(GPXFilesView)

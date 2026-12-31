@@ -5037,3 +5037,74 @@ requirements and decision records before starting work.
   gates including measured provider requests/resource usage and physical
   failure-injection tests. No commit, push or release performed in this
   session.
+
+### Session — 2026-12-31 / RP02.5.4 software version discovery
+
+- PR #121 merged at `cf968de8f2e1be993cd60cef36e433d8d4dd7fec` after
+  both Validate TrackAtlas workflows (52965325882 push and 52965352334
+  pull_request), both checks and hassfest jobs, all steps and additional
+  commit checks succeeded. Reference migration acceptance is now on main.
+- Started separate branch `codex/rp02-5-4-software-versions`. Implemented
+  read-only administrator-only version status endpoint and responsive
+  settings accordion with independently displayed installed/latest versions,
+  update/unknown/progress/ambiguous states and a manual refresh. All 12
+  panel locales updated. No update service invoked or exposed.
+- HACS identity is the immutable repository ID 1499202876 (verified with
+  GitHub API and HACS native update entity source); Supervisor identity
+  uses the exact official store slug and native version_latest entity
+  key, verified against the pinned Home Assistant implementation and
+  the reference HAOS migration. Never resolve by friendly name.
+  Missing or disabled entity remains unknown; both visible local/store
+  identities are ambiguous. Running manifest version is kept distinct
+  from HACS's downloaded commit/tag. No external API call at runtime.
+- Next: verified package retention summary, explicit native update action
+  with freshness/authorization checks, redesign of map package dialog,
+  real HAOS update preservation acceptance. No release or HAOS changes.
+- Local checks: Ruff lint/format (114 files), mypy (33 sources),
+  48 focused Python tests (10 new version-discovery cases), npm TypeScript,
+  21 Node tests and build passed. Two new browser cases are present, but
+  local Chromium failed to start (MachPortRendezvousServer permission
+  denied) before either ran. Full local HA integration collection lacks
+  SQLCipher; actual UI/browser and HAOS verification remain pending.
+  The branch changes are uncommitted and not pushed.
+
+### Session — 2026-12-31 / RP02.5.4 settings card and native update
+
+- Completed the software versions card in the isolated development
+  branch: two independently versioned software rows, green current/update
+  treatment, explicit confirmation and a separate map-data retention
+  summary (verified installed package count and archive bytes only).
+  Unknown inventory is not fabricated. Updated all 12 locales.
+- Added administrator-only native update dispatch, exact allowlisted
+  registry identities, capability/idle and expected-version checks,
+  final authorization and version recheck, bounded local package job
+  verification, serialized TrackAtlas package/upgrade mutations, and
+  sanitized job status. HACS receives the approved specific version;
+  Supervisor is latest-only and the confirmation discloses that race.
+  No software update, app installation, HA restart or map/graph change
+  was performed on the actual HAOS host.
+- Local validation: Ruff lint/format (114 files), mypy (33 sources),
+  110 focused Python tests (18 software version cases), TypeScript,
+  21 Node tests, and build passed. Four browser cases (admin visibility,
+  cancellation and confirmed payload on narrow/wide layouts) were
+  attempted, but Chromium failed at startup due to the local Mac
+  MachPortRendezvousServer permission denial before any test ran.
+  Full CI, responsive visual validation and real HAOS update preservation
+  remain pending. No commit/push/release performed.
+- Next: review and CI of this slice, then finish the separate map
+  package management dialog layout and the measured HAOS software
+  update acceptance. For real tests, avoid simultaneous external
+  Supervisor/host changes or pending graph requests, and verify all
+  six archive checksums and routing graph identity before and after.
+
+### Session — 2026-12-31 / PR #122 browser regression correction
+
+- PR #122's original push and pull-request validation runs (52969132226
+  and 52969165312) passed hassfest and pre-pytest checks, but failed the
+  existing map-framing browser case. Its closed-card selector included
+  the new hidden administrator-only software card. Kept the expected
+  visible card list unchanged, restricted the selector to visible cards,
+  and explicitly asserted that the software card remains hidden in
+  this non-administrator harness. No application behavior changed.
+- Both CI workflows must be rerun and pass before merging; the original
+  failure skipped the SQLCipher probe. Production HAOS remains unchanged.

@@ -746,6 +746,7 @@ def test_management_requires_explicit_key_and_rejects_untrusted_commands(monkeyp
 async def test_management_proxy_rechecks_admin_and_never_forwards_ha_credentials(
     monkeypatch, socket_enabled
 ):
+    from asyncio import Lock
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
@@ -803,6 +804,10 @@ async def test_management_proxy_rechecks_admin_and_never_forwards_ha_credentials
         assert (await view.post(request, "package-operation")).status == 403
         assert not requests
         user.is_admin = True
+        lock = hass.data.setdefault(namespace["_OPERATION_LOCK"], Lock())
+        async with lock:
+            assert (await view.post(request, "package-operation")).status == 409
+            assert not requests
         assert (await view.post(request, "package-operation")).status == 202
         headers, body = requests[0]
         assert headers["X-TrackAtlas-Management"] == "a" * 64
