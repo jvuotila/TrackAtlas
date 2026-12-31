@@ -2256,3 +2256,36 @@ separately reviewed migration strategy; no silent sacrifice of the original.
 The reference HAOS 18.4/Proxmox migration from local 1.6.0 to store 1.6.1
 passed on 2026-12-31, including rollback, reboot and approved cleanup.
 Broad production qualification and the update UI remain separate gates.
+
+### RP02.5.4 — read native software version identities
+
+Resolve native Home Assistant update entities through the entity registry,
+not display names, guessed entity IDs, raw Supervisor credentials or a new
+GitHub network client. HACS uses TrackAtlas's immutable repository ID
+1499202876; Supervisor uses the exact official store slug
+`b14f2bd8_valhalla_finland` and native `version_latest` key. A local
+installation remains distinguishable and is not a store update target;
+when both native states exist, report ambiguity. The manifest's running
+version is separate from the HACS-installed tag or commit. Missing,
+unavailable, disabled or contradictory native data must not be interpreted
+as up to date. Expose read-only status to administrators; add any update
+operation only with exact target, explicit confirmation and a fresh check.
+
+The settings card now offers explicit updates only when the exact native
+entity advertises install capability, known current/latest versions and
+an idle state. HACS must also support SPECIFIC_VERSION; dispatch the
+confirmed version to HA's native `update.install` service with the
+administrator's user context. Supervisor supports latest-only installs,
+so revalidate the confirmed versions immediately before dispatch and
+explicitly disclose its remaining latest-version race in confirmation.
+Do not target legacy local apps or dispatch raw Supervisor/Docker calls.
+Valhalla requires authenticated package management and a known idle or
+terminal package-operation state. Serialize TrackAtlas package mutation
+dispatch and native software service calls with a host-local lock. This
+does not serialize external HA UI, Supervisor options or direct host
+operations; do not make those changes concurrently. Do not configure
+an unconsumed routing graph request alongside a software-only update.
+Native service completion is not acceptance of the new version or proof
+of data preservation: refresh native state and verify archive and graph
+checksums in HAOS. No automatic HA restart, graph rebuild, data download,
+cache cleanup or map selection changes are requested by this action.

@@ -532,6 +532,9 @@ class TrackAtlasPanel extends HTMLElement {
   #localPreviewAbort;
   /** @type {AbortController | undefined} */
   #packageInventoryAbort;
+  /** @type {AbortController | undefined} */
+  #softwareVersionsAbort;
+  #softwareVersionsTimer = 0;
   #mapClearFiltersButton;
   #mapClearFiltersCount;
   #drawerClose;
@@ -2478,6 +2481,13 @@ class TrackAtlasPanel extends HTMLElement {
                 <button type="button" class="recovery-setup" hidden></button>
               </div>
             </details>
+            <details class="settings-section software-versions" name="integration-settings" hidden>
+              <summary>${gearIcon}<span data-settings-title="softwareVersions"></span></summary>
+              <div class="settings-content software-versions-content">
+                <div class="software-version-list" aria-live="polite"></div>
+                <button type="button" class="software-versions-refresh" data-settings-title="mapPackagesRefresh"></button>
+              </div>
+            </details>
             <details class="settings-section" name="integration-settings">
               <summary>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15"/></svg>
@@ -2764,6 +2774,16 @@ class TrackAtlasPanel extends HTMLElement {
         </dialog>
       </main>`;
     root.querySelector(".map-packages-open")?.addEventListener("click", () => void this.#openPackageInventory());
+    root.querySelector(".software-versions")?.addEventListener("toggle", () => {
+      const section = root.querySelector(".software-versions");
+      if (section instanceof HTMLDetailsElement && section.open && !section.hidden) {
+        void this.#loadSoftwareVersions();
+      } else {
+        this.#clearSoftwareVersions();
+      }
+    });
+    root.querySelector(".software-versions-refresh")?.addEventListener("click", () => void this.#loadSoftwareVersions());
+
     this.#message = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="status"]'));
     this.#errorMessage = /** @type {HTMLParagraphElement} */ (root.querySelector('[role="alert"]'));
     this.#form = /** @type {HTMLFormElement} */ (root.querySelector("#vault-entry"));
@@ -3451,6 +3471,171 @@ class TrackAtlasPanel extends HTMLElement {
     this.#resetSession();
   }
 
+  #clearSoftwareVersions() {
+    window.clearTimeout(this.#softwareVersionsTimer);
+    this.#softwareVersionsAbort?.abort();
+    this.#softwareVersionsAbort = undefined;
+    this.shadowRoot?.querySelector(".software-version-list")?.replaceChildren();
+  }
+
+  async #loadSoftwareVersions() {
+    const hass = this.#hass;
+    const section = this.shadowRoot?.querySelector(".software-versions");
+    if (!hass?.user?.is_admin || this.#state !== "unlocked" || this.#closingVault ||
+        !this.#transportPermitted() || !(section instanceof HTMLDetailsElement) ||
+        section.hidden || !section.open || this.#area !== "settings" || !this.#drawerSide) return;
+    this.#clearSoftwareVersions();
+    const controller = new AbortController();
+    this.#softwareVersionsAbort = controller;
+    const container = /** @type {HTMLElement} */ (section.querySelector(".software-version-list"));
+    const refresh = /** @type {HTMLButtonElement} */ (section.querySelector(".software-versions-refresh"));
+    refresh.disabled = true;
+    container.textContent = messages[this.#language()].softwareVersionsLoading;
+    try {
+      const response = await hass.fetchWithAuth("/api/trackatlas/software-versions", {signal: controller.signal});
+      if (!response.ok) throw new Error("Software versions unavailable");
+      /** @type {{trackatlas: {installed_version: string | null, latest_version: string | null, status: string}, valhalla: {installed_version: string | null, latest_version: string | null, status: string}, update_targets?: string[], operation?: {target: string, state: string} | null}} */
+      const versions = await response.json();
+      if (controller.signal.aborted) return;
+      const text = messages[this.#language()];
+      const labels = /** @type {Record<string, string>} */ ({
+        up_to_date: text.softwareUpToDate,
+        update_available: text.softwareUpdateAvailable,
+        in_progress: text.softwareUpdating,
+        ambiguous: text.softwareAmbiguous,
+        unavailable: text.softwareVersionUnknown,
+        unknown: text.softwareVersionUnknown,
+      });
+      container.replaceChildren();
+      const operation = versions.operation;
+      for (const [target, name, version] of /** @type {const} */ ([["trackatlas", "TrackAtlas", versions.trackatlas], ["valhalla", "Valhalla for TrackAtlas", versions.valhalla]])) {
+        const row = document.createElement("section");
+        row.className = "software-version-row";
+        const heading = document.createElement("h3");
+        heading.textContent = name;
+        const installed = document.createElement("p");
+        installed.textContent = text.mapPackageInstalled + ": " + (version.installed_version ?? text.softwareVersionUnknown);
+        const status = document.createElement("span");
+        status.className = "software-version-status";
+        status.dataset.state = version.status;
+        status.textContent = labels[version.status] ?? text.softwareVersionUnknown;
+        const info = document.createElement("div");
+        info.append(heading, installed);
+        if (version.latest_version && version.latest_version !== version.installed_version) {
+          const latest = document.createElement("p");
+          latest.textContent = text.softwareLatest + ": " + version.latest_version;
+          info.append(latest);
+        }
+        row.append(info);
+        const installedVersion = version.installed_version;
+        const latestVersion = version.latest_version;
+        if (operation?.target === target && operation.state === "running") {
+          status.textContent = text.softwareUpdating;
+          row.append(status);
+        } else if (versions.update_targets?.includes(target) && version.status === "update_available" && installedVersion && latestVersion) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "software-update-button";
+          button.disabled = true;
+          button.textContent = text.mapOperationUpdate;
+          button.setAttribute("aria-label", text.mapOperationUpdate + " " + name);
+          button.addEventListener("click", async () => {
+            if (controller.signal.aborted || !this.#hass?.user?.is_admin || this.#state !== "unlocked" ||
+                this.#closingVault || !this.#transportPermitted()) return;
+            const notice = target === "valhalla" ? text.softwareConfirmSupervisor : text.softwareConfirmHacs;
+            if (!window.confirm(name + "\n" + installedVersion + " → " + latestVersion + "\n\n" + notice)) return;
+            for (const control of container.querySelectorAll("button")) control.disabled = true;
+            refresh.disabled = true;
+            status.textContent = text.softwareUpdating;
+            button.replaceWith(status);
+            status.tabIndex = -1;
+            status.focus();
+            try {
+              const result = await hass.fetchWithAuth("/api/trackatlas/software-versions", {
+                method: "POST", signal: controller.signal,
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({target, expected_current: installedVersion, expected_latest: latestVersion}),
+              });
+              if (controller.signal.aborted) return;
+              if (result.status === 409) {
+                status.textContent = text.softwareUpdateRejected;
+                return;
+              }
+              if (result.status !== 202) throw new Error("Update not confirmed");
+              await this.#loadSoftwareVersions();
+            } catch {
+              if (!controller.signal.aborted) status.textContent = text.mapOperationUnknown;
+            } finally {
+              if (!controller.signal.aborted) refresh.disabled = false;
+            }
+          });
+          row.append(button);
+        } else {
+          row.append(status);
+        }
+        container.append(row);
+      }
+      if (operation && operation.state !== "running") {
+        const result = document.createElement("p");
+        result.className = "software-update-result";
+        result.textContent = operation.state === "completed" ? text.softwareUpdateCompleted :
+          operation.state === "rejected" ? text.softwareUpdateRejected : text.mapOperationUnknown;
+        container.append(result);
+      }
+      // Version discovery does not depend on map availability. Show only
+      // validated current archive sizes, never guesses or staged copies.
+      const retention = document.createElement("aside");
+      retention.className = "software-retention";
+      const title = document.createElement("strong");
+      title.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></svg>';
+      title.append(document.createTextNode(text.softwareMapRetention));
+      const note = document.createElement("p");
+      note.textContent = text.softwareMapRetentionNote;
+      retention.append(title, note);
+      container.append(retention);
+      try {
+        const inventoryResponse = await hass.fetchWithAuth("/api/trackatlas/public-map/package-inventory", {signal: controller.signal});
+        if (inventoryResponse.ok) {
+          const inventory = await inventoryResponse.json();
+          if (controller.signal.aborted) return;
+          /** @type {string[]} */
+          const kinds = ["base", "digiroad", "overview", "sea", "relief", "terrain"];
+          /** @type {{kind: string, id: string, state: string, archive_bytes: number}[]} */
+          const rows = inventory.packages;
+          if (inventory.inventory_version === 1 && Array.isArray(rows) && rows.length === kinds.length &&
+              new Set(rows.map(row => row.kind)).size === kinds.length &&
+              rows.every(row => kinds.includes(row.kind) && row.id === "finland." + row.kind &&
+                ["installed", "missing", "incompatible", "invalid"].includes(row.state))) {
+            const installed = rows.filter(row => row.state === "installed");
+            const bytes = installed.reduce((sum, row) => sum + row.archive_bytes, 0);
+            if (installed.every(row => Number.isSafeInteger(row.archive_bytes) && row.archive_bytes >= 0) &&
+                Number.isSafeInteger(bytes)) {
+              const total = new Intl.NumberFormat(this.#language(), {maximumFractionDigits: 2}).format(bytes / 1e9) + " GB";
+              const summary = document.createElement("p");
+              summary.textContent = text.softwarePackageSummary.replace("{count}", String(installed.length)).replace("{size}", total);
+              retention.insertBefore(summary, note);
+            }
+          }
+        }
+      } catch {
+        // The separate software version status remains available.
+      }
+      if (!controller.signal.aborted) {
+        for (const button of container.querySelectorAll("button")) button.disabled = false;
+      }
+      if (!controller.signal.aborted && (operation?.state === "running" ||
+          [versions.trackatlas, versions.valhalla].some(version => version.status === "in_progress"))) {
+        this.#softwareVersionsTimer = window.setTimeout(() => {
+          if (!controller.signal.aborted) void this.#loadSoftwareVersions();
+        }, 3000);
+      }
+    } catch {
+      if (!controller.signal.aborted) container.textContent = messages[this.#language()].softwareVersionUnknown;
+    } finally {
+      if (!controller.signal.aborted) refresh.disabled = false;
+    }
+  }
+
   #closePackageInventory() {
     this.#packageInventoryAbort?.abort();
     this.#packageInventoryAbort = undefined;
@@ -3578,6 +3763,7 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #resetSession() {
+    this.#clearSoftwareVersions();
     this.#closePackageInventory();
     this.#closeLocalPreview();
     const about = this.shadowRoot?.querySelector(".map-about-dialog");
@@ -9893,6 +10079,15 @@ class TrackAtlasPanel extends HTMLElement {
     if (browse instanceof HTMLButtonElement) browse.disabled = Boolean(this.#uploadAbort);
     this.#policy.disabled = this.#pending;
     const showingSettings = unlocked && this.#drawerSide && this.#area === "settings";
+    const versionsSection = this.#settingsArea.querySelector(".software-versions");
+    if (versionsSection instanceof HTMLDetailsElement) {
+      const showVersions = Boolean(showingSettings && this.#hass?.user?.is_admin && this.#transportPermitted());
+      versionsSection.hidden = !showVersions;
+      if (!showVersions) {
+        versionsSection.open = false;
+        this.#clearSoftwareVersions();
+      }
+    }
     if (!unlocked) {
       this.#changePassphraseForm.reset();
       /** @type {HTMLFieldSetElement} */ (this.#changePassphraseForm.querySelector("fieldset")).replaceChildren();

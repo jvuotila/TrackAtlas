@@ -223,6 +223,57 @@ def test_package_inventory_old_app_and_non_admin(chromium):
     assert not unexpected
 
 
+@pytest.mark.parametrize("admin", [True, False])
+def test_software_versions_status_and_admin_only(chromium, admin):
+    page = chromium.new_page(viewport={"width": 390, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&packages" + ("" if admin else "&nonAdmin"))
+    page.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    section = page.locator(".software-versions")
+    if admin:
+        section.locator("summary").click()
+        expect(section.get_by_text("Installed: cf968de")).to_be_visible()
+        expect(section.get_by_text("Up to date")).to_be_visible()
+        expect(section.get_by_text("Installed: 1.6.1")).to_be_visible()
+        expect(section.get_by_text("Available: 1.6.2")).to_be_visible()
+        expect(section.get_by_text("Update available")).to_be_visible()
+        expect(section.get_by_role("button", name="Refresh")).to_be_enabled()
+        section.get_by_role("button", name="Refresh").click()
+        expect(section.get_by_text("Available: 1.6.2")).to_be_visible()
+        assert page.evaluate("window.softwareVersionRequests") == 2
+    else:
+        expect(section).not_to_be_visible()
+        assert page.evaluate("window.softwareVersionRequests ?? 0") == 0
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_software_update_requires_confirmation_and_exact_versions(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&packages&softwareUpdate")
+    page.get_by_label("Vault passphrase").fill("synthetic passphrase")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    section = page.locator(".software-versions")
+    section.locator("summary").click()
+    expect(section.get_by_text("Installed map packages: 1 · 2.1 GB")).to_be_visible()
+    button = section.get_by_role("button", name="Update Valhalla for TrackAtlas")
+    expect(button).to_be_enabled()
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    button.click()
+    assert page.evaluate("window.softwareUpdateRequests ?? []") == []
+    page.once("dialog", lambda dialog: dialog.accept())
+    button.click()
+    expect(section.get_by_text("Installed: 1.6.2")).to_be_visible()
+    assert page.evaluate("window.softwareUpdateRequests") == [
+        {"target": "valhalla", "expected_current": "1.6.1", "expected_latest": "1.6.2"}
+    ]
+    assert not unexpected
+
+
 def test_panel_updates_when_home_assistant_language_changes(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
