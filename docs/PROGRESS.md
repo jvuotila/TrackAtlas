@@ -4903,3 +4903,26 @@ requirements and decision records before starting work.
   could not launch locally due to the existing macOS Mach-port restriction;
   its regression and new dialog tests must pass in both CI workflows.
   Real HAOS update and production acceptance gates remain pending.
+
+### Session — 2026-12-31 / RP02.5 app distribution foundation
+
+- Started from main after merged PR #118 (`a34055d`), preserving local
+  working changes outside the isolated development checkout.
+- Added a deterministic store repository generator for the existing 1.6.1
+  canonical app sources, retaining all options, backup exclusions, app slug
+  and runtime files. Generated distribution contains software notices and no
+  map/routing data. Local development ZIP is unchanged.
+- Added explicit-dispatch native amd64/arm64 image build workflow, reusable
+  full validation gate, optional maintainer-authorized version publication
+  on main only, and separate store metadata publication instructions.
+- Added packaging tests checking exact runtime/config compatibility and
+  refusal to overwrite an existing destination. No repository creation,
+  image publication, app version bump, host changes or migration performed.
+- RP02.5 follow-up: validate both native image builds and redistribution
+  obligations, publish store after public image verification, test distinct
+  Supervisor slug migration with no artifact transfer or graph rebuild,
+  implement admin-facing update controls, and run RP02.4.5 acceptance.
+- Local validation: Ruff lint/format (104 files), mypy (32 sources),
+  TypeScript, 19 focused Python tests and workflow YAML parsing passed.
+  Docker daemon access was denied by the execution environment; actual
+  image builds and CI are unverified.

@@ -469,3 +469,54 @@ version exists. Inspect the reported mismatch and explicitly restore or
 approve a new version. These recovery changes require the matching
 integration and companion app 1.6.1; no production HAOS acceptance
 or release is asserted by local tests alone.
+
+## RP02.5 — planned app store distribution
+
+The app sources remain in `custom_components/trackatlas/valhalla_finland`.
+Do not maintain a second copy. The maintainer generates a clean distribution
+repository from a reviewed source revision:
+
+```sh
+uv run --locked python scripts/package_valhalla_app.py /tmp/trackatlas-app-store
+```
+
+The destination must not exist. The generated repository is intended for
+`https://github.com/jvuotila/TrackAtlas-Apps` (not yet published). It contains
+only the public app configuration, runtime sources and software notices,
+not map archives, graph extracts, secrets or user data. The local ZIP remains
+unchanged for development. The generated manifest references the multi-arch
+image `ghcr.io/jvuotila/trackatlas-valhalla`, tagged by app version.
+
+The **Build Valhalla app image** GitHub workflow runs source validation and
+builds and smoke-checks native amd64 and arm64 images without starting the
+entrypoint. Nothing is published by default. After maintainer authorization,
+run the workflow on main with `publish` enabled. It publishes the version
+manifest only after both native builds succeed, and refuses an existing
+version tag. Confirm that the GHCR package is public and both architectures
+can pull the version without credentials, and review the base image and
+redistributed software notices before publishing the generated store files.
+Only then publish the matching configuration and release notes to the store
+repository. Never publish a config pointing at a missing or private image.
+
+Once the store exists, a **new** HAOS installation adds its stable repository
+URL via Settings → Apps → Install app → Repositories. Install Valhalla for
+TrackAtlas and choose coverage in its configuration. The Supervisor offers
+future app updates through its native update UI; it pulls software images,
+not TrackAtlas map archives. HACS/Marketplace still manages the integration.
+Catalog/map versions remain separate. Do not enable unattended app updates
+until compatibility and interrupted-update behavior are accepted.
+
+**Existing local installs: do not uninstall or start a second app yet.**
+The Supervisor prefixes the slug with a repository ID derived from its URL;
+`local_valhalla_finland` and a store-installed `valhalla_finland` therefore
+have separate data directories. Both also bind host ports 8002 and 8003.
+A normal update under the same slug preserves `/data`; a change of slug does
+not imply a migration. A Supervisor backup deliberately excludes
+`map_cache`, so a backup/restore alone is not a cache migration. Validate a
+one-time offline migration on a disposable HAOS with no live port conflict,
+retained original data, and verified selection markers and public file hashes
+before inviting existing users to switch. Do not grant the integration host
+filesystem/Docker access, or weaken Supervisor protections for migration.
+
+The store-based update UI and migration are not yet accepted. Until then,
+use the existing local app update flow, without uninstalling the app.
