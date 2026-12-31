@@ -493,8 +493,11 @@ entrypoint. Nothing is published by default. After maintainer authorization,
 run the workflow on main with `publish` enabled. It publishes the version
 manifest only after both native builds succeed, and refuses an existing
 version tag. Confirm that the GHCR package is public and both architectures
-can pull the version without credentials, and review the base image and
-redistributed software notices before publishing the generated store files.
+can pull the version without credentials, and verify the
+[exact software provenance, notices and corresponding source links](valhalla-distribution/README.md).
+The native build checks the reviewed Ubuntu package versions and runtime
+Valhalla/Osmium tools. Any drift must be reviewed before a new release.
+Keep source access available for as long as distributed binaries require it.
 Only then publish the matching configuration and release notes to the store
 repository. Never publish a config pointing at a missing or private image.
 

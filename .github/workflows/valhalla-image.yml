@@ -60,12 +60,33 @@ jobs:
           docker build --platform "linux/$PLATFORM" \
             --label "org.opencontainers.image.source=https://github.com/jvuotila/TrackAtlas" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.documentation=https://github.com/jvuotila/TrackAtlas/blob/$GITHUB_SHA/docs/valhalla-distribution/README.md" \
             --tag "$TAG" "$RUNNER_TEMP/store/valhalla_finland"
           test "$(docker image inspect --format '{{.Architecture}}' "$TAG")" = "$PLATFORM"
           # Do not start the app entrypoint: that would download routing data.
           docker run --rm --network none --entrypoint python3 "$TAG" \
             -m py_compile /map_cache.py /graph_lifecycle.py /public_map.py
           docker run --rm --network none --entrypoint bash "$TAG" -n /run.sh
+          test "$(docker run --rm --network none --entrypoint cat "$TAG" /usr/local/valhalla_version)" = '266e7d5da'
+          docker run --rm --network none --entrypoint valhalla_build_config "$TAG" | jq -e 'type == "object"'
+          docker run --rm --network none --entrypoint osmium "$TAG" --version
+          docker run --rm --network none --entrypoint test "$TAG" -r /usr/share/doc/osmium-tool/copyright
+          docker run --rm --network none --entrypoint test "$TAG" -r /usr/share/doc/trackatlas/distribution/README.md
+          # Fail closed if a new binary version has not yet been reviewed.
+          docker run --rm --network none --entrypoint dpkg-query "$TAG" \
+            -W -f='${Package}\t${Version}\t${db:Status-Abbrev}\n' \
+            | awk -F '\t' '$3 ~ /^ii/ {print $1 "\t" $2}' \
+            | LC_ALL=C sort > "$RUNNER_TEMP/actual-packages.tsv"
+          diff -u docs/valhalla-distribution/ubuntu-packages.tsv "$RUNNER_TEMP/actual-packages.tsv"
+          mapfile -t PACKAGES < <(cut -f1 "$RUNNER_TEMP/actual-packages.tsv")
+          docker run --rm --network none --entrypoint bash "$TAG" -ec '
+            for package in "$@"; do
+              test -r "/usr/share/doc/$package/copyright" || {
+                echo "Missing copyright notice: $package" >&2
+                exit 1
+              }
+            done
+          ' _ "${PACKAGES[@]}"
       - name: Publish architecture candidate
         if: inputs.publish
         env:

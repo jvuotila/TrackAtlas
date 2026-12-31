@@ -39,19 +39,25 @@ def package(destination: Path) -> None:
         (folder / "docs").mkdir()
         shutil.copyfile(ROOT / "LICENSE", folder / "LICENSE")
         shutil.copyfile(ROOT / "docs" / license_name, folder / "docs" / license_name)
+        shutil.copytree(
+            ROOT / "docs/valhalla-distribution", folder / "docs/valhalla-distribution"
+        )
     # Include the software notices in the distributable image, too.
     with (app / "Dockerfile").open("a", encoding="utf-8") as dockerfile:
         dockerfile.write(
             "\nCOPY LICENSE /usr/share/doc/trackatlas/LICENSE\n"
             "COPY docs/PolyForm-Noncommercial-1.0.0.md "
             "/usr/share/doc/trackatlas/docs/PolyForm-Noncommercial-1.0.0.md\n"
+            "COPY docs/valhalla-distribution /usr/share/doc/trackatlas/distribution/\n"
         )
     (destination / "README.md").write_text(
         "# TrackAtlas Apps\n\n"
         "Distribution repository for "
         "[TrackAtlas](https://github.com/jvuotila/TrackAtlas). "
         "Do not edit generated app files here; changes originate in TrackAtlas.\n\n"
-        "The repository contains software, not map or routing datasets.\n",
+        "The repository contains software, not map or routing datasets.\n\n"
+        "See [third-party software notices and exact sources]"
+        "(docs/valhalla-distribution/README.md).\n",
         encoding="utf-8",
     )
     (app / "README.md").write_text(
