@@ -4,34 +4,35 @@ Valhalla matches GPX positions to roads using OpenStreetMap data on your Home
 Assistant machine. TrackAtlas sends coordinates to the local service when you
 start matching. Start with a synthetic GPX while TrackAtlas is in development.
 
-## Install the app
+## Install the app (new installations)
 
-1. Open TrackAtlas and unlock your vault. Go to **Integration settings →
-   Local road matching → Set up road matching**.
-2. Select the countries you need (Finland, Sweden, Norway, Estonia) and
-   select **Download Valhalla app**. Unzip it. You should have one folder
-   named `valhalla_finland` containing `config.yaml`, `Dockerfile`,
-   `run.sh`, `map_cache.py`, `graph_lifecycle.py`, and `public_map.py`.
-3. If you have not already done so, install and start **Samba share** in
-   Home Assistant. On a Mac, press **⌘K** in Finder and enter
-   `smb://homeassistant.local` (or use your HA host's address). Open
-   **local_apps**, called **addons** on older versions. Copy the entire
-   `valhalla_finland` folder into that share. The Home Assistant
-   [local app guide](https://contributors.home-assistant.io/apps/first-app/#1-get-access-to-the-local-apps-folder)
-   also explains how to reach the folder with Terminal & SSH.
-4. In Home Assistant, open **Settings → Apps → Install app** (older versions
-   say **Add-ons → Add-on Store**). In the store menu, choose **Check for
-   updates**. Under **Local apps**, open **Valhalla for TrackAtlas**, select
-   **Install**, then **Start**.
-5. Open the app's **Log** tab. Wait for the road downloads and graph build
-   to complete. Large selections need more disk space and memory. If this
-   is your first install, start with the country where you will test. The
-   app keeps built graphs for reuse on later starts.
+The supported installation path is the **TrackAtlas Apps** Home Assistant
+repository. No Samba share or ZIP download is required for a normal install.
 
-Home Assistant Core and the Supervisor have separate filesystems. TrackAtlas
-prepares the ZIP and can’t normally write into the Supervisor’s local app
-folder. You only need to copy the app folder when installing or updating its
-files.
+**Already using a local Valhalla Finland / Valhalla for TrackAtlas app?**
+Do not uninstall it, reset its data or start the store app alongside it.
+Read [migration from an existing local app](#rp0253--offline-local-to-store-migration)
+first. Older installations (including 1.0.0) require a separately validated
+upgrade path; the reference migration only covers 1.6.0/1.6.1.
+
+1. In Home Assistant, open **Settings → Apps → Install app** (older versions
+   say **Add-ons → Add-on Store**).
+2. Open the menu and choose **Repositories**. Add:
+
+   `https://github.com/jvuotila/TrackAtlas-Apps`
+
+3. Find **Valhalla for TrackAtlas** in TrackAtlas Apps and install it
+   (published app version 1.6.1 at the time of this guide).
+4. In the app's **Configuration** tab select the countries you need
+   (Finland, Sweden, Norway, Estonia). Save the settings.
+5. For a new installation only, start the app. Open its **Log** tab and
+   wait for the road downloads and graph build to complete. Large selections
+   need more disk space and memory. Existing compatible graphs are reused
+   on subsequent starts.
+
+The first routing setup and separately installed public map packages are
+different operations. The software image does not include map archives.
+Do not enable unattended updates until compatibility is accepted.
 
 ## Connect TrackAtlas and try a match
 
@@ -65,13 +66,22 @@ recorded GPX.
 
 ## Update the app or add countries
 
-If you installed the earlier **Valhalla Finland** package, copy the new
-`valhalla_finland` folder over the earlier app files. It uses the same app
-identifier. In the app store, check for updates, then update the app.
+For a store-managed app, use Home Assistant's native app update control.
+TrackAtlas is updated separately through HACS; a TrackAtlas update does
+not update Valhalla automatically. The integration's administrator-only
+Software versions card can offer explicit native updates when its
+eligibility checks pass. Preserve a full backup (including an offline
+VM/disk snapshot where available); the public map cache is excluded from
+Supervisor app backups. Production software-update preservation acceptance
+remains pending.
 
-Once the updated app is installed, open its **Configuration** tab. Add or
-remove countries there, save and restart the app. A new combination builds a
-new graph. In TrackAtlas, use **Retry unmatched** to try previously rejected
+For an earlier local installation, follow the migration section below
+rather than uninstalling the app or installing over its existing files.
+The local ZIP is a developer-only path, not the normal installation workflow.
+
+To change coverage, open the app's **Configuration** tab. Add or
+remove countries there, save and restart the app. A new combination may build
+a new graph; existing compatible graphs are reused. In TrackAtlas, use **Retry unmatched** to try previously rejected
 tracks with the expanded coverage. The app combines country extracts into one
 input when their [snapshot timestamps agree](https://docs.osmcode.org/osmium/latest/osmium-merge.html).
 If its log reports different snapshots, retry later after Geofabrik finishes
@@ -144,10 +154,11 @@ browser never needs direct access to either Valhalla port. The historical
 matching port remains 8002. This is a development preview, not a released
 Route Planner or automatic package manager.
 
-1. Install the updated TrackAtlas custom component and restart HA Core.
-   Download and extract its updated Valhalla app ZIP with your current
-   country selection. Copy all files from the ZIP over the existing local app folder
-   and update the app in the App Store; do not uninstall or reset its data.
+1. Install the compatible TrackAtlas custom component and restart HA Core.
+   For a new installation use the repository instructions above; for an
+   existing local app use the validated migration path. This preview
+   section documents developer-era map staging, not routine app updates.
+   Do not uninstall or reset existing app data.
 2. In Samba's `share` share create `trackatlas-map-import`. Copy the
    already-built schema 5 Finland PMTiles archive and its corresponding
    `map.json` into that folder (the archive must be named
@@ -483,8 +494,10 @@ uv run --locked python scripts/package_valhalla_app.py /tmp/trackatlas-app-store
 The destination must not exist. The generated repository is published at
 `https://github.com/jvuotila/TrackAtlas-Apps` (first release 1.6.1). It contains
 only the public app configuration, runtime sources and software notices,
-not map archives, graph extracts, secrets or user data. The local ZIP remains
-unchanged for development. The generated manifest references the multi-arch
+not map archives, graph extracts, secrets or user data. The local ZIP
+endpoint remains available for developer testing of local app sources;
+it is no longer linked from the normal TrackAtlas UI. Developers can
+also work directly from the source directory. The generated manifest references the multi-arch
 image `ghcr.io/jvuotila/trackatlas-valhalla`, tagged by app version.
 
 The **Build Valhalla app image** GitHub workflow runs source validation and

@@ -1792,7 +1792,7 @@ class TrackAtlasPanel extends HTMLElement {
         .road-settings p { margin: 6px 0; font-size: .875rem; }
         .road-setup { margin: 8px 0; }
         .road-setup summary { cursor: pointer; min-height: 44px; align-content: center; }
-        .road-setup a { color: var(--link-text-color, LinkText); }
+        .road-setup a { color: var(--link-text-color, LinkText); overflow-wrap: anywhere; }
         .road-setup pre { overflow: auto; white-space: pre-wrap; }
         .road-setup ol { padding-inline-start: 24px; }
         .road-setup li + li { margin-top: 8px; }
@@ -2537,21 +2537,14 @@ class TrackAtlasPanel extends HTMLElement {
                 <p class="road-settings-note"></p>
                 <details class="road-setup">
                   <summary data-road-setup="roadSetup"></summary>
-                  <fieldset class="road-countries">
-                    <legend data-road-setup="roadSetupCountries"></legend>
-                    <label class="consent"><input type="checkbox" value="finland" checked><span data-road-setup="countryFinland"></span></label>
-                    <label class="consent"><input type="checkbox" value="sweden"><span data-road-setup="countrySweden"></span></label>
-                    <label class="consent"><input type="checkbox" value="norway"><span data-road-setup="countryNorway"></span></label>
-                    <label class="consent"><input type="checkbox" value="estonia"><span data-road-setup="countryEstonia"></span></label>
-                    <p data-road-setup="roadSetupCountriesHint"></p>
-                  </fieldset>
+                  <p data-road-setup="roadSetupMigration"></p>
                   <ol>
-                    <li><a href="/trackatlas-assets/valhalla-finland.zip" download
-                      data-road-setup="roadSetupDownload"></a></li>
-                    <li><span data-road-setup="roadSetupCopy"></span>
-                      <a href="https://contributors.home-assistant.io/apps/first-app/#1-get-access-to-the-local-apps-folder"
-                        target="_blank" rel="noopener noreferrer" data-road-setup="roadSetupGuide"></a></li>
+                    <li><span data-road-setup="roadSetupAdd"></span>
+                      <a href="https://github.com/jvuotila/TrackAtlas-Apps" target="_blank"
+                        rel="noopener noreferrer">https://github.com/jvuotila/TrackAtlas-Apps</a></li>
                     <li data-road-setup="roadSetupInstall"></li>
+                    <li><a href="https://github.com/jvuotila/TrackAtlas/blob/main/docs/VALHALLA_SETUP.md"
+                      target="_blank" rel="noopener noreferrer" data-road-setup="roadSetupGuide"></a></li>
                     <li><span data-road-setup="roadSetupConfig"></span><pre>trackatlas:
   road_match_port: 8002</pre></li>
                   </ol>
@@ -3146,18 +3139,6 @@ class TrackAtlasPanel extends HTMLElement {
       if (ids.length && roadBulk.value) {
         void this.#changeRoadProfiles(ids, /** @type {RoadProfile} */ (roadBulk.value));
       }
-    });
-    const countries = root.querySelector(".road-countries");
-    const setupDownload = root.querySelector('[data-road-setup="roadSetupDownload"]');
-    countries?.addEventListener("change", (event) => {
-      const selected = [...countries.querySelectorAll("input:checked")]
-        .filter(input => input instanceof HTMLInputElement).map(input => input.value);
-      if (!selected.length) {
-        if (event.target instanceof HTMLInputElement) event.target.checked = true;
-        return;
-      }
-      const query = new URLSearchParams({countries: selected.join(",")});
-      setupDownload?.setAttribute("href", "/trackatlas-assets/valhalla-finland.zip?" + query);
     });
     this.#importArea = /** @type {HTMLElement} */ (root.querySelector(".import-panel"));
     this.#importHeading = /** @type {HTMLElement} */ (root.querySelector("#import-heading"));

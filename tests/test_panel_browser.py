@@ -8090,26 +8090,24 @@ def test_map_layer_ribbon_matches_filters_and_fits_the_panel(chromium, width):
 
 
 @pytest.mark.parametrize(
-    ("width", "language", "settings", "setup", "download"),
+    ("width", "language", "settings", "setup"),
     [
         (
             390,
             "fi-FI",
             "Integraation asetukset",
             "Ota teille kohdistus käyttöön",
-            "Lataa Valhalla-sovellus",
         ),
         (
             1440,
             "en",
             "Integration settings",
             "Set up road matching",
-            "Download Valhalla app",
         ),
     ],
 )
 def test_road_matching_setup_guides_unconfigured_vault(
-    chromium, width, language, settings, setup, download
+    chromium, width, language, settings, setup
 ):
     page = chromium.new_page(viewport={"width": width, "height": 844})
     unexpected = serve_panel(page)
@@ -8124,20 +8122,20 @@ def test_road_matching_setup_guides_unconfigured_vault(
         else "Local road matching",
     )
 
-    download_link = page.get_by_role("link", name=download)
-    expect(download_link).not_to_be_visible()
+    repository = page.get_by_role(
+        "link", name="https://github.com/jvuotila/TrackAtlas-Apps"
+    )
+    expect(repository).not_to_be_visible()
     guide = page.locator(".road-setup summary").get_by_text(setup, exact=True)
     guide.focus()
     page.keyboard.press("Enter")
-    expect(download_link).to_be_visible()
-    expect(download_link).to_have_attribute(
-        "href", "/trackatlas-assets/valhalla-finland.zip"
+    expect(repository).to_be_visible()
+    expect(repository).to_have_attribute(
+        "href", "https://github.com/jvuotila/TrackAtlas-Apps"
     )
-    page.locator('.road-countries input[value="sweden"]').check()
-    expect(download_link).to_have_attribute(
-        "href", "/trackatlas-assets/valhalla-finland.zip?countries=finland%2Csweden"
-    )
-    expect(download_link).to_have_attribute("download", "")
+    expect(page.locator(".road-setup a[download]")).to_have_count(0)
+    expect(page.locator(".road-setup .road-countries")).to_have_count(0)
+    expect(page.locator('[data-road-setup="roadSetupMigration"]')).to_be_visible()
     expect(page.locator(".road-setup pre")).to_contain_text("road_match_port: 8002")
     expect(page.locator(".road-settings-controls")).not_to_be_visible()
     expect(page.locator('[data-map="road-matching"]')).to_be_hidden()
