@@ -117,6 +117,9 @@ automatic network-coverage optimization is not a prerequisite.
   administration UI, trusted acquisition, update/rollback, real HAOS gates).
   Share package identity and lifecycle contracts with future desktop hosts;
   see [RP02.4](ROUTE_PLANNING.md#rp024--independent-map-package-management).
+- RP02.5: app store and GHCR software distribution before the remaining
+  RP02.4.5 acceptance tests; native app update controls and a verified
+  local-to-store migration without map or graph downloads.
 - Establish and validate [HAOS hardware profiles](HARDWARE_REQUIREMENTS.md)
   on representative real systems before declaring minimum/recommended
   full-planner support; prefer prepared packages over mandatory HAOS builds.

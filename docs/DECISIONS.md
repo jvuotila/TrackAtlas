@@ -2219,3 +2219,24 @@ fetch dependencies. The release host and automatic trusted catalog update
 mechanism are future decisions. Data licenses and source credits are kept
 separate from the TrackAtlas software/license model. RP02-A03 blocks
 production distribution pending full review.
+
+### RP02.5 — separate app software distribution
+
+Maintainer requested store-based Valhalla updates before the next HAOS
+acceptance round (2026-12-31). Use Supervisor's supported custom app store
+mechanism and versioned multi-architecture GHCR images, rather than copying
+files from the integration into Supervisor-owned filesystem paths. Keep one
+canonical source tree; generate the store repository from the reviewed
+revision. The app repository URL is a persistent identity. Publish a tested
+image before the corresponding store metadata and never reuse a release tag.
+The integration remains independently distributed through HACS/Marketplace.
+
+The implementation must not give TrackAtlas Docker/host access, expose
+Supervisor credentials, auto-update data packages or weaken RP02-A01/A02.
+Existing local and store app identities differ; preserve the old generation
+until a tested one-time migration transfers the public cache, graph and
+selection markers without downloads. The integration may subsequently guide
+administrators to the native update UI or use an authorized, exact native
+update entity with explicit approval. Do not infer the target from its
+friendly name. Production migration, direct update controls, publication,
+third-party redistribution review and appliance tests remain separate gates.

@@ -1,0 +1,111 @@
+name: Build Valhalla app image
+
+# Publishing is an explicit maintainer operation after source CI has passed.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a new immutable version to GHCR (main only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: valhalla-image
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/jvuotila/trackatlas-valhalla
+
+jobs:
+  validate:
+    uses: ./.github/workflows/validate.yml
+
+  build:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: amd64
+          - runner: ubuntu-24.04-arm
+            platform: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Restrict publication to main
+        if: inputs.publish && github.ref != 'refs/heads/main'
+        run: exit 1
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+        with:
+          version: "0.13.16"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run --locked python scripts/package_valhalla_app.py "$RUNNER_TEMP/store"
+      - name: Build and verify native image
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          TAG="$IMAGE:candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$PLATFORM"
+          docker build --platform "linux/$PLATFORM" \
+            --label "org.opencontainers.image.source=https://github.com/jvuotila/TrackAtlas" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$TAG" "$RUNNER_TEMP/store/valhalla_finland"
+          test "$(docker image inspect --format '{{.Architecture}}' "$TAG")" = "$PLATFORM"
+          # Do not start the app entrypoint: that would download routing data.
+          docker run --rm --network none --entrypoint python3 "$TAG" \
+            -m py_compile /map_cache.py /graph_lifecycle.py /public_map.py
+          docker run --rm --network none --entrypoint bash "$TAG" -n /run.sh
+      - name: Publish architecture candidate
+        if: inputs.publish
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$PLATFORM"
+
+  publish:
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Publish version manifest once
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION=$(sed -n 's/^version: "\([0-9][0-9.]*\)"$/\1/p' custom_components/trackatlas/valhalla_finland/config.yaml)
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" > "$RUNNER_TEMP/tag-check" 2>&1; then
+            echo 'Version already exists; refusing to overwrite it.' >&2
+            exit 1
+          fi
+          # Fail closed on authentication/network errors, not only existing tags.
+          if ! grep -qiF "$IMAGE:$VERSION: not found" "$RUNNER_TEMP/tag-check" &&
+             ! grep -qiF 'manifest unknown' "$RUNNER_TEMP/tag-check"; then
+            echo 'Cannot establish that the version tag is absent.' >&2
+            exit 1
+          fi
+          PREFIX="$IMAGE:candidate-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" "$PREFIX-amd64" "$PREFIX-arm64"
+          docker buildx imagetools inspect "$IMAGE:$VERSION"
