@@ -36,10 +36,16 @@ def test_frontend_locales_have_matching_keys_and_placeholders():
         check_resources(english, translated)
         color_names = translated["panel"]["routeColorNames"].split(",")
         assert len(color_names) == 12 and all(name.strip() for name in color_names)
-        instructions = translated["panel"]["roadSetupCopy"]
+        panel = translated["panel"]
+        instructions = panel["roadSetupInstall"]
+        assert "Valhalla for TrackAtlas" in instructions
+        assert "TrackAtlas Apps" in instructions
+        assert "Home Assistant" in panel["roadSetupAdd"]
+        assert not {"roadSetupCopy", "roadSetupDownload"} & panel.keys()
         assert all(
-            name in instructions
-            for name in ("valhalla_finland", "local_apps", "addons")
+            outdated not in panel[key]
+            for key in ("roadSetupAdd", "roadSetupInstall", "roadSetupMigration")
+            for outdated in ("valhalla_finland", "local_apps", "Samba", "ZIP")
         )
 
 

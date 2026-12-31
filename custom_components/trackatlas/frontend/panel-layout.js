@@ -326,9 +326,6 @@ export const PANEL_LAYOUT_STYLES = `
 .workspace .road-setup { margin: 0; border: 1px solid var(--ta-border); border-radius: 12px; background: var(--ta-page); }
 .workspace .road-setup > summary { padding: 14px 16px; font-weight: 700; color: var(--ta-primary); }
 .workspace .road-setup > :is(fieldset, ol) { margin: 16px; }
-.workspace .road-countries { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.workspace .road-countries > :is(legend, p) { grid-column: 1 / -1; }
-.workspace .road-countries .consent { padding: 10px; border: 1px solid var(--ta-border); border-radius: 8px; background: var(--ta-surface); }
 .workspace .road-setup ol { padding-inline-start: 20px; font-size: 12px; line-height: 1.75; }
 .workspace .road-setup li + li { margin-top: 14px; }
 .workspace .road-setup a { color: var(--ta-primary); text-underline-offset: 3px; }

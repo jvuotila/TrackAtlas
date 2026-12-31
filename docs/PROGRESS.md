@@ -5129,3 +5129,28 @@ requirements and decision records before starting work.
   follow-ups separately; no new dataset download, runtime change,
   build, release or HAOS action performed. Documentation-only
   changes prepared for a separate pull request with maintainer approval.
+
+### Session — 2026-12-31 / repository-first Valhalla installation guidance
+
+- Corrected VALHALLA_SETUP.md and the Local road matching setup UI to
+  use TrackAtlas-Apps as the normal installation path. Removed ZIP
+  download and country selection from that UI; country configuration
+  belongs to the installed app. Retained the existing developer ZIP
+  endpoint, store distribution pipeline and all runtime behavior.
+- All 12 locales updated; existing local installations are explicitly
+  warned not to uninstall or start both apps together. The verified
+  offline migration covers 1.6.0/1.6.1 only; older local 1.0.0 upgrade
+  path and production preservation acceptance remain unverified.
+- Added browser coverage for the repository link, migration warning
+  and absence of the download control in Finnish/English.
+- Local checks: Ruff lint/format (114 files), mypy (33 sources),
+  TypeScript, 21 Node tests, build and 38 focused Python tests passed.
+  The two updated browser cases were attempted, but Chromium's local
+  Mach-port permission denial prevented startup. CI verification
+  remains required; no HAOS changes.
+
+- PR #124's first push validation failed a legacy locale contract
+  assertion referencing the removed roadSetupCopy key. Replaced that
+  assertion with checks for the current app/repository names and absence
+  of obsolete local-install guidance in every locale. Matching keys
+  and placeholders are still checked. No runtime changes.
