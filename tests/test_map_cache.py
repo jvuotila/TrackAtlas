@@ -194,3 +194,55 @@ def test_graph_lifecycle_retains_old_graph_and_is_independent(tmp_path, monkeypa
     assert unrelated.exists()
     assert lifecycle.marker.exists()
     sys.modules.pop("map_cache", None)
+
+
+@pytest.mark.parametrize("replacement", [b"longer extract", b"x"])
+def test_graph_stage_rejects_source_size_changes(tmp_path, monkeypatch, replacement):
+    import hashlib
+    import shutil
+
+    monkeypatch.syspath_prepend(str(APP_DIRECTORY))
+    lifecycle_class = run_path(str(APP_DIRECTORY / "graph_lifecycle.py"))[
+        "GraphLifecycle"
+    ]
+    (tmp_path / "map_cache").mkdir()
+    lifecycle = lifecycle_class(tmp_path, "finland")
+    source = tmp_path / "source.pbf"
+    original = b"extract"
+    source.write_bytes(original)
+    disk_usage = shutil.disk_usage
+
+    def mutate(path):
+        source.write_bytes(replacement)
+        return disk_usage(path)
+
+    monkeypatch.setattr(shutil, "disk_usage", mutate)
+    with pytest.raises(ValueError, match="size changed"):
+        lifecycle.prepare(source, hashlib.sha256(original).hexdigest())
+    assert (lifecycle.candidate / "selected.osm.pbf").stat().st_size <= len(original)
+
+
+def test_approved_graph_rebuild_quarantines_incomplete_active(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.syspath_prepend(str(APP_DIRECTORY))
+    lifecycle_class = run_path(str(APP_DIRECTORY / "graph_lifecycle.py"))[
+        "GraphLifecycle"
+    ]
+    (tmp_path / "map_cache").mkdir()
+    lifecycle = lifecycle_class(tmp_path, "finland")
+    lifecycle.active.mkdir()
+    (lifecycle.active / "incomplete").write_text("preserve")
+    for path in (lifecycle.previous, lifecycle.candidate):
+        path.mkdir()
+        (path / "valhalla.json").write_text("{}")
+        (path / "valhalla_tiles.tar").write_text("graph")
+    (lifecycle.candidate / "graph-source.sha256").write_text("a" * 64)
+    lifecycle.publish(lifecycle.candidate)
+    assert lifecycle.metadata()["selected"] == "a" * 64
+    assert lifecycle.previous.is_dir()
+    assert list(lifecycle.cache.glob(".graph-invalid-finland-*/graph/incomplete"))
+    (lifecycle.active / "graph-source.sha256").write_text("b" * 64)
+    lifecycle.recover()
+    assert lifecycle.metadata()["selected"] == "a" * 64
+    assert "differs from saved selection" in capsys.readouterr().out

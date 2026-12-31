@@ -425,9 +425,19 @@ def test_optional_terrain_package_install_and_reuse(tmp_path, kind):
         },
     }
     (source / manifest_name).write_text(json.dumps(manifest))
-    cache = tmp_path / kind
+    root = tmp_path / "map_cache"
+    cache = root / MODULE["PACKAGE_DIRECTORIES"][kind]
     assert install_once(source, cache, kind)
     assert archive_info(cache, kind) == manifest
+    row = next(
+        row
+        for row in MODULE["package_inventory"](root)["packages"]
+        if row["kind"] == kind
+    )
+    assert row["provenance"] == {
+        "license": manifest["license"],
+        "retrieved": manifest["retrieved"],
+    }
     (source / archive_name).unlink()
     assert not install_once(source, cache, kind)
 
@@ -1279,3 +1289,82 @@ def test_acceptance_independent_digiroad_update_low_space_and_rollback(
     rolled_back = evidence(cache, "finland")["files"]
     assert unrelated(rolled_back) == unrelated(baseline)
     assert rolled_back["planner-digiroad/digiroad.pmtiles"]["sha256"] == old_sha
+
+
+def test_restart_does_not_replace_backed_up_selection(tmp_path):
+    cache = tmp_path / "map_cache"
+    cache.mkdir()
+    stage(cache / "planner-finland", b"PMTiles\x03" + bytes(200))
+    MODULE["write_selection"](cache, "base", "b" * 64)
+    MODULE["initialize_packages"](cache, tmp_path / "import")
+    entry = MODULE["package_inventory"](cache)["packages"][0]
+    assert entry["desired_version"] == "b" * 64
+    assert entry["restore_required"]
+    MODULE["write_selection"](cache, "base", None)
+    MODULE["initialize_packages"](cache, tmp_path / "import")
+    entry = MODULE["package_inventory"](cache)["packages"][0]
+    assert entry["desired_version"] is None
+    assert entry["removed_selection_mismatch"]
+
+
+def test_corrupt_optional_journal_isolated_and_quarantine_guarded(tmp_path, capsys):
+    cache = tmp_path / "map_cache"
+    cache.mkdir()
+    stage(cache / "planner-finland", b"PMTiles\x03" + bytes(200))
+    journal = cache / ".rollback-sea"
+    journal.mkdir()
+    (journal / "sea.json").write_text("invalid")
+    MODULE["initialize_packages"](cache, tmp_path / "import")
+    assert "sea recovery requires inspection" in capsys.readouterr().out
+    rows = {r["kind"]: r for r in MODULE["package_inventory"](cache)["packages"]}
+    assert rows["base"]["state"] == "installed"
+    assert rows["sea"]["state"] == "invalid"
+    token = rows["sea"]["damage_token"]
+    (journal / "sea.json").write_text("changed")
+    change = MODULE["change_package"]
+    with pytest.raises(ValueError, match="changed since approval"):
+        change(cache, tmp_path, "sea", "quarantine", token, None)
+    rows = {r["kind"]: r for r in MODULE["package_inventory"](cache)["packages"]}
+    change(cache, tmp_path, "sea", "quarantine", rows["sea"]["damage_token"], None)
+    assert not journal.exists()
+    assert list(cache.glob(".quarantine-sea-*/.rollback-sea/sea.json"))
+    assert MODULE["package_inventory"](cache)["packages"][0]["state"] == "installed"
+
+
+def test_quarantine_damaged_active_retains_previous_for_restore(tmp_path):
+    cache = tmp_path / "map_cache"
+    change = MODULE["change_package"]
+    old = stage(tmp_path / "old", b"PMTiles\x03" + bytes(200))
+    new = stage(tmp_path / "new", b"PMTiles\x03" + bytes([1]) * 200)
+    old_sha = archive_info(old)["archive"]["sha256"]
+    new_sha = archive_info(new)["archive"]["sha256"]
+    change(cache, old, "base", "install", None, old_sha)
+    change(cache, new, "base", "update", old_sha, new_sha)
+    (cache / "planner-finland" / "map.json").write_text("invalid")
+    entry = MODULE["package_inventory"](cache)["packages"][0]
+    change(cache, new, "base", "quarantine", entry["damage_token"], None)
+    assert list(cache.glob(".quarantine-base-*/planner-finland/map.json"))
+    change(cache, new, "base", "rollback", None, old_sha)
+    assert archive_info(cache / "planner-finland")["archive"]["sha256"] == old_sha
+
+
+def test_operation_returns_sanitized_checksum_failure(tmp_path, monkeypatch, capsys):
+    source = stage(tmp_path / "source", b"PMTiles\x03" + bytes(200))
+    version = archive_info(source)["archive"]["sha256"]
+    (source / "finland.pmtiles").write_bytes(b"PMTiles\x03" + bytes([1]) * 200)
+    cache = tmp_path / "map_cache"
+    globals_ = MODULE["run_package_operation"].__globals__
+    operation = {"state": "running"}
+    monkeypatch.setitem(globals_, "CACHE", cache / "planner-finland")
+    monkeypatch.setitem(globals_, "IMPORT", source)
+    monkeypatch.setitem(globals_, "OPERATION", operation)
+    MODULE["run_package_operation"](
+        {
+            "kind": "base",
+            "action": "install",
+            "expected_current": None,
+            "expected_candidate": version,
+        }
+    )
+    assert operation == {"state": "failed", "failure_code": "checksum"}
+    assert str(tmp_path) not in capsys.readouterr().out

@@ -2484,7 +2484,12 @@ class TrackAtlasPanel extends HTMLElement {
                 <span data-settings-title="mapSettings"></span>
               </summary>
               <div class="settings-content map-settings">
-                <button type="button" class="map-packages-open" data-settings-title="mapPackages" hidden></button>
+                <button type="button" class="map-packages-open" aria-haspopup="dialog" aria-controls="map-packages-dialog" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>
+                  </svg>
+                  <span data-settings-title="mapPackages"></span>
+                </button>
                 <section class="framing-settings" aria-labelledby="framing-heading">
                   <h3 id="framing-heading" data-settings-title="mapFraming"></h3>
                   <label class="framing-radius-label">
@@ -2731,7 +2736,7 @@ class TrackAtlasPanel extends HTMLElement {
             </ul>
           </div>
         </dialog>
-        <dialog class="map-packages-dialog" aria-labelledby="map-packages-heading">
+        <dialog class="map-packages-dialog" id="map-packages-dialog" aria-labelledby="map-packages-heading">
           <div class="map-packages-header">
             <h2 id="map-packages-heading"></h2>
             <button type="button" class="map-packages-refresh"></button>
@@ -3309,7 +3314,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#drawerClose.addEventListener("click", () => this.#closeDrawer(true));
     root.addEventListener("keydown", (event) => {
       if (!(event instanceof KeyboardEvent) || event.key !== "Escape") return;
-      if (root.querySelector("dialog.local-map-dialog[open]")) return;
+      if (root.querySelector("dialog.local-map-dialog[open], dialog.map-packages-dialog[open], dialog.map-about-dialog[open]")) return;
       if (event.composedPath().some((item) => item instanceof HTMLDialogElement &&
           (item.classList.contains("poster-dialog") || item.classList.contains("recovery-dialog") ||
            item.classList.contains("recovery-reset-dialog") || item.classList.contains("archives-dialog")))) return;

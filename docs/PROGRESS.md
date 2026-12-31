@@ -4817,3 +4817,89 @@ requirements and decision records before starting work.
   update, backup/restore, performance measurement or GitHub CI executed.
   RP02-A01/A02/A03 remain blocking and unchecked. No commit, merge,
   version bump, production HAOS changes or release.
+
+### Session — 2026-12-31 / RP02.4.5 real HAOS functional acceptance
+
+- Maintainer tested the RP02.4 implementation merged in PR #117
+  (`b54cee418586986926aa49b2e743fdbfecae1b93`) with Valhalla app 1.6.0
+  on HAOS, starting without the companion app. Management pairing,
+  local package discovery and explicit installation via the UI succeeded.
+- All six Finland packages installed, approximately 4.52 GB total:
+  OSM basemap `45fe5ba856b3` (2.11 GB), Digiroad `91ff234a0a13`
+  (558.22 MB), overview `d60c082842b5` (7.74 MB), sea `a86c59e9ebb1`
+  (58.59 MB), relief `df8a4a7c66f9` (3.5 MB), and contours
+  `20fc7f87e657` (1.78 GB). Inventory showed 7.77 GB free after
+  installation, including remaining local staging copies.
+- Maintainer confirmed sea coloring, automatic relief, selectable contours,
+  Digiroad surfaces and coverage, broad-area condition and barrier clusters,
+  light/dark themes, and responsive panning/zooming.
+- Explicit contour removal hid its layer control and left other layers
+  working. Reinstallation restored contour rendering. After a full HAOS
+  restart, all six packages remained installed, the map and all layers
+  worked, and no user-initiated package reinstallation/download was needed.
+- **Functional local-install, modularity and restart smoke tests accepted.**
+  Evidence is maintainer confirmation and inventory screenshots, not
+  instrumented artifact/network/build counters or file identity snapshots.
+  No measured resource qualification or route smoke result is asserted.
+- The full RP02.4.5 production acceptance matrix in TESTING.md remains
+  open: separate online/offline software-only updates, independent update,
+  controlled transfer failure/resume and rollback, actual Supervisor
+  backup/restore, graph lifecycle and hardware qualification. RP02-A01/A02
+  remain unchecked until this evidence exists. RP02-A03 and public catalog
+  distribution remain subject to the separate license review.
+
+### Session — 2026-12-31 / RP02.4 package administration UI follow-up
+
+- Responded to maintainer feedback with a full-width, themed Map packages
+  launcher aligned with the other map settings cards, with an accessible
+  dialog relationship and keyboard operation.
+- Added expandable read-only pairing instructions with placeholder-only
+  YAML examples, and a visible enabled status. Show local import steps,
+  exact expected filenames for missing packages, and an honest notice when
+  no approved public catalog is available. Existing authorization,
+  package lifecycle and graph behavior remain unchanged.
+- Finnish and English instructions; other locales retain existing localized
+  strings and use English for newly introduced guidance.
+- Local lint, format, mypy, TypeScript, 21 Node tests and build passed.
+  Added narrow/wide browser regression coverage; local Chromium launch
+  was blocked by macOS Mach-port permissions, so real browser results
+  depend on CI. The earlier real HAOS functional test evidence above
+  applies to the merged RP02.4 version, not this new UI follow-up.
+
+### Session — 2026-12-31 / RP02.4 review hardening
+
+- Implemented fixes for the ten Copilot findings. Bounded graph extract
+  staging to its inspected size; preserve incomplete graph generations in
+  a separate quarantine without rotating out a valid predecessor. Ordinary
+  restart preserves saved map and graph selections and reports mismatches.
+- Isolate optional-package journal failures, keep unresolved packages
+  unavailable, and provide an explicitly confirmed quarantine command with
+  a fixed-file identity token. Retain damaged files separately; do not
+  silently delete them or overwrite the previous verified generation.
+- Report bounded failure codes for checksum, space, dependency, transfer,
+  stale approval, storage, recovery and invalid data, with FI/EN guidance.
+  Log invalid catalog configuration without echoing its values. Expose
+  local manifest license/retrieval metadata separately from snapshot dates.
+- Preserve package dialog scroll, setup expansion and control focus during
+  refresh, and let Escape close the two modals before background drawers.
+- Focused Python tests (75), Node (21), TypeScript, build, Ruff and mypy
+  passed locally. Chromium still cannot start under macOS Mach-port
+  restrictions; browser regressions await CI. Real interrupted-operation
+  and appliance upgrade acceptance remain open. No app version bump,
+  commit, push, merge or HAOS deployment. A future release needs a
+  coordinated integration and companion app update for the new command.
+
+### Session — 2026-12-31 / RP02.4 review release candidate 1.6.1
+
+- Bumped the companion app to 1.6.1 for the graph/map lifecycle and UI
+  review fixes; update the integration and app together. No map schema or
+  archive version change, and no new map download is required by design.
+- Addressed the PR #118 push-only TCX browser failure: calculate the
+  sensor chart bounds and dispatch the pointer event on the same live SVG
+  in one browser evaluation. Keep the existing visibility, cursor, marker
+  and plaintext-download assertions; no retries or skipped assertions.
+- Local lint/format (102 files), mypy (32 sources), TypeScript, build,
+  21 Node tests and 75 focused Python tests passed. The TCX browser test
+  could not launch locally due to the existing macOS Mach-port restriction;
+  its regression and new dialog tests must pass in both CI workflows.
+  Real HAOS update and production acceptance gates remain pending.

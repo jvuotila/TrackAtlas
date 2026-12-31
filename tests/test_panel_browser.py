@@ -133,7 +133,17 @@ def test_package_inventory_is_explicit_and_handles_staged_candidates(chromium, w
     page.get_by_role("button", name="Integration settings", exact=True).click()
     page.get_by_text("Map settings", exact=True).click()
     assert page.evaluate("window.packageInventoryRequests ?? 0") == 0
-    page.get_by_role("button", name="Map packages", exact=True).click()
+    launcher = page.get_by_role("button", name="Map packages", exact=True)
+    expect(launcher).to_have_attribute("aria-haspopup", "dialog")
+    expect(launcher).to_have_attribute("aria-controls", "map-packages-dialog")
+    launcher_box = launcher.bounding_box()
+    framing_box = page.locator(".framing-settings").bounding_box()
+    assert launcher_box is not None and framing_box is not None
+    assert abs(launcher_box["width"] - framing_box["width"]) <= 1
+    assert abs(launcher_box["x"] - framing_box["x"]) <= 1
+    assert launcher_box["height"] >= 44
+    launcher.focus()
+    page.keyboard.press("Enter")
     dialog = page.get_by_role("dialog", name="Map packages")
     expect(dialog.get_by_text("Free space: 4.2 GB")).to_be_visible()
     expect(dialog.get_by_role("listitem")).to_have_count(6)
@@ -142,11 +152,52 @@ def test_package_inventory_is_explicit_and_handles_staged_candidates(chromium, w
         dialog.get_by_text("Local candidate: Ready for verification")
     ).to_be_visible()
     expect(dialog.get_by_text("Required free space: 1.97 GB")).to_be_visible()
+    expect(
+        dialog.get_by_text("Public distribution of prepared map packages", exact=False)
+    ).to_be_visible()
+    expect(
+        dialog.get_by_text("overview.json + overview.zip", exact=False)
+    ).to_be_visible()
+    setup = dialog.locator(".map-management-setup")
+    expect(setup).to_be_visible()
+    setup.locator("summary").click()
+    expect(setup.get_by_text("openssl rand -hex 32", exact=True)).to_be_visible()
+    expect(
+        setup.get_by_text("map_management_key: !secret", exact=False)
+    ).to_be_visible()
+    expect(setup.get_by_text("Keep the key private.", exact=False)).to_be_visible()
     dialog.get_by_role("button", name="Refresh").click()
     expect(dialog.get_by_text("Free space: 4.3 GB")).to_be_visible()
     assert page.evaluate("window.packageInventoryRequests") == 2
     page.keyboard.press("Escape")
     expect(dialog).not_to_be_visible()
+    assert not unexpected
+
+
+def test_package_progress_preserves_pause_focus_and_dialog_scroll(chromium):
+    page = chromium.new_page(viewport={"width": 390, "height": 600})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&packages&packageDownload")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    page.get_by_text("Map settings", exact=True).click()
+    page.get_by_role("button", name="Map packages", exact=True).click()
+    dialog = page.get_by_role("dialog", name="Map packages")
+    pause = dialog.locator('[data-package-focus^="pause:"]')
+    expect(pause).to_be_visible()
+    pause.focus()
+    scroll = dialog.evaluate(
+        "node => { node.scrollTop = node.scrollHeight; return node.scrollTop; }"
+    )
+    assert scroll > 0
+    page.wait_for_function("window.packageInventoryRequests >= 2")
+    expect(dialog.get_by_text("Free space: 4.3 GB")).to_be_visible()
+    expect(pause).to_be_focused()
+    assert abs(dialog.evaluate("node => node.scrollTop") - scroll) <= 2
+    page.keyboard.press("Escape")
+    expect(dialog).not_to_be_visible()
+    expect(page.get_by_role("button", name="Map packages", exact=True)).to_be_visible()
     assert not unexpected
 
 
@@ -2045,17 +2096,31 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
             ]
         )
         marker = page.locator(".map-profile-marker")
+
+        # Read geometry and dispatch the pointer event on the same live SVG.
+        # Responsive chart rendering can replace the element between calls.
+        def move_sensor_pointer(profile, fraction):
+            expect(profile).to_be_visible()
+            profile.evaluate(
+                """(node, fraction) => {
+                    const bounds = node.getBoundingClientRect();
+                    if (!node.isConnected || bounds.width <= 0 || bounds.height <= 0) {
+                        throw new Error("Sensor profile is not rendered");
+                    }
+                    const x = bounds.x + bounds.width * (54 + 574 * fraction) / 640;
+                    node.dispatchEvent(new PointerEvent("pointermove", {
+                        bubbles: true, clientX: x, pointerType: "mouse"
+                    }));
+                }""",
+                fraction,
+            )
+
         for label in ("Heart rate", "Cadence", "Power", "Temperature"):
             profile = detail.get_by_role("slider", name=label)
             expect(profile.locator(".elevation-area").first).to_be_visible()
             expect(profile.locator(".elevation-grid")).to_have_count(5)
-            bounds = profile.bounding_box()
-            assert bounds is not None
             for fraction in (0.25, 0.75):
-                x = bounds["x"] + bounds["width"] * (54 + 574 * fraction) / 640
-                profile.dispatch_event(
-                    "pointermove", {"clientX": x, "pointerType": "mouse"}
-                )
+                move_sensor_pointer(profile, fraction)
                 expect(marker).to_be_visible()
                 expect(detail.locator(".profile-cursor:not([hidden])")).to_have_count(5)
                 position = marker.evaluate("marker => marker.offsetLeft")
@@ -2064,17 +2129,11 @@ def test_map_activity_downloads_original_after_plaintext_confirmation(
                 else:
                     assert first != position
             if label == "Heart rate":
-                x = bounds["x"] + bounds["width"] * (54 + 574 * 0.375) / 640
-                profile.dispatch_event(
-                    "pointermove", {"clientX": x, "pointerType": "mouse"}
-                )
+                move_sensor_pointer(profile, 0.375)
                 expect(marker).to_be_hidden()
                 expect(detail.locator(".profile-cursor:not([hidden])")).to_have_count(0)
             if label == "Cadence":
-                x = bounds["x"] + bounds["width"] * (54 + 574 * 0.375) / 640
-                profile.dispatch_event(
-                    "pointermove", {"clientX": x, "pointerType": "mouse"}
-                )
+                move_sensor_pointer(profile, 0.375)
                 expect(detail.locator(".profile-cursor:not([hidden])")).to_have_count(4)
                 expect(
                     detail.locator('[data-sensor="heartRate"] .profile-cursor')

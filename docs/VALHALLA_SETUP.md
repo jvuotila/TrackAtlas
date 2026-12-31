@@ -299,9 +299,10 @@ verification. The released 1.5.0 app does not expose this inventory; the view re
 
 ### RP02.4.2b development: opt-in local package management
 
-This is development functionality, not a released app version. To activate
-commands, generate a unique random 256-bit management key on a trusted
-machine:
+The local package-management UI is available with the RP02.4 integration
+and app 1.6.0. Open Settings → Map settings → Map packages. Until paired,
+the inventory is read-only and the setup instructions explain the following
+steps. Generate a unique random 256-bit management key on a trusted machine:
 
 ```sh
 openssl rand -hex 32
@@ -337,7 +338,11 @@ For the earlier RP02.4.2b candidate, the first-install paths for
 unmanaged packages were unchanged. RP02.4.5 restricts automatic local
 staging import to a previously unused map installation; once any package
 has been selected, install further optional packages explicitly from Map
-packages. Full rollback and catalog behavior is described below. Actual HAOS app configuration and browser validation are pending.
+packages. The dialog identifies missing package filenames and explains that
+public distribution is not yet available without an approved catalog.
+Full rollback and catalog behavior is described below. Real HAOS local
+installation, contour removal/reinstallation and restart functional tests
+passed (see PROGRESS.md); production acceptance remains open.
 
 
 ### RP02.4.3 development — approved catalog downloads
@@ -375,7 +380,7 @@ of old abandoned partial versions and rollback history are RP02.4.4.
 
 ### RP02.4.4 development — recovery and rollback
 
-The RP02.4 candidate app version is 1.6.0. Update the integration and
+The RP02.4 review-hardening app version is 1.6.1. Update the integration and
 companion app together; retain all installed map archives and graph data.
 
 Each successfully replaced map package retains one preceding verified
@@ -445,3 +450,22 @@ This path is a development candidate, not an instruction to deploy before
 integration tests. The pinned real Valhalla image, graph-generation path
 compatibility, HAOS restart/restore and peak storage need validation before
 RP02.4.5 acceptance.
+
+### Damaged package recovery
+
+When the inventory identifies an invalid generation, an administrator can
+explicitly quarantine it from Map packages. The command checks the damaged
+fixed-file identity again before moving it; it does not delete the data or
+replace a usable previous generation. Quarantined files remain under the
+app's backup-excluded map cache and still occupy disk space. Afterward,
+explicitly restore the previous version or install a verified candidate.
+A damaged dependent must be addressed before changing the basemap. Review
+remaining quarantined data before manually reclaiming disk space.
+
+An incomplete active routing graph can be replaced by an explicitly
+approved build while preserving the incomplete data separately. Saved
+selections are not changed by an ordinary restart if a different cached
+version exists. Inspect the reported mismatch and explicitly restore or
+approve a new version. These recovery changes require the matching
+integration and companion app 1.6.1; no production HAOS acceptance
+or release is asserted by local tests alone.

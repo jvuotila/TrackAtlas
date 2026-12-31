@@ -247,9 +247,29 @@ export const PANEL_LAYOUT_STYLES = `
 .workspace .settings-content { padding: 8px 16px 20px; }
 .workspace .settings-panel:not([hidden]) { gap: 16px; margin-top: 20px; }
 .workspace .map-settings { padding: 8px 16px 16px; }
-.workspace .map-settings > :is(.framing-settings, .heatmap-settings) {
+.workspace .map-settings > :is(.map-packages-open, .framing-settings, .heatmap-settings) {
   padding: 18px; border: 1px solid var(--ta-border); border-radius: 12px;
   background: var(--ta-page);
+}
+/* A full-width settings card is also the dialog launcher. */
+.workspace .map-settings > .map-packages-open:not([hidden]) {
+  display: flex; align-items: center; gap: 12px; box-sizing: border-box;
+  width: 100%; min-height: 60px; text-align: start; color: var(--ta-text);
+  font-size: 14px; font-weight: 800; letter-spacing: -.015em;
+}
+.workspace .map-packages-open svg {
+  width: 22px; height: 22px; flex: none; fill: none; stroke: var(--ta-primary);
+  stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round;
+}
+.workspace .map-packages-open span { min-width: 0; overflow-wrap: anywhere; }
+.workspace .map-packages-open::after {
+  content: ""; flex: none; width: 7px; height: 7px; margin-inline-start: auto;
+  border: solid var(--ta-primary); border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.workspace .map-settings > .map-packages-open:hover,
+.workspace .map-settings > .map-packages-open:focus-visible {
+  border-color: var(--ta-primary); background: var(--ta-tint);
 }
 .workspace .map-settings h3 { margin-bottom: 18px; font-size: 14px; font-weight: 800; letter-spacing: -.015em; }
 .workspace .framing-radius-label { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
@@ -502,6 +522,27 @@ export const PANEL_LAYOUT_STYLES = `
     min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
 }
+/* Pairing guidance is prominent when package operations are unavailable. */
+:host .map-packages-dialog .map-management-setup {
+  padding: 14px; border: 1px solid var(--ta-primary);
+  border-radius: 12px; background: var(--ta-page); color: var(--ta-text);
+}
+:host .map-packages-dialog .map-management-setup summary {
+  cursor: pointer; color: var(--ta-primary); font-weight: 700;
+  min-height: 44px; align-content: center;
+}
+:host .map-packages-dialog .map-management-setup summary:focus-visible {
+  outline: 2px solid var(--ta-primary); outline-offset: 3px;
+}
+:host .map-packages-dialog .map-management-steps { padding-inline-start: 24px; }
+:host .map-packages-dialog .map-management-steps li + li { margin-block-start: 12px; }
+:host .map-packages-dialog .map-management-steps pre {
+  padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere;
+  border: 1px solid var(--ta-border); border-radius: 8px; background: var(--ta-surface);
+  font-size: 12px; user-select: text;
+}
+:host .map-packages-dialog .map-management-private { color: var(--ta-muted); }
+:host .map-packages-dialog .map-management-enabled { color: var(--ta-primary); font-weight: 600; }
 :host .map-about-dialog::backdrop { background: rgb(0 0 0 / 60%); }
 :host .map-about-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 :host .map-about-header h2 { margin: 0; font-size: 1.25rem; }
