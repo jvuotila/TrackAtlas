@@ -98,6 +98,7 @@
     "mapAboutVersions": "Exact installed package versions, source dates and provenance are available in Map packages for administrators. Package-level license review is required before distribution.",
     "mapPackageVersion": "Version",
     "mapPackageSourceYear": "Source year",
+    "mapPackageFinland": "Finland",
     "mapPackageBase": "OSM basemap",
     "mapPackageDigiroad": "Digiroad",
     "mapPackageOverview": "Gate and condition overview",

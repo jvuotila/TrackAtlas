@@ -56,7 +56,7 @@ def test_speed_gradient_colors_cover_ratio_stops_and_interpolation(chromium):
     colors = page.evaluate(
         """async () => {
           const {speedGradientColor, speedRatioAtPosition} =
-            await import("/speed-gradient.js");
+            await import("/trackatlas-assets/test-version/speed-gradient.js");
           return {
             stops: [0.4, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.2]
               .map(speedGradientColor),
@@ -203,6 +203,8 @@ def test_package_inventory_is_explicit_and_handles_staged_candidates(chromium, w
 def test_package_inventory_finnish_dark_theme_and_text_enlargement(chromium):
     page = chromium.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
     unexpected = serve_panel(page)
+    # Some clients fall back to English despite a Finnish UI preference.
+    page.add_init_script("Intl.DisplayNames = class { of() { return 'Finland'; } }")
     page.goto(f"{ORIGIN}/?locked&packages&language=fi-FI&dark")
     page.get_by_label("Holvin tunnuslause").fill("synthetic current")
     page.get_by_role("button", name="Avaa holvin lukitus").click()
@@ -1737,9 +1739,7 @@ def serve_panel(page, tile_requests=None):
             "/route-colors.js": PANEL.with_name("route-colors.js"),
             "/panel-layout.js": PANEL.with_name("panel-layout.js"),
             **{
-                f"/trackatlas-assets/local-map/{name}": PANEL.parent
-                / "local-map"
-                / name
+                f"/local-map/{name}": PANEL.parent / "local-map" / name
                 for name in (
                     "preview.mjs",
                     "style.mjs",
@@ -1769,8 +1769,15 @@ def serve_panel(page, tile_requests=None):
             "/ajolasipossu.svg": PANEL.with_name("ajolasipossu.svg"),
             "/trackatlas-icon.png": PANEL.parents[1] / "brand" / "icon.png",
         }
-        if url.netloc == "trackatlas.test" and url.path in files:
-            route.fulfill(path=files[url.path])
+        asset_prefix = "/trackatlas-assets/test-version"
+        if url.netloc == "trackatlas.test" and url.path == "/":
+            route.fulfill(path=HARNESS)
+        elif (
+            url.netloc == "trackatlas.test"
+            and url.path.startswith(asset_prefix + "/")
+            and url.path.removeprefix(asset_prefix) in files
+        ):
+            route.fulfill(path=files[url.path.removeprefix(asset_prefix)])
         elif tile_requests is not None and url.netloc == "tile.openstreetmap.org":
             tile_requests.append(route.request)
             route.fulfill(
@@ -7230,7 +7237,8 @@ def test_selected_speed_colors_follow_the_rendered_road_geometry(chromium):
     page.goto(ORIGIN)
     colors = page.evaluate(
         """async () => {
-          const {ActivityMap} = await import("/activity-map.js");
+          const {ActivityMap} = await import(
+            "/trackatlas-assets/test-version/activity-map.js");
           const canvas = document.createElement("canvas");
           canvas.style.cssText = "width:320px;height:240px;display:block";
           const tiles = document.createElement("div");
@@ -7264,7 +7272,8 @@ def test_speed_coloring_follows_bends_and_does_not_span_disconnected_paths(chrom
     page.goto(ORIGIN)
     result = page.evaluate(
         """async () => {
-          const {alignSpeedLegs} = await import("/speed-gradient.js");
+          const {alignSpeedLegs} = await import(
+            "/trackatlas-assets/test-version/speed-gradient.js");
           const leg = [0, -0.02, 0.2, -0.02, 2, 70];
           return {
             bend: alignSpeedLegs([[[0, 0], [0.1, 0.02], [0.2, 0]]], [leg]),

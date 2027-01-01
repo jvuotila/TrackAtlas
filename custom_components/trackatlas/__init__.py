@@ -1,5 +1,6 @@
 """TrackAtlas foundation integration."""
 
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -53,7 +54,54 @@ CONFIG_SCHEMA = vol.Schema(
     },
     extra=vol.ALLOW_EXTRA,
 )
-PANEL_MODULE_URL = "/trackatlas-assets/panel.js"
+FRONTEND_MODULE_KEY = "trackatlas_frontend_module"
+
+
+def _frontend_assets(frontend_path: Path) -> dict[str, Path]:
+    """List only the packaged public resources that may be served."""
+    names = (
+        "panel.js",
+        "activity-map.js",
+        "route-colors.js",
+        "speed-gradient.js",
+        "panel-layout.js",
+        "poster.js",
+        "ajolasipossu.svg",
+        *(
+            f"locales/{language}.json"
+            for language in PANEL_LANGUAGES
+            if language != "auto"
+        ),
+        *(
+            f"local-map/{name}"
+            for name in (
+                "preview.mjs",
+                "style.mjs",
+                "barriers.mjs",
+                "digiroad-style.mjs",
+                "terrain-style.mjs",
+                "package-inventory.mjs",
+                "maplibre-gl.js",
+                "maplibre-gl.css",
+                "pmtiles.js",
+                "MAPLIBRE-LICENSE.txt",
+                "PMTILES-LICENSE.txt",
+                "FFLATE-LICENSE.txt",
+            )
+        ),
+    )
+    assets = {name: frontend_path / name for name in names}
+    assets["trackatlas-icon.png"] = frontend_path.parent / "brand" / "icon.png"
+    return assets
+
+
+def _frontend_asset_version(assets: dict[str, Path]) -> str:
+    """Fingerprint the entire public bundle, including lazy modules and locales."""
+    digest = sha256()
+    for name, path in sorted(assets.items()):
+        digest.update(name.encode("utf-8") + b"\0")
+        digest.update(sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -62,79 +110,18 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         hass.data[ROAD_MATCH_PORT] = port
     if key := config.get(DOMAIN, {}).get("map_management_key"):
         hass.data[MANAGEMENT_KEY] = key
-    frontend_path = Path(__file__).parent / "frontend"
+    assets = _frontend_assets(Path(__file__).parent / "frontend")
+    version = await hass.async_add_executor_job(_frontend_asset_version, assets)
+    # A versioned directory also changes the URLs of relative ES module imports.
+    # A query parameter on panel.js alone would leave those imports unchanged.
+    asset_base = f"/trackatlas-assets/{version}"
     await hass.http.async_register_static_paths(
         [
-            StaticPathConfig(
-                PANEL_MODULE_URL, str(frontend_path / "panel.js"), cache_headers=False
-            ),
-            StaticPathConfig(
-                "/trackatlas-assets/activity-map.js",
-                str(frontend_path / "activity-map.js"),
-                cache_headers=False,
-            ),
-            StaticPathConfig(
-                "/trackatlas-assets/route-colors.js",
-                str(frontend_path / "route-colors.js"),
-                cache_headers=False,
-            ),
-            StaticPathConfig(
-                "/trackatlas-assets/speed-gradient.js",
-                str(frontend_path / "speed-gradient.js"),
-                cache_headers=False,
-            ),
-            StaticPathConfig(
-                "/trackatlas-assets/panel-layout.js",
-                str(frontend_path / "panel-layout.js"),
-                cache_headers=False,
-            ),
-            StaticPathConfig(
-                "/trackatlas-assets/poster.js",
-                str(frontend_path / "poster.js"),
-                cache_headers=False,
-            ),
-            *(
-                StaticPathConfig(
-                    f"/trackatlas-assets/locales/{language}.json",
-                    str(frontend_path / "locales" / f"{language}.json"),
-                    cache_headers=False,
-                )
-                for language in PANEL_LANGUAGES
-                if language != "auto"
-            ),
-            StaticPathConfig(
-                "/trackatlas-assets/ajolasipossu.svg",
-                str(frontend_path / "ajolasipossu.svg"),
-                cache_headers=False,
-            ),
-            StaticPathConfig(
-                "/trackatlas-assets/trackatlas-icon.png",
-                str(frontend_path.parent / "brand" / "icon.png"),
-                cache_headers=False,
-            ),
-            *[
-                StaticPathConfig(
-                    f"/trackatlas-assets/local-map/{name}",
-                    str(frontend_path / "local-map" / name),
-                    cache_headers=False,
-                )
-                for name in (
-                    "preview.mjs",
-                    "style.mjs",
-                    "barriers.mjs",
-                    "digiroad-style.mjs",
-                    "terrain-style.mjs",
-                    "package-inventory.mjs",
-                    "maplibre-gl.js",
-                    "maplibre-gl.css",
-                    "pmtiles.js",
-                    "MAPLIBRE-LICENSE.txt",
-                    "PMTILES-LICENSE.txt",
-                    "FFLATE-LICENSE.txt",
-                )
-            ],
+            StaticPathConfig(f"{asset_base}/{name}", str(path), cache_headers=False)
+            for name, path in assets.items()
         ]
     )
+    hass.data[FRONTEND_MODULE_KEY] = f"{asset_base}/panel.js"
     hass.http.register_view(PublicMapView)
     hass.http.register_view(SoftwareVersionsView)
     hass.http.register_view(VaultView)
@@ -174,7 +161,7 @@ async def async_setup_entry(
         webcomponent_name="trackatlas-panel",
         sidebar_title="TrackAtlas",
         sidebar_icon="mdi:map-marker-path",
-        module_url=PANEL_MODULE_URL,
+        module_url=hass.data[FRONTEND_MODULE_KEY],
         require_admin=False,
     )
     for event_type in (EVENT_USER_UPDATED, EVENT_USER_REMOVED):

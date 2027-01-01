@@ -5728,3 +5728,35 @@ requirements and decision records before starting work.
   test modules because the available local venv lacks `sqlcipher3`;
   full CI including encryption tests and HAOS acceptance remains required.
   Local git fetch failed due to restricted network/DNS.
+
+### Session — 2027-01-01 / Frontend cache and inventory country label
+
+- PR #127 was merged to main at `e913e6c`. GitHub comparison confirms
+  the clean local `6840d37` checkout has identical files (one merge
+  commit behind); local fetch is blocked by DNS/network permissions.
+  Created `codex/frontend-cache-versioning` in that isolated checkout.
+- Maintainer confirmed that cache bypass, not HAOS restart, restored the
+  updated inventory on the second instance. Register an allowlisted
+  content-fingerprinted asset generation at HA setup; all relative
+  frontend dependencies, lazy inventory/preview, MapLibre/PMTiles,
+  styles and locale resources follow that generation. No change to
+  public map artifacts, API, vault or acquisition. Translate the country
+  label explicitly in all twelve supported locales.
+- Tests: frontend TypeScript check, build, 25 Node tests, locale key and
+  placeholder parity test, Ruff lint/format (118 files) and mypy (33 files)
+  passed. Added a version-fingerprint regression and extended HA asset
+  lifecycle test; local execution blocked by missing SQLCipher and loopback
+  bind permission. Targeted Playwright checks could not start Chromium
+  (Mach port permission denied). CI and actual HAOS update confirmation
+  remain required.
+- Maintainer proposed settings badges for available map package updates.
+  Existing inventory compares installed versions with staged local
+  candidates and a locally provisioned, administrator-pinned release
+  catalog. No production catalog or automatic discovery is available
+  yet. Proposed separate follow-up: count distinct installed packages
+  with an eligible different candidate (not uninstalled optional packages
+  or rollback versions); display on settings and Map packages entry,
+  respect existing admin/unlock and offline/opt-in policy, refresh from
+  validated inventory and clear stale counts. Do not fetch/map-download
+  automatically or claim awareness of new source releases. Confirm
+  behavior for blocked updates and catalog publication before implementing.

@@ -3645,7 +3645,7 @@ class TrackAtlasPanel extends HTMLElement {
       window.clearTimeout(refreshTimer);
       refresh.disabled = true;
       try {
-        const moduleUrl = "/trackatlas-assets/local-map/package-inventory.mjs";
+        const moduleUrl = new URL("./local-map/package-inventory.mjs", import.meta.url).href;
         const { loadInventory } = await import(moduleUrl);
         if (controller.signal.aborted) return;
         const running = await loadInventory(container, async (/** @type {AbortSignal} */ signal) => {
@@ -3729,7 +3729,7 @@ class TrackAtlasPanel extends HTMLElement {
     dialog.showModal();
     try {
       // Keep vendor loading outside the ordinary history-map initialization.
-      const moduleUrl = "/trackatlas-assets/local-map/preview.mjs";
+      const moduleUrl = new URL("./local-map/preview.mjs", import.meta.url).href;
       const { openPreview } = await import(moduleUrl);
       if (!controller.signal.aborted) await openPreview(dialog, hass, controller.signal, text);
     } catch {

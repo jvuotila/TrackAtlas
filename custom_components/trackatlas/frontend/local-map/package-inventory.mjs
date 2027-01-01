@@ -260,8 +260,7 @@ export function renderInventory(container, inventory, text, language, onChange) 
     }
     container.append(operationCard);
   }
-  const country = new Intl.DisplayNames(language, {type: "region"}).of("FI");
-  container.append(element("h3", country, "map-package-country"), list);
+  container.append(element("h3", text.mapPackageFinland, "map-package-country"), list);
 }
 
 export async function loadInventory(container, load, signal, text, language, onChange) {

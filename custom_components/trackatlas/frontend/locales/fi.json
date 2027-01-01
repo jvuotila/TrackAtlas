@@ -98,6 +98,7 @@
     "mapAboutVersions": "Asennettujen pakettien versiot, aineistoajankohdat ja lähdetiedot löytyvät ylläpitäjälle Karttapaketit-näkymästä. Pakettikohtainen lisenssitarkistus vaaditaan ennen jakelua.",
     "mapPackageVersion": "Versio",
     "mapPackageSourceYear": "Lähdeaineiston vuosi",
+    "mapPackageFinland": "Suomi",
     "mapPackageBase": "OSM-karttapohja",
     "mapPackageDigiroad": "Digiroad",
     "mapPackageOverview": "Porttien ja kunnon yleiskatsaus",
