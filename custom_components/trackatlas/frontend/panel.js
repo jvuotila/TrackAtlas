@@ -533,6 +533,8 @@ class TrackAtlasPanel extends HTMLElement {
   #mapLegend;
   /** @type {MapMode} */
   #mapMode = "routes";
+  #historyRestorePending = false;
+  #restorePlanner = false;
   /** @type {LibraryMap | undefined} */
   #mapResult;
   /** @type {number | undefined} */
@@ -945,7 +947,10 @@ class TrackAtlasPanel extends HTMLElement {
         .map-ribbon button { display: flex; align-items: center; gap: 7px; border: 0; }
         .map-ribbon button[hidden] { display: none; }
         @media (max-width: 520px) {
-          .map-surface:not([data-mode="planner"]) .map-layers button[data-map="planner"] span { display: none; }
+          .map-layers { flex-wrap: nowrap; gap: 3px; }
+          .map-layers button { min-width: 0; gap: 4px; padding-inline: 5px; font-size: .75rem; }
+          .map-layers button svg { flex: 0 0 16px; width: 16px; height: 16px; }
+          .map-layers button span { overflow-wrap: anywhere; }
         }
         .map-surface[data-mode="planner"] :is(.map-shortcuts > button, .map-filters,
           .activity-launcher, .map-information, .map-zoom, .map-attribution,
@@ -963,6 +968,10 @@ class TrackAtlasPanel extends HTMLElement {
           background: var(--card-background-color, Canvas); color: var(--primary-text-color, CanvasText);
           box-shadow: var(--ha-card-box-shadow, 0 4px 16px #0002);
         }
+        .local-map-feature-details {
+          color: #172127; max-height: 45vh; overflow: auto; overflow-wrap: anywhere;
+        }
+        .local-map-feature-details strong { display: block; margin-bottom: 6px; }
         .local-map-refresh { min-height: 44px; }
         .local-map-panel summary { cursor: pointer; min-height: 44px; align-content: center; }
         .local-map-panel label:not([hidden]) { display: flex; align-items: center; gap: 8px; min-height: 44px; }
@@ -3360,12 +3369,17 @@ class TrackAtlasPanel extends HTMLElement {
           } else this.#map.resetView();
         }
         else if (action === "home") this.#map.centerHome();
-        else if (action === "planner") void this.#openRoutePlanner();
+        else if (action === "planner") {
+          if (!this.#plannerActive) void this.#openRoutePlanner(true);
+        }
         else if (action === "routes" || action === "heatmap") {
-          if (!this.#plannerActive && action === this.#mapMode && !this.#mapFailed) return;
+          if (!this.#plannerActive && !this.#historyRestorePending && action === this.#mapMode && !this.#mapFailed) return;
+          const leavingPlanner = this.#plannerActive;
           this.#closeRoutePlanner();
           this.#mapMode = action;
-          void this.#loadLibraryMap("remember");
+          if (leavingPlanner) this.#saveSetting({action: "set_planner_active", active: false});
+          if (this.#historyRestorePending) void this.#loadLibraryMap("restore", false, action);
+          else void this.#loadLibraryMap("remember");
         }
         else if (button.getAttribute("aria-controls") === "map-filter-popover") {
           void this.#openMapFilter(button);
@@ -3796,7 +3810,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#plannerActive = false;
   }
 
-  async #openRoutePlanner() {
+  async #openRoutePlanner(remember = false) {
     if (!this.#hass || this.#state !== "unlocked" || this.#closingVault || !this.#transportPermitted()) return;
     const workspace = this.shadowRoot?.querySelector(".route-planner");
     if (!(workspace instanceof HTMLElement)) return;
@@ -3805,6 +3819,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#closeMapTrack(false);
     this.#closeRoutePlanner();
     this.#plannerActive = true;
+    if (remember) this.#saveSetting({action: "set_planner_active", active: true});
     // The persisted history mode and filters remain independent of this local map.
     this.#mapAbort?.abort();
     this.#mapAbort = undefined;
@@ -3902,6 +3917,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#clearReport();
     this.#clearMap();
     this.#mapMode = "routes";
+    this.#historyRestorePending = false;
+    this.#restorePlanner = false;
     this.#drawerSide = "";
     this.#drawerOpener = undefined;
     this.#selectedId = undefined;
@@ -3989,6 +4006,7 @@ class TrackAtlasPanel extends HTMLElement {
       if (response.ok && ["uninitialized", "locked", "unlocked"].includes(result.state)) {
         this.#state = result.state;
         if (result.state === "unlocked" && previousState !== "unlocked") {
+          this.#restorePlanner = result.planner_active === true;
           for (const input of this.shadowRoot?.querySelectorAll("input[data-planner-layer]") ?? []) {
             if (input instanceof HTMLInputElement && input.dataset.plannerLayer) {
               const value = result.planner_layers?.[input.dataset.plannerLayer];
@@ -4088,11 +4106,19 @@ class TrackAtlasPanel extends HTMLElement {
               previousLocalHttp !== this.#localHttpEnabled) {
             this.#refreshFilesPending = false;
             const restore = previousState !== "unlocked" || body?.action === "restore_archive";
-            void this.#loadFiles("", !restore);
-            if (restore) void this.#loadLibraryMap("restore");
-          } else if (previousRoad !== this.#roadEnabled || (previousRoadActive && !this.#roadRemoteActive) ||
-              this.#framingPending ||
-              previousQuality !== this.#mapQuality) {
+            if (restore) {
+              this.#historyRestorePending = true;
+              if (this.#restorePlanner) {
+                this.#restorePlanner = false;
+                void this.#openRoutePlanner();
+              } else {
+                void this.#loadFiles("", false);
+                void this.#loadLibraryMap("restore");
+              }
+            } else void this.#loadFiles();
+          } else if (!this.#historyRestorePending &&
+              (previousRoad !== this.#roadEnabled || (previousRoadActive && !this.#roadRemoteActive) ||
+              this.#framingPending || previousQuality !== this.#mapQuality)) {
             void this.#loadLibraryMap();
           }
           if (previousRoadActive && !this.#roadRemoteActive && !this.#roadAbort &&
@@ -5329,8 +5355,9 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
-  /** @param {"restore" | "remember" | "filter"} [view] @param {boolean} [cameraRefresh] */
-  async #loadLibraryMap(view, cameraRefresh = false) {
+  /** @param {"restore" | "remember" | "filter"} [view] @param {boolean} [cameraRefresh]
+   * @param {"routes" | "heatmap"} [selectedMode] */
+  async #loadLibraryMap(view, cameraRefresh = false, selectedMode) {
     const hass = this.#hass;
     if (this.#plannerActive || !hass || !this.isConnected || this.#state !== "unlocked" || !this.#transportPermitted()) return;
     this.#focusRouteAbort?.abort();
@@ -5378,19 +5405,21 @@ class TrackAtlasPanel extends HTMLElement {
       // obsolete detail. The finally block queues the current viewport next.
       if (cameraRefresh && this.#map.detail(detail)?.join(",") !== detail?.join(",")) return;
       if (view === "restore" && result.view) {
+        this.#historyRestorePending = false;
         const restoredFilters = result.view.filters;
         const restoredSearch = restoredFilters.search;
         restoredFilters.search = "";
         const filtersChanged = JSON.stringify(this.#mapFilters) !== JSON.stringify(restoredFilters);
-        this.#mapMode = result.view.mode;
+        this.#mapMode = selectedMode ?? result.view.mode;
         this.#mapFilters = restoredFilters;
         this.#activitySearch.value = restoredSearch;
-        if (filtersChanged) void this.#loadFiles("", false);
-        if (restoredSearch) {
+        if (filtersChanged || selectedMode) void this.#loadFiles("", false);
+        if (restoredSearch || selectedMode) {
           void this.#loadLibraryMap("remember");
           return;
         }
       }
+      if (view === "restore") this.#historyRestorePending = false;
       this.#mapResult = result;
       const home = this.#homeLocation();
       if (this.#mapMode === "heatmap") this.#map.setHeat(result.heat ?? [], home);

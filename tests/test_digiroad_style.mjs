@@ -19,13 +19,15 @@ test('compatible Digiroad automatically corrects surfaces; condition and diagnos
     assert.equal(style.sources.digiroad.url, 'pmtiles://' + overlay);
     assert.equal(style.sources.osm.url, 'pmtiles://' + archive);
     const layers = style.layers.filter(layer => layer.source === 'digiroad');
-    assert.equal(layers.length, 4);
+    assert.equal(layers.length, 5);
     const layer = id => layers.find(item => item.id === id);
     for (const id of ['digiroad-surface', 'digiroad-surface-casing']) {
       assert.equal(layer(id).layout.visibility, 'visible');
       assert.equal(layer(id).layout['line-cap'], 'butt');
       assert.ok(style.layers.indexOf(layer(id)) < style.layers.findIndex(item => item.id === 'better-tracks'));
     }
+    assert.equal(layer('digiroad-details').paint['line-opacity'], 0);
+    assert.equal(layer('digiroad-details').layout.visibility, 'visible');
     assert.equal(layer('digiroad-condition').layout.visibility, 'none');
     assert.equal(layer('digiroad-coverage').layout.visibility, 'none');
     assert.ok(layers.every(item => style.layers.indexOf(item) < style.layers.findIndex(item => item.id === 'barriers')));

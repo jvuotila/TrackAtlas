@@ -103,7 +103,7 @@ export function setBarrierVisibility(map, visible) {
 
 export function barrierHits(map, point) {
   const layers = barrierPointLayers.filter(id => map.getLayer(id));
-  return map.queryRenderedFeatures(point, { layers });
+  return layers.length ? map.queryRenderedFeatures(point, { layers }) : [];
 }
 
 export function expandBarrierCluster(map, point) {

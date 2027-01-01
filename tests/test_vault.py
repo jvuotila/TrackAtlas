@@ -2435,6 +2435,28 @@ async def test_heatmap_style_is_validated_and_persists_per_owner(
     assert "track_highlight" not in status
 
 
+async def test_planner_active_preference_is_validated_and_persists_per_owner(
+    hass, entry, hass_client, hass_read_only_access_token
+):
+    owner = await hass_client()
+    regular = await hass_client(hass_read_only_access_token)
+    action = {"action": "set_planner_active", "active": True}
+    await initialize(owner)
+    assert (await (await owner.get(URL)).json())["planner_active"] is False
+    assert (await owner.post(URL, json=action)).status == 409
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    for invalid in (1, "true", None):
+        assert (await owner.post(URL, json=action | {"active": invalid})).status == 400
+    assert (await (await owner.post(URL, json=action)).json())["planner_active"] is True
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await initialize(regular)
+    assert (await (await regular.get(URL)).json())["planner_active"] is False
+    assert (await (await owner.get(URL)).json())["planner_active"] is True
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    response = await owner.post(URL, json=action | {"active": False})
+    assert (await response.json())["planner_active"] is False
+
+
 async def test_planner_layers_are_validated_and_persist_per_owner(
     hass, entry, hass_client, hass_read_only_access_token
 ):

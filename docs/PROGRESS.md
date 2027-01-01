@@ -6219,3 +6219,38 @@ requirements and decision records before starting work.
   SQLCipher; all six targeted browser cases were blocked at Chromium
   startup by the Mach port permission restriction. CI and HAOS
   confirmation of persistence and rendering remain required.
+
+### Session — 2027-01-02 / Route planner HAOS interaction regressions
+
+- Maintainer reported missing road/gate details, reload returning to the
+  previous history view and inconsistent mobile planner button labels.
+  Restore local feature popups, including Digiroad details independent of
+  condition visibility, and retain gate cluster expansion. Render source
+  values as text, not markup. Store the selected planner mode as an
+  owner-specific non-sensitive option; history filters/mode remain
+  independent and are restored on returning to history. All three map
+  mode labels remain visible on narrow screens with compact spacing.
+- Added feature picking, owner validation/persistence and browser mode,
+  lock/unlock and multilingual mobile regression tests. No changes to
+  companion, packages, routing graph or private-data persistence.
+- Source candidates requested by the maintainer, not approved for
+  implementation yet: Tievelho speed limits (including winter/darkness
+  limits, state roads), LIPAS sports sites and outdoor-interest locations,
+  and OSM fuel stations classified by chain with operator verification.
+  Verify coverage, source terms, closure handling and refresh contracts
+  independently before developing new packages. Do not equate a station
+  listing with verified real-time operational status. Candidate operator
+  verification sources: [ABC](https://www.abcasemat.fi/asemat),
+  [Neste](https://asemat.neste.fi/), [SEO](https://seo.fi/asemat) and
+  [St1](https://st1.fi/asemahaku). Public station search pages are not
+  evidence of permission for automated harvesting or redistribution.
+  Prefer an explicitly permitted feed; otherwise use OSM attribution
+  and label the station data as unverified. Separate chain display
+  filters do not require separate physical packages.
+- Local validation: 32 Node tests, frontend build, strict TypeScript,
+  mypy (33 files), 2 package tests, Ruff and diff checks passed. All
+  12 targeted browser cases were attempted but Chromium launch was
+  denied by the local Mach port restriction. The targeted vault test
+  could not collect due to the absent SQLCipher dependency. CI and
+  real HAOS acceptance are required; do not mark these regressions as
+  verified before those checks.

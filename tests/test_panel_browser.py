@@ -113,10 +113,7 @@ def test_route_planner_replaces_history_controls_and_preserves_filters(chromium,
     heatmap = page.get_by_role("button", name="Heatmap", exact=True)
     expect(heatmap).to_have_attribute("aria-pressed", "true")
     planner = page.get_by_role("button", name="Route planner", exact=True)
-    if width <= 520:
-        expect(planner.locator("span")).not_to_be_visible()
-    else:
-        expect(planner.locator("span")).to_be_visible()
+    expect(planner.locator("span")).to_be_visible()
     expect(page.locator('[data-map="rating"]')).to_have_attribute("data-active", "")
     planner.click()
     workspace = page.get_by_role("region", name="Route planner")
@@ -171,8 +168,7 @@ def test_route_planner_replaces_history_controls_and_preserves_filters(chromium,
     expect(workspace).not_to_be_visible()
     expect(heatmap).to_have_attribute("aria-pressed", "true")
     expect(page.locator(".map-filters")).to_be_visible()
-    if width <= 520:
-        expect(planner.locator("span")).not_to_be_visible()
+    expect(planner.locator("span")).to_be_visible()
     expect(page.locator(".map-summary")).to_be_visible()
     expect(page.locator('[data-map="rating"]')).to_have_attribute("data-active", "")
     page.wait_for_function("window.lastMapFilters.rating_range?.[0] === 5")
@@ -188,6 +184,77 @@ def test_route_planner_replaces_history_controls_and_preserves_filters(chromium,
     )
     assert page.evaluate("window.plannerStatusRequests") == 3
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
+
+@pytest.mark.parametrize("language", ["fi", "sv", "en"])
+def test_route_planner_mobile_labels_fit_in_every_mode(chromium, language):
+    page = chromium.new_page(viewport={"width": 320, "height": 568}, has_touch=True)
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&panelLanguage={language}")
+    # Use the stable action selectors to cover all supported translations.
+    page.locator('input[type="password"]').first.fill("synthetic current")
+    page.get_by_role(
+        "button",
+        name={
+            "fi": "Avaa holvin lukitus",
+            "sv": "Lås upp kassan",
+            "en": "Unlock vault",
+        }[language],
+        exact=True,
+    ).click()
+    buttons = page.locator(".map-layers button")
+    for mode in ("planner", "heatmap", "routes"):
+        control = page.locator(f'.map-layers button[data-map="{mode}"]')
+        control.click()
+        expect(control).to_have_attribute("aria-pressed", "true")
+        for button in buttons.all():
+            expect(button.locator("span")).to_be_visible()
+            bounds = button.bounding_box()
+            assert bounds is not None
+            assert bounds["height"] >= 44
+            assert bounds["x"] >= 0
+            assert bounds["x"] + bounds["width"] <= 320
+    assert not unexpected
+
+
+@pytest.mark.parametrize("history_mode", ["Routes", "Heatmap"])
+def test_route_planner_restores_active_mode_without_history_geometry(
+    chromium, history_mode
+):
+    page = chromium.new_page(viewport={"width": 390, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&plannerActive&restoreMap")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    planner = page.get_by_role("button", name="Route planner", exact=True)
+    expect(planner).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".local-map-status")).to_have_text(
+        "Finland map package is not installed."
+    )
+    assert page.evaluate("window.mapRequests") == 0
+    history = page.get_by_role("button", name=history_mode, exact=True)
+    history.click()
+    expect(history).to_have_attribute("aria-pressed", "true")
+    expect(page.locator('[data-map="rating"]')).to_have_attribute("data-active", "")
+    page.wait_for_function(
+        """window.vaultRequests.some(request =>
+            request.action === 'set_planner_active' && request.active === false)"""
+    )
+    page.wait_for_function("window.lastMapFilters.rating_range?.[0] === 5")
+    planner.click()
+    page.wait_for_function(
+        """window.vaultRequests.some(request =>
+            request.action === 'set_planner_active' && request.active === true)"""
+    )
+    page.get_by_role("button", name="Lock vault").click()
+    expect(page.get_by_role("button", name="Unlock vault")).to_be_visible()
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(planner).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".local-map-status")).to_have_text(
+        "Finland map package is not installed."
+    )
     assert not unexpected
 
 
@@ -276,8 +343,11 @@ def test_route_planner_aborts_pending_status_when_switching_or_locking(chromium)
     expect(page.locator(".route-planner")).not_to_be_visible()
     page.get_by_label("Vault passphrase").fill("synthetic current")
     page.get_by_role("button", name="Unlock vault").click()
-    expect(page.get_by_role("button", name="Routes", exact=True)).to_have_attribute(
-        "aria-pressed", "true"
+    expect(planner).to_have_attribute("aria-pressed", "true")
+    page.wait_for_function("window.plannerStatusRequests === 3")
+    page.evaluate("window.finishPlannerStatus()")
+    expect(page.locator(".local-map-status")).to_have_text(
+        "Finland map package is not installed."
     )
     assert not unexpected
 
