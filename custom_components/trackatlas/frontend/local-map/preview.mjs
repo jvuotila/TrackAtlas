@@ -42,12 +42,18 @@ function loadStyles(dialog) {
   });
 }
 
+export function compatibleDigiroadPackage(info, baseVersion) {
+  return info.region === "finland" && info.schema === 1 &&
+    Number.isSafeInteger(info.bytes) && info.bytes >= 127 &&
+    typeof baseVersion === "string" && info.base_sha256 === baseVersion;
+}
+
 export async function openPreview(dialog, hass, signal, text) {
   const status = dialog.querySelector(".local-map-status");
   const container = dialog.querySelector(".local-map-canvas");
   const gates = dialog.querySelector(".local-map-gates");
   const dark = dialog.querySelector(".local-map-dark");
-  const surface = dialog.querySelector(".local-map-digiroad-surface");
+  const diagnostics = dialog.querySelector(".local-map-diagnostics");
   const coverage = dialog.querySelector(".local-map-digiroad-coverage");
   const condition = dialog.querySelector(".local-map-digiroad-condition");
   const terrain = dialog.querySelector(".local-map-terrain");
@@ -57,10 +63,13 @@ export async function openPreview(dialog, hass, signal, text) {
   terrain.checked = false;
   const terrainOptions = () => ({ terrain: terrain.checked });
   const note = dialog.querySelector(".local-map-digiroad-note");
-  const controls = [surface, coverage, condition];
-  for (const control of controls) control.closest("label").hidden = true;
+  const controls = [coverage, condition];
+  diagnostics.open = false;
+  diagnostics.hidden = true;
+  coverage.checked = false;
+  condition.closest("label").hidden = true;
   note.hidden = true;
-  const options = () => ({ surface: surface.checked, coverage: coverage.checked, condition: condition.checked });
+  const options = () => ({ coverage: coverage.checked, condition: condition.checked });
   const start = performance.now();
   let map;
   let registered = false;
@@ -131,7 +140,7 @@ export async function openPreview(dialog, hass, signal, text) {
       const response = await hass.fetchWithAuth(endpoint + "digiroad-status", { signal });
       if (response.ok) {
         const info = await response.json();
-        if (info.region !== "finland" || info.schema !== 1 || !Number.isSafeInteger(info.bytes) || info.bytes < 127 || (info.base_sha256 && info.base_sha256 !== baseVersion)) {
+        if (!compatibleDigiroadPackage(info, baseVersion)) {
           throw new Error("Unsupported Digiroad package");
         }
         const url = location.origin + endpoint + "digiroad.pmtiles";
@@ -144,7 +153,8 @@ export async function openPreview(dialog, hass, signal, text) {
         protocol.add(digiroad);
         digiroadUrl = url;
         digiroadVersion = info.sha256;
-        for (const control of controls) control.closest("label").hidden = false;
+        diagnostics.hidden = false;
+        condition.closest("label").hidden = false;
         note.textContent = text.localMapDigiroadNote;
         note.hidden = false;
         received.textContent = conditionDateLabel(info.condition_retrieved, text, hass.language);
@@ -250,6 +260,12 @@ export async function openPreview(dialog, hass, signal, text) {
     map.addControl(new window.maplibregl.NavigationControl());
     gates.addEventListener("change", () => { if (map) setBarrierVisibility(map, gates.checked); }, { signal });
     for (const control of controls) control.addEventListener("change", () => { if (map) setDigiroadVisibility(map, options()); }, { signal });
+    diagnostics.addEventListener("toggle", () => {
+      if (!diagnostics.open) {
+        coverage.checked = false;
+        if (map) setDigiroadVisibility(map, options());
+      }
+    }, { signal });
     terrain.addEventListener("change", () => {
       if (map) setTerrainVisibility(map, terrainOptions());
     }, { signal });

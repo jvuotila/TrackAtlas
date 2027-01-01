@@ -2365,3 +2365,29 @@ Official references for future source verification:
 - [Fintraffic successor service news](https://www.fintraffic.fi/fi/digitaalisetpalvelut-30)
 - [Fintraffic closure-device data description](https://www.fintraffic.fi/fi/digitaalisetpalvelut-25)
 - [Valhalla route API](https://valhalla.github.io/valhalla/api/route/api-reference/)
+
+#### RP02 surface display implementation boundary (2027-01-01)
+
+Use the existing independently installed schema 1 Digiroad archive for
+display only. A compatible package must identify the exact base archive
+reported by the preview; the companion already checks the source OSM
+snapshot identity. Only accepted matched surface fragments with recognized
+raw codes (1, 2, 99 paved; 3 unpaved) correct the ordinary-road base style.
+Agreement needs no overlay; mixed/unknown or rejected data leaves the
+OSM color untouched. Do not use the legacy reconciled candidate's
+`unknown` conflict marker as the display surface; retain it and the
+original values for diagnostics. Keep track grades and paths separate.
+At native overlay zooms (10+) display the matched fragment, not the
+whole OSM way; use flat line ends and cover obsolete paved minor-road
+casings on unpaved corrections. Diagnostic coverage and condition are
+separate opt-in layers; no routing or access decisions change.
+
+This is a candidate display rule, pending real rendering and freshness
+acceptance. The existing schema records accepted-match provenance and
+aggregate retrieval dates but not a verified date/confidence for each
+surface observation. A matching base snapshot does not imply a current
+surface measurement. Do not invent a freshness threshold or equate
+retrieval with observation date; retain the existing raw provenance and
+warn about potentially outdated data. Verify actual fragment rendering,
+both themes, mobile/desktop diagnostics and a source-specific freshness
+policy before marking the approved follow-up fully accepted.

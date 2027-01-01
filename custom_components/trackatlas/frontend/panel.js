@@ -2743,10 +2743,13 @@ class TrackAtlasPanel extends HTMLElement {
               <strong id="local-map-heading"></strong>
               <label><input class="local-map-gates" type="checkbox" checked><span></span></label>
               <label><input class="local-map-dark" type="checkbox"><span></span></label>
-              <label hidden><input class="local-map-digiroad-surface" type="checkbox"><span></span></label>
-              <label hidden><input class="local-map-digiroad-coverage" type="checkbox"><span></span></label>
               <label hidden><input class="local-map-digiroad-condition" type="checkbox"><span></span></label>
               <label hidden><input class="local-map-terrain" type="checkbox"><span></span></label>
+              <details class="local-map-diagnostics" hidden>
+                <summary style="cursor:pointer;padding:8px 0"></summary>
+                <label><input class="local-map-digiroad-coverage" type="checkbox"><span></span></label>
+                <p class="local-map-coverage-note" style="margin:4px 0"></p>
+              </details>
               <button type="button" class="local-map-close" style="margin-inline-start:auto"></button>
             </div>
             <div class="local-map-canvas" style="position:relative;flex:1;min-height:0"></div>
@@ -3707,7 +3710,8 @@ class TrackAtlasPanel extends HTMLElement {
     label("#local-map-heading", text.localMapTitle);
     label(".local-map-gates + span", text.localMapGates);
     label(".local-map-dark + span", text.localMapDark);
-    label(".local-map-digiroad-surface + span", text.localMapDigiroadSurface);
+    label(".local-map-diagnostics summary", text.localMapDiagnostics);
+    label(".local-map-coverage-note", text.localMapCoverageNote);
     label(".local-map-digiroad-coverage + span", text.localMapDigiroadCoverage);
     label(".local-map-digiroad-condition + span", text.localMapDigiroadCondition);
     label(".local-map-terrain + span", text.localMapTerrain);
