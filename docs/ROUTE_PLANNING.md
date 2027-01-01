@@ -599,6 +599,44 @@ bytes. Stale partials from older releases require explicit cleanup in
 RP02.4.4. A server must support byte ranges and a known Content-Length.
 No live network host or distribution rights have yet been approved.
 
+#### Compatible package update discovery and notifications (approved)
+
+After PR #128, extend RP02.4 in a separate implementation PR. The current
+local pinned schema-1 catalog does not discover remote releases. The
+approved successor is a small independently published, signed catalog;
+it must support multiple releases per stable package identity and preserve
+the software-independent artifact lifecycle. See DECISIONS.md for the
+trust, refresh, compatibility, and UI policy. Do not conflate an archive
+checksum/data version with an ordered release or software version.
+
+An eligible update must be a verified newer release that the active
+TrackAtlas and companion app support (package type, format/schema,
+capabilities, applicable minimum software versions and dependencies).
+Prefer the newest compatible candidate even if a newer incompatible release
+exists. Treat unknown or unverifiable compatibility as not actionable;
+use capability/schema checks for commit-based development installations,
+not lexical comparison of Git SHAs. Validate on the backend at discovery,
+download and installation; a stale choice must be rejected. An incompatible
+candidate must not replace the current usable package.
+
+With explicit network opt-in, check only signed catalog metadata at
+startup, every 24 hours and on manual refresh. Do not download artifacts
+or initiate installation. Retain the locally pinned/offline flow, respect
+release authorization and license boundaries, and do not send private
+data. Use a single deduplicated count of distinct installed packages
+with actionable compatible newer candidates, including eligible local
+updates. Exclude missing optional packs, equal or rollback versions,
+blocked/incompatible candidates and invalid/unknown/expired catalog data.
+Describe blocked or unavailable discovery separately, not as up to date.
+
+Display the same count in the map workspace wrench, corresponding
+settings section and Map packages launcher; use accessible translated
+labels and hide zero. Refresh after an accepted inventory response or
+package operation and clear state when authorization or session changes.
+All updates remain explicitly authorized and independently verified.
+See RP02-A04 in ACCEPTANCE.md and TESTING.md. These requirements are
+approved, not implemented or released.
+
 RP02.4.4 development adds one previous local generation per map package,
 explicit restore/discard commands with exact version guards, and explicit
 cleanup of retained downloads. Publication recovery verifies interrupted

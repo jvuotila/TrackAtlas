@@ -343,3 +343,42 @@ automatic system language (including regional variants), unsupported
 system languages falling back to English, and migration of removed
 saved preferences without affecting other owners or settings. Preserve
 lock-screen language, keyboard navigation, and narrow-screen usability.
+## Compatible map package update discovery (RP02-A04)
+
+Approved requirements; no current automation or production hosting
+acceptance is implied. Use synthetic signed catalogs and a controlled
+metadata/artifact endpoint, with synthetic installed packages.
+
+- Verify trusted/newer catalogs, tampering, invalid signature, unsupported
+  catalog format, unknown key, expiration, replay/downgrade, malformed or
+  oversized responses, and network failure. Keep the pinned local path
+  available. Unknown/expired discovery must not imply all packages current.
+- Verify multiple candidates per identity: a newer incompatible release
+  and an older compatible update, same hash, older than installed,
+  uninstalled optional package, rollback, duplicate local/remote candidate,
+  unknown type, unsupported schema/capabilities, missing or too-old
+  TrackAtlas or companion version, commit-based build without provable
+  capability and incompatible dependent package. Count only distinct
+  installed packages with confirmed actionable newer updates. Unknown
+  ordering of local manual candidates must not become a newer update.
+- Verify initial/24-hour/manual checks with explicit network opt-in,
+  disablement and offline reuse. Observe metadata traffic; artifact
+  requests/bytes, installation, builds and private data transmission
+  must remain zero until explicit approval. Test unchanged map hashes
+  and selections across software and catalog-only changes.
+- Test exact version, trust and compatibility revalidation when the
+  selected candidate, installed dependency or software changes between
+  discovery, download and installation; blocked dependencies and storage
+  failures must not silently update or replace installed packages.
+- Browser tests: identical count on the map workspace wrench, settings
+  section and Map packages launcher; zero hidden; blocked/update status
+  distinguishable, accessible Finnish/English and other locale resources,
+  light/dark and representative narrow/wide sizes. Refresh after update
+  success/failure, no stale result after lock, user change/logout or abort,
+  no notification for non-administrators. Verify no badge-only disclosure
+  of private information and no automatic download.
+- Real HAOS acceptance: publish a compatible catalog-only update, test
+  normal use and explicit package install, then an incompatible update
+  requiring newer software. Verify use of the still-compatible previous
+  release or current installed package unchanged. Repeat offline and
+  record actual version, network, storage and UI evidence.

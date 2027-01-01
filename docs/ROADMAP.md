@@ -128,6 +128,16 @@ automatic network-coverage optimization is not a prerequisite.
   Orthophoto pilot concluded 2027-01-01: aerial imagery is excluded
   from TrackAtlas due to storage requirements; no follow-up implementation.
   RP02.4.5 real HAOS acceptance remains mandatory.
+- RP02 map package update notifications (approved 2027-01-01): after
+  PR #128 is merged, implement a separately released, authenticated map
+  catalog, opt-in metadata checks independent of software updates, backend
+  compatibility and newest-compatible-release selection, and a shared
+  available-update count on the map workspace wrench, settings section
+  and Map packages launcher. The catalog must support multiple releases
+  for the same package and must not advertise unsupported updates.
+  Follow RP02-A04 and the matching ROUTE_PLANNING.md requirements.
+  Production hosting and public distribution still require approval
+  and RP02-A03 license review.
 - RP03–RP04 routing preferences: evaluate avoid highways, tolls, ferries,
   unpaved/poor-condition roads, gates and private roads. Distinguish
   preferences from verified strict exclusion; no silent relaxation.

@@ -85,7 +85,23 @@ Use synthetic activity data until A02–A05 and A12 security controls are implem
   Review merged/derived database distribution and commercial terms separately.
   No public artifact catalog or commercial distribution until reviewed.
 
-All three criteria are blocking for RP02 production acceptance and all later
+- [ ] RP02-A04 — Trusted, compatible update discovery and notification.
+  The independent catalog can publish multiple releases without a software
+  update. Verify authenticity, supported catalog/package schemas, package
+  capabilities, applicable software version requirements, explicit release
+  ordering, dependency compatibility and storage eligibility on the backend
+  before advertising an update and again before download/install. Select
+  the newest compatible release, not the newest incompatible one; exclude
+  unsupported and unknown candidates without disabling otherwise compatible
+  packages. With opt-in, startup/24-hour/manual refresh downloads metadata
+  only; no automatic artifact transfer. Show the same deduplicated actionable
+  installed-package count on the map wrench, settings and Map packages
+  launcher, hide zero, update after operations, and distinguish unverified
+  discovery from up to date. No private data transmission, implicit upgrade,
+  downgrade, destructive action or offline dependency. Verify using the
+  compatible package update discovery tests in TESTING.md.
+
+All four criteria are blocking for RP02 production acceptance and all later
 releases that ship or support map packages. A planning document or a local
 prototype is not evidence that these criteria pass.
 

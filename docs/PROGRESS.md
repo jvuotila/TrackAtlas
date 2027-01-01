@@ -5804,3 +5804,21 @@ requirements and decision records before starting work.
   HAOS verification remain required.
 - Next: merge this focused PR after CI, then continue approved compatible
   map-package update notifications and localized package descriptions.
+
+### Session — 2027-01-01 / RP02 compatible update discovery requirements approved
+
+- Maintainer approved independent signed catalog discovery, multiple
+  releases, backend compatibility constraints including TrackAtlas and
+  Valhalla versions, eligibility before notification and revalidation
+  before acquisition/installation. Also approved the shared wrench,
+  settings and map-package update indicators.
+- Recorded the implementation boundary, requirements, test plan and new
+  mandatory RP02-A04 gate in ROADMAP, DECISIONS, ROUTE_PLANNING,
+  ACCEPTANCE and TESTING. Prepared this documentation on a separate
+  branch based on PR #128 head; wait for PR #128's merge, sync/rebase
+  to clean main, then implement the update-notification PR.
+- Still unimplemented: automatic trusted catalog refresh, multi-release
+  compatibility selection, backend eligibility and shared badge UI.
+  No distribution host, signing credentials or map release published.
+  Existing local pinned catalog remains unchanged. No production code
+  or test execution required for this documentation-only step.
