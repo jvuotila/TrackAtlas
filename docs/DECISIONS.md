@@ -2811,3 +2811,14 @@ evidence and migration tooling for maintainers.
   `hillshade-png-v1`, in addition to the manifest and normal version
   constraints. No public catalog entry or companion version release is
   approved by this change.
+
+### RP02 — Remember route planner layer preferences (2027-01-01)
+
+The maintainer requested gates/barriers off by default and persistent
+layer choices. Store the five ordinary planner display switches in the
+existing owner-specific integration options, not persistent browser
+storage. Restore them when the panel obtains an unlocked session.
+Hillshade remains enabled by default; the other four switches are off.
+Do not persist diagnostic coverage, map position or personal data as
+part of this preference. Writes require the existing owner, transport
+and unlocked-vault checks. No change to routing restrictions.

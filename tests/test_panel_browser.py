@@ -155,8 +155,16 @@ def test_route_planner_replaces_history_controls_and_preserves_filters(chromium,
     expect(page.locator(".map-about")).to_be_visible()
     expect(page.locator(".map-lock")).to_be_visible()
     workspace.get_by_text("Map layers", exact=True).click()
-    expect(workspace.get_by_label("Gates and barriers")).to_be_checked()
+    expect(workspace.get_by_label("Gates and barriers")).not_to_be_checked()
+    workspace.get_by_label("Gates and barriers").check()
     workspace.get_by_label("Dark map").check()
+    page.wait_for_function(
+        """window.vaultRequests.some(request =>
+            request.action === "set_planner_layers" &&
+            request.layers.gates && request.layers.dark &&
+            request.layers.hillshade && !request.layers.condition &&
+            !request.layers.terrain)"""
+    )
     expect(workspace.locator(".local-map-diagnostics")).not_to_be_visible()
     expect(workspace.locator(".local-map-hillshade")).not_to_be_visible()
     heatmap.click()
@@ -173,12 +181,73 @@ def test_route_planner_replaces_history_controls_and_preserves_filters(chromium,
         "Finland map package is not installed."
     )
     expect(workspace.get_by_label("Dark map")).to_be_checked()
+    expect(workspace.get_by_label("Gates and barriers")).to_be_checked()
     workspace.get_by_role("button", name="Refresh", exact=True).click()
     expect(workspace.get_by_role("status")).to_have_text(
         "Finland map package is not installed."
     )
     assert page.evaluate("window.plannerStatusRequests") == 3
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
+
+def test_route_planner_restores_owner_layer_preferences(chromium):
+    page = chromium.new_page(viewport={"width": 390, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&plannerLayers")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Route planner", exact=True).click()
+    workspace = page.get_by_role("region", name="Route planner")
+    expect(workspace.get_by_role("status")).to_have_text(
+        "Finland map package is not installed."
+    )
+    for layer in ("gates", "dark", "condition", "terrain"):
+        expect(workspace.locator(f'[data-planner-layer="{layer}"]')).to_be_checked()
+    expect(workspace.locator('[data-planner-layer="hillshade"]')).not_to_be_checked()
+    assert not page.evaluate(
+        "window.vaultRequests.some(request => request.action === 'set_planner_layers')"
+    )
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_route_planner_canvas_fills_workspace_after_vendor_styles_load(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Route planner", exact=True).click()
+    workspace = page.get_by_role("region", name="Route planner")
+    expect(workspace.get_by_role("status")).to_have_text(
+        "Finland map package is not installed."
+    )
+    container = workspace.locator(".local-map-canvas")
+    assert container.bounding_box() == workspace.bounding_box()
+    # MapLibre applies this class and loads the bundled stylesheet after the
+    # panel CSS. Test the actual cascade without requiring a GPU or map data.
+    workspace.evaluate(
+        """async element => {
+          const container = element.querySelector(".local-map-canvas");
+          container.classList.add("maplibregl-map");
+          const canvas = document.createElement("canvas");
+          canvas.className = "maplibregl-canvas";
+          container.append(canvas);
+          const link = document.createElement("link");
+          link.rel = "stylesheet";
+          link.href = "/trackatlas-assets/test-version/local-map/maplibre-gl.css";
+          await new Promise((resolve, reject) => {
+            link.onload = resolve;
+            link.onerror = reject;
+            element.prepend(link);
+          });
+        }"""
+    )
+    expect(container).to_have_css("position", "absolute")
+    expect(container.locator("canvas")).to_have_css("position", "absolute")
+    assert container.bounding_box() == workspace.bounding_box()
+    assert container.bounding_box()["height"] > 0
     assert not unexpected
 
 
@@ -1849,6 +1918,7 @@ def serve_panel(page, tile_requests=None):
                 f"/local-map/{name}": PANEL.parent / "local-map" / name
                 for name in (
                     "preview.mjs",
+                    "maplibre-gl.css",
                     "style.mjs",
                     "barriers.mjs",
                     "digiroad-style.mjs",

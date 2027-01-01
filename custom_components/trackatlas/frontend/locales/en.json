@@ -139,6 +139,7 @@
     "localMapClose": "Close",
     "localMapLoading": "Checking local map package…",
     "localMapMissing": "Finland map package is not installed.",
+    "localMapPreferenceFailed": "Could not save map layer preferences.",
     "localMapFailed": "Local map service unavailable or archive invalid. Check the Valhalla app.",
     "localMapReady": "Map ready in {ms} ms · zoom {zoom} · {roads} road features",
     "mapLayer": "Map layer",

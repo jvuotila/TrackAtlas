@@ -6182,3 +6182,40 @@ requirements and decision records before starting work.
   package tests, TypeScript, build, Ruff and diff checks passed.
   All six targeted browser cases were attempted but Chromium launch
   was denied locally; full CI revalidation remains required.
+
+### Session — 2027-01-01 / Route planner HAOS rendering regression
+
+- PR #134 merged at `9eb1aee` after Validate TrackAtlas
+  [run #502](https://github.com/jvuotila/TrackAtlas/actions/runs/53192997186)
+  passed. The maintainer's first real HAOS test showed all seven packages
+  installed (4.76 GB) and map status reporting 1,558 rendered road
+  features, but only the background grid was visible.
+- Identified a CSS cascade defect: the asynchronously appended bundled
+  MapLibre stylesheet applies `position: relative` to the same map
+  container, overriding its original single-class absolute positioning
+  rule. The container has no in-flow content to provide its height.
+  Increased the specificity of the workspace's positioning rule without
+  editing third-party assets. Added browser regression cases at 390 and
+  1440 px which attach the MapLibre class and its actual bundled stylesheet
+  and check the map container's position and dimensions. No package,
+  renderer, API, version or companion changes.
+- Local check: 28 Node tests, 2 package tests, TypeScript, build, Ruff
+  and diff checks passed; both new browser cases could not launch
+  Chromium due to the documented Mach port permission restriction.
+  Pending CI and maintainer visual retest with real installed packages.
+  Route planner acceptance and the pavement pilot remain blocked until
+  the map renders correctly.
+
+- Maintainer requested gates/barriers off by default and persistent route
+  planner layer selections. Store the five non-sensitive display switches
+  in existing owner-specific integration options; restore on unlock and
+  preserve selections on mode changes. Diagnostic coverage is temporary.
+  No coordinates, route data or browser persistence are added. Added
+  API validation/owner-isolation/reload tests and browser default,
+  save and restore checks.
+- Layer preference validation: 28 Node tests, frontend build and strict
+  TypeScript, mypy (33 files), Ruff and diff checks passed. The targeted
+  vault test could not collect because the local environment lacks
+  SQLCipher; all six targeted browser cases were blocked at Chromium
+  startup by the Mach port permission restriction. CI and HAOS
+  confirmation of persistence and rendering remain required.

@@ -139,6 +139,7 @@
     "localMapClose": "Stäng",
     "localMapLoading": "Kontrollerar lokalt kartpaket…",
     "localMapMissing": "Finlands kartpaket är inte installerat.",
+    "localMapPreferenceFailed": "Det gick inte att spara kartlagrens inställningar.",
     "localMapFailed": "Karttjänsten är otillgänglig eller paketet är ogiltigt. Kontrollera Valhalla-appen.",
     "localMapReady": "Kartan klar på {ms} ms · zoom {zoom} · {roads} vägobjekt",
     "mapLayer": "Kartlager",

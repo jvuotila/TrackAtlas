@@ -139,6 +139,7 @@
     "localMapClose": "Sulje",
     "localMapLoading": "Tarkistetaan paikallista karttapakettia…",
     "localMapMissing": "Suomen karttapakettia ei ole asennettu.",
+    "localMapPreferenceFailed": "Karttatasovalintojen tallennus epäonnistui.",
     "localMapFailed": "Paikallinen karttapalvelu ei vastaa tai karttapaketti on virheellinen. Tarkista Valhalla-sovellus.",
     "localMapReady": "Kartta valmis {ms} ms · zoom {zoom} · {roads} tiekohdetta",
     "mapLayer": "Karttataso",
