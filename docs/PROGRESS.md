@@ -6352,3 +6352,13 @@ requirements and decision records before starting work.
   because macOS denied its Mach port. Real HAOS and CI visual validation
   remain outstanding. Maintainer clarified that the separate background
   tab mode regression occurs while the vault remains unlocked.
+
+- Further visual QA: draw unknown/other ordinary road surfaces with the
+  narrowest class-specific blue gravel stroke, no casing. Width-only
+  matches do not enlarge those strokes; accepted clear surface evidence
+  still takes precedence, with measured width applied where supported.
+  The source values, popups, diagnostics, routing behavior and track/path
+  strokes are unchanged. Updated the localized map legend and documented
+  the explicit visual assumption. 35 Node tests, frontend build, strict
+  TypeScript, two package tests, four MapLibre style validations and diff
+  checks passed. Actual HAOS visual acceptance remains pending.

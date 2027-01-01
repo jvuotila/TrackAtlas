@@ -101,7 +101,7 @@
     "legendGravelMiddle": "Grusväg, 4,5 till under 6 m",
     "legendGravelNarrow": "Grusväg, under 4,5 m",
     "legendLocal": "Belagd lokal väg",
-    "legendUnknown": "Okänd eller annan vägyta",
+    "legendUnknown": "Okänd eller annan vägyta – visas som grusväg",
     "legendTracks": "Körvägar och stigar",
     "legendTrack1": "Körväg, klass 1 – fast",
     "legendTrack2": "Körväg, klass 2 – mestadels fast",

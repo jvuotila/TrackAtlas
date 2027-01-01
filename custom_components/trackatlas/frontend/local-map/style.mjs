@@ -1,12 +1,13 @@
 import { barrierLayers } from "./barriers.mjs";
 
 // Surface and road purpose are independent. Do not infer either from the other.
+const gravelColor = "#155DFC";
 export const surfaceGroups = [
   { label: "Paved", values: ["paved", "asphalt", "concrete", "concrete:lanes",
     "concrete:plates", "paving_stones", "sett", "cobblestone"], light: "#fffdfa", dark: "#d8d6cb" },
   { label: "Gravel / unpaved", values: ["gravel", "fine_gravel", "unpaved", "compacted", "dirt", "earth",
-    "ground", "sand", "grass", "mud", "pebblestone"], light: "#155DFC", dark: "#155DFC" },
-  { label: "Unknown / other surface", values: [], light: "#78766d", dark: "#a7adb3" },
+    "ground", "sand", "grass", "mud", "pebblestone"], light: gravelColor, dark: gravelColor },
+  { label: "Unknown / other surface (displayed as unpaved)", values: [], light: gravelColor, dark: gravelColor },
 ];
 
 export const pathTypes = ["path", "footway", "cycleway", "bridleway", "steps"];
@@ -55,7 +56,7 @@ export function plannerLegendEntries(dark) {
     sample("legendGravelMiddle", surfaceGroups[1], 3 * gravelWidths.middleRatio),
     sample("legendGravelNarrow", surfaceGroups[1], 3),
     sample("legendLocal", surfaceGroups[0], 3, true),
-    sample("legendUnknown", surfaceGroups[2], 3, true),
+    sample("legendUnknown", surfaceGroups[2], 3),
     ...trackLegend.map((entry, index) => sample(
       entry.value ? "legendTrack" + (index + 1) : "legendTrackUnknown", entry, 2.5,
       false, entry.pattern === "long-dash" ? trackDashes.long : trackDashes.short,
@@ -76,9 +77,10 @@ export const osmRoadSurface = ["match", ["get", "surface"],
 
 export function roadColor(dark, surface, casing = false) {
   const palette = dark ? "dark" : "light";
-  const unknown = surfaceGroups[2][palette];
+  // Unknown ordinary surfaces are visually treated as the narrowest
+  // gravel class, without changing their recorded surface classification.
   return ["match", surface, "paved", pavedRoadColor(dark, casing),
-    "unpaved", surfaceGroups[1][palette], casing ? darker(unknown) : unknown];
+    "unpaved", surfaceGroups[1][palette], surfaceGroups[2][palette]];
 }
 
 const widthObservation = ["case", ["in", ",width,",
@@ -110,8 +112,8 @@ export function roadStrokeWidth(surface, { measured = false, underlay = false, e
     // Cover its casing with the same solid blue, without a contrasting edge.
     const oldPaved = ["case", isMotorway, reference * 2, isNumbered, reference, other];
     const correctedGravel = coverOldCasing ? ["case",
-      ["!=", ["get", "osm_surface_group"], "unpaved"],
-      ["max", gravel, ["+", ["case", ["==", ["get", "osm_surface_group"], "paved"], oldPaved, ordinary], 2]],
+      ["==", ["get", "osm_surface_group"], "paved"],
+      ["max", gravel, ["+", oldPaved, 2]],
       gravel] : gravel;
     const stroke = ["match", surface, "paved", paved, "unpaved", correctedGravel, ordinary];
     return extra ? ["+", stroke, extra] : stroke;
@@ -194,7 +196,7 @@ export function mapStyle(archiveUrl, dark = false, gates = true, contextLayers =
         })),
       ] : []),
       { ...roadLayer("road-casing", ["all", ["!", isTrack], ["!", isPath],
-        ["!=", osmRoadSurface, "unpaved"]], null, roadColor(dark, osmRoadSurface, true)),
+        ["==", osmRoadSurface, "paved"]], null, roadColor(dark, osmRoadSurface, true)),
         paint: { "line-color": roadColor(dark, osmRoadSurface, true),
           "line-width": roadStrokeWidth(osmRoadSurface, { extra: 2 }) } },
       { ...roadLayer("roads", ["all", ["!", isTrack], ["!", isPath]]),

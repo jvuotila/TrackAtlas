@@ -58,7 +58,7 @@ export function addDigiroadStyle(style, archiveUrl, dark, options, overview = fa
     paint,
   });
   const overlays = [
-    line("digiroad-surface-casing", true, ["all", applicable, ["!=", effectiveSurface, "unpaved"]], {
+    line("digiroad-surface-casing", true, ["all", applicable, ["==", effectiveSurface, "paved"]], {
       "line-color": roadColor(dark, effectiveSurface, true),
       "line-width": roadStrokeWidth(effectiveSurface, { measured: true, extra: 2 }),
     }),

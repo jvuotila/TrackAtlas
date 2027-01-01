@@ -186,6 +186,10 @@ All core functions must be available on both mobile and desktop: setup/unlock, G
   on the blue strokes. Keep local streets, tracks and paths distinct. Check both
   themes at regional and close-up zoom levels with contours/hillshade and
   optional overlays enabled. Iterate style after maintainer visual QA.
+- Render ordinary roads with unknown or other surface using the narrowest
+  blue class-specific stroke without casing. The map legend explains the
+  display assumption; unknown source data remains unknown, and an accepted
+  surface observation still takes precedence.
 - The route planner has a separate square Map legend button immediately
   after the mode ribbon, with the same 8 px gap as the settings/about
   controls. On narrow displays it may wrap rather than hiding map mode

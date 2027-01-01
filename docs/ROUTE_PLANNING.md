@@ -1309,6 +1309,13 @@ package distribution or release acceptance gates.
   gaps. If a valid surface correction replaces a non-blue base, its solid
   blue stroke must cover the old casing; this exceptional width floor can
   exceed the nominal width step, without a contrasting blue casing.
+- After visual review, the maintainer requested ordinary roads with unknown
+  or other surface to use the narrowest class-specific gravel stroke
+  (100%, blue, without casing). Do not apply larger measured width steps
+  to an unknown surface solely because a width match exists. Preserve
+  source classifications, diagnostics, details and routing decisions;
+  accepted clear Digiroad surface observations retain precedence.
+  The legend explicitly describes the unknown-surface display assumption.
 - Apply equivalent styles to base roads and Digiroad surface corrections,
   including casing and feature hit areas. Keep condition, contours,
   hillshade, roads, gate symbols and labels legible independently and

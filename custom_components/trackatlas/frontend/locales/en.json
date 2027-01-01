@@ -101,7 +101,7 @@
     "legendGravelMiddle": "Gravel road, 4.5 to under 6 m",
     "legendGravelNarrow": "Gravel road, under 4.5 m",
     "legendLocal": "Paved local road",
-    "legendUnknown": "Unknown or other surface",
+    "legendUnknown": "Unknown or other surface – displayed as gravel",
     "legendTracks": "Tracks and paths",
     "legendTrack1": "Track grade 1 – solid",
     "legendTrack2": "Track grade 2 – mostly solid",

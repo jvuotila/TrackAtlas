@@ -115,8 +115,9 @@ test('planner legend uses the actual road colors, casing and track patterns in b
     ]) {
       const props = {highway, surface};
       assert.equal(samples[key].color, evaluate(layer('roads').paint['line-color'], props));
-      assert.equal(samples[key].casing, surface === 'gravel' ? null :
-        evaluate(layer('road-casing').paint['line-color'], props));
+      const hasCasing = evaluate(layer('road-casing').filter, props);
+      assert.equal(samples[key].casing, hasCasing ?
+        evaluate(layer('road-casing').paint['line-color'], props) : null);
     }
     for (const [key, ratio] of [['Wide', 2], ['Middle', 1.5], ['Narrow', 1]]) {
       assert.equal(samples['legendPaved' + key].width / samples.legendPavedNarrow.width, ratio);
@@ -134,6 +135,46 @@ test('planner legend uses the actual road colors, casing and track patterns in b
     assert.equal(samples.legendPath.color, layer('paths').paint['line-color']);
     assert.deepEqual(samples.legendPath.dash, layer('paths').paint['line-dasharray']);
     assert.equal(Object.keys(samples).length, 16);
+  }
+});
+
+test('unknown ordinary surfaces use the narrow gravel stroke without claiming a matched surface', () => {
+  for (const dark of [false, true]) {
+    const style = addDigiroadStyle(mapStyle(archive, dark), overlay, dark, options);
+    const layer = id => style.layers.find(item => item.id === id);
+    const base = layer('roads'), casing = layer('road-casing');
+    const corrected = layer('digiroad-surface');
+    for (const highway of ['service', 'unclassified', 'residential', 'tertiary', 'primary']) {
+      const unknown = {highway};
+      const gravel = {highway, surface: 'gravel'};
+      assert.equal(evaluate(base.paint['line-color'], unknown), '#155DFC');
+      assert.equal(evaluate(casing.filter, unknown), false);
+      for (const zoom of [10, 13, 17]) {
+        const floor = evaluate(base.paint['line-width'], gravel, zoom);
+        assert.equal(evaluate(base.paint['line-width'], unknown, zoom), floor);
+        // Even a wide width-only fragment is still of unknown surface.
+        const widthOnly = {highway, osm_surface_group: 'unknown',
+          matched_sources: 'width', width_cm: 250, surface_change: 'unchanged'};
+        assert.equal(evaluate(corrected.filter, widthOnly), false);
+        assert.equal(evaluate(corrected.filter, {...widthOnly, width_cm: 700}), false);
+        // Verified gravel is now able to use its measured width without
+        // covering a non-existent unknown-surface casing.
+        const confirmed = {...widthOnly, matched_sources: 'surface,width',
+          surface_code: 3, surface_change: 'added'};
+        assert.equal(evaluate(corrected.filter, confirmed), true);
+        assert.equal(evaluate(corrected.paint['line-width'], confirmed, zoom), floor);
+        const paved = {...confirmed, surface_code: 1};
+        assert.equal(evaluate(corrected.filter, paved), true);
+        assert.notEqual(evaluate(corrected.paint['line-color'], paved), '#155DFC');
+        assert.equal(evaluate(layer('digiroad-surface-casing').filter, paved), true);
+      }
+    }
+    const legend = plannerLegendEntries(dark);
+    const unknown = legend.find(item => item.key === 'legendUnknown');
+    const narrow = legend.find(item => item.key === 'legendGravelNarrow');
+    assert.equal(unknown.color, narrow.color);
+    assert.equal(unknown.width, narrow.width);
+    assert.equal(unknown.casing, null);
   }
 });
 

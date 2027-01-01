@@ -2873,3 +2873,12 @@ sits after the map mode ribbon, with the shared toolbar gap; the native
 modal reuses production style definitions and the existing × close
 control. Show width classes as illustrative matched-data categories,
 not measured screen scale or a promise of access/road condition.
+
+
+The maintainer's subsequent visual review overrides the grey unknown
+ordinary-road styling only: draw unknown/other surfaces using the
+narrow blue class-specific base stroke without casing, regardless of
+width-only observations. Unknown source classification, diagnostics,
+track/path styles, routing and access behavior remain unchanged.
+A recognized matched surface remains authoritative for display. This
+is a visual assumption, not a finding that all unknown roads are gravel.
