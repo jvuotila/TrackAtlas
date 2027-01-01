@@ -1,8 +1,12 @@
-# Valhalla for TrackAtlas 1.6.1 — software provenance and notices
+# Valhalla for TrackAtlas 1.6.2 — software provenance and notices
 
 The TrackAtlas source license applies to TrackAtlas's own code, not to the
 independently licensed third-party software in this appliance. This bundle
 contains software notices and source references, not map data or routing graphs.
+
+The 1.6.2 candidate retains the reviewed 1.6.1 base image, binary package
+versions, and third-party notices. New native builds must still pass the
+existing package version and architecture checks before distribution.
 
 ## Exact upstream base
 

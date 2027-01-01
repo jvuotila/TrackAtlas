@@ -14,7 +14,14 @@ REPOSITORY = {
     "url": "https://github.com/jvuotila/TrackAtlas-Apps",
     "maintainer": "Juho Vuotila",
 }
-FILES = ("Dockerfile", "run.sh", "map_cache.py", "graph_lifecycle.py", "public_map.py")
+FILES = (
+    "Dockerfile",
+    "run.sh",
+    "map_cache.py",
+    "graph_lifecycle.py",
+    "public_map.py",
+    "CHANGELOG.md",
+)
 
 
 def package(destination: Path) -> None:

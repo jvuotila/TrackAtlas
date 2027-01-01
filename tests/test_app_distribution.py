@@ -21,6 +21,8 @@ def test_store_bundle_keeps_runtime_and_data_contract(tmp_path):
     original = yaml.safe_load((APP / "config.yaml").read_text())
     assert config.pop("image") == "ghcr.io/jvuotila/trackatlas-valhalla"
     assert config == original
+    assert (store / "CHANGELOG.md").read_bytes() == (APP / "CHANGELOG.md").read_bytes()
+    assert f"## {config['version']}" in (store / "CHANGELOG.md").read_text()
     assert config["backup_exclude"] == ["map_cache", "map_cache/**"]
     assert config["map"] == ["share:ro"]
     for name in ("run.sh", "map_cache.py", "graph_lifecycle.py", "public_map.py"):

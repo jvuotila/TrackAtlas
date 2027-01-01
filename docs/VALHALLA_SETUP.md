@@ -502,8 +502,9 @@ until compatibility and interrupted-update behavior are accepted.
 The existing pinned schema-1 local catalog remains supported. The new
 schema-2 metadata discovery requires a companion app built from the
 updated source and a compatible TrackAtlas integration; the already
-published 1.6.1 image does not implement it. No new app release, trusted
-publisher or distribution service is configured by this change.
+published 1.6.1 image does not implement it. The 1.6.2 candidate is
+prepared for HAOS validation; public map catalog publication, a trusted
+publisher and a production distribution service remain separate decisions.
 
 For a controlled test, an administrator must independently obtain the
 publisher's P-256 public key (base64-encoded DER SubjectPublicKeyInfo),
@@ -604,3 +605,45 @@ the exact archive hash and provenance, rendering, restart persistence,
 and absence of unrelated package downloads. Repeat failure checks with
 a tampered catalog or archive and confirm no install. Disable discovery
 after the test. Do not treat this pilot as public release approval.
+
+#### Valhalla 1.6.2 / national hillshade acceptance
+
+For the maintainer's HAOS test, first validate the 1.6.2 software build
+using the app store distribution procedure above. The existing pinned
+upstream base, notices, cache layout, default country selection, and app
+slug remain unchanged. The new image must pass source CI and both native
+builds before any version is published; full RP02 production acceptance
+and a public map catalog are separate gates.
+
+On the test HAOS, retain the installed Valhalla app and its map cache.
+Take a protected HA backup and retain independent copies of the map
+archives (the cache is intentionally excluded from backups). Stop a
+private distribution pilot, if running, before starting the normal app.
+Record the graph selection, existing map package versions and free space.
+Update TrackAtlas to the matching development revision and update
+Valhalla in place when the verified 1.6.2 test software is available.
+Do not uninstall Valhalla or change countries to force a refresh.
+
+Copy only the original national `hillshade.json` and `hillshade.pmtiles`
+pair into `/share/trackatlas-map-import`. The accepted archive is
+240,349,381 bytes, SHA-256
+`639e972edc8b9fb46ac40b2ac3ce03a8b78f76587fdacf81fde011a0d4e646f8`.
+Keep the source files outside HAOS as well. With management already
+paired, select Settings → Map settings → Map packages → Refresh, inspect
+the hillshade card, approve the local installation and reopen the local
+map. Do not select unrelated staged packages. Keep automatic catalog
+refresh disabled during this local-only test.
+
+Verify the seven-row inventory, version and provenance, light/dark
+hillshade appearance at national and detailed zoom, coexistence with
+elevation colors and contours, layer toggle, legible roads/gates and
+mobile layout. Confirm that existing map archive versions and the active
+routing graph remain unchanged and routing still works. Restart the
+companion and HA Core; reopen the map and verify installed data survives.
+Disconnect the test publisher if previously configured; local rendering
+must not depend on it. If testing removal, preserve the original import
+files, explicitly remove only hillshade, check that it stays absent after
+restart, then reinstall it from the same verified pair.
+
+Record actual HAOS results in PROGRESS.md; do not mark production
+acceptance complete based only on the release build or this procedure.
