@@ -2157,11 +2157,11 @@ class TrackAtlasPanel extends HTMLElement {
             <div class="local-map-panel">
               <details class="local-map-options">
                 <summary></summary>
-                <label><input class="local-map-gates" type="checkbox" checked><span></span></label>
-                <label><input class="local-map-dark" type="checkbox"><span></span></label>
-                <label hidden><input class="local-map-digiroad-condition" type="checkbox"><span></span></label>
-                <label hidden><input class="local-map-hillshade" type="checkbox" checked><span></span></label>
-                <label hidden><input class="local-map-terrain" type="checkbox"><span></span></label>
+                <label><input class="local-map-gates" data-planner-layer="gates" type="checkbox"><span></span></label>
+                <label><input class="local-map-dark" data-planner-layer="dark" type="checkbox"><span></span></label>
+                <label hidden><input class="local-map-digiroad-condition" data-planner-layer="condition" type="checkbox"><span></span></label>
+                <label hidden><input class="local-map-hillshade" data-planner-layer="hillshade" type="checkbox" checked><span></span></label>
+                <label hidden><input class="local-map-terrain" data-planner-layer="terrain" type="checkbox"><span></span></label>
                 <details class="local-map-diagnostics" hidden>
                   <summary></summary>
                   <label><input class="local-map-digiroad-coverage" type="checkbox"><span></span></label>
@@ -2171,6 +2171,7 @@ class TrackAtlasPanel extends HTMLElement {
                 <p class="local-map-condition-date" hidden></p>
               </details>
               <p class="local-map-status" role="status"></p>
+              <p class="local-map-preference-status" aria-live="polite" hidden></p>
               <button type="button" class="local-map-refresh" hidden></button>
             </div>
           </section>
@@ -3835,6 +3836,23 @@ class TrackAtlasPanel extends HTMLElement {
     label(".local-map-hillshade + span", text.mapPackageHillshade);
     label(".local-map-terrain + span", text.localMapTerrain);
     label(".local-map-status", text.localMapLoading);
+    const preferenceStatus = /** @type {HTMLElement} */ (workspace.querySelector(".local-map-preference-status"));
+    preferenceStatus.hidden = true;
+    workspace.addEventListener("change", (event) => {
+      if (!(event.target instanceof HTMLInputElement) || !event.target.dataset.plannerLayer) return;
+      /** @type {{action: string} & Record<string, string | boolean>} */
+      const body = {action: "set_planner_layers"};
+      for (const input of workspace.querySelectorAll("input[data-planner-layer]")) {
+        if (input instanceof HTMLInputElement && input.dataset.plannerLayer) {
+          body[input.dataset.plannerLayer] = input.checked;
+        }
+      }
+      this.#saveSetting(body, () => {
+        if (controller.signal.aborted || this.#queuedSettings.has(body.action)) return;
+        preferenceStatus.textContent = text.localMapPreferenceFailed;
+        preferenceStatus.hidden = !this.#error && this.#state === "unlocked";
+      });
+    }, {signal: controller.signal});
     const refresh = workspace.querySelector(".local-map-refresh");
     if (refresh instanceof HTMLButtonElement) {
       refresh.textContent = text.mapPackagesRefresh;
@@ -3970,6 +3988,14 @@ class TrackAtlasPanel extends HTMLElement {
       if (request !== this.#request) return;
       if (response.ok && ["uninitialized", "locked", "unlocked"].includes(result.state)) {
         this.#state = result.state;
+        if (result.state === "unlocked" && previousState !== "unlocked") {
+          for (const input of this.shadowRoot?.querySelectorAll("input[data-planner-layer]") ?? []) {
+            if (input instanceof HTMLInputElement && input.dataset.plannerLayer) {
+              const value = result.planner_layers?.[input.dataset.plannerLayer];
+              input.checked = typeof value === "boolean" ? value : input.defaultChecked;
+            }
+          }
+        }
         this.#recoveryConfigured = result.recovery_configured === true;
         if (result.state !== "locked") this.#recoveryNotice = "";
         else if (body?.action === "reset_passphrase") this.#recoveryNotice = "recoveryResetSuccess";

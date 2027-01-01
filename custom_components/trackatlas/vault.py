@@ -18,7 +18,7 @@ from sqlite3 import (
     SQLITE_READONLY,
     Connection,
 )
-from typing import Any, Literal, NotRequired, TypedDict, TypeGuard
+from typing import Any, Literal, NotRequired, TypedDict, TypeGuard, cast
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, HomeAssistant
@@ -164,6 +164,27 @@ def parse_heatmap_style(
     return {"start": start_color, "end": end_color, "steps": steps}
 
 
+class PlannerLayers(TypedDict):
+    """Non-sensitive display choices for the local route planner."""
+
+    gates: bool
+    dark: bool
+    condition: bool
+    hillshade: bool
+    terrain: bool
+
+
+def parse_planner_layers(value: object) -> PlannerLayers | None:
+    """Accept only the supported layer switches, with boolean values."""
+    if (
+        not isinstance(value, dict)
+        or value.keys() != {"gates", "dark", "condition", "hillshade", "terrain"}
+        or not all(isinstance(enabled, bool) for enabled in value.values())
+    ):
+        return None
+    return cast(PlannerLayers, value)
+
+
 def valid_top_speed_limit(value: object) -> TypeGuard[int]:
     """Accept only non-negative whole km/h representable in the panel."""
     return type(value) is int and 0 <= value <= 2**53 - 1
@@ -184,6 +205,7 @@ class VaultStatus(TypedDict):
     map_fit: NotRequired[bool]
     map_quality: NotRequired[str]
     heatmap_style: NotRequired[HeatmapStyle]
+    planner_layers: NotRequired[PlannerLayers]
     top_speed_display_limit_kmh: NotRequired[int]
     top_speed_display_limit_enabled: NotRequired[bool]
     recovery_configured: bool
@@ -311,6 +333,9 @@ class Vault:
             )
             if style is not None:
                 status["heatmap_style"] = style
+        planner_layers = parse_planner_layers(options.get("planner_layers"))
+        if planner_layers is not None:
+            status["planner_layers"] = planner_layers
         display_limit = options.get("top_speed_display_limit_kmh")
         if valid_top_speed_limit(display_limit):
             status["top_speed_display_limit_kmh"] = display_limit
@@ -1209,6 +1234,18 @@ class Vault:
             if self._database is None:
                 raise VaultError("vault_locked", 409)
             self._store_options({**self._options(), "heatmap_style": style})
+            return self._status()
+
+    async def async_set_planner_layers(
+        self, user_id: str, transport: Transport, layers: PlannerLayers
+    ) -> VaultStatus:
+        """Save the owner's route planner display preferences."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            self._store_options({**self._options(), "planner_layers": layers})
             return self._status()
 
     async def async_set_top_speed_limit(

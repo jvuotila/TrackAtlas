@@ -49,6 +49,7 @@ from .vault import (
     VaultRuntime,
     VaultStatus,
     parse_heatmap_style,
+    parse_planner_layers,
     valid_top_speed_limit,
 )
 
@@ -380,6 +381,18 @@ class VaultView(HomeAssistantView):
                 if style is not None:
                     return self._status(
                         await vault.async_set_heatmap_style(user_id, transport, style),
+                        transport,
+                    )
+
+            if action == "set_planner_layers":
+                layers = parse_planner_layers(
+                    {key: value for key, value in data.items() if key != "action"}
+                )
+                if layers is not None:
+                    return self._status(
+                        await vault.async_set_planner_layers(
+                            user_id, transport, layers
+                        ),
                         transport,
                     )
 

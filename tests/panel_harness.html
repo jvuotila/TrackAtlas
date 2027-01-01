@@ -256,6 +256,8 @@
     let mapQuality = "balanced";
     let heatmapStyle = params.has("heatSteps")
       ? {start: "#CCD1D1", end: "#FF0000", steps: Number(params.get("heatSteps"))} : undefined;
+    let plannerLayers = params.has("plannerLayers")
+      ? {gates: true, dark: true, condition: true, hillshade: false, terrain: true} : undefined;
     let topSpeedLimit = 120;
     let topSpeedLimitEnabled = true;
     let panelLanguage = params.get("panelLanguage") ?? "auto";
@@ -1244,6 +1246,10 @@
         window.vaultRequests.push({
           action: body.action, localHttp: body.allow_local_http,
           ...(body.action === "set_heatmap_style" && {steps: body.steps}),
+          ...(body.action === "set_planner_layers" && {layers: {
+            gates: body.gates, dark: body.dark, condition: body.condition,
+            hillshade: body.hillshade, terrain: body.terrain,
+          }}),
         });
         if (body.action === "start_recovery_setup") {
           recoveryPending = true;
@@ -1297,6 +1303,12 @@
           set_map_quality: () => { mapQuality = body.quality; },
           set_language: () => { panelLanguage = body.language; },
           set_heatmap_style: () => { heatmapStyle = {start: body.start, end: body.end, steps: body.steps}; },
+          set_planner_layers: () => {
+            plannerLayers = {
+              gates: body.gates, dark: body.dark, condition: body.condition,
+              hillshade: body.hillshade, terrain: body.terrain,
+            };
+          },
           set_top_speed_limit: () => {
             topSpeedLimit = body.limit_kmh;
             topSpeedLimitEnabled = body.enabled;
@@ -1351,6 +1363,7 @@
             osm_allowed: osmAllowed,
             map_radius_km: mapRadius, map_fit: mapFit, map_quality: mapQuality,
             heatmap_style: heatmapStyle,
+            planner_layers: plannerLayers,
             top_speed_display_limit_kmh: topSpeedLimit,
             top_speed_display_limit_enabled: topSpeedLimitEnabled,
             ...((params.has("roadMatching") || params.has("roadHistory")) && {

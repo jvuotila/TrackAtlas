@@ -6205,3 +6205,17 @@ requirements and decision records before starting work.
   Pending CI and maintainer visual retest with real installed packages.
   Route planner acceptance and the pavement pilot remain blocked until
   the map renders correctly.
+
+- Maintainer requested gates/barriers off by default and persistent route
+  planner layer selections. Store the five non-sensitive display switches
+  in existing owner-specific integration options; restore on unlock and
+  preserve selections on mode changes. Diagnostic coverage is temporary.
+  No coordinates, route data or browser persistence are added. Added
+  API validation/owner-isolation/reload tests and browser default,
+  save and restore checks.
+- Layer preference validation: 28 Node tests, frontend build and strict
+  TypeScript, mypy (33 files), Ruff and diff checks passed. The targeted
+  vault test could not collect because the local environment lacks
+  SQLCipher; all six targeted browser cases were blocked at Chromium
+  startup by the Mach port permission restriction. CI and HAOS
+  confirmation of persistence and rendering remain required.

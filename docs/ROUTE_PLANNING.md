@@ -770,6 +770,11 @@ Do not carry over recorded-activity UI from Routes or Heatmap:
 - Keep the three-mode switch, branding, map settings wrench and its map
   update indicator, About, vault lock, map navigation and attribution.
   Preserve local-map layer visibility controls and package/error states.
+  Persist the owner's gates/barriers, dark map, road condition, hillshade
+  and contour switches in owner-specific integration options. Initially
+  enable hillshade only; gates/barriers are opt-in. Restore choices on
+  unlock/reload, including on another device. Diagnostic coverage is
+  temporary and is not included in the persisted preferences.
   Do not show existing recorded tracks or heatmap as the initial planning
   view. A dedicated passive history overlay remains a later planner feature.
 

@@ -2435,6 +2435,41 @@ async def test_heatmap_style_is_validated_and_persists_per_owner(
     assert "track_highlight" not in status
 
 
+async def test_planner_layers_are_validated_and_persist_per_owner(
+    hass, entry, hass_client, hass_read_only_access_token
+):
+    owner = await hass_client()
+    regular = await hass_client(hass_read_only_access_token)
+    layers = {
+        "gates": True,
+        "dark": True,
+        "condition": False,
+        "hillshade": False,
+        "terrain": True,
+    }
+    action = {"action": "set_planner_layers", **layers}
+    await initialize(owner)
+    assert "planner_layers" not in await (await owner.get(URL)).json()
+    assert (await owner.post(URL, json=action)).status == 409
+    assert (await owner.post(URL, json=unlock_body())).status == 200
+    for invalid in (
+        action | {"gates": 1},
+        action | {"dark": None},
+        action | {"terrain": "false"},
+        action | {"coverage": True},
+        {key: value for key, value in action.items() if key != "hillshade"},
+    ):
+        assert (await owner.post(URL, json=invalid)).status == 400
+    response = await owner.post(URL, json=action)
+    assert response.status == 200
+    assert (await response.json())["planner_layers"] == layers
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await initialize(regular)
+    assert "planner_layers" not in await (await regular.get(URL)).json()
+    assert (await (await owner.get(URL)).json())["planner_layers"] == layers
+    assert (await owner.post(URL, json=action)).status == 409
+
+
 async def test_panel_language_is_validated_and_persists_per_owner(
     hass, entry, hass_client, hass_read_only_access_token
 ):
