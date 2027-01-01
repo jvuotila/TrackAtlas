@@ -25,6 +25,7 @@ TrackAtlas aims to provide:
 - Filtering by date, category, equipment, tags, rating, and favorites
 - Editable activity metadata without modifying original track data
 - Responsive user experience for both mobile and desktop
+- English, Finnish and Swedish user interface; English fallback for other system languages
 - Clear, maintainable code and comprehensive automated tests
 
 ---

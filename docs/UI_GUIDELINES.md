@@ -44,11 +44,13 @@ The approved window layout, its design tokens and the decisions that must not be
 - Store frontend UI text, including icon and poster-style labels, in
   `custom_components/trackatlas/frontend/locales/<language>.json` with
   matching keys and interpolation placeholders. Home Assistant setup translations
-  remain in `custom_components/trackatlas/translations/`. The bilingual bootstrap
+  remain in `custom_components/trackatlas/translations/`. The English, Finnish and Swedish bootstrap
   error must remain available if the frontend language resources cannot load.
 - General settings provide a per-owner language selector after the idle-lock
   setting, with language names and local flag icons. Automatic mode follows
   the Home Assistant system language and uses English when it is unsupported.
+  Only English, Finnish and Swedish are supported. Previously saved removed
+  languages become explicit English; automatic mode remains unchanged.
 - Keep frontend assets local and avoid external fonts/scripts. Use bounded map queries/rendering and avoid unnecessary re-renders. Respect reduced-motion preferences.
 
 ## Final vault transport UI

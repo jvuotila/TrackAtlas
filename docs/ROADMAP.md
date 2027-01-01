@@ -34,7 +34,7 @@ Exit gate: encryption, authentication, and deployment feasibility are demonstrat
 - Calendar day, week, month, year, all-time, and custom date range filters.
 - Combinable category, equipment, tag, rating, and favorite filters; clear empty and error states.
 - Responsive mobile, tablet, and desktop layouts; light and dark themes; accessible controls.
-- English and Finnish translations with an extensible localization structure.
+- English, Finnish and Swedish translations with an extensible localization structure.
 - Home Assistant UI-based setup and HACS-compatible repository structure.
 
 ### Release gate

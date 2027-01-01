@@ -244,7 +244,7 @@ Before changing how the panel looks:
 - Follow Home Assistant frontend conventions.
 - Use Home Assistant theme variables where appropriate.
 - Support light and dark themes.
-- Support English and Finnish translations.
+- Support English, Finnish and Swedish translations.
 - Do not hardcode user-facing strings unnecessarily.
 - Provide meaningful loading, empty, error, and locked states.
 - Follow accessibility best practices.

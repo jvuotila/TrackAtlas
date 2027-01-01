@@ -42,21 +42,36 @@ def test_frontend_version_changes_when_any_public_asset_changes(tmp_path):
     [
         ("en", "Set up TrackAtlas"),
         ("fi", "Ota TrackAtlas käyttöön"),
-        ("et", "Seadista TrackAtlas"),
         ("sv", "Konfigurera TrackAtlas"),
-        ("nb", "Konfigurer TrackAtlas"),
-        ("da", "Konfigurer TrackAtlas"),
-        ("de", "TrackAtlas einrichten"),
-        ("fr", "Configurer TrackAtlas"),
-        ("es", "Configurar TrackAtlas"),
-        ("pl", "Skonfiguruj TrackAtlas"),
-        ("el", "Ρύθμιση του TrackAtlas"),
-        ("it", "Configura TrackAtlas"),
+        ("de", "Set up TrackAtlas"),
+        ("nb", "Set up TrackAtlas"),
     ],
 )
 async def test_translations_are_loaded_by_home_assistant(hass, language, title):
     translations = await async_get_translations(hass, language, "config", [DOMAIN])
     assert translations["component.trackatlas.config.step.user.title"] == title
+
+
+async def test_removed_language_preferences_migrate_without_changing_other_options(
+    hass,
+):
+    users = {
+        "germanuser": {"language": "de", "idle_minutes": 30},
+        "swedishuser": {"language": "sv"},
+        "finnishuser": {"language": "fi"},
+        "automaticuser": {"language": "auto"},
+        "unsetuser": {"idle_minutes": 15},
+    }
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={}, options={"language": "it", "vault_users": users}
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+
+    expected_users = users | {"germanuser": {"language": "en", "idle_minutes": 30}}
+    assert entry.options == {"language": "en", "vault_users": expected_users}
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.options == {"language": "en", "vault_users": expected_users}
 
 
 async def test_first_ui_setup_and_lifecycle(
@@ -108,26 +123,15 @@ async def test_first_ui_setup_and_lifecycle(
     layout_asset = await client.get(f"{asset_base}/panel-layout.js")
     assert layout_asset.status == 200 and "javascript" in layout_asset.content_type
     assert "PANEL_LAYOUT_STYLES" in await layout_asset.text()
-    for language in (
-        "en",
-        "fi",
-        "et",
-        "sv",
-        "nb",
-        "da",
-        "de",
-        "fr",
-        "es",
-        "pl",
-        "el",
-        "it",
-    ):
+    for language in ("en", "fi", "sv"):
         language_asset = await client.get(f"{asset_base}/locales/{language}.json")
         assert language_asset.status == 200
         assert language_asset.content_type == "application/json"
         resource = await language_asset.json()
         assert resource["panel"]["reports"]
         assert resource["poster"]["title"]
+    for removed in ("et", "nb", "da", "de", "fr", "es", "pl", "el", "it"):
+        assert (await client.get(f"{asset_base}/locales/{removed}.json")).status == 404
     pig = await client.get(f"{asset_base}/ajolasipossu.svg")
     assert pig.status == 200 and pig.content_type == "image/svg+xml"
     assert "<svg" in await pig.text()

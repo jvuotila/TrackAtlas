@@ -1414,6 +1414,8 @@ Superseded for Tracks mode by ADR-055.
 
 ### ADR-056 — Panel language preference
 
+Language scope superseded by the 2027-01-01 decision below.
+
 - Save the panel language in the owner's existing integration options.
   Automatic mode is the default and follows the Home Assistant system
   configuration language; unsupported languages fall back to English.
@@ -2584,3 +2586,20 @@ custom element. An obsolete asset generation is not served after restart.
 
 Use explicit translated country names for the existing Finland-only inventory
 rather than relying on client ICU region-name support. No new dependency.
+
+
+### Supported languages — 2027-01-01
+
+The maintainer approved narrowing TrackAtlas localization to English,
+Finnish and Swedish following the Finland-only route-planning scope.
+This does not restrict imported activity locations or historical maps.
+Remove the other nine language resources from both the panel and native
+Home Assistant setup translations. All future UI changes must maintain
+key and placeholder parity across the three supported locales.
+
+Keep automatic Home Assistant language detection and English fallback
+for unsupported system languages (including Norwegian). On integration
+load migrate existing unsupported explicit per-owner and legacy language
+preferences to explicit English, retaining all other options. Automatic
+and supported preferences remain unchanged. Reject new unsupported
+language selections through the API. No vault data or schema changes.
