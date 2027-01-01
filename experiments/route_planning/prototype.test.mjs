@@ -170,6 +170,17 @@ test("server handler streams only requested bytes and denies arbitrary paths", a
     await finished;
     return { status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) };
   }
+  const page = await send("/");
+  const trackedPage = await send("/?utm_source=chatgpt.com");
+  assert.equal(page.status, 200);
+  assert.equal(trackedPage.status, 200);
+  assert.deepEqual(trackedPage.body, page.body);
+  assert.equal((await send("/preview.mjs?v=1")).status, 200);
+  assert.equal((await send("/../schema.yml?utm_source=chatgpt.com")).status, 404);
+  assert.equal((await send("/%2e%2e/schema.yml?utm_source=chatgpt.com")).status, 404);
+  assert.equal((await send("/mml-barrier.geojson?utm_source=chatgpt.com")).status, 404);
+  assert.equal((await send("/?file=../schema.yml")).status, 200);
+  assert.deepEqual((await send("/?file=../schema.yml")).body, page.body);
   const partial = await send("/sample.pmtiles", "bytes=5-12");
   assert.equal(partial.status, 206);
   assert.equal(partial.headers["Content-Range"], `bytes 5-12/${expected.length}`);
@@ -188,6 +199,16 @@ test("server handler streams only requested bytes and denies arbitrary paths", a
   assert.equal((await send("/sample.pmtiles", undefined, "POST")).status, 405);
   assert.equal((await send("/qa.geojson")).status, 404);
   assert.equal((await send("/terrain.json")).body.toString(), "null");
+  assert.equal((await send("/barrier-pilot.geojson")).body.toString(), "null");
+  const barrierFixture = Buffer.from('{"type":"FeatureCollection","features":[]}');
+  const barrierServer = previewServer(path, null, null, null, barrierFixture);
+  const barrierResponse = await send("/barrier-pilot.geojson", undefined, "GET", barrierServer);
+  assert.equal(barrierResponse.status, 200);
+  assert.equal(barrierResponse.headers["Cache-Control"], "no-store");
+  assert.deepEqual(barrierResponse.body, barrierFixture);
+  assert.equal((await send("/barrier-pilot.geojson", undefined, "HEAD", barrierServer)).body.length, 0);
+  assert.equal((await send("/barrier-pilot.geojson", undefined, "POST", barrierServer)).status, 405);
+  assert.equal((await send("/mml_barrier.geojson", undefined, "GET", barrierServer)).status, 404);
   assert.equal((await send("/digiroad.json")).body.toString(), "null");
   assert.equal((await send("/digiroad.pmtiles")).status, 404);
   assert.equal((await send("/contours.geojson")).status, 404);
@@ -202,6 +223,19 @@ test("server handler streams only requested bytes and denies arbitrary paths", a
   await writeFile(join(cache, "contours.pmtiles"), expected);
   await writeFile(join(cache, "digiroad.json"), "{}");
   await writeFile(join(cache, "digiroad.pmtiles"), expected);
+  assert.equal((await send("/hillshade.json")).body.toString(), "null");
+  assert.equal((await send("/hillshade.pmtiles")).status, 404);
+  assert.equal((await send("/orthophoto.json")).status, 404);
+  assert.equal((await send("/orthophoto.pmtiles")).status, 404);
+  await writeFile(join(cache, "hillshade.json"), '{}');
+  await writeFile(join(cache, "hillshade.pmtiles"), expected);
+  await writeFile(join(cache, "source.tif"), expected);
+  const hillshadeServer = previewServer(path, null, null, null, null, cache);
+  assert.equal((await send("/hillshade.json", undefined, "GET", hillshadeServer)).body.toString(), "{}");
+  const hillshadeRange = await send("/hillshade.pmtiles", "bytes=1-7", "GET", hillshadeServer);
+  assert.equal(hillshadeRange.status, 206);
+  assert.deepEqual(hillshadeRange.body, expected.subarray(1, 8));
+  assert.equal((await send("/source.tif", undefined, "GET", hillshadeServer)).status, 404);
   const countryServer = previewServer(path, null, cache, cache);
   const digiroadRange = await send("/digiroad.pmtiles", "bytes=1-7", "GET", countryServer);
   assert.equal(digiroadRange.status, 206);
@@ -221,8 +255,8 @@ test("server handler streams only requested bytes and denies arbitrary paths", a
     assert.equal(data.headers["Cache-Control"], "no-store");
     assert.equal(data.body.toString(), fixture);
   }
-  const page = await send("/", undefined, "GET", qaServer);
-  assert.match(page.body.toString(), /Tervakoski/);
+  const qaPage = await send("/", undefined, "GET", qaServer);
+  assert.match(qaPage.body.toString(), /Tervakoski/);
   assert.equal((await send("/not-public.json", undefined, "GET", qaServer)).status, 404);
 });
 

@@ -4,6 +4,10 @@ export const barrierLegend = [
   { id: "lift", label: "Lift / swing gate", color: "#a9500d" },
   { id: "block", label: "Bollard / block", color: "#653b98" },
 ];
+const pilotLegend = [
+  { id: "unknown", label: "Mapped road barrier (type unspecified)", color: "#465f72" },
+  { id: "opening", label: "Fence opening (may be permanently open)", color: "#29786d" },
+];
 export const barrierLayerIds = ["barrier-clusters", "barrier-cluster-labels", "barrier-overview", "barriers"];
 export const barrierPointLayers = ["barriers", "barrier-overview"];
 
@@ -29,6 +33,12 @@ function drawBadge(entry) {
   if (entry.id === "block") {
     ctx.moveTo(6, 19); ctx.lineTo(22, 19);
     for (const x of [9, 14, 19]) { ctx.moveTo(x, 19); ctx.lineTo(x, 10); }
+  } else if (entry.id === "unknown") {
+    ctx.moveTo(10, 10); ctx.quadraticCurveTo(14, 5, 18, 10);
+    ctx.quadraticCurveTo(20, 13, 14, 16); ctx.moveTo(14, 20); ctx.lineTo(14, 20.5);
+  } else if (entry.id === "opening") {
+    ctx.moveTo(5, 8); ctx.lineTo(5, 20); ctx.moveTo(23, 8); ctx.lineTo(23, 20);
+    ctx.moveTo(5, 13); ctx.lineTo(10, 13); ctx.moveTo(18, 13); ctx.lineTo(23, 13);
   } else {
     ctx.moveTo(7, 19); ctx.lineTo(7, 9);
     ctx.moveTo(21, 19); ctx.lineTo(21, 9);
@@ -41,16 +51,16 @@ function drawBadge(entry) {
 
 export function bindBarrierIcons(map) {
   map.on("styleimagemissing", ({ id }) => {
-    const entry = barrierLegend.find(item => id === "barrier-" + item.id);
+    const entry = [...barrierLegend, ...pilotLegend].find(item => id === "barrier-" + item.id);
     if (!entry || map.hasImage(id)) return;
     const canvas = drawBadge(entry);
     map.addImage(id, canvas.getContext("2d").getImageData(0, 0, 56, 56), { pixelRatio: 2 });
   });
 }
 
-export function renderBarrierLegend(target) {
+export function renderBarrierLegend(target, pilot = false) {
   target.replaceChildren();
-  for (const entry of barrierLegend) {
+  for (const entry of pilot ? [...barrierLegend, ...pilotLegend] : barrierLegend) {
     const li = document.createElement("li");
     const canvas = drawBadge(entry);
     canvas.className = "barrier-swatch";

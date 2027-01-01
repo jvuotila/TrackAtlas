@@ -65,6 +65,53 @@ export async function buildBarrierOverview(path) {
   return { data, compressed: gzipSync(data), count: features.length };
 }
 
+// Use detailed, ID-bearing OSM points for metre-scale pilot associations.
+// The z12 display overview deliberately remains unchanged.
+export async function buildRegionalBarrierSource(path, bounds) {
+  const [west, south, east, north] = bounds;
+  if (bounds.length !== 4 || !bounds.every(Number.isFinite) ||
+      !(19 <= west && west < east && east <= 32 && east - west <= 1 &&
+        59 <= south && south < north && north <= 71 && north - south <= 1)) {
+    throw new Error("Expected a bounded Finnish WGS84 pilot region (max 1° × 1°)");
+  }
+  const zoom = 16;
+  const [firstX, firstY, lastX, lastY] = tileBounds({
+    minLon: west, minLat: south, maxLon: east, maxLat: north,
+  }, zoom);
+  if ((lastX - firstX + 1) * (lastY - firstY + 1) > 20_000) {
+    throw new Error("Detailed barrier export exceeds pilot tile budget");
+  }
+  return withArchive(path, async archive => {
+    const header = await archive.getHeader();
+    const metadata = await archive.getMetadata();
+    if (header.maxZoom < zoom || !metadata.vector_layers?.some(layer => layer.id === "barriers")) {
+      throw new Error("Expected a detailed public base archive with OSM barriers");
+    }
+    const features = [];
+    const ids = new Set();
+    for (let x = firstX; x <= lastX; x++) {
+      for (let y = firstY; y <= lastY; y++) {
+        const tile = await archive.getZxy(zoom, x, y);
+        if (!tile) continue;
+        const layer = new VectorTile(new Pbf(new Uint8Array(tile.data))).layers.barriers;
+        for (let i = 0; i < (layer?.length ?? 0); i++) {
+          const feature = overviewBarrier(layer.feature(i), x, y, zoom);
+          if (!feature) continue;
+          const [lon, lat] = feature.geometry.coordinates;
+          if (lon < west || lon > east || lat < south || lat > north) continue;
+          if (!Number.isSafeInteger(feature.id) || feature.id <= 0 || ids.has(feature.id)) {
+            throw new Error("Detailed OSM barrier ID missing or repeated");
+          }
+          if (features.length >= 20_000) throw new Error("Regional barrier feature budget exceeded");
+          ids.add(feature.id);
+          features.push(feature);
+        }
+      }
+    }
+    return { type: "FeatureCollection", features };
+  });
+}
+
 // MVT line commands: move to the first point, then delta-encoded line-to
 // commands. Group by original condition class without inventing road geometry.
 export function encodeConditionTile(groups, extent) {

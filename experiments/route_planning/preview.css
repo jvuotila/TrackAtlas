@@ -55,3 +55,7 @@ li { display: flex; align-items: center; gap: .6rem; padding: .3rem 0; }
 
 .barrier-swatch { width: 28px; height: 28px; flex: 0 0 28px; }
 .barrier-cluster-swatch { display: grid; place-items: center; width: 24px; height: 24px; flex: 0 0 24px; border-radius: 50%; border: 2px solid white; background: #263e51; color: white; font-size: 12px; }
+
+.barrier-pilot-details { max-height: 40dvh; overflow-y: auto; overflow-wrap: anywhere; }
+.barrier-pilot-details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .75rem; }
+.barrier-pilot-details summary { cursor: pointer; min-height: 32px; }

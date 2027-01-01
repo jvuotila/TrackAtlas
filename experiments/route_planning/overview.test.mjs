@@ -6,7 +6,7 @@ import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { mapStyle } from "./style.mjs";
 import { addDigiroadStyle } from "./digiroad.mjs";
 import { barrierLayerIds } from "./barriers.mjs";
-import { overviewBarrier, encodeConditionTile, buildConditionOverviewTile } from "./overview-data.mjs";
+import { overviewBarrier, buildRegionalBarrierSource, encodeConditionTile, buildConditionOverviewTile } from "./overview-data.mjs";
 
 const origin = "http://127.0.0.1:8765";
 
@@ -38,6 +38,12 @@ test("barrier overview removes buffered copies and retains original details", ()
   for (const [x, y] of [[-1, 0], [4096, 1], [1, -1], [4, 4096]]) {
     assert.equal(overviewBarrier(makeFeature(x, y), 1, 2, 12), null);
   }
+});
+
+test("detailed barrier export rejects invalid or excessive regions before opening the archive", async () => {
+  await assert.rejects(buildRegionalBarrierSource("unused", [24, 60, 26, 61]), /bounded Finnish/);
+  await assert.rejects(buildRegionalBarrierSource("unused", [24, 60, 25, 61]), /tile budget/);
+  await assert.rejects(buildRegionalBarrierSource("unused", [24, 60, NaN, 61]), /bounded Finnish/);
 });
 
 test("condition overview preserves actual class and line geometry in MVT", async () => {

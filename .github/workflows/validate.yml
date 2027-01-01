@@ -33,6 +33,9 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+      - run: npm ci --prefix experiments/route_planning
+      - run: npm test --prefix experiments/route_planning
+      - run: uv run --locked python -m pytest experiments/route_planning/test_barrier_pilot.py experiments/route_planning/test_hillshade_pilot.py
       - run: uv run --locked playwright install --with-deps chromium
       - run: uv run --locked pytest --cov=custom_components.trackatlas --cov-branch --cov-report=term-missing
       - run: uv run --locked --group spike python experiments/sqlcipher_probe.py

@@ -1179,3 +1179,259 @@ The three final PMTiles artifacts occupy 4,445,421,227 bytes (~4.45 GB);
 the base and Digiroad alone occupy ~2.67 GB. Raw sources and staging
 artifacts are not shipping packages. Preview rendering is still a local
 candidate test, not production installation.
+
+## RP02 follow-up: regional MML barrier association pilot
+
+This is a development-only display experiment, not a production map package
+or routing input. Start with the same fixed public Tervakoski/Riihimäki
+rectangle used for road enrichment (24.40, 60.68, 24.91, 60.87). Do not use
+activity history or private coordinates.
+
+The current KMTK model identifies two different point classes: `barrier`
+(a road obstacle) and `gate` (an opening in a fence, possibly permanently
+open). The older Maastotietokanta class codes 12200/45200 must not be used
+as KMTK collection identifiers. See the [16.12.2026 KMTK feature
+description](https://www.maanmittauslaitos.fi/sites/maanmittauslaitos.fi/files/attachments/2026/12/KMTK_kohteiden_kuvaus.pdf)
+and [product description](https://www.maanmittauslaitos.fi/kartat-ja-paikkatieto/aineistot-ja-rajapinnat/tuotekuvaukset/kansallinen-maastotietokanta).
+
+1. Obtain public KMTK `barrier` and `gate` point exports for the same
+   rectangle. Use the supplier's data/schema and reproject to RFC 7946
+   GeoJSON (WGS84, longitude then latitude) if needed. Keep the two
+   unmodified exports separate. The [OGC Features beta technical
+   description](https://www.maanmittauslaitos.fi/rajapintapalvelut/maastotietojen-kyselypalvelu-beta/tekninen-kuvaus)
+   documents key-based access; verify the current collection schema,
+   pagination/completeness and actual delivery date before running a real
+   pilot. The adapter does not guess subtype fields or assume a live
+   observation date. Never paste an API key into repository files.
+2. Export the public OSM barrier point collection from the selected base
+   snapshot at z16. Keep the source base and its manifest together. The
+   existing z12 display overview omits feature IDs and has coarser
+   coordinates; use it only for comparison, not the preferred association
+   input. The detailed export retains original MVT IDs and properties,
+   excludes buffered copies and applies the same regional rectangle.
+   The command refuses excessive regions and missing/repeated IDs.
+   Coordinates are still tile-quantized, not original survey positions.
+
+```sh
+node experiments/route_planning/export_barrier_region.mjs \
+  "$WORK/map/sample.pmtiles" "$WORK/osm-barriers.geojson" \
+  24.40 60.68 24.91 60.87
+```
+3. Build the candidate locally outside the repository. The three
+   `--*-date` values describe the actual respective source deliveries,
+   not observation dates. Use the supported project Python via `uv run`.
+
+```sh
+uv run python -m experiments.route_planning.build_barrier_pilot \
+  --osm "$WORK/osm-barriers.geojson" --osm-date "$OSM_DATE" \
+  --mml-barrier "$WORK/mml-barrier.geojson" --mml-barrier-date "$MML_BARRIER_DATE" \
+  --mml-gate "$WORK/mml-gate.geojson" --mml-gate-date "$MML_GATE_DATE" \
+  --output "$WORK/barrier-pilot.geojson"
+```
+
+The builder refuses overwrite, unbounded regions, non-point/invalid
+coordinates, repeated IDs and excessive input. It retains source IDs (or
+explicit absence), raw properties and coordinates, input hashes, source
+delivery dates, input/region counts and association status. Only a
+reciprocal isolated compatible pair within an experimental 5 m local
+metric distance becomes one display marker. Competing, same-source,
+incompatible and boundary-near points remain separate; no chaining or
+road snapping is performed. Coordinate proximity is not proven identity.
+The chosen display point is an existing observation (OSM first when
+present); every observation remains in the output.
+
+4. In the existing local preview, opt in explicitly to the regional
+   candidate (ordinary previews remain OSM-only):
+
+```sh
+cd experiments/route_planning
+npm start -- "$WORK/map/sample.pmtiles" --barriers "$WORK/barrier-pilot.geojson"
+```
+
+Use a basemap that includes the OSM barriers layer. The regional candidate
+replaces barrier markers **only in this experimental preview**, deliberately
+showing no barrier markers outside the dashed sample boundary. Its note
+displays coverage limits, source delivery dates and counts. Cluster counts
+are candidate markers, not confirmed unique obstacles. Zoom from z8 to
+street scale, toggle Gates and barriers, switch light/dark, and inspect
+all overlapping markers. Test at phone/tablet/desktop sizes. OSM gate
+pictograms remain distinct from a generic MML road obstacle and a fence
+opening. No marker establishes access permission or current closure.
+
+The combined candidate is local-only; do not commit, publish, package for
+HAOS or distribute it. Keep raw MML exports and OSM source independent.
+MML attribution requires the organisation, dataset and actual delivery
+date ([CC BY 4.0 terms](https://www.maanmittauslaitos.fi/avoindata-lisenssi-cc40)).
+The [OSMF horizontal map layers guideline](https://osmfoundation.org/wiki/Licence/Licence_and_Legal_FAQ/Community_Guidelines/Horizontal_Map_Layers_-_Guideline)
+indicates that same-type complementary records can trigger share-alike
+even when separate layers are used. Review applicable ODbL obligations and
+the combined database distribution method before any release.
+
+The [latest legacy Digiroad publication](https://www.fintraffic.fi/fi/digitaalisetpalvelut-17)
+and [successor rollout](https://www.fintraffic.fi/fi/digitaalisetpalvelut-30)
+do not establish a validated current closure-device input. KMTK also
+receives Digiroad barrier feedback; shared provenance must not be counted
+as independent corroboration. Do not add a guessed Digiroad adapter.
+
+Tests: `uv run python -m pytest experiments/route_planning/test_barrier_pilot.py`
+and `npm test` from the repository root; the existing prototype Node tests
+can also be run from this directory. The first real regional run is
+recorded in [PROGRESS.md](../../docs/PROGRESS.md). Source completeness and
+currency, nearby-pair precision, cluster performance and visual acceptance
+remain separate gates.
+
+
+### RP02 follow-up: regional MML hillshade pilot
+
+Download the covering sheets for 8 m and 32 m Rinnevarjoste (MML
+[product and license](https://www.maanmittauslaitos.fi/kartat-ja-paikkatieto/aineistot-ja-rajapinnat/tuotekuvaukset/rinnevarjostus),
+[Karttapaikka download](https://asiointi.maanmittauslaitos.fi/karttapaikka/tiedostopalvelu/rinnevarjoste)).
+Select sheets intersecting the Tervakoski/Riihimäki rectangle (24.40,
+60.68, 24.91, 60.87 WGS84); the file service supports sheet numbers or
+nationwide delivery for this product. Do not request nationwide data.
+Extract into separate `8m` and `32m` directories under a public work
+folder outside the repository. Record the actual delivery dates. Do
+not mix resolutions or input products; the exporter rejects unexpected
+CRS, pixel size, band type or palette/raster layout rather than guessing.
+Keep MML's optional matching `<sheet>_metadata.txt` sidecars beside each
+TIFF; the manifest records their update timestamp, sheet and SHA-256,
+separately from the actual delivery date. The initial incomplete 8 m
+sheet L4241 and complete 32 m sheet L42 are sufficient for a visual
+comparison within their overlapping area. The remaining 8 m sheets are
+needed only for full regional coverage and comparable regional resource
+measurements. The manifest records the original sheet extents in
+EPSG:3067; the preview notice does not claim complete raster coverage.
+
+MML's [CC BY 4.0 terms](https://www.maanmittauslaitos.fi/avoindata-lisenssi-cc40)
+require naming the provider, dataset and delivery date. Include the
+[license link](https://creativecommons.org/licenses/by/4.0/) and indicate
+the mosaic, clipping, reprojection and resampling. Retain the source
+notices when redistributing; do not apply TrackAtlas's PolyForm
+Noncommercial software restrictions to the CC BY data itself.
+
+Use local development GDAL CLI and `pmtiles` or the Docker recipe with
+existing Docker Desktop. The latter builds tools once, then runs the
+actual raster processing without network, 2 CPUs and 2 GiB RAM. Run
+from the repository root with real local paths and delivery date(s):
+
+```sh
+REPO="$PWD"
+WORK="$HOME/Downloads/TrackAtlas-MML-hillshade"
+docker build -t trackatlas-hillshade-pilot - < experiments/route_planning/hillshade.Dockerfile
+for resolution in 8 32; do
+  docker run --rm --network none --cpus 2 --memory 2g \
+    -v "$REPO:/app:ro" -v "$WORK:/data" -w /app \
+    trackatlas-hillshade-pilot python3 -m experiments.route_planning.build_hillshade_pilot \
+    --source "/data/${resolution}m" --output "/data/pilot-${resolution}m" \
+    --resolution "$resolution" --delivered YYYY-MM-DD || break
+done
+```
+
+Or, with `gdalinfo`, `gdalsrsinfo`, `gdalbuildvrt`, `gdalwarp`,
+`gdal_translate` and `pmtiles` on PATH:
+
+```sh
+uv run python -m experiments.route_planning.build_hillshade_pilot \
+  --source "$WORK/8m" --output "$WORK/pilot-8m" --resolution 8 --delivered YYYY-MM-DD
+```
+
+Use a new output directory; original sheets and any installed archives
+are never overwritten. Each zoom is generated independently with GDAL
+at the corresponding Web Mercator pixel size, then the unchanged PNG
+tiles are combined in one MBTiles database before validation and
+conversion. This avoids the small-region overview limit in GDAL's
+MBTiles `gdaladdo` path. The output contains `hillshade.pmtiles` and
+`hillshade.json`. Compare their exact sizes and `tiles_by_zoom` / elapsed
+build seconds; the coarser candidate uses a lower maximum source zoom.
+Launch the preview with one cache at a time (optionally also use the
+existing `--terrain`, `--digiroad` or `--barriers` arguments):
+
+```sh
+node experiments/route_planning/serve.mjs "$BASE" --hillshade "$WORK/pilot-8m"
+```
+
+The local preview fits the regional raster bounds and shows the
+Hillshade checkbox only when supplied (initially checked). Compare the
+8 and 32 m options in both map themes, switch off/on, inspect tile and
+region edges, water and contour contrast, road/label/barrier readability,
+mobile/desktop layout, startup/idle time and memory. No hillshade is
+present outside the available raster; do not infer slope from the
+image. Repeat with `pilot-32m`. Do not extrapolate nationwide size or
+publish these regional archives before measurement and review.
+
+The optional development tool image contains GDAL from Debian bookworm
+and pinned go-pmtiles v1.29.1, not a production dependency or distributed
+image. In CI, Python source/tile checks and JS style/reader/server tests
+use synthetic inputs. Real GDAL conversion and MML preview must still
+be exercised with the actual delivered TIFFs.
+
+### RP02 follow-up: Finland 32 m hillshade candidate
+
+The maintainer selected 32 m after successful regional rendering and
+confirmed dark/mobile usability. Keep the 8 m developer recipe for
+reproducibility; do not download 8 m nationally.
+
+The 32 m L42 regional PMTiles is 479,431 bytes for the agreed rectangle.
+Scaling by projected Web Mercator area (not physical ground area) gives
+about 404 MB for the existing Finland administrative multipolygon and
+765 MB for its entire bounding rectangle. These are scenarios assuming
+identical compression per projected area, not bounds on the actual
+archive. Terrain, ocean/nodata, sheet edges, tile compression and
+latitude-dependent appearance vary. Plan for about 1 GB installed and
+up to 2 GiB candidate archive budget; actual nationwide measurements
+and HAOS validation are required. The existing 2019 KM10 sheet index
+suggests 122 parent sheets; this is not an authoritative current MML
+delivery list. One 32 m TIFF is 4.38 MB; source acquisition size is
+roughly 0.53 GB if all 122 sheets compress similarly.
+
+Explicitly download Rinnevarjoste 32 m (TIFF, ETRS-TM35FIN, whole
+Finland) via [MML Karttapaikka](https://asiointi.maanmittauslaitos.fi/karttapaikka/tiedostopalvelu/rinnevarjoste).
+Extract the complete delivery including metadata into
+`$HOME/Downloads/TrackAtlas-MML-hillshade/finland-32m`.
+Verify the order/delivery list before building; the 100–256 unique
+sheet-name guard only prevents obvious regional mistakes. It does not
+prove coverage or completeness. Record the actual delivery date.
+Use the already-built development image or build it as above:
+
+```sh
+WORK="$HOME/Downloads/TrackAtlas-MML-hillshade"
+docker run --rm --network none --cpus 2 --memory 4g \
+  -v "$PWD:/app:ro" -v "$WORK:/data" -w /app \
+  trackatlas-hillshade-pilot python3 -m experiments.route_planning.build_hillshade_pilot \
+  --source /data/finland-32m --output /data/finland-pilot \
+  --resolution 32 --delivered YYYY-MM-DD --finland
+```
+
+The worker needs at least 12 GiB free scratch space (provisional).
+This explicit development mode uses z8–11, fixed Finland rectangle,
+2 GiB source/archive limits, 50,000 tile limit and the same PNG and
+checksum validation. Discard intermediate TIFFs and coarse MBTiles
+after use; source TIFFs and installed artifacts are untouched. The
+manifest identifies a Finland preview, not a production package.
+No remote runtime requests or map installation are added. To inspect
+the national candidate, pass `--hillshade "$WORK/finland-pilot"`
+with the existing national preview arguments. Test representative
+southern, coastal, eastern and northern locations, sheet transitions,
+nodata and both themes; measure actual output size, CPU/RAM, time and
+archive integrity. Verify delivery completeness and resource budgets
+before implementing or publishing an independently installed package.
+
+### RP02 follow-up: restore elevation colors in standalone preview
+
+The separately generated HAOS elevation package can also be loaded by
+the standalone development preview with
+`--relief "$HOME/trackatlas-rp02-finland-relief"`.
+It uses the approved automatic elevation palette in both themes, underneath
+hillshade, contours, inland water and navigational overlays. No new
+conversion is necessary. A missing optional relief package leaves the
+ordinary basemap usable. If supplied, its manifest, SHA-256 and vector
+PMTiles header are checked before serving.
+
+### RP02 follow-up: orthophoto experiment (closed)
+
+The four Tervakoski PNG candidates were validated and compared visually.
+The maintainer rejected aerial imagery on 2027-01-01 due to storage
+requirements. The pilot builder and preview switch are removed, and
+the local source and PMTiles data are retained outside the repository.
+See docs/DECISIONS.md and PROGRESS.md for measured results. There is no
+aerial imagery feature or follow-up compression experiment.

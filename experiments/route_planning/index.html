@@ -15,6 +15,7 @@
       <label id="digiroad-control" hidden><input id="digiroad-surface" type="checkbox" checked> Digiroad surfaces</label>
       <label id="coverage-control" hidden><input id="digiroad-coverage" type="checkbox"> Digiroad coverage</label>
       <label id="condition-control" hidden><input id="road-condition" type="checkbox"> Road condition</label>
+      <label id="hillshade-control" hidden><input id="hillshade" type="checkbox" checked> Hillshade</label>
       <label id="terrain-control" hidden><input id="contours" type="checkbox" checked> Contour lines</label>
       <label><input id="dark" type="checkbox"> Dark map</label>
     </div>
@@ -30,7 +31,9 @@
       <p class="note">Select a group to zoom in. Symbols show mapped barriers, not live closures.</p>
       <p class="note">Track grade describes surface firmness, not current condition or access. Missing
         data does not establish passability or permission.</p>
+      <p class="note" id="barrier-pilot-note" hidden></p>
       <p class="note" id="digiroad-note" hidden></p>
+      <p class="note" id="hillshade-note" hidden></p>
       <p class="note" id="terrain-note" hidden></p>
     </aside>
   </main>

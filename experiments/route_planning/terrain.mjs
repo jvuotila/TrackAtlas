@@ -82,3 +82,34 @@ export function isTerrainArchiveRequest(url, origin, terrain) {
   const archive = "pmtiles://" + new URL("/contours.pmtiles", origin).href;
   return url === archive || url.startsWith(archive + "/");
 }
+
+// The same approved palette and opacity as the HAOS basemap.
+export async function loadRelief() {
+  const response = await fetch("/relief.json");
+  if (!response.ok) throw new Error("Could not read local elevation-color manifest");
+  return response.json();
+}
+
+export function addReliefStyle(style, relief, dark) {
+  if (!relief) return style;
+  const palette = ["#c5dfb2", "#b4d09a", "#d4d69a", "#dfc18d", "#c7a078", "#af815d", "#906344"];
+  style.sources.relief = {
+    type: "vector",
+    url: "pmtiles://" + new URL("/relief.pmtiles", style.sources.osm.url.slice("pmtiles://".length)).href,
+    attribution: "© Maanmittauslaitos – Korkeusmalli 10 m, Paituli 2019, CC BY 4.0 (derived)",
+  };
+  // Hillshade must be above the tint; inland water and roads remain above both.
+  style.layers.splice(style.layers.findIndex(layer => layer.id === "land") + 1, 0, {
+    id: "elevation-tint", type: "fill", source: "relief", "source-layer": "relief",
+    layout: { visibility: "visible" },
+    paint: { "fill-color": ["match", ["get", "band"], ...palette.flatMap((color, band) => [band, color]), palette[0]],
+      "fill-opacity": dark ? 0.4 : 0.85, "fill-antialias": false },
+  });
+  return style;
+}
+
+export function isReliefArchiveRequest(url, origin, relief) {
+  if (!relief) return false;
+  const archive = "pmtiles://" + new URL("/relief.pmtiles", origin).href;
+  return url === archive || url.startsWith(archive + "/");
+}

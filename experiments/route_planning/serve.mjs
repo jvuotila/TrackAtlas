@@ -2,11 +2,14 @@
 // prototype assets. Do not expose it on the LAN or point it at private data.
 import { createServer } from "node:http";
 import { constants, createReadStream } from "node:fs";
-import { access, readFile, stat } from "node:fs/promises";
+import { access, open, readFile, stat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { resolve, dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { buildBarrierOverview, buildConditionOverviewTile } from "./overview-data.mjs";
+import { validateBarrierPilot } from "./barrier-pilot.mjs";
+import { validateHillshadeManifest } from "./hillshade.mjs";
+import { bytesToHeader, TileType } from "pmtiles";
 
 export function parseRange(header, size) {
   if (header === undefined) return null;
@@ -50,7 +53,75 @@ export async function validateDigiroad(archivePath, cache) {
   await verify(resolve(cache, "digiroad.pmtiles"), overlay.archive);
 }
 
-export function previewServer(archivePath, enrichmentCache = null, terrainCache = null, digiroadCache = null) {
+export async function validateReliefCache(cache) {
+  const manifestPath = resolve(cache, "relief.json");
+  const info = await stat(manifestPath);
+  if (!info.isFile() || !info.size || info.size > 16384) throw new Error("Invalid relief manifest size");
+  const data = JSON.parse(await readFile(manifestPath, "utf8"));
+  if (data.schema !== 1 || data.region !== "Finland" || data.format !== "pmtiles" ||
+      data.snapshot !== 2019 || data.vertical_datum !== "N2000" || data.grid_m !== 250 ||
+      data.license !== "CC BY 4.0" || !/^\d{4}-\d{2}-\d{2}$/.test(data.retrieved) ||
+      !Number.isSafeInteger(data.archive?.bytes) || data.archive.bytes <= 127 ||
+      data.archive.bytes > 64 * 1024 ** 2 || !/^[a-f0-9]{64}$/.test(data.archive.sha256)) {
+    throw new Error("Invalid relief manifest");
+  }
+  const path = resolve(cache, "relief.pmtiles");
+  const archive = await stat(path);
+  if (!archive.isFile() || archive.size !== data.archive.bytes) throw new Error("Relief archive size mismatch");
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(path)) hash.update(chunk);
+  if (hash.digest("hex") !== data.archive.sha256) throw new Error("Relief archive checksum mismatch");
+  const file = await open(path, "r");
+  try {
+    const buffer = new Uint8Array(127);
+    const {bytesRead} = await file.read(buffer, 0, buffer.length, 0);
+    if (bytesRead !== buffer.length || Buffer.from(buffer.subarray(0, 7)).toString() !== "PMTiles") {
+      throw new Error("Invalid relief PMTiles header");
+    }
+    const header = bytesToHeader(buffer.buffer);
+    if (header.specVersion !== 3 || header.tileType !== TileType.Mvt || !header.numAddressedTiles ||
+        !header.tileDataLength || header.tileDataOffset + header.tileDataLength > archive.size) {
+      throw new Error("Invalid relief vector archive");
+    }
+  } finally { await file.close(); }
+}
+
+export async function validateHillshadeCache(cache) {
+  const manifestPath = resolve(cache, "hillshade.json");
+  const manifestInfo = await stat(manifestPath);
+  if (!manifestInfo.isFile() || !manifestInfo.size || manifestInfo.size > 256 * 1024) {
+    throw new Error("Invalid hillshade manifest size");
+  }
+  const manifest = validateHillshadeManifest(JSON.parse(await readFile(manifestPath, "utf8")));
+  if (manifest.status === "regional-preview" && manifestInfo.size > 65536) {
+    throw new Error("Invalid regional hillshade manifest size");
+  }
+  const archivePath = resolve(cache, "hillshade.pmtiles");
+  const info = await stat(archivePath);
+  if (!info.isFile() || info.size !== manifest.archive.bytes) throw new Error(`Hillshade archive size mismatch`);
+  const file = await open(archivePath, "r");
+  try {
+    const buffer = new Uint8Array(127);
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+    if (bytesRead !== buffer.length || Buffer.from(buffer.subarray(0, 7)).toString() !== "PMTiles") {
+      throw new Error(`Invalid hillshade PMTiles header`);
+    }
+    const header = bytesToHeader(buffer.buffer);
+    const bounds = [header.minLon, header.minLat, header.maxLon, header.maxLat];
+    if (header.specVersion !== 3 || header.tileType !== TileType.Png ||
+        header.minZoom !== manifest.min_zoom || header.maxZoom !== manifest.max_zoom ||
+        !header.numAddressedTiles || !header.tileDataLength ||
+        header.tileDataOffset + header.tileDataLength > info.size ||
+        bounds.some((coordinate, index) => Math.abs(coordinate - manifest.bounds[index]) > 0.002)) {
+      throw new Error(`Hillshade archive does not match PNG manifest`);
+    }
+  } finally { await file.close(); }
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(archivePath)) hash.update(chunk);
+  if (hash.digest("hex") !== manifest.archive.sha256) throw new Error(`Hillshade archive checksum mismatch`);
+}
+
+export function previewServer(archivePath, enrichmentCache = null, terrainCache = null, digiroadCache = null, barrierPilot = null, hillshadeCache = null, reliefCache = null) {
   const root = fileURLToPath(new URL(".", import.meta.url));
   const assets = new Map([
     ["/", ["index.html", "text/html; charset=utf-8"]],
@@ -61,6 +132,8 @@ export function previewServer(archivePath, enrichmentCache = null, terrainCache 
     ["/enrichment-style.mjs", ["enrichment-style.mjs", "text/javascript"]],
     ["/style.mjs", ["style.mjs", "text/javascript"]],
     ["/barriers.mjs", ["barriers.mjs", "text/javascript"]],
+    ["/barrier-pilot.mjs", ["barrier-pilot.mjs", "text/javascript"]],
+    ["/hillshade.mjs", ["hillshade.mjs", "text/javascript"]],
     ["/maplibre-gl.css", ["node_modules/maplibre-gl/dist/maplibre-gl.css", "text/css"]],
     ["/maplibre-gl.js", ["node_modules/maplibre-gl/dist/maplibre-gl.js", "text/javascript"]],
     ["/pmtiles.js", ["node_modules/pmtiles/dist/pmtiles.js", "text/javascript"]],
@@ -82,6 +155,14 @@ export function previewServer(archivePath, enrichmentCache = null, terrainCache 
     assets.set("/digiroad.json", [resolve(digiroadCache, "digiroad.json"), "application/json"]);
     assets.set("/digiroad.pmtiles", [resolve(digiroadCache, "digiroad.pmtiles"), "application/octet-stream"]);
   }
+  if (hillshadeCache) {
+    assets.set("/hillshade.json", [resolve(hillshadeCache, "hillshade.json"), "application/json"]);
+    assets.set("/hillshade.pmtiles", [resolve(hillshadeCache, "hillshade.pmtiles"), "application/octet-stream"]);
+  }
+  if (reliefCache) {
+    assets.set("/relief.json", [resolve(reliefCache, "relief.json"), "application/json"]);
+    assets.set("/relief.pmtiles", [resolve(reliefCache, "relief.pmtiles"), "application/octet-stream"]);
+  }
   // Build once per preview process only when requested. Do not write to the
   // public archives or fetch any data from the network.
   let barrierOverview;
@@ -96,13 +177,23 @@ export function previewServer(archivePath, enrichmentCache = null, terrainCache 
       response.writeHead(405, { Allow: "GET, HEAD" }).end();
       return;
     }
-    if ((request.url === "/terrain.json" && !terrainCache) ||
-        (request.url === "/digiroad.json" && !digiroadCache)) {
+    // Browser-added query parameters are not part of the asset path. Keep
+    // exact allowlisted paths without decoding or normalizing path segments.
+    const requestPath = request.url.split("?", 1)[0];
+    if ((requestPath === "/terrain.json" && !terrainCache) ||
+        (requestPath === "/digiroad.json" && !digiroadCache) ||
+        (requestPath === "/relief.json" && !reliefCache) ||
+        (requestPath === "/hillshade.json" && !hillshadeCache)) {
       response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       response.end(request.method === "HEAD" ? undefined : "null");
       return;
     }
-    if (request.url === "/barriers-overview.geojson") {
+    if (requestPath === "/barrier-pilot.geojson") {
+      response.writeHead(200, {"Content-Type": "application/json", "Cache-Control": "no-store"});
+      response.end(request.method === "HEAD" ? undefined : barrierPilot ?? "null");
+      return;
+    }
+    if (requestPath === "/barriers-overview.geojson") {
       try {
         barrierOverview ??= buildBarrierOverview(archivePath);
         const result = await barrierOverview;
@@ -120,7 +211,7 @@ export function previewServer(archivePath, enrichmentCache = null, terrainCache 
       }
       return;
     }
-    const conditionTile = /^\/condition-overview\/([89])\/(\d{1,3})\/(\d{1,3})\.mvt$/.exec(request.url);
+    const conditionTile = /^\/condition-overview\/([89])\/(\d{1,3})\/(\d{1,3})\.mvt$/.exec(requestPath);
     if (digiroadCache && conditionTile) {
       const [zoom, x, y] = conditionTile.slice(1).map(Number);
       if (x >= 2 ** zoom || y >= 2 ** zoom) {
@@ -128,24 +219,24 @@ export function previewServer(archivePath, enrichmentCache = null, terrainCache 
         return;
       }
       try {
-        if (!conditionTiles.has(request.url)) {
+        if (!conditionTiles.has(requestPath)) {
           // Bounded in-memory cache; no new files or requests to external services.
           if (conditionTiles.size >= 32) conditionTiles.delete(conditionTiles.keys().next().value);
-          conditionTiles.set(request.url, buildConditionOverviewTile(
+          conditionTiles.set(requestPath, buildConditionOverviewTile(
             resolve(digiroadCache, "digiroad.pmtiles"), zoom, x, y));
         }
-        const data = await conditionTiles.get(request.url);
+        const data = await conditionTiles.get(requestPath);
         response.writeHead(200, { "Content-Type": "application/vnd.mapbox-vector-tile",
           "Content-Length": data.length, "Cache-Control": "no-store" });
         response.end(request.method === "HEAD" ? undefined : data);
       } catch {
-        conditionTiles.delete(request.url);
+        conditionTiles.delete(requestPath);
         response.writeHead(500).end();
       }
       return;
     }
-    const archive = request.url === "/sample.pmtiles";
-    const asset = assets.get(request.url);
+    const archive = requestPath === "/sample.pmtiles";
+    const asset = assets.get(requestPath);
     if (!archive && !asset) {
       response.writeHead(404).end();
       return;
@@ -189,8 +280,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const options = new Map();
   for (let index = 0; index < flags.length; index += 2) {
     const flag = flags[index];
-    if (!["--enrichment", "--terrain", "--digiroad"].includes(flag) || !flags[index + 1] || options.has(flag)) {
-      console.error("Expected --enrichment CACHE, --terrain CACHE and/or --digiroad CACHE");
+    if (!["--enrichment", "--terrain", "--digiroad", "--barriers", "--hillshade", "--relief"].includes(flag) || !flags[index + 1] || options.has(flag)) {
+      console.error("Expected --enrichment CACHE, --terrain CACHE, --digiroad CACHE and/or --barriers GEOJSON --hillshade CACHE --relief CACHE");
       process.exit(1);
     }
     options.set(flag, flags[index + 1]);
@@ -198,6 +289,17 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const enrichmentCache = options.get("--enrichment");
   const terrainCache = options.get("--terrain");
   const digiroadCache = options.get("--digiroad");
+  const barrierPath = options.get("--barriers");
+  const hillshadeCache = options.get("--hillshade");
+  const reliefCache = options.get("--relief");
+  if (enrichmentCache && hillshadeCache) {
+    console.error("Hillshade pilot cannot be combined with the regional road QA preview");
+    process.exit(1);
+  }
+  if (enrichmentCache && barrierPath) {
+    console.error("Barrier pilot cannot be combined with the regional road QA preview");
+    process.exit(1);
+  }
   if (enrichmentCache && digiroadCache) {
     console.error("National Digiroad cannot be combined with the regional QA preview");
     process.exit(1);
@@ -242,7 +344,18 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         console.log("Verifying base and Digiroad archive checksums…");
         await validateDigiroad(path, digiroadCache);
       }
-      previewServer(path, enrichmentCache, terrainCache, digiroadCache).listen(port, "127.0.0.1", () => {
+      if (hillshadeCache) await validateHillshadeCache(hillshadeCache);
+      if (reliefCache) await validateReliefCache(reliefCache);
+      let barrierPilot = null;
+      if (barrierPath) {
+        const info = await stat(barrierPath);
+        if (!info.isFile() || !info.size || info.size > 32 * 1024 * 1024) {
+          throw new Error("Invalid regional barrier candidate size");
+        }
+        barrierPilot = await readFile(barrierPath);
+        validateBarrierPilot(JSON.parse(barrierPilot));
+      }
+      previewServer(path, enrichmentCache, terrainCache, digiroadCache, barrierPilot, hillshadeCache, reliefCache).listen(port, "127.0.0.1", () => {
         console.log(`Public archive: ${path} (${info.size} bytes)`);
         console.log(`${enrichmentCache ? "RP02.3a QA" : "RP01"} preview: http://127.0.0.1:${port}`);
       });
