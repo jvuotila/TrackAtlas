@@ -172,7 +172,9 @@ export function renderInventory(container, inventory, text, language, onChange) 
       }
       if (remote?.state === "ready" && !remote.affected_packages?.length &&
           /^[a-f0-9]{64}$/.test(remote.data_version) && ["missing", "installed"].includes(row.state)) {
-        addAction("download", text.mapDownloadInstall, currentVersion, remote.data_version);
+        const downloadLabel = row.state === "installed" && row.update_state === "available"
+          ? text.mapOperationUpdate : text.mapDownloadInstall;
+        addAction("download", downloadLabel, currentVersion, remote.data_version);
       }
       if (/^[a-f0-9]{64}$/.test(previous?.data_version)) {
         if (previous.state === "ready" && !previous.affected_packages?.length && ["installed", "missing"].includes(row.state)) {

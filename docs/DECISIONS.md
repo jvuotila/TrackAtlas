@@ -2688,3 +2688,103 @@ replacement explicit and still protected by the existing import checks.
 Revalidate signed local and remote release metadata at publication.
 No release version bump, production publisher, artifact distribution
 or automatic artifact transfer is part of this PR.
+
+
+#### RP02 — remaining ordering, national hillshade and roadworks (2027-01-01)
+
+The maintainer approved the remaining sequence in ROADMAP.md. After the
+current notification PR is merged, implement the separate national 32 m
+MML hillshade package from updated main. The national development candidate
+contains 120 sheets and its archive is 240,349,381 bytes (approximately
+229 MiB). The maintainer accepted national rendering, dark/mobile preview
+and the combination with elevation colors. This is not yet a production
+package or a published release. Keep hillshade independent of contours,
+elevation colors and OSM; enable its visibility when installed and allow
+independent control. Apply existing package compatibility, verified
+installation, rollback, attribution and backup exclusion.
+
+Next pilot the three annual Väylävirasto pavement layers using 2026
+nationwide data, followed by a separate optional production package if
+accepted. Preserve source years, retrieval dates, geometry and available
+project/date attributes; retain at least one previous year and update to
+2027 only after a nonempty, validated release is available. The maintainer
+approved direct source updates (see pavement source acquisition below),
+superseding the previous central publisher/signed artifact plan for this
+package only. Distinguish planned, in-progress and reported completed work
+only when supported by the source; unknown stays unknown. Do not equate
+historical works with current surface, access, closure, or strict routing
+exclusion. Keep this independent of future Digitraffic live roadworks.
+Provide independent layer toggles and feature details; settle colors and
+local representation in the pilot.
+
+Source: [Väylävirasto pavement works metadata](https://avoindata.suomi.fi/data/fi/dataset/paallystystyot/resource/79384d2c-dafc-407f-9edf-63dd9dc3328e)
+declares CC BY 4.0; retain attribution and complete dataset-specific
+distribution review before publication. No public artifacts, publisher
+credentials or software releases are authorized by this decision alone.
+
+#### RP02 — local map workspace transition (2027-01-01)
+
+The maintainer requested early removal of the separate Local map (test)
+dialog. The existing full-workspace Route planner mode requirement in
+ROUTE_PLANNING.md applies before the complete route editor is implemented.
+Approved ordering: focused PR after hillshade and before pavement pilot.
+Keep Routes as default, preserve independent layer state, authenticated
+local tiles, owner/unlock restrictions, and existing Routes/Heatmap
+behavior. Remove the obsolete preview entry point only once the third
+mode has equivalent controls, loading/empty/error states, and mobile
+and desktop regression coverage. Full route editing remains RP03–RP04.
+
+The maintainer explicitly excluded all recorded-activity shortcuts, filter
+ribbon, activity-list launcher and lower-left history summary from the
+initial Route planner UI. Keep shared map settings (including update
+notification), About, lock, mode switch and map navigation. Do not copy
+activity actions into the planner or change Routes/Heatmap. Define new
+planning controls with the maintainer later; the initial UI is a full-size
+local map, not the route editor. See ROUTE_PLANNING.md section 3.
+
+
+#### RP02 — direct source acquisition for pavement works (2027-01-01)
+
+The maintainer prefers the three Väylävirasto pavement works/change
+datasets to update directly from their public source because freshness
+is central to their usefulness. Acquire and form this optional local
+package in the Valhalla companion, not through TrackAtlas-hosted map
+artifacts or a software update. Preserve a small local verified snapshot,
+its data identity, schema, year, source dates, retrieval/check timestamps,
+license and attribution. This decision applies only to these three
+datasets; prebuilt heavy packages retain the existing signed catalog
+workflow. Do not use shared credentials or remote executable recipes.
+
+Use the fixed official nationwide source and an explicit manual refresh;
+network access and automatic refresh must be opt-in and off by default.
+Propose a bounded daily scheduled refresh after opt-in and provider
+capacity/terms and HAOS resource testing; do not enable a schedule merely
+by installing or updating TrackAtlas. No viewport, private activity or
+planned-route data is sent to the provider. Validate the entire candidate
+locally and publish atomically only on success. A changed schema, empty
+new-year layer, interruption, or provider error must never silently erase
+a valid snapshot; keep offline use and show failure/freshness honestly.
+Retain at least the previous year, distinguish historical and current
+year, and do not infer completion. A failed check is not an up-to-date
+result. Keep the existing independent lifecycle and backup exclusion.
+Direct source status is separate from signed artifact discovery; never
+assert an actionable update solely because an interval elapsed. No
+public re-distribution or production implementation authorized by this
+source-selection decision.
+
+### RP02 — first controlled map distribution pilot (2027-01-01)
+
+The maintainer approved moving the distribution pilot ahead of the
+remaining hillshade work. Use only the already tested Finland relief
+package, not all national map archives. Prepare a signed capability-gated
+catalog, serve through a private HTTPS origin with a normally trusted
+certificate and no redirects, explicitly enable metadata discovery on
+test HAOS, then install from the Map packages UI. No automatic archive
+transfer or weakened trust checks. Verify checksums, attribution, restart
+persistence and failure handling. Do not publish production artifacts or
+the companion release before their separate approval and acceptance.
+
+For user-facing Valhalla setup, document the store repository installation
+and normal update path only; the historic local-to-store migration
+instructions are no longer needed. Retain the historical acceptance
+evidence and migration tooling for maintainers.

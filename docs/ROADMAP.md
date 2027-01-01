@@ -138,6 +138,33 @@ automatic network-coverage optimization is not a prerequisite.
   Follow RP02-A04 and the matching ROUTE_PLANNING.md requirements.
   Production hosting and public distribution still require approval
   and RP02-A03 license review.
+- RP02 remaining implementation order (approved 2027-01-01):
+  1. PR #130 merged. Private end-to-end relief distribution pilot
+     accepted on reference HAOS (install, update notifications, update,
+     restart/offline and rollback); see PROGRESS.md. Land the pilot PR
+     before starting hillshade. Public distribution remains gated by
+     RP02-A03 and RP02-A04; remaining acceptance checks are open.
+  2. Add production lifecycle support for the accepted national 32 m MML
+     hillshade in a focused PR from updated main.
+  3. Prioritize integrating the local map into the existing map workspace
+     as the third Route planner mode, replacing the test dialog (approved
+     by the maintainer as the next focused PR before the pavement pilot).
+     Hide the recorded-activity shortcuts, filter ribbon, library launcher
+     and history summary only in Route planner. Retain shared map settings,
+     update badge, mode navigation and vault controls. Design new planning
+     controls separately; do not wait for the full RP03 route editor.
+  4. Pilot the three nationwide 2026 Väylävirasto pavement-work/change
+     datasets; repeat with validated 2027 data when available.
+  5. Add the separate optional pavement package in its own PR after pilot
+     acceptance, with direct nationwide Väylävirasto source acquisition,
+     local validation and owner-controlled refresh; no TrackAtlas artifact
+     hosting required for this package. Keep planned and actual work distinct.
+  6. Validate the companion build, obtain approval for Valhalla 1.7.0
+     release, and perform real acceptance on both HAOS instances.
+  7. Approve production distribution, licenses, hosting and signed catalog
+     publication only after the remaining mandatory RP02 gates.
+  See [pavement pilot](ROUTE_PLANNING.md#rp02--pavement-works-and-surface-change-pilot)
+  and DECISIONS.md. The integrated workspace does not waive any release gate.
 - RP03–RP04 routing preferences: evaluate avoid highways, tolls, ferries,
   unpaved/poor-condition roads, gates and private roads. Distinguish
   preferences from verified strict exclusion; no silent relaxation.

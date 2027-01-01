@@ -1577,3 +1577,113 @@ def test_verified_local_update_deduplicates_and_rechecks_catalog_before_publicat
         archive_info(cache / "planner-finland")["archive"]["sha256"]
         == command["expected_candidate"]
     )
+
+
+def test_relief_distribution_pilot_installs_signed_release(tmp_path, monkeypatch):
+    import subprocess
+    from io import BytesIO
+
+    source = tmp_path / "source"
+    source.mkdir()
+    payload = b"PMTiles\x03" + bytes(200)
+    (source / "relief.pmtiles").write_bytes(payload)
+    manifest = {
+        "region": "Finland",
+        "format": "pmtiles",
+        "schema": 1,
+        "snapshot": 2019,
+        "vertical_datum": "N2000",
+        "grid_m": 250,
+        "retrieved": "2026-12-29",
+        "license": "CC BY 4.0",
+        "archive": {
+            "bytes": len(payload),
+            "sha256": hashlib.sha256(payload).hexdigest(),
+        },
+    }
+    (source / "relief.json").write_text(json.dumps(manifest))
+    key = tmp_path / "pilot.pem"
+    subprocess.run(
+        [
+            "openssl",
+            "ecparam",
+            "-name",
+            "prime256v1",
+            "-genkey",
+            "-noout",
+            "-out",
+            str(key),
+        ],
+        check=True,
+    )
+    prepare = run_path(
+        str(Path(__file__).parents[1] / "scripts/prepare_relief_distribution_pilot.py")
+    )["prepare"]
+    published = tmp_path / "published"
+    public = prepare(source, published, key, 1, "2099-01-01T00:00:00Z")
+    assert {path.name for path in published.iterdir()} == {"catalog.json", "releases"}
+
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    requests = []
+
+    class Response(BytesIO):
+        status = 200
+
+        def __init__(self, data):
+            super().__init__(data)
+            self.headers = {"Content-Length": str(len(data))}
+
+    class Transport:
+        def open(self, request, timeout):
+            requests.append(request.full_url)
+            assert request.full_url.startswith("https://maps.example.org/")
+            assert not request.has_header("Authorization")
+            relative = request.full_url.removeprefix("https://maps.example.org/")
+            return Response((published / relative).read_bytes())
+
+    origin = "https://maps.example.org"
+    catalog = MODULE["SignedCatalog"](
+        origin, MODULE["catalog_public_key"](public), cache
+    )
+    catalog.refresh(opener=Transport())
+    state, verified = catalog.snapshot()
+    assert state == "ready"
+    assert len(verified["packages"]) == 1
+    entry = verified["packages"][0]
+    run = MODULE["run_catalog_download"]
+    globals_ = run.__globals__
+    monkeypatch.setitem(globals_, "CACHE", cache / "planner-finland")
+    monkeypatch.setitem(globals_, "IMPORT", tmp_path / "empty-import")
+    monkeypatch.setitem(globals_, "SIGNED_CATALOG", catalog)
+    monkeypatch.setitem(globals_, "OPERATION", {})
+    original = globals_["download_archive"]
+
+    def transfer(*args):
+        return original(*args, opener=Transport())
+
+    monkeypatch.setitem(globals_, "download_archive", transfer)
+    inventory = MODULE["package_inventory"](cache)
+    entries, _ = MODULE["current_catalog"](inventory, True, None)
+    assert set(entries) == {"relief"}
+    assert requests == [origin + "/catalog.json"]
+    run(
+        {
+            "kind": "relief",
+            "expected_current": None,
+            "expected_candidate": manifest["archive"]["sha256"],
+        },
+        True,
+    )
+    assert requests == [origin + "/catalog.json", origin + entry["path"]]
+    installed = cache / "planner-relief"
+    assert (installed / "relief.pmtiles").read_bytes() == payload
+    assert archive_info(installed, "relief")["distribution"]["license"] == "CC BY 4.0"
+    assert len(list(cache.glob("planner-*"))) == 1
+    assert not list((cache / ".catalog-downloads").iterdir())
+
+    # A modified archive cannot be prepared or signed for distribution.
+    (source / "relief.pmtiles").write_bytes(b"PMTiles\x03" + bytes([1]) * 200)
+    with pytest.raises(ValueError, match="checksum"):
+        prepare(source, tmp_path / "bad", key, 2, "2099-01-01T00:00:00Z")
+    assert not (tmp_path / "bad").exists()

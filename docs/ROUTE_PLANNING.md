@@ -741,6 +741,40 @@ state, responsive layout and accessible labels (English, Finnish and Swedish).
 Only the selected mode is active; entering Route planner opens the
 independent planning workflow rather than selecting recorded activities.
 
+**RP02 workspace transition:** promote the validated local-map preview to
+this third mode before implementing the full route editor. Use the
+existing map area instead of an independent modal, preserve the current
+map layers and controls, settings, attribution and public-map package
+states. Keep Routes and Heatmap unaffected and explicitly clean up
+MapLibre resources on mode change, lock and unload. Support missing
+packages, offline errors, theme and mobile layouts. No private geometry
+or live external map requests are introduced by this transition.
+
+**Initial Route planner workspace UI (maintainer-approved 2027-01-01):**
+show only the independent local planning map and relevant shared controls.
+Do not carry over recorded-activity UI from Routes or Heatmap:
+
+- Hide the entire activity shortcut group: import (+), metadata management
+  (gear), road matching and reports.
+- Hide the entire activity filter ribbon (category, equipment, tags, rating,
+  date, speed, filter counters and clear-filters button).
+- Hide the activity-list launcher, activity count and history scope.
+- Hide the entire lower-left history summary card, including home/location
+  information and button, activity metrics, history status and heat legend.
+- Keep the three-mode switch, branding, map settings wrench and its map
+  update indicator, About, vault lock, map navigation and attribution.
+  Preserve local-map layer visibility controls and package/error states.
+  Do not show existing recorded tracks or heatmap as the initial planning
+  view. A dedicated passive history overlay remains a later planner feature.
+
+Hidden activity controls must not remain keyboard-focusable or invoke
+history interactions in planner mode. On returning to Routes or Heatmap,
+restore their controls and preserve existing filter state. Verify the
+mode-specific layout and keyboard access at mobile and desktop widths.
+Determine new route-editing controls and their layout separately with the
+maintainer; do not infer them from the removed controls or implement them
+in the initial workspace PR.
+
 Keep planned routes distinct from recorded activities. The editor must support:
 
 - Click/tap to place the start point, then click/tap successive points to
@@ -1104,3 +1138,99 @@ date (not measurement or publication date) when condition is enabled;
 do not infer freshness from the app build or install time. Test the
 real packages for coastline accuracy, regional coverage, visual
 readability, storage/RAM and offline behavior before acceptance.
+
+
+### RP02 — pavement works and surface change pilot
+
+Use the public nationwide WFS endpoint
+`https://avoinapi.vaylapilvi.fi/vaylatiedot/ows` (WFS 2.0.0), without an
+API key, for these layer families in the `hanketiedot` namespace:
+
+- `paallystystyot_tiet` — road paving works.
+- `paallystystyot_kavelyn_ja_pyorailyn_vaylat` — walking/cycling paving works.
+- `paallystetty_tie_soratieksi` — paved road conversion to gravel.
+
+At the time of research the corresponding `_nykyinen_vuosi` collections
+were titled 2026. Do not hardcode the current-year alias when retrieving a
+historical year: discover the actual 2026 title through capabilities, and
+fail on missing/ambiguous matches. The provider may switch aliases in
+January; the new-year datasets can initially be empty. Download all
+features in EPSG:4326 GeoJSON, page by stable fid, verify nonempty counts
+against WFS hits, reject duplicate IDs and recheck layer identity/count
+before accepting files. This is a completeness guard, not a transactional
+snapshot of a daily changing service. Store locally outside the repo.
+Do not commit raw downloads. Record dates, attribution and checksums for
+subsequent conversion. Source [metadata and license](https://avoindata.suomi.fi/data/fi/dataset/paallystystyot/resource/79384d2c-dafc-407f-9edf-63dd9dc3328e).
+
+The pilot is non-production. Inspect attributes, geometry, feature counts,
+coverage and actual encoded size before choosing packaging and cartography.
+The source groups both plans and performed work, so it is not evidence of
+current surface or access. See ROADMAP.md and DECISIONS.md.
+
+The downloaded 2026 snapshot (2027-01-01) contains 4,683 features
+(4,180 + 471 + 32) and 6,123,477 GeoJSON bytes. All three archive
+checksums and feature counts match the local download manifest. Eleven
+road-paving records carry 2027 start/paving dates; all gravel-conversion
+records lack start/completion dates. Preserve the source collection year
+and reported dates independently, and distinguish unknown work status
+from completion. Do not treat the collection year as every feature's
+execution year. No PMTiles size or map performance has been measured yet.
+
+#### Pavement feature details (approved 2027-01-01)
+
+- A click or tap on a pavement-work or paved-road-to-gravel feature shall
+  open local feature details. Preserve the source attributes when building
+  the display dataset. Present the project name, source collection year,
+  reported start/paving/marking/completion dates, contract identifier,
+  regional authority, region, municipality, road number, carriageway,
+  start/end road address, lane, lane length, most recent source update,
+  work method and source attribution where supplied. Localize field labels
+  in Finnish, English and Swedish; retain source values and distinguish
+  source schedule dates from verified completion, and retrieval date from
+  source update date.
+- Missing dates or other optional attributes do not invalidate otherwise
+  valid features or suppress their map display. Show available information,
+  omit empty detail rows and do not invent dates, status or current surface.
+  Preserve valid zero values. Never require external requests to retrieve
+  these details or infer separately supplied road-address lookup data.
+- The 2026 downloaded road-paving feature fid 369 (Perähuhta - Vojakka)
+  matches the maintainer's source screenshot, including road number 54,
+  contract PR00062573 and reported schedule dates. The gravel-conversion
+  feature fid 201 (SORATIEKSI Palojoki 1) has road 13233, lane length 1160 m,
+  municipality Jämijärvi and work method Karhinta, but no schedule dates
+  or contract identifier. Use synthetic analogues of these cases to test
+  full and partial feature details; preserve independent source features
+  even when several share a project name or contract.
+
+
+#### Direct-source refresh (approved 2027-01-01)
+
+Use the same fixed public WFS collection families as the pilot. Fetch
+and validate complete nationwide snapshots in the companion, outside
+the Home Assistant event loop; do not make per-viewport queries. Do not
+require a new integration or app release or signed TrackAtlas artifact
+for a compatible source-data revision. Handle year rollover by resolving
+collection metadata; retain last year's snapshot and do not substitute
+an empty or partially fetched new year for an accepted snapshot. When
+the source returns a valid nonempty current-year collection, make its
+year explicit and preserve historical years separately.
+
+- Manual refresh is explicit; automatic updates default off. Proposed
+  opt-in daily refresh must be validated against source limits/terms and
+  HAOS resource budgets before enabling. Bound time, memory, byte/feature
+  counts, concurrency and retries; allow cancellation. Do not refresh
+  as a side effect of software installation, update, reload or map pan.
+- Verify collection identity, scope, field types, unique IDs, geometry,
+  counts and local hashes. Use a staged snapshot, atomic replacement and
+  recoverable previous data; never destroy the current package on failure.
+  No private data leaves the host. Store public cache outside backups.
+- Distinguish the last successful retrieval, source-reported update dates,
+  source year, and latest failed attempt. Show stale/offline status without
+  blocking existing data. The source can update daily, not necessarily
+  every individual feature. No new-data badge solely from elapsed time.
+- Independent layer toggles, clickable details, explicit attribution and
+  manual removal remain available offline. The signed TrackAtlas artifact
+  catalog continues to serve other prepared packages; this source pathway
+  neither uses nor changes their trust boundary. Test source/schema
+  changes, year rollover, partial/empty responses, offline and interrupted
+  refresh, update failure and no hidden network on software updates.
