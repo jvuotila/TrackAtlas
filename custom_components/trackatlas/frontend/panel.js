@@ -212,18 +212,9 @@ const addClassificationLabel = /** @type {const} */ ({
  * missing: ClassificationKind[], rating_range?: [number, number], speed_range?: [number, number]}} ActivityFilters */
 
 const LANGUAGE_CHOICES = /** @type {const} */ ({
-  da: "Dansk",
-  de: "Deutsch",
-  et: "Eesti",
   en: "English",
-  es: "Español",
-  fr: "Français",
-  it: "Italiano",
-  nb: "Norsk bokmål",
-  pl: "Polski",
   fi: "Suomi",
   sv: "Svenska",
-  el: "Ελληνικά",
 });
 /** @typedef {keyof typeof LANGUAGE_CHOICES} LanguageCode */
 /** @param {string} language @returns {language is LanguageCode} */
@@ -234,18 +225,9 @@ function isLanguageCode(language) {
 /** @param {LanguageCode} code */
 function languageFlag(code) {
   const designs = {
-    da: '<rect width="24" height="16" fill="#c8102e"/><path d="M7 0h3v16H7zM0 6h24v3H0z" fill="#fff"/>',
-    de: '<path fill="#000" d="M0 0h24v6H0z"/><path fill="#d00" d="M0 5h24v6H0z"/><path fill="#ffce00" d="M0 11h24v5H0z"/>',
-    et: '<path fill="#4891d9" d="M0 0h24v6H0z"/><path fill="#000" d="M0 5h24v6H0z"/><path fill="#fff" d="M0 11h24v5H0z"/>',
     en: '<rect width="24" height="16" fill="#012169"/><path d="M0 0 24 16M24 0 0 16" stroke="#fff" stroke-width="4"/><path d="M0 0 24 16M24 0 0 16" stroke="#c8102e" stroke-width="1.5"/><path d="M12 0v16M0 8h24" stroke="#fff" stroke-width="5"/><path d="M12 0v16M0 8h24" stroke="#c8102e" stroke-width="2.5"/>',
-    es: '<rect width="24" height="16" fill="#aa151b"/><path fill="#f1bf00" d="M0 4h24v8H0z"/>',
-    fr: '<path fill="#002395" d="M0 0h8v16H0z"/><path fill="#fff" d="M8 0h8v16H8z"/><path fill="#ed2939" d="M16 0h8v16h-8z"/>',
-    it: '<path fill="#009246" d="M0 0h8v16H0z"/><path fill="#fff" d="M8 0h8v16H8z"/><path fill="#ce2b37" d="M16 0h8v16h-8z"/>',
-    nb: '<rect width="24" height="16" fill="#ba0c2f"/><path d="M8 0v16M0 8h24" stroke="#fff" stroke-width="4"/><path d="M8 0v16M0 8h24" stroke="#00205b" stroke-width="2"/>',
-    pl: '<path fill="#fff" d="M0 0h24v8H0z"/><path fill="#dc143c" d="M0 8h24v8H0z"/>',
     fi: '<rect width="24" height="16" fill="#fff"/><path d="M8 0v16M0 8h24" stroke="#003580" stroke-width="3"/>',
     sv: '<rect width="24" height="16" fill="#006aa7"/><path d="M8 0v16M0 8h24" stroke="#fecc00" stroke-width="3"/>',
-    el: '<rect width="24" height="16" fill="#0d5eaf"/><path d="M0 2.7h24M0 6.2h24M0 9.8h24M0 13.3h24" stroke="#fff" stroke-width="1.8"/><path fill="#0d5eaf" d="M0 0h9v9H0z"/><path d="M4.5 0v9M0 4.5h9" stroke="#fff" stroke-width="1.8"/>',
   };
   return `<svg class="language-flag" viewBox="0 0 24 16" aria-hidden="true">${designs[code]}</svg>`;
 }
@@ -267,7 +249,8 @@ const loadedLanguages = await Promise.all(languageCodes.map(loadLanguage))
           const message = document.createElement("p");
           message.setAttribute("role", "alert");
           message.textContent = "Could not load TrackAtlas language resources. Reload the page. / " +
-            "TrackAtlasin kielitiedostoja ei voitu ladata. Lataa sivu uudelleen.";
+            "TrackAtlasin kielitiedostoja ei voitu ladata. Lataa sivu uudelleen. / " +
+            "Det gick inte att läsa in TrackAtlas språkfiler. Ladda om sidan.";
           this.attachShadow({mode: "open"}).append(message);
         }
       });
@@ -3416,7 +3399,6 @@ class TrackAtlasPanel extends HTMLElement {
       ? this.#hass?.config?.language ?? this.#hass?.language ?? "en"
       : this.#languagePreference;
     const code = language.toLowerCase().split(/[-_]/)[0];
-    if (code === "no") return "nb";
     return isLanguageCode(code) ? code : "en";
   }
 
@@ -3854,8 +3836,8 @@ class TrackAtlasPanel extends HTMLElement {
         this.#recoveryConfigured = result.recovery_configured === true;
         if (result.state !== "locked") this.#recoveryNotice = "";
         else if (body?.action === "reset_passphrase") this.#recoveryNotice = "recoveryResetSuccess";
-        this.#languagePreference = typeof result.language === "string" && isLanguageCode(result.language)
-          ? result.language : "auto";
+        this.#languagePreference = typeof result.language === "string" && result.language !== "auto"
+          ? (isLanguageCode(result.language) ? result.language : "en") : "auto";
         this.#coordinateFormat = new Intl.NumberFormat(this.#language(), {maximumFractionDigits: 5, useGrouping: false});
         this.#idleMinutes = result.idle_minutes;
         this.#transport = result.transport;

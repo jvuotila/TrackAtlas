@@ -699,7 +699,7 @@ Routes remains the default view when opening the integration. Initially,
 reuse the current Routes button icon for Route planner and leave the
 Routes icon unchanged; a possible replacement icon for Routes will be
 considered separately later. Match the existing button styling, active
-state, responsive layout and accessible labels (English and Finnish).
+state, responsive layout and accessible labels (English, Finnish and Swedish).
 Only the selected mode is active; entering Route planner opens the
 independent planning workflow rather than selecting recorded activities.
 

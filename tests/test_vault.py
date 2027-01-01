@@ -2445,10 +2445,25 @@ async def test_panel_language_is_validated_and_persists_per_owner(
     assert (await (await owner.get(URL)).json())["language"] == "auto"
     assert (await owner.post(URL, json=preference)).status == 409
     assert (await owner.post(URL, json=unlock_body())).status == 200
-    for invalid in ("nl", "", True, None, ["fi"]):
+    for invalid in (
+        "nl",
+        "et",
+        "nb",
+        "da",
+        "de",
+        "fr",
+        "es",
+        "pl",
+        "el",
+        "it",
+        "",
+        True,
+        None,
+        ["fi"],
+    ):
         response = await owner.post(URL, json=preference | {"language": invalid})
         assert response.status == 400
-    for language in ("et", "sv", "nb", "da", "de", "fr", "es", "pl", "el", "it"):
+    for language in ("en", "sv"):
         response = await owner.post(URL, json=preference | {"language": language})
         assert (await response.json())["language"] == language
     assert (await (await owner.post(URL, json=preference)).json())["language"] == "fi"

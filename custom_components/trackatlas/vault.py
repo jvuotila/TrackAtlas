@@ -120,21 +120,7 @@ from .tcx import TCXUnsupported
 IDLE_MINUTES = (0, 5, 15, 30, 1440, 10080, 43200)
 RETRY_SECONDS = 5
 USER_OPTIONS = "vault_users"
-PANEL_LANGUAGES = (
-    "auto",
-    "en",
-    "fi",
-    "et",
-    "sv",
-    "nb",
-    "da",
-    "de",
-    "fr",
-    "es",
-    "pl",
-    "el",
-    "it",
-)
+PANEL_LANGUAGES = ("auto", "en", "fi", "sv")
 
 
 class Transport(StrEnum):
@@ -308,8 +294,8 @@ class Vault:
         }
         options = self._options()
         language = options.get("language")
-        if isinstance(language, str) and language in PANEL_LANGUAGES:
-            status["language"] = language
+        if isinstance(language, str):
+            status["language"] = language if language in PANEL_LANGUAGES else "en"
         radius = options.get("map_radius_km")
         if type(radius) is int and 1 <= radius <= 1000:
             status["map_radius_km"] = radius
@@ -2106,18 +2092,27 @@ class VaultRuntime:
 
     async def async_load(self) -> None:
         """Read the legacy binding so the upgrade can preserve the original vault."""
+
+        def clean_options(options: dict[str, Any]) -> bool:
+            changed = "track_highlight" in options
+            options.pop("track_highlight", None)
+            language = options.get("language")
+            if isinstance(language, str) and language not in PANEL_LANGUAGES:
+                options["language"] = "en"
+                changed = True
+            return changed
+
         options = dict(self.entry.options)
-        changed = "track_highlight" in options
-        options.pop("track_highlight", None)
+        changed = clean_options(options)
         user_options = options.get(USER_OPTIONS)
         if isinstance(user_options, dict):
             cleaned_users = dict(user_options)
             for user_id, value in user_options.items():
-                if isinstance(value, dict) and "track_highlight" in value:
+                if isinstance(value, dict):
                     cleaned = dict(value)
-                    cleaned.pop("track_highlight")
-                    cleaned_users[user_id] = cleaned
-                    changed = True
+                    if clean_options(cleaned):
+                        cleaned_users[user_id] = cleaned
+                        changed = True
             if changed:
                 options[USER_OPTIONS] = cleaned_users
         if changed:

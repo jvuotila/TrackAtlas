@@ -331,3 +331,15 @@ theme with enlarged text, valid/unknown archive totals, and download progress.
 Retain existing read-only/administrator, exact command payload, confirmation,
 failure, dependency, pause and refresh/focus tests. UI checks do not replace
 any physical HAOS package or software-update acceptance gate.
+
+
+### Supported-language regression checks
+
+Require matching keys and interpolation placeholders across English,
+Finnish and Swedish frontend catalogs, and native setup resources for
+exactly those languages. Verify that only these three resources are
+served by the versioned frontend allowlist. Check explicit choices,
+automatic system language (including regional variants), unsupported
+system languages falling back to English, and migration of removed
+saved preferences without affecting other owners or settings. Preserve
+lock-screen language, keyboard navigation, and narrow-screen usability.

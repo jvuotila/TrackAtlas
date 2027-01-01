@@ -145,9 +145,7 @@ workflow in a running Home Assistant test environment.
 Add or update every affected UI string in all supported JSON locale files
 under `custom_components/trackatlas/frontend/locales/`. This includes
 instructions, buttons, status messages, errors, empty states, tooltips,
-and accessible names. The current locale files cover Danish, German,
-Greek, English, Spanish, Estonian, Finnish, French, Italian, Norwegian
-Bokmål, Polish, and Swedish. Check key and placeholder parity across the
+and accessible names. The supported locale files cover English, Finnish and Swedish. Check key and placeholder parity across the
 locale files and verify that the changed views use the selected language
 without falling back to English.
 

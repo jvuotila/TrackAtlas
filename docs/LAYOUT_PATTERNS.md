@@ -23,8 +23,8 @@ resolving it silently.
    network. Icons are inline SVG or CSS masks. The panel uses the Home Assistant
    font; the owner chose it over bundling the Manrope typeface used in the
    design preview.
-5. **Every visible string is translated.** Add English and Finnish text to
-   `messages` in `panel.js`. Do not put text in CSS `content`.
+5. **Every visible string is translated.** Add English, Finnish and Swedish text to
+   the corresponding JSON resources in `frontend/locales/`. Do not put text in CSS `content`.
 6. **Check before and after.** Run the browser tests (section 9) at phone and
    desktop widths for the window you touch, then for the other windows that
    share its rules.

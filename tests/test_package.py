@@ -29,8 +29,9 @@ def test_frontend_locales_have_matching_keys_and_placeholders():
                     re.findall(r"\{[a-zA-Z_]+\}", other)
                 )
 
-    codes = {"en", "fi", "et", "sv", "nb", "da", "de", "fr", "es", "pl", "el", "it"}
+    codes = {"en", "fi", "sv"}
     assert {path.stem for path in locale_dir.glob("*.json")} == codes
+    assert {path.stem for path in (COMPONENT / "translations").glob("*.json")} == codes
     for language in codes:
         translated = json.loads((locale_dir / f"{language}.json").read_text())
         check_resources(english, translated)

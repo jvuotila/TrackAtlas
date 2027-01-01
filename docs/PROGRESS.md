@@ -5777,3 +5777,30 @@ requirements and decision records before starting work.
   Current catalog is a local, pinned manifest; distribution, trusted
   automatic catalog refresh and offline behavior still require a
   reviewed design before claiming automatic awareness of releases.
+
+### Session — 2027-01-01 / Reduce supported languages
+
+- Maintainer approved Finnish, Swedish and English as the only supported
+  languages, ahead of the separate map-package update notification and
+  package-description work. PR #128 merged at `05392a6`; GitHub comparison
+  showed no file differences from its head `64c24ca`. Local Git fetch was
+  blocked by DNS, so this focused branch starts from that identical tree.
+  The separate update-discovery documentation branch is preserved.
+- Removed the nine other frontend and native HA translation resources,
+  language choices and flag icons. Retained automatic HA language selection
+  and English fallback. The existing public asset allowlist now includes
+  only three language catalogs. Integration startup migrates unsupported
+  explicitly saved legacy and per-user options to English without changing
+  other options; the API rejects unsupported new selections. No changes
+  to activity/vault data, encryption or map artifacts.
+- Updated the specification, roadmap, UI/development guidance, decisions
+  and test coverage. Added migration, removed-resource, fallback and
+  language-picker regression checks.
+- Validation: Ruff lint/format, mypy (33 files), frontend TypeScript check
+  and syntax build, 25 Node tests, and six locale/native translation
+  tests passed. Integration migration and asset-fingerprint tests could
+  not run successfully because local Python lacks SQLCipher; Chromium
+  did not launch due to Mach port permission denial. Full CI and live
+  HAOS verification remain required.
+- Next: merge this focused PR after CI, then continue approved compatible
+  map-package update notifications and localized package descriptions.

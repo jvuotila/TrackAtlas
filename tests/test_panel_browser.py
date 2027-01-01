@@ -1580,17 +1580,19 @@ def test_language_setting_updates_cached_settings_sections(chromium):
 @pytest.mark.parametrize(
     ("system_language", "expected"),
     [
-        ("et-EE", "et"),
+        ("fi-FI", "fi"),
         ("sv-SE", "sv"),
-        ("no", "nb"),
-        ("nb-NO", "nb"),
-        ("da-DK", "da"),
-        ("de-DE", "de"),
-        ("fr-FR", "fr"),
-        ("es-ES", "es"),
-        ("pl-PL", "pl"),
-        ("el-GR", "el"),
-        ("it-IT", "it"),
+        ("en-GB", "en"),
+        ("et-EE", "en"),
+        ("no", "en"),
+        ("nb-NO", "en"),
+        ("da-DK", "en"),
+        ("de-DE", "en"),
+        ("fr-FR", "en"),
+        ("es-ES", "en"),
+        ("pl-PL", "en"),
+        ("el-GR", "en"),
+        ("it-IT", "en"),
         ("nl", "en"),
     ],
 )
@@ -1602,6 +1604,20 @@ def test_system_language_selects_supported_catalog(chromium, system_language, ex
     expect(
         page.get_by_label(resource["panel"]["passphrase"], exact=True)
     ).to_be_visible()
+    assert not unexpected
+
+
+def test_removed_saved_language_falls_back_to_explicit_english(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&panelLanguage=de&systemLanguage=fi-FI")
+    page.get_by_label("Vault passphrase").fill("synthetic language test")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Integration settings", exact=True).click()
+    picker = page.get_by_role("combobox", name="Language", exact=True)
+    expect(picker).to_contain_text("English")
+    page.evaluate("window.setPanelLanguage('sv-SE')")
+    expect(picker).to_contain_text("English")
     assert not unexpected
 
 
@@ -1617,8 +1633,8 @@ def test_language_picker_supports_keyboard_and_displays_flags(chromium):
     picker.press("ArrowDown")
     expect(picker).to_have_attribute("aria-expanded", "true")
     options = page.get_by_role("listbox").get_by_role("option")
-    expect(options).to_have_count(13)
-    assert page.locator(".language-options svg.language-flag").count() == 12
+    expect(options).to_have_count(4)
+    assert page.locator(".language-options svg.language-flag").count() == 3
     page.keyboard.press("End")
     expect(options.last).to_be_focused()
     page.keyboard.press("Escape")
@@ -1638,16 +1654,9 @@ def test_language_picker_supports_keyboard_and_displays_flags(chromium):
 @pytest.mark.parametrize(
     ("code", "label"),
     [
-        ("et", "Eesti"),
+        ("en", "English"),
+        ("fi", "Suomi"),
         ("sv", "Svenska"),
-        ("nb", "Norsk bokmål"),
-        ("da", "Dansk"),
-        ("de", "Deutsch"),
-        ("fr", "Français"),
-        ("es", "Español"),
-        ("pl", "Polski"),
-        ("el", "Ελληνικά"),
-        ("it", "Italiano"),
     ],
 )
 def test_language_picker_saves_requested_language(chromium, code, label):
@@ -1751,20 +1760,7 @@ def serve_panel(page, tile_requests=None):
             },
             **{
                 f"/locales/{code}.json": PANEL.parent / "locales" / f"{code}.json"
-                for code in (
-                    "en",
-                    "fi",
-                    "et",
-                    "sv",
-                    "nb",
-                    "da",
-                    "de",
-                    "fr",
-                    "es",
-                    "pl",
-                    "el",
-                    "it",
-                )
+                for code in ("en", "fi", "sv")
             },
             "/ajolasipossu.svg": PANEL.with_name("ajolasipossu.svg"),
             "/trackatlas-icon.png": PANEL.parents[1] / "brand" / "icon.png",
