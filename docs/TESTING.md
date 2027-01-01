@@ -165,6 +165,11 @@ maintainer's production instance.
    and file state. Package artifact requests/bytes, builds, deletions and
    replacements caused by each software update must all be zero.
    A matching final checksum alone is not sufficient evidence.
+   After the integration update and normal browser reload, verify the panel
+   and its lazy map inventory use the new content-versioned asset paths,
+   including translations. Repeat with the same HA instance without
+   disabling or clearing the browser cache; verify the new behavior is
+   displayed and unchanged map archives are still available.
 3. Repeat restart/reload and, after staging the new software locally,
    software update without map-provider network access. The previously
    installed compatible map and routing functionality remain available.

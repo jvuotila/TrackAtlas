@@ -2565,3 +2565,22 @@ download implementation will be pursued. Retain the local downloaded
 data and documented experiment results, remove the experimental
 builder, preview layer and related CI tests, and preserve the approved
 32 m hillshade, automatic elevation colors and all existing overlays.
+
+#### Frontend resource generations (2027-01-01)
+
+A maintainer observed that two HAOS instances with the same TrackAtlas
+revision showed different inventory layouts; restarting HAOS did not help,
+but bypassing the browser cache did. Use a SHA-256 fingerprint of the
+explicitly served public frontend files (including local map dependencies,
+styles, locale JSON and branding) in the static path at HA setup. Hash
+files in the executor, and register the entire asset graph under that
+path. Static and dynamic imports resolve relative to their owning module
+so a change to any asset changes its URL and all related module URLs.
+Do not version private API URLs or map archive paths, change cache security
+headers, expose the whole frontend directory, or require map reinstallation.
+An already-open browser page must still be reloaded normally after an
+integration update and restart; this is not hot replacement of a registered
+custom element. An obsolete asset generation is not served after restart.
+
+Use explicit translated country names for the existing Finland-only inventory
+rather than relying on client ICU region-name support. No new dependency.

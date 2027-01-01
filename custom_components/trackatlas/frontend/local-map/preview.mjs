@@ -3,7 +3,7 @@ import { mapStyle } from "./style.mjs";
 import { addDigiroadStyle, setDigiroadVisibility } from "./digiroad-style.mjs";
 import { bindBarrierIcons, setBarrierVisibility, expandBarrierCluster } from "./barriers.mjs";
 
-const base = "/trackatlas-assets/local-map/";
+const base = new URL("./", import.meta.url).href;
 const endpoint = "/api/trackatlas/public-map/";
 const scripts = new Map();
 

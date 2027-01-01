@@ -98,6 +98,7 @@
     "mapAboutVersions": "Exact installed package versions, source dates and provenance are available in Map packages for administrators. Package-level license review is required before distribution.",
     "mapPackageVersion": "Versjon",
     "mapPackageSourceYear": "Kildeår",
+    "mapPackageFinland": "Finland",
     "mapPackageBase": "OSM-grunnkart",
     "mapPackageDigiroad": "Digiroad",
     "mapPackageOverview": "Oversikt over bommer og vegtilstand",

@@ -1,5 +1,6 @@
 """Exercise TrackAtlas through Home Assistant's HTTP and WebSocket APIs."""
 
+import re
 from io import BytesIO
 from zipfile import ZipFile
 
@@ -15,7 +16,25 @@ pytestmark = pytest.mark.usefixtures("enable_custom_integrations")
 DOMAIN = "trackatlas"
 FLOW_URL = "/api/config/config_entries/flow"
 STATUS_COMMAND = "trackatlas/foundation_status"
-MODULE_URL = "/trackatlas-assets/panel.js"
+
+
+def test_frontend_version_changes_when_any_public_asset_changes(tmp_path):
+    from custom_components.trackatlas import _frontend_asset_version
+
+    assets = {}
+    for name in ("panel.js", "local-map/package-inventory.mjs", "locales/fi.json"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("original")
+        assets[name] = path
+
+    version = _frontend_asset_version(assets)
+    assert version == _frontend_asset_version(dict(reversed(list(assets.items()))))
+    for path in assets.values():
+        path.write_text("changed")
+        assert _frontend_asset_version(assets) != version
+        path.write_text("original")
+        assert _frontend_asset_version(assets) == version
 
 
 @pytest.mark.parametrize(
@@ -71,21 +90,22 @@ async def test_first_ui_setup_and_lifecycle(
     await websocket.send_json_auto_id({"type": "get_panels"})
     panels = (await websocket.receive_json())["result"]
     module = panels[DOMAIN]["config"]["_panel_custom"]["module_url"]
-    assert module == MODULE_URL
+    assert re.fullmatch(r"/trackatlas-assets/[a-f0-9]{64}/panel\.js", module)
+    asset_base = module.rsplit("/", 1)[0]
     asset = await client.get(module)
     assert asset.status == 200
     assert "javascript" in asset.content_type
     assert 'customElements.define("trackatlas-panel"' in await asset.text()
-    map_asset = await client.get("/trackatlas-assets/activity-map.js")
+    map_asset = await client.get(f"{asset_base}/activity-map.js")
     assert map_asset.status == 200 and "javascript" in map_asset.content_type
     assert "class ActivityMap" in await map_asset.text()
-    palette_asset = await client.get("/trackatlas-assets/route-colors.js")
+    palette_asset = await client.get(f"{asset_base}/route-colors.js")
     assert palette_asset.status == 200 and "javascript" in palette_asset.content_type
     assert "export const routeColors" in await palette_asset.text()
-    gradient_asset = await client.get("/trackatlas-assets/speed-gradient.js")
+    gradient_asset = await client.get(f"{asset_base}/speed-gradient.js")
     assert gradient_asset.status == 200 and "javascript" in gradient_asset.content_type
     assert "speedGradientColor" in await gradient_asset.text()
-    layout_asset = await client.get("/trackatlas-assets/panel-layout.js")
+    layout_asset = await client.get(f"{asset_base}/panel-layout.js")
     assert layout_asset.status == 200 and "javascript" in layout_asset.content_type
     assert "PANEL_LAYOUT_STYLES" in await layout_asset.text()
     for language in (
@@ -102,21 +122,31 @@ async def test_first_ui_setup_and_lifecycle(
         "el",
         "it",
     ):
-        language_asset = await client.get(f"/trackatlas-assets/locales/{language}.json")
+        language_asset = await client.get(f"{asset_base}/locales/{language}.json")
         assert language_asset.status == 200
         assert language_asset.content_type == "application/json"
         resource = await language_asset.json()
         assert resource["panel"]["reports"]
         assert resource["poster"]["title"]
-    pig = await client.get("/trackatlas-assets/ajolasipossu.svg")
+    pig = await client.get(f"{asset_base}/ajolasipossu.svg")
     assert pig.status == 200 and pig.content_type == "image/svg+xml"
     assert "<svg" in await pig.text()
-    logo = await client.get("/trackatlas-assets/trackatlas-icon.png")
+    logo = await client.get(f"{asset_base}/trackatlas-icon.png")
     assert logo.status == 200 and logo.content_type == "image/png"
 
-    preview_asset = await client.get("/trackatlas-assets/local-map/preview.mjs")
+    preview_asset = await client.get(f"{asset_base}/local-map/preview.mjs")
     assert preview_asset.status == 200 and "javascript" in preview_asset.content_type
     assert "fetchWithAuth" in await preview_asset.text()
+    for name in (
+        "package-inventory.mjs",
+        "maplibre-gl.js",
+        "maplibre-gl.css",
+        "pmtiles.js",
+    ):
+        resource = await client.get(f"{asset_base}/local-map/{name}")
+        assert resource.status == 200
+    assert (await client.get("/trackatlas-assets/panel.js")).status == 404
+    assert (await client.get(f"{asset_base}/not-public.py")).status == 404
     missing_range = await client.get("/api/trackatlas/public-map/finland.pmtiles")
     assert missing_range.status == 416
     invalid_resource = await client.get("/api/trackatlas/public-map/not-a-map")

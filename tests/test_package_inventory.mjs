@@ -59,7 +59,7 @@ test("package action is enabled only with management pairing and sends exact app
       staged: kind === "sea" ? {state: "ready", data_version: candidate} : {state: "missing"},
     }));
     const inventory = {inventory_version: 1, packages: rows};
-    const text = new Proxy({softwarePackageSummary: "Installed: {count} · {size}"}, {
+    const text = new Proxy({softwarePackageSummary: "Installed: {count} · {size}", mapPackageFinland: "Finland"}, {
       get: (target, key) => target[key] ?? key,
     });
     const container = makeNode("div");
@@ -71,6 +71,10 @@ test("package action is enabled only with management pairing and sends exact app
     assert.ok(paragraphs.includes("mapPackagesNoCatalog"));
     assert.ok(paragraphs.includes("Installed: 1 · 3.5 MB"));
     assert.equal(container.querySelectorAll("h3")[0].textContent, "Finland");
+    text.mapPackageFinland = "Suomi";
+    renderInventory(container, inventory, text, "fi", execute);
+    assert.equal(container.querySelectorAll("h3")[0].textContent, "Suomi");
+    text.mapPackageFinland = "Finland";
     rows.find(row => row.kind === "sea").archive_bytes = null;
     renderInventory(container, inventory, text, "en", execute);
     assert.ok(!container.querySelectorAll("p").some(node => node.textContent.startsWith("Installed:")));
