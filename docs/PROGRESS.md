@@ -5822,3 +5822,32 @@ requirements and decision records before starting work.
   No distribution host, signing credentials or map release published.
   Existing local pinned catalog remains unchanged. No production code
   or test execution required for this documentation-only step.
+
+### Session — 2027-01-01 / RP02 map package update notifications and descriptions
+
+- Language reduction PR merged; work continues on a separate branch
+  from its identical source tree, with the approved discovery requirements
+  retained. Existing dirty project worktree is not modified.
+- Added localized concise descriptions of each of the six supported
+  map packages (English, Finnish and Swedish), including package benefits
+  and limits. No changes to map rendering datasets or imported activity data.
+- Implemented opt-in signed metadata discovery in the companion source,
+  compatibility and ordered-release selection, no-network local workflow,
+  exact-version confirmation and publication revalidation. Both local
+  verified newer releases and remote releases contribute to a single
+  deduplicated actionable count. Older/unknown local candidates remain
+  explicit manual replacements. The count is displayed on the map wrench,
+  Map settings and Map packages launcher, and cleared on lock/session change.
+- Validation: 51 public-map tests passed (including real OpenSSL signature
+  checks, expiry, replay, version ordering, deduplication and local
+  publication revalidation). Six public-map HTTP tests and one existing
+  software-version HTTP test stopped at local socket permission denial;
+  22 other package/app-distribution/software-version tests passed.
+  Frontend TypeScript check, syntax build and all 25 Node tests passed.
+  Browser regression tests added for 390 and 1440 widths; both stopped
+  at Chromium launch due to sandbox restrictions, not a validation pass.
+- No new third-party dependencies, production host, signing credentials
+  or artifacts. No app release/tag or software version increment.
+  RP02-A04 and actual HAOS/browser/CI acceptance remain open. Next:
+  validate the PR in CI, then verify the companion build on real HAOS
+  with synthetic signed releases before distributing actual datasets.

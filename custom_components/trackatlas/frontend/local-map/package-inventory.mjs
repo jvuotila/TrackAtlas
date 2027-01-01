@@ -4,6 +4,11 @@ const names = {
   overview: "mapPackageOverview", sea: "mapPackageSea",
   relief: "mapPackageRelief", terrain: "localMapTerrain",
 };
+const descriptions = {
+  base: "mapPackageBaseDescription", digiroad: "mapPackageDigiroadDescription",
+  overview: "mapPackageOverviewDescription", sea: "mapPackageSeaDescription",
+  relief: "mapPackageReliefDescription", terrain: "mapPackageTerrainDescription",
+};
 const localFiles = {
   base: "map.json + finland.pmtiles", digiroad: "digiroad.json + digiroad.pmtiles",
   overview: "overview.json + overview.zip", sea: "sea.json + sea.pmtiles",
@@ -50,7 +55,7 @@ export function renderInventory(container, inventory, text, language, onChange) 
     const status = element("span", text[states[row.state]], "map-package-state");
     status.setAttribute("data-state", row.state);
     title.append(element("strong", text[names[row.kind]]), status);
-    item.append(title);
+    item.append(title, element("p", text[descriptions[row.kind]], "map-package-description"));
     if (Number.isSafeInteger(row.archive_bytes)) {
       const version = /^[a-f0-9]{64}$/.test(row.data_version) ? ` · ${text.mapPackageVersion}: ${row.data_version.slice(0, 12)}` : "";
       item.append(element("p", formatBytes(row.archive_bytes, language) + version));
@@ -71,6 +76,11 @@ export function renderInventory(container, inventory, text, language, onChange) 
       const details = [source_date, license, attribution].filter(Boolean);
       if (retrieved) details.push(`${text.mapPackageRetrieved}: ${retrieved}`);
       if (details.length) item.append(element("p", details.join(" · ")));
+    }
+    const updateStates = {available: text.mapUpdateAvailable, blocked: text.mapUpdateBlocked,
+      unknown_order: text.mapUpdateUnknownOrder};
+    if (Object.hasOwn(updateStates, row.update_state)) {
+      item.append(element("p", updateStates[row.update_state]));
     }
     const remote = inventory.catalog_state === "ready" ? row.catalog : undefined;
     if (remote && Object.hasOwn(states, remote.state)) {
@@ -153,7 +163,12 @@ export function renderInventory(container, inventory, text, language, onChange) 
       }
       if (staged?.state === "ready" && candidateVersion && !staged.affected_packages?.length) {
         if (row.state === "missing") addAction("install", text.mapOperationInstall, null, candidateVersion);
-        if (row.state === "installed" && currentVersion) addAction("update", text.mapOperationUpdate, currentVersion, candidateVersion);
+        if (row.state === "installed" && currentVersion) {
+          const confirmed = staged.confirmed_update === true && inventory.update_discovery === "ready";
+          addAction(confirmed ? "verified_local_update" : "update",
+            confirmed ? text.mapOperationUpdate : text.mapManualReplacement,
+            currentVersion, candidateVersion);
+        }
       }
       if (remote?.state === "ready" && !remote.affected_packages?.length &&
           /^[a-f0-9]{64}$/.test(remote.data_version) && ["missing", "installed"].includes(row.state)) {
@@ -192,6 +207,15 @@ export function renderInventory(container, inventory, text, language, onChange) 
   guidance.append(element("p", `${text.mapPackagesLocalNote} ${text.mapPackagesLocalInstructions}`));
   if (inventory.catalog_state !== "ready" && inventory.packages.some(row => row.state === "missing" && (!row.staged || row.staged.state === "missing"))) {
     guidance.append(element("p", text.mapPackagesNoCatalog));
+  }
+  const discoveryStates = {
+    disabled: text.mapUpdateDiscoveryDisabled, checking: text.mapUpdateDiscoveryChecking,
+    unavailable: text.mapUpdateDiscoveryUnavailable, invalid: text.mapUpdateDiscoveryInvalid,
+    expired: text.mapUpdateDiscoveryExpired, unsupported: text.mapUpdateDiscoveryUnsupported,
+  };
+  if (management && inventory.update_discovery !== "ready") {
+    const state = inventory.update_discovery ?? "unsupported";
+    if (Object.hasOwn(discoveryStates, state)) guidance.append(element("p", discoveryStates[state]));
   }
   container.append(guidance);
   if (!management) {
@@ -263,13 +287,14 @@ export function renderInventory(container, inventory, text, language, onChange) 
   container.append(element("h3", text.mapPackageFinland, "map-package-country"), list);
 }
 
-export async function loadInventory(container, load, signal, text, language, onChange) {
+export async function loadInventory(container, load, signal, text, language, onChange, onResult) {
   if (!container.childElementCount) container.textContent = text.localMapLoading;
   try {
     const inventory = await load(signal);
     if (!signal.aborted) {
       if (!container.childElementCount) {
         renderInventory(container, inventory, text, language, onChange);
+        onResult?.(inventory);
         return inventory?.operation?.state === "running";
       }
       // A polling refresh must not reset scroll or remove keyboard focus.
@@ -279,6 +304,7 @@ export async function loadInventory(container, load, signal, text, language, onC
       const focusKey = container.contains(active) ? active?.getAttribute("data-package-focus") : null;
       const setupOpen = container.querySelector("details.map-management-setup")?.open;
       renderInventory(container, inventory, text, language, onChange);
+      onResult?.(inventory);
       const setup = container.querySelector("details.map-management-setup");
       if (setup && setupOpen) setup.open = true;
       if (focusKey) {
@@ -290,7 +316,10 @@ export async function loadInventory(container, load, signal, text, language, onC
     }
     return inventory?.operation?.state === "running";
   } catch {
-    if (!signal.aborted) container.textContent = text.mapPackagesUnavailable;
+    if (!signal.aborted) {
+      container.textContent = text.mapPackagesUnavailable;
+      onResult?.(null);
+    }
     return false;
   }
 }

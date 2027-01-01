@@ -18,11 +18,15 @@ options:
   map_management_key: ""
   map_catalog_sha256: ""
   map_catalog_origin: ""
+  map_catalog_auto_refresh: false
+  map_catalog_public_key: ""
   routing_graph_request: ""
 schema:
   map_management_key: password
   map_catalog_sha256: str
   map_catalog_origin: str
+  map_catalog_auto_refresh: bool
+  map_catalog_public_key: str
   routing_graph_request: str
   countries:
     - list(finland|sweden|norway|estonia)

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { formatBytes, loadInventory } from "../custom_components/trackatlas/frontend/local-map/package-inventory.mjs";
 
 test("inventory sizes are localized, decimal, and do not invent unknown values", () => {
@@ -71,6 +72,18 @@ test("package action is enabled only with management pairing and sends exact app
     assert.ok(paragraphs.includes("mapPackagesNoCatalog"));
     assert.ok(paragraphs.includes("Installed: 1 · 3.5 MB"));
     assert.equal(container.querySelectorAll("h3")[0].textContent, "Finland");
+    for (const language of ["en", "fi", "sv"]) {
+      const resource = JSON.parse(readFileSync(new URL(
+        `../custom_components/trackatlas/frontend/locales/${language}.json`, import.meta.url
+      ), "utf8")).panel;
+      renderInventory(container, inventory, resource, language, execute);
+      const descriptions = container.querySelectorAll("p")
+        .filter(node => node.className === "map-package-description")
+        .map(node => node.textContent);
+      assert.deepEqual(descriptions, ["Base", "Digiroad", "Overview", "Sea", "Relief", "Terrain"]
+        .map(kind => resource[`mapPackage${kind}Description`]));
+      assert.ok(descriptions.every(description => description.length > 20));
+    }
     text.mapPackageFinland = "Suomi";
     renderInventory(container, inventory, text, "fi", execute);
     assert.equal(container.querySelectorAll("h3")[0].textContent, "Suomi");
@@ -94,13 +107,20 @@ test("package action is enabled only with management pairing and sends exact app
     assert.equal(container.querySelectorAll("details").length, 0);
     inventory.operation = {state: "idle"};
     renderInventory(container, inventory, text, "en", execute);
-    const button = container.querySelectorAll("button").find(item => item.textContent === "mapOperationUpdate");
+    const button = container.querySelectorAll("button").find(item => item.textContent === "mapManualReplacement");
     assert.ok(button);
     button.click();
     assert.equal(commands.length, 0);
     approved = true;
     button.click();
     assert.deepEqual(commands, [{kind: "sea", action: "update", expected_current: current, expected_candidate: candidate}]);
+    inventory.update_discovery = "ready";
+    rows.find(row => row.kind === "sea").staged.confirmed_update = true;
+    renderInventory(container, inventory, text, "en", execute);
+    const verified = container.querySelectorAll("button").find(item => item.textContent === "mapOperationUpdate");
+    assert.ok(verified);
+    verified.click();
+    assert.deepEqual(commands.at(-1), {kind: "sea", action: "verified_local_update", expected_current: current, expected_candidate: candidate});
     inventory.catalog_state = "ready";
     inventory.catalog_origin = "https://maps.example.org";
     rows.find(row => row.kind === "sea").catalog = {

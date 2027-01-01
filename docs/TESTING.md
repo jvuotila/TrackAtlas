@@ -372,7 +372,7 @@ metadata/artifact endpoint, with synthetic installed packages.
   failures must not silently update or replace installed packages.
 - Browser tests: identical count on the map workspace wrench, settings
   section and Map packages launcher; zero hidden; blocked/update status
-  distinguishable, accessible Finnish/English and other locale resources,
+  distinguishable, accessible Finnish, Swedish and English locale resources,
   light/dark and representative narrow/wide sizes. Refresh after update
   success/failure, no stale result after lock, user change/logout or abort,
   no notification for non-administrators. Verify no badge-only disclosure

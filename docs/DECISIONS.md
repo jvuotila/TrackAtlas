@@ -2667,3 +2667,24 @@ decision is not evidence that remote discovery already works.
   confirmation, resumable transfer, checksum verification and rollback.
   Public distribution remains subject to dataset license and hosting
   approval and the mandatory HAOS release gates.
+
+#### RP02 implementation — signed catalog trust and update indicators (2027-01-01)
+
+Use existing OpenSSL in the reviewed Valhalla image to verify an exact
+bounded JSON payload with ECDSA P-256/SHA-256; no new dependency. Keep the
+trusted public key and origin explicitly configured in the companion app,
+and persist the highest accepted sequence and payload digest per trust
+identity outside the disposable map cache. Rotation is an explicit trust
+configuration change, not server-directed. Reject expired, replayed and
+conflicting payloads and clear notification eligibility on refresh failure.
+Do not infer stable release versions from development commit hashes or
+the unchanged development manifest. Numeric constraints require confirmed
+stable version metadata; capability-only releases are supported.
+
+Use a separate small authenticated update-status endpoint; the full
+inventory remains opened explicitly. Render all three indicators from
+one count, with the existing filter counter styling. Keep local unverified
+replacement explicit and still protected by the existing import checks.
+Revalidate signed local and remote release metadata at publication.
+No release version bump, production publisher, artifact distribution
+or automatic artifact transfer is part of this PR.

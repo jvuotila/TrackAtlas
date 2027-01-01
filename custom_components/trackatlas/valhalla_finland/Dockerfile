@@ -8,6 +8,7 @@ WORKDIR /
 COPY map_cache.py /map_cache.py
 COPY graph_lifecycle.py /graph_lifecycle.py
 COPY public_map.py /public_map.py
+COPY config.yaml /trackatlas-app-config.yaml
 COPY run.sh /run.sh
 RUN python3 -m py_compile /map_cache.py /graph_lifecycle.py /public_map.py \
     && chmod 0755 /run.sh
