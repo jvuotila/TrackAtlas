@@ -146,6 +146,16 @@ async def test_proxy_forwards_only_bounded_range_and_no_credentials(
         )
     )
     view = namespace["PublicMapView"]()
+    monkeypatch.setitem(
+        view.post.__globals__,
+        "catalog_headers",
+        AsyncMock(
+            return_value={
+                "X-TrackAtlas-Management": "a" * 64,
+                "X-TrackAtlas-Catalog": "2",
+            }
+        ),
+    )
     requests = []
     is_range = resource.endswith(".pmtiles")
 
@@ -759,6 +769,16 @@ async def test_management_proxy_rechecks_admin_and_never_forwards_ha_credentials
         )
     )
     view = namespace["PublicMapView"]()
+    monkeypatch.setitem(
+        view.post.__globals__,
+        "catalog_headers",
+        AsyncMock(
+            return_value={
+                "X-TrackAtlas-Management": "a" * 64,
+                "X-TrackAtlas-Catalog": "2",
+            }
+        ),
+    )
     requests = []
 
     async def upstream(request):
@@ -856,9 +876,9 @@ def test_authenticated_local_operation_runs_background_job(tmp_path, monkeypatch
     completed = Event()
     original = globals_["run_package_operation"]
 
-    def worker(command):
+    def worker(command, *args):
         try:
-            original(command)
+            original(command, *args)
         finally:
             completed.set()
 
@@ -1373,3 +1393,187 @@ def test_operation_returns_sanitized_checksum_failure(tmp_path, monkeypatch, cap
     )
     assert operation == {"state": "failed", "failure_code": "checksum"}
     assert str(tmp_path) not in capsys.readouterr().out
+
+
+def signed_release(manifest, order, **changes):
+    return {
+        "id": "finland.base",
+        "release": order,
+        "schema": 5,
+        "capabilities": ["map-catalog-v2"],
+        "minimum_trackatlas": None,
+        "minimum_valhalla": None,
+        "path": f"/releases/base-{order}.pmtiles",
+        "manifest": manifest,
+        "source_date": "2026-12-29",
+        "license": "ODbL",
+        "attribution": "OpenStreetMap contributors",
+    } | changes
+
+
+def test_signed_catalog_refresh_rejects_tampering_expiry_and_replay(tmp_path):
+    import base64
+    from io import BytesIO
+
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    public = key.public_key().public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+    )
+    source = stage(tmp_path / "source", b"PMTiles\x03" + bytes(200))
+    release = signed_release(archive_info(source), 1)
+    payload = {
+        "catalog_version": 2,
+        "sequence": 2,
+        "expires_at": "2099-01-01T00:00:00Z",
+        "packages": [release],
+    }
+    requests = []
+
+    def envelope(data, *, tamper=False):
+        exact = json.dumps(data).encode()
+        signature = key.sign(exact, ec.ECDSA(hashes.SHA256()))
+        return json.dumps(
+            {
+                "payload": base64.b64encode(exact + (b" " if tamper else b"")).decode(),
+                "signature": base64.b64encode(signature).decode(),
+            }
+        ).encode()
+
+    class Response(BytesIO):
+        status = 200
+        headers = {}
+
+    class Transport:
+        def __init__(self, raw):
+            self.raw = raw
+
+        def open(self, request, timeout):
+            requests.append(request.full_url)
+            assert not request.has_header("Authorization")
+            return Response(self.raw)
+
+    catalog = MODULE["SignedCatalog"]("https://maps.example.org", public, tmp_path)
+    catalog.refresh(opener=Transport(envelope(payload)))
+    assert catalog.snapshot() == ("ready", payload)
+    catalog.refresh(opener=Transport(envelope(payload, tamper=True)))
+    assert catalog.snapshot() == ("invalid", None)
+    catalog.refresh(
+        opener=Transport(envelope(payload | {"expires_at": "2000-01-01T00:00:00Z"}))
+    )
+    assert catalog.snapshot() == ("expired", None)
+    restarted = MODULE["SignedCatalog"]("https://maps.example.org", public, tmp_path)
+    restarted.refresh(opener=Transport(envelope(payload | {"sequence": 1})))
+    assert restarted.snapshot() == ("invalid", None)
+    restarted.refresh(opener=Transport(envelope(payload)))
+    assert restarted.snapshot() == ("ready", payload)
+    assert requests == ["https://maps.example.org/catalog.json"] * 5
+
+
+def test_signed_release_selection_counts_only_compatible_newer_installed_packages(
+    tmp_path,
+):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    old = stage(tmp_path / "old", b"PMTiles\x03" + bytes(200))
+    new = stage(tmp_path / "new", b"PMTiles\x03" + bytes([1]) * 200)
+    future = stage(tmp_path / "future", b"PMTiles\x03" + bytes([2]) * 200)
+    assert install_once(old, cache / "planner-finland")
+    old_release = signed_release(archive_info(old), 1)
+    new_release = signed_release(archive_info(new), 2)
+    future_release = signed_release(
+        archive_info(future), 3, minimum_trackatlas="2.0.0", minimum_valhalla="2.0.0"
+    )
+    unknown = signed_release(archive_info(future), 4, id="finland.unknown")
+    catalog = {"packages": [future_release, old_release, new_release, unknown]}
+    inventory = MODULE["package_inventory"](cache)
+    inventory["free_bytes"] = 10**10
+    selected = MODULE["select_signed_releases"](
+        cache, inventory, catalog, "1.0.0", "1.6.1"
+    )
+    assert selected == {"base": new_release}
+    assert inventory["update_count"] == 1
+    assert inventory["packages"][0]["update_state"] == "available"
+    # Unknown installed order must never be treated as an older release.
+    inventory = MODULE["package_inventory"](cache)
+    inventory["free_bytes"] = 10**10
+    selected = MODULE["select_signed_releases"](
+        cache, inventory, {"packages": [new_release]}, "1.0.0", "1.6.1"
+    )
+    assert selected == {}
+    assert inventory["update_count"] == 0
+    assert inventory["packages"][0]["update_state"] == "unknown_order"
+    # Development versions cannot satisfy a numeric minimum.
+    inventory = MODULE["package_inventory"](cache)
+    inventory["free_bytes"] = 10**10
+    selected = MODULE["select_signed_releases"](
+        cache,
+        inventory,
+        {"packages": [old_release, future_release]},
+        "b7833e7",
+        "1.6.1",
+    )
+    assert selected == {}
+    assert inventory["update_count"] == 0
+    assert inventory["packages"][0]["update_state"] == "blocked"
+
+
+def test_verified_local_update_deduplicates_and_rechecks_catalog_before_publication(
+    tmp_path, monkeypatch
+):
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    old = stage(tmp_path / "old", b"PMTiles\x03" + bytes(200))
+    new = stage(tmp_path / "new", b"PMTiles\x03" + bytes([1]) * 200)
+    assert install_once(old, cache / "planner-finland")
+    old_release = signed_release(archive_info(old), 1)
+    new_release = signed_release(archive_info(new), 2)
+    catalog = {"packages": [old_release, new_release]}
+    update = MODULE["run_verified_local_update"]
+    globals_ = update.__globals__
+    monkeypatch.setitem(globals_, "CACHE", cache / "planner-finland")
+    monkeypatch.setitem(globals_, "IMPORT", new)
+
+    class Catalog:
+        status = "ready"
+
+        def snapshot(self):
+            return self.status, catalog if self.status == "ready" else None
+
+    trusted = Catalog()
+    monkeypatch.setitem(globals_, "SIGNED_CATALOG", trusted)
+    inventory = MODULE["package_inventory"](cache, new)
+    inventory["free_bytes"] = 10**10
+    selected = MODULE["select_signed_releases"](cache, inventory, catalog, None, None)
+    assert selected == {"base": new_release}
+    assert inventory["update_count"] == 1
+    assert inventory["packages"][0]["staged"]["confirmed_update"]
+    command = {
+        "kind": "base",
+        "action": "verified_local_update",
+        "expected_current": old_release["manifest"]["archive"]["sha256"],
+        "expected_candidate": new_release["manifest"]["archive"]["sha256"],
+    }
+    original = globals_["install_once"]
+
+    def expire_during_copy(*args, **kwargs):
+        result = original(*args, **kwargs)
+        trusted.status = "expired"
+        return result
+
+    monkeypatch.setitem(globals_, "install_once", expire_during_copy)
+    with pytest.raises(ValueError, match="before publication"):
+        update(command, True, None)
+    assert (
+        archive_info(cache / "planner-finland")["archive"]["sha256"]
+        == command["expected_current"]
+    )
+    trusted.status = "ready"
+    monkeypatch.setitem(globals_, "install_once", original)
+    update(command, True, None)
+    assert (
+        archive_info(cache / "planner-finland")["archive"]["sha256"]
+        == command["expected_candidate"]
+    )

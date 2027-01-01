@@ -9809,3 +9809,42 @@ def test_map_about_has_offline_credits_and_no_external_requests(chromium, width)
     page.keyboard.press("Escape")
     expect(dialog).not_to_be_visible()
     assert not unexpected
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_map_package_update_badges_share_count_and_clear_after_refresh_and_lock(
+    chromium, width
+):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&packages&packageUpdates")
+    badges = page.locator(".map-update-count")
+    expect(badges).to_have_count(3)
+    expect(page.locator(".map-update-count:not([hidden])")).to_have_count(0)
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.locator(".map-update-count:not([hidden])")).to_have_count(3)
+    expect(badges).to_have_text(["1", "1", "1"])
+    wrench = page.locator('[data-map="settings"]')
+    expect(wrench).to_have_attribute(
+        "aria-description", "1 map package updates available"
+    )
+    wrench.click()
+    page.get_by_text("Map settings", exact=True).click()
+    launcher = page.get_by_role("button", name="Map packages", exact=True)
+    expect(launcher).to_have_attribute(
+        "aria-description", "1 map package updates available"
+    )
+    launcher.click()
+    dialog = page.get_by_role("dialog", name="Map packages")
+    expect(dialog.locator(".map-package-description")).to_have_count(6)
+    page.evaluate("window.packageUpdateCount = 0")
+    dialog.get_by_role("button", name="Refresh").click()
+    expect(page.locator(".map-update-count:not([hidden])")).to_have_count(0)
+    page.evaluate("window.packageUpdateCount = 1")
+    dialog.get_by_role("button", name="Refresh").click()
+    expect(page.locator(".map-update-count:not([hidden])")).to_have_count(3)
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="Lock vault").evaluate("button => button.click()")
+    expect(page.locator(".map-update-count:not([hidden])")).to_have_count(0)
+    assert not unexpected

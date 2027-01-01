@@ -2603,3 +2603,88 @@ load migrate existing unsupported explicit per-owner and legacy language
 preferences to explicit English, retaining all other options. Automatic
 and supported preferences remain unchanged. Reject new unsupported
 language selections through the API. No vault data or schema changes.
+#### RP02 independent release catalog and compatible update indicators (2027-01-01)
+
+Maintainer approved this design, including the map workspace wrench as
+the first notification entry point and the requirement to exclude releases
+unsupported by the installed TrackAtlas integration or Valhalla companion
+app. Implement in a separate PR after PR #128 has been merged. This
+decision is not evidence that remote discovery already works.
+
+- Publish the small public catalog independently of TrackAtlas and companion
+  app software releases. Updating the catalog must not require updating
+  either software component. Maintain multiple immutable releases for each
+  stable package ID. Each release specifies a data version/content hash,
+  ordered release identifier, format/schema, dependencies, sizes, source
+  provenance, acquisition path and applicable minimum released TrackAtlas
+  and companion app versions. The catalog's own format version is separate.
+- Keep the existing locally pinned catalog workflow until a compatible,
+  reviewed replacement exists. For independently refreshed catalogs use
+  an authenticated digital signature verified against an independently
+  trusted key, a bounded HTTPS metadata response, expiration and an
+  explicit trust/key rotation and replay/downgrade policy. A checksum
+  supplied by the same untrusted server is insufficient authentication.
+  Do not choose a public host, publish artifacts or claim licensing
+  clearance before the agreed distribution review.
+- Automatic catalog metadata checks are opt-in: at startup and approximately
+  every 24 hours, with a manual refresh and bounded retry/timeout behavior.
+  No artifact bytes, rebuild or package installation may be initiated by
+  these checks. Do not send activity data, coordinates, vault information
+  or private machine identifiers; no external provider is needed for
+  offline use. A software update must not cause map artifact transfers.
+- Determine compatibility before announcing a release, using the backend's
+  explicit supported package IDs, schemas and required capabilities,
+  installed software/companion release constraints and installed package
+  dependencies. Development Git hashes are not ordered software versions;
+  use verified capability/schema support and reliable release metadata.
+  Unknown or unverifiable requirements are not compatible. Select the newest
+  compatible release by explicit release order, not lexicographic SHA-256
+  or the latest catalog entry; never silently offer a downgrade.
+  Do not let unsupported package IDs/releases suppress other compatible
+  releases in an otherwise valid catalog. Unknown catalog format or failed
+  trust verification must fail closed.
+- The backend revalidates the exact installed and candidate versions,
+  trust, capabilities, dependencies and available storage before download
+  and before atomic installation. Display applicable dependencies and
+  size/space constraints; no silent dependency update or fallback.
+- The badge uses a single count of distinct installed packages with
+  a confirmed actionable, newer compatible release or eligible newer
+  local candidate, deduplicated across sources. Do not count uninstalled
+  optional packages, same-version candidates, rollback generations, or
+  incompatible/unverified/blocked candidates. Explain blocked updates in
+  the package dialog without representing them as actionable. A local
+  candidate whose ordering cannot be established remains an explicitly
+  labeled manual replacement, not a confirmed newer release.
+- Show the count on the map workspace wrench, corresponding settings
+  section, and Map packages launcher; reuse the current filter badge
+  language, hide zero, provide accessible translated status, and update
+  after refresh and package operation. Preserve admin/unlock and session
+  state boundaries; clear stale frontend state on lock/account change.
+  Failed, disabled, expired or unavailable remote discovery is not proof
+  that packages are up to date; distinguish that status without displaying
+  misleading stale counts. Installed maps remain usable offline.
+- Do not implement silent updates. Reuse the explicit selected package
+  confirmation, resumable transfer, checksum verification and rollback.
+  Public distribution remains subject to dataset license and hosting
+  approval and the mandatory HAOS release gates.
+
+#### RP02 implementation — signed catalog trust and update indicators (2027-01-01)
+
+Use existing OpenSSL in the reviewed Valhalla image to verify an exact
+bounded JSON payload with ECDSA P-256/SHA-256; no new dependency. Keep the
+trusted public key and origin explicitly configured in the companion app,
+and persist the highest accepted sequence and payload digest per trust
+identity outside the disposable map cache. Rotation is an explicit trust
+configuration change, not server-directed. Reject expired, replayed and
+conflicting payloads and clear notification eligibility on refresh failure.
+Do not infer stable release versions from development commit hashes or
+the unchanged development manifest. Numeric constraints require confirmed
+stable version metadata; capability-only releases are supported.
+
+Use a separate small authenticated update-status endpoint; the full
+inventory remains opened explicitly. Render all three indicators from
+one count, with the existing filter counter styling. Keep local unverified
+replacement explicit and still protected by the existing import checks.
+Revalidate signed local and remote release metadata at publication.
+No release version bump, production publisher, artifact distribution
+or automatic artifact transfer is part of this PR.

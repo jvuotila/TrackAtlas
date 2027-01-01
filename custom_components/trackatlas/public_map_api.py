@@ -6,6 +6,7 @@ import re
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, DummyCookieJar, web
 from homeassistant.components.http.const import KEY_HASS_USER
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
 _MAX_RANGE = 8 * 1024 * 1024
@@ -38,6 +39,26 @@ def parse_range(value: str) -> tuple[int, int] | None:
     return start, end
 
 
+async def catalog_headers(hass: HomeAssistant, key: str) -> dict[str, str]:
+    """Advertise this running integration's capability, never client assertions."""
+    from .software_versions import software_versions
+
+    headers = {"X-TrackAtlas-Management": key, "X-TrackAtlas-Catalog": "2"}
+    versions = await software_versions(hass)
+    running = versions["trackatlas_running_version"]
+    installed = versions["trackatlas"]
+    if (
+        isinstance(running, str)
+        and re.fullmatch(r"\d{1,8}\.\d{1,8}\.\d{1,8}", running)
+        and isinstance(installed, dict)
+        and installed.get("provider") == "hacs"
+        and installed.get("installed_version") in (running, "v" + running)
+        and installed.get("status") in ("up_to_date", "update_available")
+    ):
+        headers["X-TrackAtlas-Version"] = running
+    return headers
+
+
 class PublicMapView(HomeAssistantView):
     """Offer public map bytes only through authenticated HA access."""
 
@@ -52,7 +73,10 @@ class PublicMapView(HomeAssistantView):
         if not user or not user.is_active or user.system_generated:
             return web.Response(status=403)
         # Package inventory exposes host storage, not merely public map tiles.
-        if resource in ("package-inventory", "package-operation") and not user.is_admin:
+        if (
+            resource in ("package-inventory", "package-operation", "package-updates")
+            and not user.is_admin
+        ):
             return web.Response(status=403)
         if not hass.config_entries.async_loaded_entries("trackatlas"):
             return web.Response(status=503)
@@ -67,6 +91,7 @@ class PublicMapView(HomeAssistantView):
         if not is_binary and resource not in (
             "status",
             "package-inventory",
+            "package-updates",
             *_ARCHIVES,
             "digiroad-status",
             "overview-status",
@@ -77,8 +102,11 @@ class PublicMapView(HomeAssistantView):
             return web.Response(status=404)
         byte_range = None
         headers = {}
-        if resource == "package-inventory" and (key := hass.data.get(MANAGEMENT_KEY)):
-            headers["X-TrackAtlas-Management"] = key
+        if resource in ("package-inventory", "package-updates"):
+            if key := hass.data.get(MANAGEMENT_KEY):
+                headers.update(await catalog_headers(hass, key))
+            elif resource == "package-updates":
+                return web.Response(status=403)
         if resource in _ARCHIVES:
             byte_range = parse_range(request.headers.get("Range", ""))
             if byte_range is None:
@@ -167,7 +195,7 @@ class PublicMapView(HomeAssistantView):
 
     async def post(self, request: web.Request, resource: str) -> web.Response:
         """Only an active HA administrator may authorize a package mutation."""
-        if resource != "package-operation":
+        if resource not in ("package-operation", "package-catalog-refresh"):
             return web.Response(status=404)
         hass = request.app[KEY_HASS]
         user = await hass.auth.async_get_user(request[KEY_HASS_USER].id)
@@ -175,18 +203,24 @@ class PublicMapView(HomeAssistantView):
             return web.Response(status=403)
         if not hass.config_entries.async_loaded_entries("trackatlas"):
             return web.Response(status=503)
+        if resource == "package-catalog-refresh":
+            if request.content_length not in (0, None):
+                return web.Response(status=400)
+            return await self._operation(request, resource)
         lock = hass.data.setdefault(_OPERATION_LOCK, asyncio.Lock())
         if lock.locked():
             return web.Response(status=409)
         async with lock:
             return await self._operation(request)
 
-    async def _operation(self, request: web.Request) -> web.Response:
+    async def _operation(
+        self, request: web.Request, resource: str = "package-operation"
+    ) -> web.Response:
         key = request.app[KEY_HASS].data.get(MANAGEMENT_KEY)
         if not key:
             return web.Response(status=403)
         body = None
-        if request.method == "POST":
+        if request.method == "POST" and resource == "package-operation":
             length = request.content_length
             if (
                 request.content_type != "application/json"
@@ -212,7 +246,8 @@ class PublicMapView(HomeAssistantView):
                 TimeoutError,
             ):
                 return web.Response(status=400)
-        headers = {"X-TrackAtlas-Management": key, "Content-Type": "application/json"}
+        headers = await catalog_headers(request.app[KEY_HASS], key)
+        headers["Content-Type"] = "application/json"
         try:
             async with ClientSession(
                 timeout=ClientTimeout(total=10),
@@ -222,7 +257,7 @@ class PublicMapView(HomeAssistantView):
             ) as session:
                 async with session.request(
                     request.method,
-                    f"{_ORIGIN}/package-operation",
+                    f"{_ORIGIN}/{resource}",
                     headers=headers,
                     data=body,
                     allow_redirects=False,
@@ -230,7 +265,7 @@ class PublicMapView(HomeAssistantView):
                     if response.status not in (200, 202):
                         return web.Response(
                             status=response.status
-                            if response.status in (400, 403, 409)
+                            if response.status in (400, 403, 404, 409)
                             else 503
                         )
                     if (

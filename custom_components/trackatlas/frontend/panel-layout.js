@@ -583,6 +583,7 @@ export const PANEL_LAYOUT_STYLES = `
 :host .map-package-state[data-state="installed"] { color: var(--ta-primary); background: var(--ta-tint); }
 :host .map-package-state:is([data-state="invalid"], [data-state="incompatible"]) { color: var(--ta-danger); }
 :host .map-package-row p { color: var(--ta-muted); font-size: .9rem; }
+:host .map-package-row .map-package-description { color: var(--ta-text); }
 :host .map-package-staged {
   display: grid; gap: 6px; padding: 10px; margin-block-start: 4px;
   border: 1px solid var(--ta-border); border-radius: 8px; background: var(--ta-page);
@@ -643,4 +644,9 @@ export const PANEL_LAYOUT_STYLES = `
 :host .map-about-content a { color: var(--ta-primary); }
 :host .map-about-content p { color: var(--ta-muted); }
 
+
+:host .map-update-count[hidden] { display: none; }
+:host :is([data-map="settings"], .map-packages-open, summary:has(.map-update-count)) {
+  position: relative; overflow: visible;
+}
 `;

@@ -660,3 +660,72 @@ separate 1.3 GiB quarantine were removed and all seven archive hashes
 verified again. Free space increased from 14.4 to 22.8 GiB. See PROGRESS.md
 for the recorded evidence and remaining gates. The migration script does
 not add a UI, alter HA permissions or require a new Valhalla software release.
+
+### RP02 compatible map-package update discovery (development)
+
+The existing pinned schema-1 local catalog remains supported. The new
+schema-2 metadata discovery requires a companion app built from the
+updated source and a compatible TrackAtlas integration; the already
+published 1.6.1 image does not implement it. No new app release, trusted
+publisher or distribution service is configured by this change.
+
+For a controlled test, an administrator must independently obtain the
+publisher's P-256 public key (base64-encoded DER SubjectPublicKeyInfo),
+configure `map_catalog_public_key` and the approved HTTPS
+`map_catalog_origin`, and explicitly set `map_catalog_auto_refresh: true`
+in the companion app configuration. Keep the existing management pairing.
+Restart the app. A signed catalog takes precedence over the local pin;
+a failed signed catalog does not silently fall back to another publisher.
+Turning off auto-refresh restores the local/offline workflow, including
+the independently configured schema-1 pin if present.
+
+The publisher serves exactly `/catalog.json`: a JSON object with
+`payload` and `signature`, both base64 strings. Sign the exact UTF-8
+payload bytes using ECDSA P-256 with SHA-256 (ASN.1 DER signature).
+The private signing key must stay with the approved publisher and never
+be distributed with the app, integration, or map files. The payload is
+a JSON object with exactly these fields:
+
+- `catalog_version`: 2.
+- `sequence`: positive, monotonically increasing integer for each catalog
+  revision. Reusing the sequence for different content is rejected.
+- `expires_at`: UTC expiration timestamp in YYYY-MM-DDTHH:MM:SSZ format.
+- `packages`: array of immutable release records (up to 128). Each record
+  has all schema-1 fields plus `release` (positive ordered integer,
+  increasing per package ID), `schema`, `capabilities` (currently
+  `["map-catalog-v2"]`), `minimum_trackatlas` and `minimum_valhalla`
+  (stable major.minor.patch version or null when no numeric minimum is
+  required). Dependencies are validated from the embedded package manifest.
+
+Keep identities and release ordering immutable, including earlier
+releases needed to identify installed archives. Use supported schema
+values 5 for base and 1 for the other five existing package kinds.
+Unknown IDs, schemas or capability requirements are not offered.
+The development integration's Git revision or unverifiable release
+version cannot satisfy a numeric minimum; only confirmed running,
+matching HACS stable release metadata is used. Capability-only releases
+can still be evaluated without a numeric minimum. The companion app
+obtains its stable version from its own baked configuration.
+
+Metadata checking retrieves at most 512 KiB at startup and roughly daily;
+the Refresh button also requests a check, coalesced with active checks
+and rate-limited to one attempt per 30 seconds. No package is downloaded,
+rebuilt or installed by discovery. The host sees ordinary HTTPS request
+metadata only. Redirects and system proxy configuration are not followed.
+The high-water sequence and payload digest persist under /data per
+configured origin and public key. An expired, invalid, unavailable or
+disabled catalog yields no confirmed notifications. The installed map
+archives are unchanged. Origin or key rotation requires explicit
+administrator configuration using independently trusted information;
+any new trust identity begins a separate sequence history. Restore of
+an older backup or loss of the trust checkpoint cannot guarantee
+retention of a newer high-water mark.
+
+The map wrench, Map settings and Map packages launcher show the same
+nonzero count of distinct installed packages with actionable newer
+compatible releases. A staged local package matched to an ordered
+signed release is checked again on approval and before publication.
+Other local replacements remain explicit manual operations. Exact
+archive checksums, storage, dependency and recovery rules still apply.
+No production catalog or distribution rights are implied; complete
+RP02-A04 and real HAOS verification before release.

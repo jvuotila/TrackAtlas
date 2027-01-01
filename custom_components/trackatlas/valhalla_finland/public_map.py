@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import errno
 import hashlib
 import hmac
@@ -11,13 +12,15 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import BoundedSemaphore, Condition, Event, Lock, Thread
@@ -68,6 +71,20 @@ CATALOG_ORIGIN: str | None = None
 CATALOG_CONFIG_INVALID = False
 CATALOG_LIMIT = 512 * 1024
 DOWNLOAD_CANCEL = Event()
+SIGNED_CATALOG: SignedCatalog | None = None
+APP_VERSION: str | None = None
+CATALOG_SCHEMA = {
+    "base": 5,
+    "digiroad": 1,
+    "overview": 1,
+    "sea": 1,
+    "relief": 1,
+    "terrain": 1,
+}
+# Fixed P-256 SubjectPublicKeyInfo header; OpenSSL validates the point and signature.
+CATALOG_KEY_PREFIX = bytes.fromhex(
+    "3059301306072a8648ce3d020106082a8648ce3d03010703420004"
+)
 
 
 @contextmanager
@@ -128,6 +145,7 @@ def parse_command(raw: bytes) -> dict[str, Any]:
         "update",
         "remove",
         "download",
+        "verified_local_update",
         "cancel",
         "rollback",
         "discard_previous",
@@ -150,11 +168,17 @@ class PackageFailure(ValueError):
         self.code = code
 
 
-def run_package_operation(command: dict[str, Any]) -> None:
+def run_package_operation(
+    command: dict[str, Any],
+    catalog_capable: bool = False,
+    trackatlas_version: str | None = None,
+) -> None:
     failure = None
     try:
         if command["action"] == "download":
-            run_catalog_download(command)
+            run_catalog_download(command, catalog_capable, trackatlas_version)
+        elif command["action"] == "verified_local_update":
+            run_verified_local_update(command, catalog_capable, trackatlas_version)
         else:
             change_package(CACHE.parent, IMPORT, **command)
     except DownloadPaused:
@@ -703,6 +727,428 @@ def load_catalog(source: Path, pin: str, origin: str) -> dict[str, dict[str, Any
     return result
 
 
+def stable_version(value: Any) -> tuple[int, ...] | None:
+    """Only explicit stable release versions are ordered; Git hashes are not."""
+    if isinstance(value, str) and re.fullmatch(r"v?\d{1,8}\.\d{1,8}\.\d{1,8}", value):
+        return tuple(map(int, value.removeprefix("v").split(".")))
+    return None
+
+
+def catalog_public_key(value: str) -> bytes:
+    if not isinstance(value, str) or len(value) > 256:
+        raise ValueError("Invalid catalog public key")
+    key = base64.b64decode(value, validate=True)
+    if len(key) != len(CATALOG_KEY_PREFIX) + 64 or not key.startswith(
+        CATALOG_KEY_PREFIX
+    ):
+        raise ValueError("Expected a P-256 public key")
+    return key
+
+
+def signed_payload(raw: bytes, public_key: bytes) -> tuple[dict[str, Any], str]:
+    """Verify exact payload bytes with the already shipped OpenSSL executable."""
+    if len(raw) > CATALOG_LIMIT:
+        raise ValueError("Catalog too large")
+    envelope = json.loads(raw)
+    if not isinstance(envelope, dict) or set(envelope) != {"payload", "signature"}:
+        raise ValueError("Invalid signed catalog envelope")
+    payload = base64.b64decode(envelope["payload"], validate=True)
+    signature = base64.b64decode(envelope["signature"], validate=True)
+    if not 8 <= len(signature) <= 72:
+        raise ValueError("Invalid P-256 signature")
+    with tempfile.TemporaryDirectory(prefix="trackatlas-catalog-") as directory:
+        folder = Path(directory)
+        (folder / "key.der").write_bytes(public_key)
+        (folder / "signature").write_bytes(signature)
+        (folder / "payload").write_bytes(payload)
+        result = subprocess.run(
+            [
+                "openssl",
+                "dgst",
+                "-sha256",
+                "-keyform",
+                "DER",
+                "-verify",
+                str(folder / "key.der"),
+                "-signature",
+                str(folder / "signature"),
+                str(folder / "payload"),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+        if result.returncode:
+            raise ValueError("Catalog signature invalid")
+    catalog = json.loads(payload)
+    if (
+        not isinstance(catalog, dict)
+        or set(catalog) != {"catalog_version", "sequence", "expires_at", "packages"}
+        or type(catalog["catalog_version"]) is not int
+        or catalog["catalog_version"] != 2
+    ):
+        raise ValueError("Unsupported signed catalog")
+    if (
+        type(catalog["sequence"]) is not int
+        or not 1 <= catalog["sequence"] <= 2**53 - 1
+    ):
+        raise ValueError("Invalid catalog sequence")
+    if not isinstance(catalog["expires_at"], str) or not re.fullmatch(
+        r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", catalog["expires_at"]
+    ):
+        raise ValueError("Invalid catalog expiration")
+    if (
+        not isinstance(catalog["packages"], list)
+        or not 1 <= len(catalog["packages"]) <= 128
+    ):
+        raise ValueError("Invalid signed catalog packages")
+    seen_orders = set()
+    seen_hashes = set()
+    for entry in catalog["packages"]:
+        if not isinstance(entry, dict) or set(entry) != {
+            "id",
+            "release",
+            "schema",
+            "capabilities",
+            "minimum_trackatlas",
+            "minimum_valhalla",
+            "path",
+            "manifest",
+            "source_date",
+            "license",
+            "attribution",
+        }:
+            raise ValueError("Invalid signed release")
+        identity = entry["id"]
+        release = entry["release"]
+        if not isinstance(identity, str) or not re.fullmatch(
+            r"[a-z0-9.-]{1,80}", identity
+        ):
+            raise ValueError("Invalid package identity")
+        if type(release) is not int or not 1 <= release <= 2**53 - 1:
+            raise ValueError("Invalid release order")
+        if type(entry["schema"]) is not int or entry["schema"] < 1:
+            raise ValueError("Invalid release schema")
+        capabilities = entry["capabilities"]
+        if (
+            not isinstance(capabilities, list)
+            or not capabilities
+            or len(capabilities) > 16
+            or not all(
+                isinstance(capability, str)
+                and re.fullmatch(r"[a-z0-9.-]{1,64}", capability)
+                for capability in capabilities
+            )
+        ):
+            raise ValueError("Invalid release capabilities")
+        for field in ("minimum_trackatlas", "minimum_valhalla"):
+            if entry[field] is not None and stable_version(entry[field]) is None:
+                raise ValueError("Invalid minimum release version")
+        path = entry["path"]
+        if (
+            not isinstance(path, str)
+            or len(path) > 512
+            or not re.fullmatch(r"/[A-Za-z0-9._/-]+", path)
+            or any(segment in ("", ".", "..") for segment in path[1:].split("/"))
+        ):
+            raise ValueError("Invalid release path")
+        for field in ("source_date", "license", "attribution"):
+            if (
+                not isinstance(entry[field], str)
+                or not entry[field].strip()
+                or len(entry[field]) > 500
+            ):
+                raise ValueError("Invalid release provenance")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", entry["source_date"]):
+            raise ValueError("Invalid release source date")
+        datetime.fromisoformat(entry["source_date"])
+        manifest = entry["manifest"]
+        archive = manifest["archive"]
+        digest = archive["sha256"]
+        if (
+            not isinstance(digest, str)
+            or not SHA256.fullmatch(digest)
+            or type(archive["bytes"]) is not int
+            or not 127 <= archive["bytes"] <= 20_000_000_000
+        ):
+            raise ValueError("Invalid release data identity")
+        if len(json.dumps(manifest).encode()) > MAX_MANIFEST - 8192:
+            raise ValueError("Manifest too large")
+        if (identity, release) in seen_orders or (identity, digest) in seen_hashes:
+            raise ValueError("Duplicate release order or archive identity")
+        seen_orders.add((identity, release))
+        seen_hashes.add((identity, digest))
+    return catalog, hashlib.sha256(payload).hexdigest()
+
+
+def catalog_expired(catalog: dict[str, Any]) -> bool:
+    expires = datetime.strptime(catalog["expires_at"], "%Y-%m-%dT%H:%M:%SZ").replace(
+        tzinfo=timezone.utc
+    )
+    return expires <= datetime.now(timezone.utc)
+
+
+class SignedCatalog:
+    """Opt-in bounded public metadata refresh; no artifact transfer or private data."""
+
+    def __init__(self, origin: str, public_key: bytes, state_dir: Path):
+        self.origin = catalog_origin(origin)
+        self.public_key = public_key
+        identity = hashlib.sha256(origin.encode() + public_key).hexdigest()
+        self.checkpoint = state_dir / f".map-catalog-trust-{identity}.json"
+        self.lock = Lock()
+        self.refresh_requested = Event()
+        self.catalog: dict[str, Any] | None = None
+        self.status = "checking"
+        self.last_attempt = 0.0
+
+    def refresh(self, *, opener: Any = None) -> None:
+        with self.lock:
+            self.status = "checking"
+            self.catalog = None
+            self.last_attempt = time.monotonic()
+        try:
+            transport = opener or build_opener(ProxyHandler({}), RejectRedirect())
+            request = Request(
+                self.origin + "/catalog.json",
+                headers={
+                    "Accept-Encoding": "identity",
+                    "User-Agent": "TrackAtlas-map-catalog",
+                },
+            )
+            with transport.open(request, timeout=10) as response:
+                if (
+                    response.status != 200
+                    or response.headers.get("Content-Encoding", "identity")
+                    != "identity"
+                ):
+                    raise ValueError("Unexpected catalog response")
+                deadline = time.monotonic() + 20
+                buffer = bytearray()
+                while len(buffer) <= CATALOG_LIMIT:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("Catalog response exceeded deadline")
+                    chunk = response.read1(min(65536, CATALOG_LIMIT + 1 - len(buffer)))
+                    if not chunk:
+                        break
+                    buffer.extend(chunk)
+                raw = bytes(buffer)
+            catalog, digest = signed_payload(raw, self.public_key)
+            if catalog_expired(catalog):
+                with self.lock:
+                    self.status = "expired"
+                return
+            try:
+                with self.checkpoint.open(encoding="utf-8") as checkpoint:
+                    previous = json.loads(checkpoint.read(1025))
+                if not isinstance(previous, dict) or set(previous) != {
+                    "sequence",
+                    "digest",
+                }:
+                    raise ValueError("Invalid catalog checkpoint")
+            except FileNotFoundError:
+                previous = None
+            if previous is not None and (
+                type(previous["sequence"]) is not int
+                or not isinstance(previous["digest"], str)
+                or not SHA256.fullmatch(previous["digest"])
+                or catalog["sequence"] < previous["sequence"]
+                or (
+                    catalog["sequence"] == previous["sequence"]
+                    and digest != previous["digest"]
+                )
+            ):
+                raise ValueError("Catalog replay or conflicting sequence")
+            # Atomically persist the high-water mark, independent of the map cache.
+            with tempfile.NamedTemporaryFile(
+                mode="w", dir=self.checkpoint.parent, delete=False
+            ) as output:
+                temporary = Path(output.name)
+                try:
+                    json.dump(
+                        {"sequence": catalog["sequence"], "digest": digest}, output
+                    )
+                    output.flush()
+                    os.fsync(output.fileno())
+                    os.replace(temporary, self.checkpoint)
+                    sync_directory(self.checkpoint.parent)
+                finally:
+                    temporary.unlink(missing_ok=True)
+            with self.lock:
+                self.catalog = catalog
+                self.status = "ready"
+        except (
+            ValueError,
+            KeyError,
+            TypeError,
+            RecursionError,
+            subprocess.SubprocessError,
+        ):
+            with self.lock:
+                self.status = "invalid"
+        except (OSError, http.client.HTTPException):
+            with self.lock:
+                self.status = "unavailable"
+
+    def run(self) -> None:
+        while True:
+            self.refresh_requested.clear()
+            self.refresh()
+            # One request per day, with bounded retries when explicitly requested.
+            self.refresh_requested.wait(86400)
+
+    def request_refresh(self) -> None:
+        with self.lock:
+            if self.status == "checking" or time.monotonic() - self.last_attempt < 30:
+                return
+            self.status = "checking"
+            self.catalog = None
+        self.refresh_requested.set()
+
+    def snapshot(self) -> tuple[str, dict[str, Any] | None]:
+        with self.lock:
+            if self.catalog is not None and catalog_expired(self.catalog):
+                return "expired", None
+            return self.status, self.catalog
+
+
+def compatible_release(
+    entry: dict[str, Any],
+    kind: str,
+    trackatlas_version: str | None,
+    app_version: str | None,
+) -> bool:
+    if entry["schema"] != CATALOG_SCHEMA[kind] or set(entry["capabilities"]) != {
+        "map-catalog-v2"
+    }:
+        return False
+    for actual, field in (
+        (trackatlas_version, "minimum_trackatlas"),
+        (app_version, "minimum_valhalla"),
+    ):
+        required = entry[field]
+        if required is not None:
+            current, minimum = stable_version(actual), stable_version(required)
+            if current is None or minimum is None or current < minimum:
+                return False
+    try:
+        validate_manifest(entry["manifest"], kind)
+    except (ValueError, KeyError, TypeError):
+        return False
+    return True
+
+
+def matches_release_manifest(manifest: dict[str, Any], entry: dict[str, Any]) -> bool:
+    """Compare the exact package metadata, including provenance if present."""
+    expected = dict(entry["manifest"])
+    if "distribution" in manifest:
+        expected["distribution"] = {
+            field: entry[field] for field in ("source_date", "license", "attribution")
+        }
+    return manifest == expected
+
+
+def select_signed_releases(
+    cache_root: Path,
+    inventory: dict[str, Any],
+    catalog: dict[str, Any],
+    trackatlas_version: str | None,
+    app_version: str | None,
+) -> dict[str, dict[str, Any]]:
+    """Select the newest compatible release by signed order, not archive hash."""
+    manifests = {
+        row["kind"]: archive_info(
+            cache_root / PACKAGE_DIRECTORIES[row["kind"]], row["kind"]
+        )
+        for row in inventory["packages"]
+        if row["state"] in ("installed", "incompatible")
+    }
+    selected = {}
+    count = 0
+    for row in inventory["packages"]:
+        kind = row["kind"]
+        releases = [entry for entry in catalog["packages"] if entry["id"] == row["id"]]
+        installed = next(
+            (
+                entry
+                for entry in releases
+                if entry["manifest"]["archive"]["sha256"] == row["data_version"]
+            ),
+            None,
+        )
+        if row["state"] not in ("installed", "missing"):
+            continue
+        if row["state"] == "installed" and installed is None:
+            if releases:
+                row["update_state"] = "unknown_order"
+            continue
+        newer = sorted(
+            (
+                entry
+                for entry in releases
+                if installed is None or entry["release"] > installed["release"]
+            ),
+            key=lambda entry: entry["release"],
+            reverse=True,
+        )
+        if kind == "base" and any(
+            item["kind"] in ("digiroad", "overview") and item["state"] == "invalid"
+            for item in inventory["packages"]
+        ):
+            if newer:
+                row["update_state"] = "blocked"
+            continue
+        local_ready = False
+        for entry in newer:
+            if not compatible_release(entry, kind, trackatlas_version, app_version):
+                continue
+            manifest = entry["manifest"]
+            staged = row.get("staged", {})
+            if (
+                installed is not None
+                and staged.get("state") == "ready"
+                and not staged.get("affected_packages")
+                and staged.get("data_version") == manifest["archive"]["sha256"]
+            ):
+                try:
+                    local_manifest = archive_info(IMPORT, kind)
+                    if matches_release_manifest(local_manifest, entry):
+                        local_ready = True
+                        staged["confirmed_update"] = True
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass
+            if kind in selected:
+                continue
+            try:
+                downloaded = partial_bytes(cache_root, kind, manifest)
+            except (OSError, ValueError):
+                continue
+            preview = candidate_preview(
+                kind,
+                manifest,
+                row,
+                manifests,
+                inventory["free_bytes"],
+                downloaded_bytes=downloaded,
+            )
+            if preview["state"] == "incompatible" or preview.get("affected_packages"):
+                continue
+            selected[kind] = entry
+            row["catalog"] = preview | {
+                field: entry[field]
+                for field in ("source_date", "license", "attribution")
+            }
+        if installed is not None:
+            if local_ready or row.get("catalog", {}).get("state") == "ready":
+                row["update_state"] = "available"
+                count += 1
+            elif newer:
+                row["update_state"] = "blocked"
+    inventory["update_count"] = count
+    return selected
+
+
 def download_directory(cache_root: Path, kind: str, version: str) -> Path:
     return cache_root / ".catalog-downloads" / f"{kind}-{version}"
 
@@ -869,19 +1315,104 @@ def download_archive(
     return directory
 
 
-def run_catalog_download(command: dict[str, Any]) -> None:
-    if CATALOG_PIN is None or CATALOG_ORIGIN is None:
-        raise ValueError("Catalog unavailable")
-    entries = load_catalog(IMPORT, CATALOG_PIN, CATALOG_ORIGIN)
+def current_catalog(
+    inventory: dict[str, Any], capable: bool, trackatlas_version: str | None
+) -> tuple[dict[str, dict[str, Any]], str | None]:
+    """Apply the configured catalog trust mode, without fetching artifacts."""
+    inventory["update_count"] = 0
+    if SIGNED_CATALOG is not None:
+        state, catalog = SIGNED_CATALOG.snapshot()
+        inventory["update_discovery"] = state if capable else "unsupported"
+        if catalog is None or not capable:
+            return {}, None
+        entries = select_signed_releases(
+            CACHE.parent, inventory, catalog, trackatlas_version, APP_VERSION
+        )
+        inventory["catalog_state"] = "ready"
+        inventory["catalog_origin"] = SIGNED_CATALOG.origin
+        return entries, SIGNED_CATALOG.origin
+    inventory["update_discovery"] = "disabled"
+    if CATALOG_PIN and CATALOG_ORIGIN:
+        entries = load_catalog(IMPORT, CATALOG_PIN, CATALOG_ORIGIN)
+        catalog_preview(CACHE.parent, inventory, entries)
+        inventory["catalog_state"] = "ready"
+        inventory["catalog_origin"] = CATALOG_ORIGIN
+        return entries, CATALOG_ORIGIN
+    inventory["catalog_state"] = "invalid" if CATALOG_CONFIG_INVALID else "disabled"
+    if CATALOG_CONFIG_INVALID:
+        inventory["update_discovery"] = "invalid"
+    return {}, None
+
+
+def run_verified_local_update(
+    command: dict[str, Any], catalog_capable: bool, trackatlas_version: str | None
+) -> None:
+    """A signed local release is still explicitly authorized and verified on copy."""
+    if SIGNED_CATALOG is None or not catalog_capable:
+        raise PackageFailure("stale", "Signed catalog unavailable")
+    state, catalog = SIGNED_CATALOG.snapshot()
+    if state != "ready" or catalog is None:
+        raise PackageFailure("stale", "Signed catalog unavailable")
     kind = command["kind"]
+    inventory = package_inventory(CACHE.parent, IMPORT)
+    select_signed_releases(
+        CACHE.parent, inventory, catalog, trackatlas_version, APP_VERSION
+    )
+    row = next(item for item in inventory["packages"] if item["kind"] == kind)
+    staged = row.get("staged", {})
+    if (
+        row["data_version"] != command["expected_current"]
+        or staged.get("data_version") != command["expected_candidate"]
+        or staged.get("confirmed_update") is not True
+    ):
+        raise PackageFailure("stale", "Signed local update changed")
+    entry = next(
+        entry
+        for entry in catalog["packages"]
+        if entry["id"] == row["id"]
+        and entry["manifest"]["archive"]["sha256"] == command["expected_candidate"]
+    )
+
+    def validate_publication(candidate: Path) -> None:
+        assert SIGNED_CATALOG is not None
+        current_state, current_catalog = SIGNED_CATALOG.snapshot()
+        manifest = archive_info(candidate, kind)
+        if (
+            current_state != "ready"
+            or current_catalog != catalog
+            or not matches_release_manifest(manifest, entry)
+        ):
+            raise PackageFailure(
+                "stale", "Signed local update changed before publication"
+            )
+
+    change_package(
+        CACHE.parent,
+        IMPORT,
+        kind,
+        "update",
+        command["expected_current"],
+        command["expected_candidate"],
+        before_publish=validate_publication,
+    )
+
+
+def run_catalog_download(
+    command: dict[str, Any],
+    catalog_capable: bool = False,
+    trackatlas_version: str | None = None,
+) -> None:
+    cache_root = CACHE.parent
+    cache_root.mkdir(parents=True, exist_ok=True)
+    inventory = package_inventory(cache_root)
+    entries, origin = current_catalog(inventory, catalog_capable, trackatlas_version)
+    kind = command["kind"]
+    if origin is None or kind not in entries:
+        raise PackageFailure("stale", "Catalog candidate unavailable")
     entry = entries[kind]
     version = entry["manifest"]["archive"]["sha256"]
     if version != command["expected_candidate"]:
         raise PackageFailure("stale", "Catalog candidate changed")
-    cache_root = CACHE.parent
-    cache_root.mkdir(parents=True, exist_ok=True)
-    inventory = package_inventory(cache_root)
-    catalog_preview(cache_root, inventory, entries)
     row = next(item for item in inventory["packages"] if item["kind"] == kind)
     if (
         row["data_version"] != command["expected_current"]
@@ -900,12 +1431,56 @@ def run_catalog_download(command: dict[str, Any]) -> None:
             OPERATION.update(downloaded_bytes=received, download_bytes=total)
 
     directory = download_archive(
-        cache_root, kind, entry, CATALOG_ORIGIN, DOWNLOAD_CANCEL, progress
+        cache_root, kind, entry, origin, DOWNLOAD_CANCEL, progress
     )
     with OPERATION_LOCK:
         if DOWNLOAD_CANCEL.is_set():
             raise DownloadPaused
         OPERATION["phase"] = "installing"
+    # Revalidate trust, ordering and compatibility before installation.
+    catalog_at_install = (
+        SIGNED_CATALOG.snapshot()[1] if SIGNED_CATALOG is not None else None
+    )
+    latest_inventory = package_inventory(cache_root)
+    latest, latest_origin = current_catalog(
+        latest_inventory, catalog_capable, trackatlas_version
+    )
+    latest_row = next(
+        item for item in latest_inventory["packages"] if item["kind"] == kind
+    )
+    if (
+        latest_origin != origin
+        or latest.get(kind) != entry
+        or latest_row["data_version"] != command["expected_current"]
+        or latest_row.get("catalog", {}).get("state") != "ready"
+        or latest_row["catalog"].get("affected_packages")
+    ):
+        raise PackageFailure("stale", "Catalog candidate changed before installation")
+
+    def validate_publication(candidate: Path) -> None:
+        if not matches_release_manifest(archive_info(candidate, kind), entry):
+            raise PackageFailure(
+                "stale", "Downloaded manifest changed before publication"
+            )
+        if SIGNED_CATALOG is not None:
+            state, catalog = SIGNED_CATALOG.snapshot()
+            if (
+                state != "ready"
+                or catalog is None
+                or catalog != catalog_at_install
+                or entry not in catalog["packages"]
+            ):
+                raise PackageFailure(
+                    "stale", "Catalog trust changed before publication"
+                )
+        elif (
+            not CATALOG_PIN
+            or load_catalog(IMPORT, CATALOG_PIN, origin).get(kind) != entry
+        ):
+            raise PackageFailure(
+                "stale", "Catalog candidate changed before publication"
+            )
+
     change_package(
         cache_root,
         directory,
@@ -913,6 +1488,7 @@ def run_catalog_download(command: dict[str, Any]) -> None:
         "update" if row["data_version"] else "install",
         command["expected_current"],
         version,
+        before_publish=validate_publication,
     )
     try:
         shutil.rmtree(directory)
@@ -1176,6 +1752,8 @@ def change_package(
     action: str,
     expected_current: str | None,
     expected_candidate: str | None,
+    *,
+    before_publish: Callable[[Path], None] | None = None,
 ) -> None:
     """Execute one approved local change; no transport or HA dependencies.
 
@@ -1352,6 +1930,8 @@ def change_package(
                     os.fsync(stream.fileno())
                 sync_directory(marker.parent)
             with package_publish():
+                if before_publish is not None:
+                    before_publish(candidate_path)
                 if action == "remove":
                     active.rename(removed)
                     sync_directory(cache_root)
@@ -1417,6 +1997,19 @@ class Handler(BaseHTTPRequestHandler):
         self._write(json.dumps(body).encode())
 
     def do_POST(self) -> None:
+        if self.path == "/package-catalog-refresh":
+            if not self._authorized_management():
+                self.send_error(403)
+                return
+            if (
+                SIGNED_CATALOG is None
+                or self.headers.get("X-TrackAtlas-Catalog") != "2"
+            ):
+                self.send_error(404)
+                return
+            SIGNED_CATALOG.request_refresh()
+            self._json({"state": "checking"}, 202)
+            return
         if self.path != "/package-operation":
             self.send_error(404)
             return
@@ -1463,7 +2056,15 @@ class Handler(BaseHTTPRequestHandler):
                 if command["action"] == "download"
                 else "installing",
             )
-            Thread(target=run_package_operation, args=(command,), daemon=True).start()
+            Thread(
+                target=run_package_operation,
+                args=(
+                    command,
+                    self.headers.get("X-TrackAtlas-Catalog") == "2",
+                    self.headers.get("X-TrackAtlas-Version"),
+                ),
+                daemon=True,
+            ).start()
             result = dict(OPERATION)
         self._json(result, 202)
 
@@ -1487,24 +2088,37 @@ class Handler(BaseHTTPRequestHandler):
                 result = dict(OPERATION)
             self._json(result)
             return
-        if name == "package-inventory":
+        if name in ("package-inventory", "package-updates"):
+            if name == "package-updates" and not self._authorized_management():
+                self.send_error(403)
+                return
             inventory = package_inventory(CACHE.parent, IMPORT)
             inventory["management_enabled"] = self._authorized_management()
             if inventory["management_enabled"]:
                 with OPERATION_LOCK:
                     inventory["operation"] = dict(OPERATION)
-                if CATALOG_PIN and CATALOG_ORIGIN:
-                    try:
-                        entries = load_catalog(IMPORT, CATALOG_PIN, CATALOG_ORIGIN)
-                        catalog_preview(CACHE.parent, inventory, entries)
-                        inventory["catalog_state"] = "ready"
-                        inventory["catalog_origin"] = CATALOG_ORIGIN
-                    except (OSError, ValueError, TypeError, KeyError, RecursionError):
-                        inventory["catalog_state"] = "invalid"
-                else:
-                    inventory["catalog_state"] = (
-                        "invalid" if CATALOG_CONFIG_INVALID else "disabled"
+                try:
+                    current_catalog(
+                        inventory,
+                        self.headers.get("X-TrackAtlas-Catalog") == "2",
+                        self.headers.get("X-TrackAtlas-Version"),
                     )
+                    if inventory["operation"].get("state") == "running":
+                        inventory["update_count"] = 0
+                except (OSError, ValueError, TypeError, KeyError, RecursionError):
+                    inventory["catalog_state"] = "invalid"
+                    inventory["update_discovery"] = "invalid"
+                    inventory["update_count"] = 0
+            if name == "package-updates":
+                self._json(
+                    {
+                        "update_count": inventory.get("update_count", 0),
+                        "update_discovery": inventory.get(
+                            "update_discovery", "disabled"
+                        ),
+                    }
+                )
+                return
             body = json.dumps(inventory).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -1796,16 +2410,31 @@ if __name__ == "__main__":
     MANAGEMENT_KEY = load_management_key(Path("/data/options.json"))
     try:
         options = json.loads(Path("/data/options.json").read_text(encoding="utf-8"))
+        if options.get("map_catalog_auto_refresh") is True:
+            key = catalog_public_key(options.get("map_catalog_public_key", ""))
+            SIGNED_CATALOG = SignedCatalog(
+                options.get("map_catalog_origin"), key, Path("/data")
+            )
+            Thread(target=SIGNED_CATALOG.run, daemon=True).start()
         pin = options.get("map_catalog_sha256", "")
-        if isinstance(pin, str) and SHA256.fullmatch(pin):
+        if SIGNED_CATALOG is None and isinstance(pin, str) and SHA256.fullmatch(pin):
             CATALOG_ORIGIN = catalog_origin(options.get("map_catalog_origin"))
             CATALOG_PIN = pin
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, TypeError):
         CATALOG_CONFIG_INVALID = True
         print(
             "TrackAtlas catalog configuration invalid: check map_catalog_sha256 "
             "and map_catalog_origin (HTTPS origin without path).",
             flush=True,
         )
+    try:
+        version_line = re.search(
+            r"^version:\s*[\"\']?(v?\d+\.\d+\.\d+)[\"\']?\s*$",
+            Path("/trackatlas-app-config.yaml").read_text(),
+            re.MULTILINE,
+        )
+        APP_VERSION = version_line.group(1) if version_line else None
+    except OSError:
+        APP_VERSION = None
     initialize_packages(CACHE.parent, IMPORT)
     ThreadingHTTPServer(("127.0.0.1", 8003), Handler).serve_forever()

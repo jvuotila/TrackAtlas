@@ -516,6 +516,10 @@ class TrackAtlasPanel extends HTMLElement {
   /** @type {AbortController | undefined} */
   #packageInventoryAbort;
   /** @type {AbortController | undefined} */
+  #packageUpdatesAbort;
+  #packageUpdateCount = 0;
+  #packageUpdatesLastCheck = 0;
+  /** @type {AbortController | undefined} */
   #softwareVersionsAbort;
   #softwareVersionsTimer = 0;
   #mapClearFiltersButton;
@@ -1355,7 +1359,7 @@ class TrackAtlasPanel extends HTMLElement {
           width: 18px; height: 18px; fill: none; stroke: currentColor;
           stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
         }
-        .bulk-delete-count, .map-filter-count, .activity-filter-count {
+        .bulk-delete-count, .map-filter-count, .activity-filter-count, .map-update-count {
           position: absolute; top: -1px; right: -1px; transform: translate(50%, -50%);
           display: grid; place-items: center; inline-size: 1.25rem; block-size: 1.25rem;
           border-radius: 50%;
@@ -1363,7 +1367,7 @@ class TrackAtlasPanel extends HTMLElement {
           font-size: .68rem; font-weight: 600; line-height: 1;
         }
         .map-filters button { position: relative; overflow: visible; }
-        .map-filter-count, .activity-filter-count {
+        .map-filter-count, .activity-filter-count, .map-update-count {
           background: var(--workspace-action); pointer-events: none; z-index: 1;
         }
         .map-clear-filters .map-filter-count { background: #f8c5bd; color: #6d2119; }
@@ -2213,7 +2217,7 @@ class TrackAtlasPanel extends HTMLElement {
               <button type="button" class="map-icon-button" data-map="settings" aria-controls="activity-drawer">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M21 5a5 5 0 0 1-6.8 6.8L6 20a2 2 0 0 1-2.8-2.8l8.2-8.2A5 5 0 0 1 18 2.4l-3 3 .8 2.8 2.8.8L21 6Z"/>
-                </svg>
+                </svg><span class="map-update-count" aria-hidden="true" hidden></span>
               </button>
               <button type="button" class="map-icon-button map-about" aria-haspopup="dialog" aria-controls="map-about-dialog">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>
@@ -2463,6 +2467,7 @@ class TrackAtlasPanel extends HTMLElement {
               <summary>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15"/></svg>
                 <span data-settings-title="mapSettings"></span>
+                <span class="map-update-count" aria-hidden="true" hidden></span>
               </summary>
               <div class="settings-content map-settings">
                 <button type="button" class="map-packages-open" aria-haspopup="dialog" aria-controls="map-packages-dialog" hidden>
@@ -2470,6 +2475,7 @@ class TrackAtlasPanel extends HTMLElement {
                     <path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>
                   </svg>
                   <span data-settings-title="mapPackages"></span>
+                  <span class="map-update-count" aria-hidden="true" hidden></span>
                 </button>
                 <section class="framing-settings" aria-labelledby="framing-heading">
                   <h3 id="framing-heading" data-settings-title="mapFraming"></h3>
@@ -3387,7 +3393,11 @@ class TrackAtlasPanel extends HTMLElement {
     if (menuButton) Object.assign(menuButton, { hass: value });
     if (accountChanged) this.#resetSession();
     else {
-      if (adminChanged && !value.user?.is_admin) this.#closePackageInventory();
+      if (adminChanged && !value.user?.is_admin) {
+        this.#closePackageInventory();
+        this.#clearPackageUpdates();
+      }
+      if (adminChanged && value.user?.is_admin) void this.#checkPackageUpdates();
       if (languageChanged || adminChanged) this.#render();
     }
     if ((first || accountChanged) && this.isConnected) void this.#load();
@@ -3592,6 +3602,54 @@ class TrackAtlasPanel extends HTMLElement {
     }
   }
 
+  #renderPackageUpdateCount() {
+    const count = this.#state === "unlocked" && !this.#closingVault &&
+      this.#hass?.user?.is_admin && this.#transportPermitted() ? this.#packageUpdateCount : 0;
+    const label = messages[this.#language()].mapUpdateCount.replace("{count}", String(count));
+    for (const badge of this.shadowRoot?.querySelectorAll(".map-update-count") ?? []) {
+      if (!(badge instanceof HTMLElement)) continue;
+      badge.hidden = count === 0;
+      badge.textContent = count ? String(count) : "";
+      if (count) badge.parentElement?.setAttribute("aria-description", label);
+      else badge.parentElement?.removeAttribute("aria-description");
+    }
+  }
+
+  #clearPackageUpdates() {
+    this.#packageUpdatesAbort?.abort();
+    this.#packageUpdatesAbort = undefined;
+    this.#packageUpdateCount = 0;
+    this.#packageUpdatesLastCheck = 0;
+    this.#renderPackageUpdateCount();
+  }
+
+  /** @param {{update_discovery?: unknown, update_count?: unknown}} status */
+  #acceptPackageUpdates(status) {
+    const count = status?.update_count;
+    this.#packageUpdateCount = status?.update_discovery === "ready" &&
+      typeof count === "number" && Number.isInteger(count) && count >= 0 && count <= 6 ? count : 0;
+    this.#renderPackageUpdateCount();
+  }
+
+  async #checkPackageUpdates() {
+    const hass = this.#hass;
+    if (!hass?.user?.is_admin || this.#state !== "unlocked" || this.#closingVault ||
+        !this.#transportPermitted() || this.#packageUpdatesAbort || this.#packageInventoryAbort ||
+        Date.now() - this.#packageUpdatesLastCheck < 30000) return;
+    this.#packageUpdatesLastCheck = Date.now();
+    const controller = new AbortController();
+    this.#packageUpdatesAbort = controller;
+    try {
+      const response = await hass.fetchWithAuth("/api/trackatlas/public-map/package-updates", {signal: controller.signal});
+      const status = response.ok ? await response.json() : {};
+      if (!controller.signal.aborted) this.#acceptPackageUpdates(status);
+    } catch {
+      if (!controller.signal.aborted) this.#acceptPackageUpdates({});
+    } finally {
+      if (this.#packageUpdatesAbort === controller) this.#packageUpdatesAbort = undefined;
+    }
+  }
+
   #closePackageInventory() {
     this.#packageInventoryAbort?.abort();
     this.#packageInventoryAbort = undefined;
@@ -3605,6 +3663,8 @@ class TrackAtlasPanel extends HTMLElement {
     if (!hass?.user?.is_admin || this.#state !== "unlocked" || this.#closingVault || !this.#transportPermitted()) return;
     const dialog = this.shadowRoot?.querySelector("dialog.map-packages-dialog");
     if (!(dialog instanceof HTMLDialogElement) || dialog.open) return;
+    this.#packageUpdatesAbort?.abort();
+    this.#packageUpdatesAbort = undefined;
     const controller = new AbortController();
     this.#packageInventoryAbort = controller;
     const language = this.#language();
@@ -3630,14 +3690,20 @@ class TrackAtlasPanel extends HTMLElement {
         const moduleUrl = new URL("./local-map/package-inventory.mjs", import.meta.url).href;
         const { loadInventory } = await import(moduleUrl);
         if (controller.signal.aborted) return;
+        let checking = false;
         const running = await loadInventory(container, async (/** @type {AbortSignal} */ signal) => {
           const response = await hass.fetchWithAuth("/api/trackatlas/public-map/package-inventory", {signal});
-          if (!response.ok) throw new Error("Package inventory unavailable");
-          return response.json();
+          if (!response.ok) {
+            if (!signal.aborted) this.#acceptPackageUpdates({});
+            throw new Error("Package inventory unavailable");
+          }
+          const inventory = await response.json();
+          return inventory;
         }, controller.signal, text, language, async (/** @type {{kind: string, action: string, expected_current: string | null, expected_candidate: string | null}} */ command) => {
           if (controller.signal.aborted || !this.#hass?.user?.is_admin || this.#state !== "unlocked" || this.#closingVault || !this.#transportPermitted()) return;
           window.clearTimeout(refreshTimer);
           refresh.disabled = true;
+          this.#acceptPackageUpdates({});
           try {
             const response = await hass.fetchWithAuth("/api/trackatlas/public-map/package-operation", {
               method: "POST", signal: controller.signal,
@@ -3652,20 +3718,38 @@ class TrackAtlasPanel extends HTMLElement {
               refresh.disabled = false;
             }
           }
+        }, (/** @type {{management_enabled?: boolean, update_discovery?: unknown, update_count?: unknown} | null} */ inventory) => {
+          this.#acceptPackageUpdates(inventory?.management_enabled === true ? inventory : {});
+          checking = inventory?.update_discovery === "checking";
         });
-        if (running && !controller.signal.aborted) {
+        if ((running || checking) && !controller.signal.aborted) {
           refreshTimer = window.setTimeout(() => {
             if (!controller.signal.aborted && !refresh.disabled) void reload();
           }, 3000);
         }
       } catch {
-        if (!controller.signal.aborted) container.textContent = text.mapPackagesUnavailable;
+        if (!controller.signal.aborted) {
+          this.#acceptPackageUpdates({});
+          container.textContent = text.mapPackagesUnavailable;
+        }
       } finally {
         if (!controller.signal.aborted) refresh.disabled = false;
       }
     };
     controller.signal.addEventListener("abort", () => window.clearTimeout(refreshTimer), {once: true});
-    refresh.addEventListener("click", () => void reload(), {signal: controller.signal});
+    refresh.addEventListener("click", async () => {
+      refresh.disabled = true;
+      // Old companion apps do not implement metadata refresh. Keep local refresh usable.
+      try {
+        const response = await hass.fetchWithAuth("/api/trackatlas/public-map/package-catalog-refresh", {
+          method: "POST", signal: controller.signal,
+        });
+        if (response.ok && !controller.signal.aborted) this.#acceptPackageUpdates({});
+      } catch {
+        if (!controller.signal.aborted) this.#acceptPackageUpdates({});
+      }
+      if (!controller.signal.aborted) await reload();
+    }, {signal: controller.signal});
     await reload();
   }
 
@@ -3720,6 +3804,7 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #resetSession() {
+    this.#clearPackageUpdates();
     this.#clearSoftwareVersions();
     this.#closePackageInventory();
     this.#closeLocalPreview();
@@ -3918,6 +4003,7 @@ class TrackAtlasPanel extends HTMLElement {
           if (control instanceof HTMLElement) control.focus();
         }
         if (this.#state === "unlocked") {
+          void this.#checkPackageUpdates();
           if (this.#refreshFilesPending || previousState !== "unlocked" || body?.action === "restore_archive" ||
               body?.action === "lock" || body?.action === "set_local_http" ||
               previousTransport !== this.#transport ||
@@ -7806,7 +7892,8 @@ class TrackAtlasPanel extends HTMLElement {
 
   /** @param {typeof messages.en} text @param {boolean} unlocked */
   #renderMap(text, unlocked) {
-    if (!unlocked) {
+    if (!unlocked || this.#closingVault || !this.#transportPermitted()) {
+      this.#clearPackageUpdates();
       this.#closePackageInventory();
       this.#closeLocalPreview();
     }
@@ -7910,6 +7997,7 @@ class TrackAtlasPanel extends HTMLElement {
           : text.mapHeatEmpty;
       }
     }
+    this.#renderPackageUpdateCount();
     const filterKeys = /** @type {const} */ ({
       category: ["category", "mapFilterCategory"], equipment: ["equipment", "mapFilterEquipment"],
       tag: ["tag", "mapFilterTag"], date: ["mapDate", "mapFilterDate"],
