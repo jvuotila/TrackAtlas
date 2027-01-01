@@ -30,9 +30,38 @@ export const roadLegend = [
   ...surfaceGroups.slice(1), ...trackLegend, pathLegend,
 ];
 
+const pavedWidths = { middle: 650, wide: 700, middleRatio: 1.5, wideRatio: 2 };
+const gravelWidths = { middle: 450, wide: 600, middleRatio: 1.7, wideRatio: 2.4 };
+const trackDashes = { long: [5, 2], short: [2, 2], path: [0.5, 2] };
+
 function darker(color) {
   return "#" + color.slice(1).match(/.{2}/g).map(channel =>
     Math.round(parseInt(channel, 16) * 0.7).toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+
+// Representative strokes, not a physical or zoom-specific scale. Share the
+// map's palette, casing, ratios and dash lengths rather than duplicating them.
+export function plannerLegendEntries(dark) {
+  const theme = dark ? "dark" : "light";
+  const sample = (key, entry, width, casing = false, dash = null) => ({
+    key, color: entry[theme], width, casing: casing ? darker(entry[theme]) : null, dash,
+  });
+  return [
+    sample("legendMotorway", motorway, 8, true),
+    sample("legendPavedWide", mainRoad, 4 * pavedWidths.wideRatio, true),
+    sample("legendPavedMiddle", mainRoad, 4 * pavedWidths.middleRatio, true),
+    sample("legendPavedNarrow", mainRoad, 4, true),
+    sample("legendGravelWide", surfaceGroups[1], 3 * gravelWidths.wideRatio),
+    sample("legendGravelMiddle", surfaceGroups[1], 3 * gravelWidths.middleRatio),
+    sample("legendGravelNarrow", surfaceGroups[1], 3),
+    sample("legendLocal", surfaceGroups[0], 3, true),
+    sample("legendUnknown", surfaceGroups[2], 3, true),
+    ...trackLegend.map((entry, index) => sample(
+      entry.value ? "legendTrack" + (index + 1) : "legendTrackUnknown", entry, 2.5,
+      false, entry.pattern === "long-dash" ? trackDashes.long : trackDashes.short,
+    )),
+    sample("legendPath", pathLegend, 2, false, trackDashes.path),
+  ];
 }
 
 export function pavedRoadColor(dark, casing = false) {
@@ -72,11 +101,11 @@ export function roadStrokeWidth(surface, { measured = false, underlay = false, e
       ["secondary", "secondary_link"], secondary, other];
     const fallbackPaved = ["case", isMain, reference * (underlay ? 1 : 1.5), reference];
     const paved = ["case", isMotorway, reference * 2, isNumbered,
-      measured ? ["case", [">=", widthObservation, 700], reference * 2,
-        [">=", widthObservation, 650], reference * 1.5,
+      measured ? ["case", [">=", widthObservation, pavedWidths.wide], reference * pavedWidths.wideRatio,
+        [">=", widthObservation, pavedWidths.middle], reference * pavedWidths.middleRatio,
         [">", widthObservation, 0], reference, fallbackPaved] : fallbackPaved, other];
-    const gravel = measured ? ["case", [">=", widthObservation, 600], ["*", ordinary, 2.4],
-      [">=", widthObservation, 450], ["*", ordinary, 1.7], ordinary] : ordinary;
+    const gravel = measured ? ["case", [">=", widthObservation, gravelWidths.wide], ["*", ordinary, gravelWidths.wideRatio],
+      [">=", widthObservation, gravelWidths.middle], ["*", ordinary, gravelWidths.middleRatio], ordinary] : ordinary;
     // A surface correction cannot erase the old non-blue line behind it.
     // Cover its casing with the same solid blue, without a contrasting edge.
     const oldPaved = ["case", isMotorway, reference * 2, isNumbered, reference, other];
@@ -171,9 +200,9 @@ export function mapStyle(archiveUrl, dark = false, gates = true, contextLayers =
       { ...roadLayer("roads", ["all", ["!", isTrack], ["!", isPath]]),
         paint: { "line-color": roadColor(dark, osmRoadSurface),
           "line-width": roadStrokeWidth(osmRoadSurface) } },
-      roadLayer("better-tracks", ["all", isTrack, betterTrack], [5, 2], trackColor(dark)),
-      roadLayer("other-tracks", ["all", isTrack, ["!", betterTrack]], [2, 2], trackColor(dark)),
-      roadLayer("paths", isPath, [0.5, 2], pathLegend[dark ? "dark" : "light"]),
+      roadLayer("better-tracks", ["all", isTrack, betterTrack], trackDashes.long, trackColor(dark)),
+      roadLayer("other-tracks", ["all", isTrack, ["!", betterTrack]], trackDashes.short, trackColor(dark)),
+      roadLayer("paths", isPath, trackDashes.path, pathLegend[dark ? "dark" : "light"]),
       ...(contextLayers.includes("places") ? [
         // No glyph URL: MapLibre draws glyphs using the local system font.
         { id: "road-names", type: "symbol", source: "osm", "source-layer": "roads",

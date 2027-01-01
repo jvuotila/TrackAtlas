@@ -2867,3 +2867,9 @@ smaller numbered paved `#F4D03F`, and blue ordinary gravel/unpaved
 30% darker by RGB channel (motorway `#B25901`, golden paved `#AB922C`),
 without casing on blue roads; retain track/path patterns. These supersede
 the prior proposed muted palette, subject to light/dark visual QA.
+
+Add the road legend to the same style PR. The planner-only icon button
+sits after the map mode ribbon, with the shared toolbar gap; the native
+modal reuses production style definitions and the existing × close
+control. Show width classes as illustrative matched-data categories,
+not measured screen scale or a promise of access/road condition.

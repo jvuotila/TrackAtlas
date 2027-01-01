@@ -639,6 +639,31 @@ export const PANEL_LAYOUT_STYLES = `
 }
 :host .map-packages-dialog .map-management-private { color: var(--ta-muted); }
 :host .map-packages-dialog .map-management-enabled { color: var(--ta-primary); font-weight: 600; }
+/* The planner legend uses the same modal surface as application information. */
+:host .map-legend-dialog {
+  box-sizing: border-box; inline-size: min(520px, calc(100% - 24px));
+  max-block-size: calc(100dvh - 24px); padding: 0; overflow: auto;
+  border: 1px solid var(--ta-border); border-radius: 16px;
+  background: var(--ta-surface); color: var(--ta-text); box-shadow: var(--ta-shadow);
+}
+:host .map-legend-dialog::backdrop { background: rgb(0 0 0 / 60%); }
+:host .map-legend-header {
+  position: sticky; inset-block-start: 0; z-index: 1;
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 12px 16px; border-bottom: 1px solid var(--ta-border);
+  background: var(--ta-surface);
+}
+:host .map-legend-header h2 { margin: 0; font-size: 1.25rem; }
+:host .map-legend-close { min-height: 44px; flex: none; }
+:host .map-legend-content { padding: 12px 16px 16px; }
+:host .map-legend-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+:host .map-legend-list li {
+  display: grid; grid-template-columns: 84px minmax(0, 1fr);
+  align-items: center; gap: 12px; min-height: 32px; overflow-wrap: anywhere;
+}
+:host .map-legend-list svg { width: 84px; height: 26px; border-radius: 5px; }
+:host .map-legend-note { color: var(--ta-muted); font-size: .85rem; margin: 12px 0 0; }
+:host .map-legend-content h3 { margin: 14px 0 6px; font-size: .95rem; }
 :host .map-about-dialog::backdrop { background: rgb(0 0 0 / 60%); }
 :host .map-about-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 :host .map-about-header h2 { margin: 0; font-size: 1.25rem; }

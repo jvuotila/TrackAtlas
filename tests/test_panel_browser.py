@@ -218,6 +218,50 @@ def test_route_planner_mobile_labels_fit_in_every_mode(chromium, language):
     assert not unexpected
 
 
+@pytest.mark.parametrize("width", [320, 390, 1920])
+def test_route_planner_legend_is_accessible_and_matches_map_theme(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    trigger = page.get_by_role("button", name="Map legend", exact=True)
+    expect(trigger).not_to_be_visible()
+    planner = page.get_by_role("button", name="Route planner", exact=True)
+    planner.click()
+    expect(trigger).to_be_visible()
+    button_box = trigger.bounding_box()
+    assert button_box and button_box["width"] >= 44 and button_box["height"] >= 44
+    assert 0 <= button_box["x"] <= width - button_box["width"]
+    if width == 1920:
+        ribbon_box = page.locator(".map-layers").bounding_box()
+        assert ribbon_box
+        gap = button_box["x"] - (ribbon_box["x"] + ribbon_box["width"])
+        assert gap == pytest.approx(8, abs=1)
+    trigger.click()
+    dialog = page.get_by_role("dialog", name="Map legend")
+    expect(dialog).to_be_visible()
+    expect(dialog.locator(".map-legend-list li")).to_have_count(16)
+    expect(dialog.get_by_text("Motorway", exact=True)).to_be_visible()
+    expect(dialog.locator("svg line[stroke='#FE7F01']")).to_have_count(1)
+    light_track = dialog.locator("svg line[stroke='#14849a']")
+    expect(light_track).to_have_count(1)
+    bounds = dialog.bounding_box()
+    assert bounds and bounds["x"] >= 0 and bounds["x"] + bounds["width"] <= width
+    page.keyboard.press("Escape")
+    expect(dialog).not_to_be_visible()
+    expect(planner).to_have_attribute("aria-pressed", "true")
+    page.get_by_text("Map layers", exact=True).click()
+    page.get_by_label("Dark map").check()
+    trigger.click()
+    expect(dialog.locator("svg line[stroke='#67d2e0']")).to_have_count(1)
+    dialog.get_by_role("button", name="Close", exact=True).click()
+    expect(dialog).not_to_be_visible()
+    page.get_by_role("button", name="Routes", exact=True).click()
+    expect(trigger).not_to_be_visible()
+    assert not unexpected
+
+
 @pytest.mark.parametrize("history_mode", ["Routes", "Heatmap"])
 def test_route_planner_restores_active_mode_without_history_geometry(
     chromium, history_mode

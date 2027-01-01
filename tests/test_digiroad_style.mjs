@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mapStyle, surfaceGroups } from '../custom_components/trackatlas/frontend/local-map/style.mjs';
+import { mapStyle, surfaceGroups, plannerLegendEntries } from '../custom_components/trackatlas/frontend/local-map/style.mjs';
 import { addDigiroadStyle, setDigiroadVisibility } from '../custom_components/trackatlas/frontend/local-map/digiroad-style.mjs';
 
 const archive = 'https://local.test/api/trackatlas/public-map/finland.pmtiles';
@@ -96,6 +96,46 @@ function evaluate(expression, properties, zoom = 13) {
     default: throw new Error('Unsupported test operator: ' + operator);
   }
 }
+
+test('planner legend uses the actual road colors, casing and track patterns in both themes', () => {
+  for (const dark of [false, true]) {
+    const samples = Object.fromEntries(plannerLegendEntries(dark).map(item => [item.key, item]));
+    const style = mapStyle(archive, dark);
+    const layer = id => style.layers.find(item => item.id === id);
+    for (const [key, highway, surface] of [
+      ['legendMotorway', 'motorway', 'asphalt'],
+      ['legendPavedWide', 'primary', 'asphalt'],
+      ['legendPavedMiddle', 'secondary', 'asphalt'],
+      ['legendPavedNarrow', 'tertiary', 'asphalt'],
+      ['legendGravelWide', 'tertiary', 'gravel'],
+      ['legendGravelMiddle', 'tertiary', 'gravel'],
+      ['legendGravelNarrow', 'tertiary', 'gravel'],
+      ['legendLocal', 'residential', 'asphalt'],
+      ['legendUnknown', 'residential', undefined],
+    ]) {
+      const props = {highway, surface};
+      assert.equal(samples[key].color, evaluate(layer('roads').paint['line-color'], props));
+      assert.equal(samples[key].casing, surface === 'gravel' ? null :
+        evaluate(layer('road-casing').paint['line-color'], props));
+    }
+    for (const [key, ratio] of [['Wide', 2], ['Middle', 1.5], ['Narrow', 1]]) {
+      assert.equal(samples['legendPaved' + key].width / samples.legendPavedNarrow.width, ratio);
+    }
+    for (const [key, ratio] of [['Wide', 2.4], ['Middle', 1.7], ['Narrow', 1]]) {
+      assert.ok(Math.abs(samples['legendGravel' + key].width / samples.legendGravelNarrow.width - ratio) < 1e-8);
+    }
+    for (const grade of [1, 2, 3, 4, 5, undefined]) {
+      const track = layer(grade <= 2 ? 'better-tracks' : 'other-tracks');
+      const sample = samples[grade ? 'legendTrack' + grade : 'legendTrackUnknown'];
+      assert.equal(sample.color, evaluate(track.paint['line-color'], {tracktype: grade ? 'grade' + grade : undefined}));
+      assert.deepEqual(sample.dash, track.paint['line-dasharray']);
+      assert.equal(sample.casing, null);
+    }
+    assert.equal(samples.legendPath.color, layer('paths').paint['line-color']);
+    assert.deepEqual(samples.legendPath.dash, layer('paths').paint['line-dasharray']);
+    assert.equal(Object.keys(samples).length, 16);
+  }
+});
 
 test('recognized matched codes correct only affected ordinary-road fragments in both themes', () => {
   const match = { matched_sources: 'condition,surface,width', highway: 'unclassified',

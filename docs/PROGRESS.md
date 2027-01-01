@@ -6334,3 +6334,21 @@ requirements and decision records before starting work.
   Investigate separately from the style PR; reproduce suspend/resume and
   transient status failure, check persisted mode and restore on authorized
   reconnect, and retain mandatory vault auto-lock and owner authorization.
+
+- Maintainer approved a map legend in the same road-style PR, using the
+  standard × close control. Added a planner-only square toolbar button
+  with an 8 px gap; it wraps on narrow screens if necessary. The modal
+  uses existing palette, casing, width ratios and dash definitions for
+  all 16 ordinary road, track and path samples; samples follow the map
+  theme, and labels and width limitations are localized in fi/en/sv.
+  No renderer download, public data, map package, routing or persisted
+  settings are needed. Popup closes on planner exit/lock and supports
+  native modal keyboard behavior. Conceptual preview was generated;
+  it is not an actual HAOS screenshot.
+  Validation: 34 Node tests, frontend build and strict TypeScript check,
+  2 package tests, 48 locale label checks and diff checks passed.
+  Six targeted browser scenarios (three viewport legend cases and three
+  mobile language cases) were attempted but Chromium could not start
+  because macOS denied its Mach port. Real HAOS and CI visual validation
+  remain outstanding. Maintainer clarified that the separate background
+  tab mode regression occurs while the vault remains unlocked.

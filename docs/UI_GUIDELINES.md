@@ -186,6 +186,12 @@ All core functions must be available on both mobile and desktop: setup/unlock, G
   on the blue strokes. Keep local streets, tracks and paths distinct. Check both
   themes at regional and close-up zoom levels with contours/hillshade and
   optional overlays enabled. Iterate style after maintainer visual QA.
+- The route planner has a separate square Map legend button immediately
+  after the mode ribbon, with the same 8 px gap as the settings/about
+  controls. On narrow displays it may wrap rather than hiding map mode
+  labels. Use an accessible, scrollable modal with the standard × close
+  control and keyboard Escape; show the current map theme's road colors,
+  widths, casings and track patterns. Explain width-data limitations.
 - For future speed limits, use red-rimmed yellow circles with black limit
   numerals, collision-aware placement and separate legends. Show speed
   and condition together as an outer speed stroke plus central condition
