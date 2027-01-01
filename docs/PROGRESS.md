@@ -5760,3 +5760,20 @@ requirements and decision records before starting work.
   validated inventory and clear stale counts. Do not fetch/map-download
   automatically or claim awareness of new source releases. Confirm
   behavior for blocked updates and catalog publication before implementing.
+
+### Session — 2027-01-01 / PR #128 CI repair and update indicator acceptance
+
+- PR #128 at `713ecaa`: CI checks failed only in 12 browser tests
+  (830 passed, one skipped); hassfest passed. Direct test imports of
+  poster, route-colors and activity-map still requested unversioned paths.
+  All direct test imports now use the same test generation as the
+  packaged panel; no test assertions or production code weakened.
+  Ruff and diff checks pass; repeat full CI before merging. Local
+  Chromium remains blocked by the previously recorded host restriction.
+- Maintainer approved the update indicator concept, explicitly including
+  the map workspace wrench as the first entry point. The same count is
+  propagated to the corresponding settings section and Map packages
+  launcher; zero is hidden. Separate implementation after this PR.
+  Current catalog is a local, pinned manifest; distribution, trusted
+  automatic catalog refresh and offline behavior still require a
+  reviewed design before claiming automatic awareness of releases.

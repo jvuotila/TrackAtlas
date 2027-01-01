@@ -3919,7 +3919,8 @@ def test_poster_date_is_not_scaled_with_long_numeric_statistics(chromium):
     unexpected = serve_panel(page)
     page.goto(ORIGIN)
     result = page.evaluate("""async () => {
-      const {drawPoster} = await import('/poster.js');
+      const {drawPoster} = await import(
+        '/trackatlas-assets/test-version/poster.js');
       const originalFillText = CanvasRenderingContext2D.prototype.fillText;
       const text = {};
       CanvasRenderingContext2D.prototype.fillText = function(value, ...args) {
@@ -3977,7 +3978,8 @@ def test_poster_statistics_use_available_space_without_distortion(
     page.goto(ORIGIN)
     result = page.evaluate(
         """async ({withEquipment, withDate}) => {
-          const {drawPoster} = await import('/poster.js');
+          const {drawPoster} = await import(
+            '/trackatlas-assets/test-version/poster.js');
           const originalFillText = CanvasRenderingContext2D.prototype.fillText;
           const drawn = [];
           CanvasRenderingContext2D.prototype.fillText = function(
@@ -8791,7 +8793,8 @@ def test_route_picker_palette_keyboard_and_legacy_color(chromium, width, dark):
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
     # Old colors remain valid and are never coerced into the replacement palette.
     assert page.evaluate("""async () => {
-      const {routeColor} = await import('/route-colors.js');
+      const {routeColor} = await import(
+        '/trackatlas-assets/test-version/route-colors.js');
       return [routeColor('#FF1493'), routeColor('#abcdef'), routeColor(null),
               routeColor('red'), routeColor('#123')];
     }""") == ["#FF1493", "#abcdef", "#2563EB", "#2563EB", "#2563EB"]
@@ -8803,7 +8806,8 @@ def test_route_strokes_keep_colors_and_follow_actual_map_background(chromium):
     unexpected = serve_panel(page, [])
     page.goto(f"{ORIGIN}/?locked&dark")
     result = page.evaluate("""async () => {
-      const {ActivityMap} = await import('/activity-map.js');
+      const {ActivityMap} = await import(
+        '/trackatlas-assets/test-version/activity-map.js');
       const surface = document.createElement('div');
       surface.style.backgroundColor = '#161B22';
       const canvas = document.createElement('canvas');
@@ -8916,7 +8920,8 @@ def test_heatmap_reuses_paths_and_culls_only_offscreen_activities(chromium):
     unexpected = serve_panel(page)
     page.goto(ORIGIN)
     result = page.evaluate("""async () => {
-      const {ActivityMap} = await import('/activity-map.js');
+      const {ActivityMap} = await import(
+        '/trackatlas-assets/test-version/activity-map.js');
       const surface = document.createElement('div');
       const canvas = document.createElement('canvas');
       canvas.style.width = '500px'; canvas.style.height = '400px';
@@ -8981,7 +8986,8 @@ def test_route_culling_preserves_crossing_and_selected_tracks(chromium):
     unexpected = serve_panel(page)
     page.goto(ORIGIN)
     result = page.evaluate("""async () => {
-      const {ActivityMap} = await import('/activity-map.js');
+      const {ActivityMap} = await import(
+        '/trackatlas-assets/test-version/activity-map.js');
       const surface = document.createElement('div');
       const canvas = document.createElement('canvas');
       canvas.style.width = '500px'; canvas.style.height = '400px';
@@ -9023,7 +9029,8 @@ def test_heatmap_pan_reuses_paths_and_reveals_offscreen_track(chromium):
     unexpected = serve_panel(page)
     page.goto(ORIGIN)
     page.evaluate("""async () => {
-      const {ActivityMap} = await import('/activity-map.js');
+      const {ActivityMap} = await import(
+        '/trackatlas-assets/test-version/activity-map.js');
       const surface = document.createElement('div');
       const canvas = document.createElement('canvas');
       canvas.style.cssText =
