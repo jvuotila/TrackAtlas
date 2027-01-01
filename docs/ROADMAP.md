@@ -141,11 +141,12 @@ automatic network-coverage optimization is not a prerequisite.
 - RP02 remaining implementation order (approved 2027-01-01):
   1. PR #130 merged. Private end-to-end relief distribution pilot
      accepted on reference HAOS (install, update notifications, update,
-     restart/offline and rollback); see PROGRESS.md. Land the pilot PR
+     restart/offline and rollback); see PROGRESS.md. Pilot PR #131 merged
      before starting hillshade. Public distribution remains gated by
      RP02-A03 and RP02-A04; remaining acceptance checks are open.
-  2. Add production lifecycle support for the accepted national 32 m MML
-     hillshade in a focused PR from updated main.
+  2. Production lifecycle support for the accepted national 32 m MML
+     hillshade implemented in a focused branch; companion release and
+     actual HAOS installation/render acceptance remain pending.
   3. Prioritize integrating the local map into the existing map workspace
      as the third Route planner mode, replacing the test dialog (approved
      by the maintainer as the next focused PR before the pavement pilot).

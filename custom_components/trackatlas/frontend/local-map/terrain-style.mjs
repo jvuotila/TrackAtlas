@@ -20,6 +20,17 @@ export function addTerrainStyle(style, archives, dark, options) {
       paint: { "fill-color": ["match", ["get", "band"], ...palette.flatMap((color, band) => [band, color]), palette[0]],
         "fill-opacity": dark ? 0.4 : 0.85, "fill-antialias": false } }]);
   }
+  if (archives.hillshade) {
+    style.sources.hillshade = {
+      type: "raster", url: "pmtiles://" + archives.hillshade, tileSize: 256,
+      bounds: [19.0, 59.4, 31.7, 70.2], minzoom: 8, maxzoom: 11,
+      attribution: `© Maanmittauslaitos – Rinnevarjoste 32 m (${options.hillshadeDelivered}), <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, mosaicked, cropped, reprojected and resampled`,
+    };
+    aboveLand([{ id: "hillshade", type: "raster", source: "hillshade", minzoom: 8,
+      layout: { visibility: visibility(options.hillshade) },
+      paint: { "raster-opacity": dark ? 0.24 : 0.36, "raster-brightness-max": dark ? 0.52 : 1,
+        "raster-resampling": "linear" } }]);
+  }
   if (archives.terrain) {
     source("terrain", km10);
     const major = ["==", ["%", ["get", "elevation"], 50], 0];
@@ -51,6 +62,7 @@ export function addTerrainStyle(style, archives, dark, options) {
 }
 
 export function setTerrainVisibility(map, options) {
+  if (map.getLayer("hillshade")) map.setLayoutProperty("hillshade", "visibility", options.hillshade ? "visible" : "none");
   for (const id of contourIds) {
     if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", options.terrain ? "visible" : "none");
   }

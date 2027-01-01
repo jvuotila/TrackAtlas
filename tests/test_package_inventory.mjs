@@ -65,7 +65,12 @@ test("package action is enabled only with management pairing and sends exact app
     });
     const container = makeNode("div");
     const execute = command => commands.push(command);
+    // The updated frontend also supports a companion with the six old rows.
     renderInventory(container, inventory, text, "en", execute);
+    assert.equal(container.querySelectorAll("li").filter(node => node.className === "map-package-row").length, 6);
+    rows.push({kind: "hillshade", id: "finland.hillshade", state: "missing"});
+    renderInventory(container, inventory, text, "en", execute);
+    assert.equal(container.querySelectorAll("li").filter(node => node.className === "map-package-row").length, 7);
     assert.equal(container.querySelectorAll("button").length, 0);
     assert.equal(container.querySelectorAll("details").length, 1);
     const paragraphs = container.querySelectorAll("p").map(node => node.textContent);
@@ -80,7 +85,7 @@ test("package action is enabled only with management pairing and sends exact app
       const descriptions = container.querySelectorAll("p")
         .filter(node => node.className === "map-package-description")
         .map(node => node.textContent);
-      assert.deepEqual(descriptions, ["Base", "Digiroad", "Overview", "Sea", "Relief", "Terrain"]
+      assert.deepEqual(descriptions, ["Base", "Digiroad", "Overview", "Sea", "Relief", "Terrain", "Hillshade"]
         .map(kind => resource[`mapPackage${kind}Description`]));
       assert.ok(descriptions.every(description => description.length > 20));
     }
@@ -93,6 +98,7 @@ test("package action is enabled only with management pairing and sends exact app
     assert.ok(!container.querySelectorAll("p").some(node => node.textContent.startsWith("Installed:")));
     rows.find(row => row.kind === "sea").archive_bytes = 3500000;
     assert.ok(paragraphs.includes("mapPackageRequiredFiles: terrain.json + contours.pmtiles"));
+    assert.ok(paragraphs.includes("mapPackageRequiredFiles: hillshade.json + hillshade.pmtiles"));
     assert.ok(paragraphs.includes("mapPackageRequiredFiles: overview.json + overview.zip"));
     assert.ok(!paragraphs.includes("mapPackageRequiredFiles: sea.json + sea.pmtiles"));
     assert.deepEqual(container.querySelectorAll("pre").map(node => node.textContent), [

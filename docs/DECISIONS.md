@@ -2788,3 +2788,26 @@ For user-facing Valhalla setup, document the store repository installation
 and normal update path only; the historic local-to-store migration
 instructions are no longer needed. Retain the historical acceptance
 evidence and migration tooling for maintainers.
+
+
+### RP02 — National hillshade production package contract (2027-01-01)
+
+- Use the maintainer-approved, nationwide 32 m MML raster as independent
+  `finland.hillshade` package, schema 1, with the original national
+  `finland-preview` manifest and fixed files `hillshade.json` and
+  `hillshade.pmtiles`. Require national bounds, 256 px tiles, PNG PMTiles
+  v3 at zooms 8–11, valid delivery date, source/license/change attribution,
+  byte limits and verified archive SHA-256 before publication. Regional
+  and 8 m candidates are not supported. No new dependencies.
+- Reuse the existing install/update/rollback/removal, retention, recovery,
+  backup exclusion and bounded authenticated range-read infrastructure,
+  with a separate cache and no graph/basemap dependency for installation.
+  The raster only displays when a basemap is available. The approved
+  light/dark opacity and layer order preserve relief, water, contours,
+  roads and gates. Visibility is default-on and independently selectable.
+- Keep old six-row inventory clients compatible through a capability
+  header derived by the running integration, never a browser assertion.
+  Signed hillshade catalog entries require both `map-catalog-v2` and
+  `hillshade-png-v1`, in addition to the manifest and normal version
+  constraints. No public catalog entry or companion version release is
+  approved by this change.

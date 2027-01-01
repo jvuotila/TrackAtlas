@@ -304,16 +304,27 @@ def test_software_versions_status_and_admin_only(chromium, admin):
 
 
 @pytest.mark.parametrize("width", [390, 1440])
-def test_software_update_requires_confirmation_and_exact_versions(chromium, width):
+@pytest.mark.parametrize("hillshade_installed", [False, True])
+def test_software_update_requires_confirmation_and_exact_versions(
+    chromium, width, hillshade_installed
+):
     page = chromium.new_page(viewport={"width": width, "height": 844})
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&packages&softwareUpdate")
+    page.goto(
+        f"{ORIGIN}/?locked&packages&softwareUpdate"
+        + ("&hillshadeInstalled" if hillshade_installed else "")
+    )
     page.get_by_label("Vault passphrase").fill("synthetic passphrase")
     page.get_by_role("button", name="Unlock vault").click()
     page.get_by_role("button", name="Integration settings", exact=True).click()
     section = page.locator(".software-versions")
     section.locator("summary").click()
-    expect(section.get_by_text("Installed map packages: 1 · 2.1 GB")).to_be_visible()
+    summary = (
+        "Installed map packages: 2 · 2.34 GB"
+        if hillshade_installed
+        else "Installed map packages: 1 · 2.1 GB"
+    )
+    expect(section.get_by_text(summary)).to_be_visible()
     button = section.get_by_role("button", name="Update Valhalla for TrackAtlas")
     expect(button).to_be_enabled()
     page.once("dialog", lambda dialog: dialog.dismiss())

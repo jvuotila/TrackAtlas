@@ -57,11 +57,15 @@ export async function openPreview(dialog, hass, signal, text) {
   const coverage = dialog.querySelector(".local-map-digiroad-coverage");
   const condition = dialog.querySelector(".local-map-digiroad-condition");
   const terrain = dialog.querySelector(".local-map-terrain");
+  const hillshade = dialog.querySelector(".local-map-hillshade");
   const received = dialog.querySelector(".local-map-condition-date");
   received.hidden = true;
   terrain.closest("label").hidden = true;
   terrain.checked = false;
-  const terrainOptions = () => ({ terrain: terrain.checked });
+  hillshade.closest("label").hidden = true;
+  hillshade.checked = true;
+  let hillshadeDelivered;
+  const terrainOptions = () => ({ terrain: terrain.checked, hillshade: hillshade.checked, hillshadeDelivered });
   const note = dialog.querySelector(".local-map-digiroad-note");
   const controls = [coverage, condition];
   diagnostics.open = false;
@@ -172,6 +176,7 @@ export async function openPreview(dialog, hass, signal, text) {
       ["sea", "sea.pmtiles", "sea"],
       ["relief", "relief.pmtiles", "relief"],
       ["terrain", "contours.pmtiles", "contours", terrain],
+      ["hillshade", "hillshade.pmtiles", null, hillshade],
     ]) {
       try {
         const response = await hass.fetchWithAuth(endpoint + kind + "-status", { signal });
@@ -181,9 +186,17 @@ export async function openPreview(dialog, hass, signal, text) {
         const url = location.origin + endpoint + resource;
         const optional = new window.pmtiles.PMTiles(source(resource, info, url));
         const header = await optional.getHeader();
-        const metadata = await optional.getMetadata();
         if (!active()) return;
-        if (header.specVersion !== 3 || !metadata.vector_layers?.some(item => item.id === layer)) continue;
+        if (header.specVersion !== 3) continue;
+        if (kind === "hillshade") {
+          if (header.tileType !== 2 || header.minZoom !== 8 || header.maxZoom !== 11 ||
+              typeof info.delivered !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(info.delivered)) continue;
+          hillshadeDelivered = info.delivered;
+        } else {
+          const metadata = await optional.getMetadata();
+          if (!active()) return;
+          if (!metadata.vector_layers?.some(item => item.id === layer)) continue;
+        }
         protocol.add(optional);
         terrainArchives[kind] = url;
         if (control) control.closest("label").hidden = false;
@@ -266,7 +279,7 @@ export async function openPreview(dialog, hass, signal, text) {
         if (map) setDigiroadVisibility(map, options());
       }
     }, { signal });
-    terrain.addEventListener("change", () => {
+    for (const control of [terrain, hillshade]) control.addEventListener("change", () => {
       if (map) setTerrainVisibility(map, terrainOptions());
     }, { signal });
     condition.addEventListener("change", () => {

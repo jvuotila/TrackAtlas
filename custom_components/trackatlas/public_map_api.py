@@ -19,6 +19,7 @@ _ARCHIVES = (
     "digiroad.pmtiles",
     "contours.pmtiles",
     "relief.pmtiles",
+    "hillshade.pmtiles",
     "sea.pmtiles",
 )
 _VERSION = re.compile(r'"[0-9a-f]{64}"')
@@ -43,7 +44,11 @@ async def catalog_headers(hass: HomeAssistant, key: str) -> dict[str, str]:
     """Advertise this running integration's capability, never client assertions."""
     from .software_versions import software_versions
 
-    headers = {"X-TrackAtlas-Management": key, "X-TrackAtlas-Catalog": "2"}
+    headers = {
+        "X-TrackAtlas-Management": key,
+        "X-TrackAtlas-Catalog": "2",
+        "X-TrackAtlas-Hillshade": "1",
+    }
     versions = await software_versions(hass)
     running = versions["trackatlas_running_version"]
     installed = versions["trackatlas"]
@@ -97,12 +102,14 @@ class PublicMapView(HomeAssistantView):
             "overview-status",
             "terrain-status",
             "relief-status",
+            "hillshade-status",
             "sea-status",
         ):
             return web.Response(status=404)
         byte_range = None
         headers = {}
         if resource in ("package-inventory", "package-updates"):
+            headers["X-TrackAtlas-Hillshade"] = "1"
             if key := hass.data.get(MANAGEMENT_KEY):
                 headers.update(await catalog_headers(hass, key))
             elif resource == "package-updates":

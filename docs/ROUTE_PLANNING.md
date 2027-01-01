@@ -312,8 +312,14 @@ Both real regional 8/32 m raster candidates passed archive validation and
 rendered successfully. The maintainer selected 32 m after the visual
 comparison and reported dark-theme/mobile acceptance. A separate bounded
 national 32 m development candidate has been built (240,349,381 bytes)
-and visually accepted by the maintainer. Real HAOS resource costs and
-independent package lifecycle validation remain pending. The standalone
+and visually accepted by the maintainer. The independent
+`finland.hillshade` package now supports verified local lifecycle and
+signed-catalog compatibility (`map-catalog-v2` and `hillshade-png-v1`),
+authenticated generation-pinned PNG PMTiles ranges, and the accepted
+default-on raster style below contours and roads. Older integration
+versions receive only the original six package rows. Real HAOS resource
+costs, installation and rendering, and public distribution approval
+remain pending. The standalone
 preview also restores the approved automatic KM10 elevation colors using
 the separate relief package. The regional orthophoto pilot was visually
 evaluated at all four resolutions. No production aerial map, regional

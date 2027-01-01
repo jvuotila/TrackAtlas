@@ -2,17 +2,17 @@
 const names = {
   base: "mapPackageBase", digiroad: "mapPackageDigiroad",
   overview: "mapPackageOverview", sea: "mapPackageSea",
-  relief: "mapPackageRelief", terrain: "localMapTerrain",
+  relief: "mapPackageRelief", hillshade: "mapPackageHillshade", terrain: "localMapTerrain",
 };
 const descriptions = {
   base: "mapPackageBaseDescription", digiroad: "mapPackageDigiroadDescription",
   overview: "mapPackageOverviewDescription", sea: "mapPackageSeaDescription",
-  relief: "mapPackageReliefDescription", terrain: "mapPackageTerrainDescription",
+  relief: "mapPackageReliefDescription", hillshade: "mapPackageHillshadeDescription", terrain: "mapPackageTerrainDescription",
 };
 const localFiles = {
   base: "map.json + finland.pmtiles", digiroad: "digiroad.json + digiroad.pmtiles",
   overview: "overview.json + overview.zip", sea: "sea.json + sea.pmtiles",
-  relief: "relief.json + relief.pmtiles", terrain: "terrain.json + contours.pmtiles",
+  relief: "relief.json + relief.pmtiles", hillshade: "hillshade.json + hillshade.pmtiles", terrain: "terrain.json + contours.pmtiles",
 };
 const states = {
   installed: "mapPackageInstalled", missing: "mapPackageMissing",
@@ -28,8 +28,8 @@ export function formatBytes(bytes, language) {
 
 export function renderInventory(container, inventory, text, language, onChange) {
   if (inventory?.inventory_version !== 1 || !Array.isArray(inventory.packages) ||
-      inventory.packages.length !== Object.keys(names).length ||
-      new Set(inventory.packages.map(row => row?.kind)).size !== Object.keys(names).length ||
+      !Object.keys(names).filter(kind => kind !== "hillshade").every(kind => inventory.packages.some(row => row?.kind === kind)) ||
+      new Set(inventory.packages.map(row => row?.kind)).size !== inventory.packages.length ||
       !inventory.packages.every(row => Object.hasOwn(names, row?.kind) &&
         Object.hasOwn(states, row.state) && row.id === `finland.${row.kind}`)) {
     throw new Error("Unsupported package inventory");
@@ -72,8 +72,9 @@ export function renderInventory(container, inventory, text, language, onChange) 
       if (!Number.isNaN(date.getTime())) item.append(element("p", text.localMapConditionRetrieved.replace("{date}", date.toLocaleDateString(language))));
     }
     if (row.provenance) {
-      const { source_date, retrieved, license, attribution } = row.provenance;
+      const { source_date, retrieved, delivered, license, attribution } = row.provenance;
       const details = [source_date, license, attribution].filter(Boolean);
+      if (delivered) details.push(`${text.mapPackageDelivered}: ${delivered}`);
       if (retrieved) details.push(`${text.mapPackageRetrieved}: ${retrieved}`);
       if (details.length) item.append(element("p", details.join(" · ")));
     }
