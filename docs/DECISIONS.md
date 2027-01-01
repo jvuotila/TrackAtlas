@@ -2822,3 +2822,15 @@ Hillshade remains enabled by default; the other four switches are off.
 Do not persist diagnostic coverage, map position or personal data as
 part of this preference. Writes require the existing owner, transport
 and unlocked-vault checks. No change to routing restrictions.
+
+### RP02 — Route planner interaction and mode preference (2027-01-02)
+
+Remember the active planner separately from the last history mode in
+existing owner options. After an unlocked session is established,
+restore the planner directly without requesting history geometry; restore
+history filters when returning to the history views. The option contains
+only a boolean and never map position or personal data. Apply the existing
+owner authorization, secure transport and unlocked-state requirements.
+Use local map feature attributes for road and gate popups independently of
+condition coloring. Preserve the existing cluster zoom and layer switches.
+Keep all three map mode labels visible on mobile in every mode.

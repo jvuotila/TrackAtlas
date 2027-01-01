@@ -396,6 +396,16 @@ class VaultView(HomeAssistantView):
                         transport,
                     )
 
+            if action == "set_planner_active" and data.keys() == {"action", "active"}:
+                active = data["active"]
+                if isinstance(active, bool):
+                    return self._status(
+                        await vault.async_set_planner_active(
+                            user_id, transport, active
+                        ),
+                        transport,
+                    )
+
             if action == "set_top_speed_limit" and data.keys() == {
                 "action",
                 "limit_kmh",

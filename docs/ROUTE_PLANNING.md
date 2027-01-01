@@ -1245,3 +1245,15 @@ year explicit and preserve historical years separately.
   neither uses nor changes their trust boundary. Test source/schema
   changes, year rollover, partial/empty responses, offline and interrupted
   refresh, update failure and no hidden network on software updates.
+
+#### Planner workspace interaction (2027-01-02)
+
+The local planner opens clicked road and gate details using available
+source attributes; missing values are not invented. Gate clusters zoom
+rather than presenting an individual gate. Turning off gate visibility
+removes gate interaction. Road condition coloring is independent of road
+feature selection. The last active planner/history mode is restored after
+unlock or reload without saving map position or route geometry. Returning
+to history restores its prior filters; the explicitly selected history
+mode takes priority. The mode selector displays all three labels in every
+view, including narrow mobile screens.

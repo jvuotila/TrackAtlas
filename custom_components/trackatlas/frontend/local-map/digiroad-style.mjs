@@ -60,6 +60,12 @@ export function addDigiroadStyle(style, archiveUrl, dark, options, overview = fa
       "line-color": ["case", paved, pavedRoadColor(dark), surfaceGroups[1][theme]],
       "line-width": baseRoad.paint["line-width"],
     }),
+    // Keep details available even when a matched road needs no visual
+    // surface correction and the condition/diagnostic layers are off.
+    line("digiroad-details", true, null, {
+      "line-color": "#000000", "line-opacity": 0,
+      "line-width": baseRoad.paint["line-width"],
+    }),
     line(coverageLayer, options.coverage, coverageFilter, {
       "line-color": ["match", ["get", "surface_code"],
         ...coverageLegend.slice(0, -1).flatMap(item => [item.codes, item[theme]]),

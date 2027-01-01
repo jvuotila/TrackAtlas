@@ -1,7 +1,7 @@
 import { addTerrainStyle, setTerrainVisibility, conditionDateLabel } from "./terrain-style.mjs";
 import { mapStyle } from "./style.mjs";
 import { addDigiroadStyle, setDigiroadVisibility } from "./digiroad-style.mjs";
-import { bindBarrierIcons, setBarrierVisibility, expandBarrierCluster } from "./barriers.mjs";
+import { bindBarrierIcons, setBarrierVisibility, barrierHits, expandBarrierCluster } from "./barriers.mjs";
 
 const base = new URL("./", import.meta.url).href;
 const endpoint = "/api/trackatlas/public-map/";
@@ -48,6 +48,43 @@ export function compatibleDigiroadPackage(info, baseVersion) {
     typeof baseVersion === "string" && info.base_sha256 === baseVersion;
 }
 
+// Select the topmost relevant local feature, preserving cluster expansion
+// and giving visible barriers precedence over the underlying road.
+export function pickMapFeature(map, point, gates) {
+  if (!map.isStyleLoaded()) return;
+  if (gates && expandBarrierCluster(map, point)) return;
+  const barrier = gates && barrierHits(map, point)[0];
+  if (barrier) return {feature: barrier, title: "localMapBarrierDetails"};
+  const hit = ids => {
+    const layers = ids.filter(id => map.getLayer(id));
+    return layers.length ? map.queryRenderedFeatures(point, {layers})[0] : undefined;
+  };
+  const supplemental = hit(["digiroad-condition-overview", "digiroad-condition",
+    "digiroad-coverage", "digiroad-details", "digiroad-surface"]);
+  if (supplemental) {
+    return {feature: supplemental, title: supplemental.source === "condition-overview"
+      ? "localMapConditionOverviewDetails" : "localMapDigiroadDetails"};
+  }
+  const road = hit(["roads", "better-tracks", "other-tracks", "paths"]);
+  if (road) return {feature: road, title: "localMapRoadDetails"};
+}
+
+export function mapFeatureDetails(selection, text, document) {
+  const details = document.createElement("div");
+  details.className = "local-map-feature-details";
+  const heading = document.createElement("strong");
+  heading.textContent = text[selection.title];
+  details.append(heading);
+  for (const [name, value] of Object.entries(selection.feature.properties ?? {})) {
+    if (value == null || value === "" || (selection.feature.source === "digiroad" && value === 0)) continue;
+    const row = document.createElement("div");
+    // Map attributes are untrusted source data, not HTML.
+    row.textContent = `${name}: ${value}`;
+    details.append(row);
+  }
+  return details;
+}
+
 export async function openPreview(workspace, hass, signal, text) {
   const status = workspace.querySelector(".local-map-status");
   const refresh = workspace.querySelector(".local-map-refresh");
@@ -73,9 +110,11 @@ export async function openPreview(workspace, hass, signal, text) {
   const options = () => ({ coverage: coverage.checked, condition: condition.checked });
   const start = performance.now();
   let map;
+  let popup;
   let registered = false;
   let overviewRegistered = false;
   const close = () => {
+    popup?.remove();
     map?.remove();
     map = undefined;
     if (registered) window.maplibregl.removeProtocol("pmtiles");
@@ -269,9 +308,20 @@ export async function openPreview(workspace, hass, signal, text) {
       },
     });
     bindBarrierIcons(map);
-    map.on("click", event => expandBarrierCluster(map, event.point));
+    map.on("click", event => {
+      popup?.remove();
+      const selection = pickMapFeature(map, event.point, gates.checked);
+      if (!selection) return;
+      popup = new window.maplibregl.Popup({closeOnClick: false})
+        .setLngLat(event.lngLat)
+        .setDOMContent(mapFeatureDetails(selection, text, document))
+        .addTo(map);
+    });
     map.addControl(new window.maplibregl.NavigationControl(), "bottom-right");
-    gates.addEventListener("change", () => { if (map) setBarrierVisibility(map, gates.checked); }, { signal });
+    gates.addEventListener("change", () => {
+      popup?.remove();
+      if (map) setBarrierVisibility(map, gates.checked);
+    }, { signal });
     for (const control of controls) control.addEventListener("change", () => { if (map) setDigiroadVisibility(map, options()); }, { signal });
     diagnostics.addEventListener("toggle", () => {
       if (!diagnostics.open) {
@@ -285,7 +335,10 @@ export async function openPreview(workspace, hass, signal, text) {
     condition.addEventListener("change", () => {
       received.hidden = !condition.checked || !digiroadUrl;
     }, { signal });
-    dark.addEventListener("change", () => map?.setStyle(style()), { signal });
+    dark.addEventListener("change", () => {
+      popup?.remove();
+      map?.setStyle(style());
+    }, { signal });
     let loadMs;
     let failed = false;
     map.on("error", () => {

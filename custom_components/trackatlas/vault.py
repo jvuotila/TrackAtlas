@@ -206,6 +206,7 @@ class VaultStatus(TypedDict):
     map_quality: NotRequired[str]
     heatmap_style: NotRequired[HeatmapStyle]
     planner_layers: NotRequired[PlannerLayers]
+    planner_active: NotRequired[bool]
     top_speed_display_limit_kmh: NotRequired[int]
     top_speed_display_limit_enabled: NotRequired[bool]
     recovery_configured: bool
@@ -333,6 +334,7 @@ class Vault:
             )
             if style is not None:
                 status["heatmap_style"] = style
+        status["planner_active"] = options.get("planner_active") is True
         planner_layers = parse_planner_layers(options.get("planner_layers"))
         if planner_layers is not None:
             status["planner_layers"] = planner_layers
@@ -1246,6 +1248,18 @@ class Vault:
             if self._database is None:
                 raise VaultError("vault_locked", 409)
             self._store_options({**self._options(), "planner_layers": layers})
+            return self._status()
+
+    async def async_set_planner_active(
+        self, user_id: str, transport: Transport, active: bool
+    ) -> VaultStatus:
+        """Remember whether the owner last selected the route planner."""
+        async with self._mutex:
+            await self._authorize(user_id)
+            self._require_transport(transport)
+            if self._database is None:
+                raise VaultError("vault_locked", 409)
+            self._store_options({**self._options(), "planner_active": active})
             return self._status()
 
     async def async_set_top_speed_limit(
