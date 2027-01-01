@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mapStyle, surfaceGroups, pavedRoadColor } from '../custom_components/trackatlas/frontend/local-map/style.mjs';
+import { mapStyle, surfaceGroups } from '../custom_components/trackatlas/frontend/local-map/style.mjs';
 import { addDigiroadStyle, setDigiroadVisibility } from '../custom_components/trackatlas/frontend/local-map/digiroad-style.mjs';
 
 const archive = 'https://local.test/api/trackatlas/public-map/finland.pmtiles';
@@ -46,21 +46,53 @@ test('compatible Digiroad automatically corrects surfaces; condition and diagnos
 
 // Evaluate only the MapLibre filter operators used by the surface rules.
 // Failing on any unexpected operator avoids silently accepting a new rule.
-function evaluate(expression, properties) {
+function evaluate(expression, properties, zoom = 13) {
   if (!Array.isArray(expression)) return expression;
   const [operator, ...args] = expression;
-  const value = index => evaluate(args[index], properties);
+  const value = index => evaluate(args[index], properties, zoom);
   switch (operator) {
     case 'literal': return args[0];
     case 'get': return properties[args[0]] ?? null;
+    case 'zoom': return zoom;
+    case 'number': return typeof value(0) === 'number' ? value(0) : value(1);
+    case '!=': return value(0) !== value(1);
+    case '>': return value(0) > value(1);
+    case '>=': return value(0) >= value(1);
+    case '+': return value(0) + value(1);
+    case '*': return value(0) * value(1);
+    case 'max': return Math.max(value(0), value(1));
+    case 'match': {
+      const input = value(0);
+      for (let index = 1; index < args.length - 1; index += 2) {
+        const label = args[index];
+        if (Array.isArray(label) ? label.includes(input) : label === input) return value(index + 1);
+      }
+      return value(args.length - 1);
+    }
+    case 'interpolate': {
+      const input = value(1);
+      for (let index = 2; index < args.length; index += 2) {
+        if (input <= args[index]) {
+          if (index === 2) return value(index + 1);
+          const fraction = (input - args[index - 2]) / (args[index] - args[index - 2]);
+          return value(index - 1) + fraction * (value(index + 1) - value(index - 1));
+        }
+      }
+      return value(args.length - 1);
+    }
     case 'coalesce': return value(0) ?? value(1);
-    case 'concat': return args.map(arg => evaluate(arg, properties)).join('');
+    case 'concat': return args.map(arg => evaluate(arg, properties, zoom)).join('');
     case 'in': return value(1).includes(value(0));
     case '==': return value(0) === value(1);
     case '!': return !value(0);
-    case 'all': return args.every(arg => evaluate(arg, properties));
-    case 'any': return args.some(arg => evaluate(arg, properties));
-    case 'case': return value(0) ? value(1) : value(2);
+    case 'all': return args.every(arg => evaluate(arg, properties, zoom));
+    case 'any': return args.some(arg => evaluate(arg, properties, zoom));
+    case 'case': {
+      for (let index = 0; index < args.length - 1; index += 2) {
+        if (value(index)) return value(index + 1);
+      }
+      return value(args.length - 1);
+    }
     default: throw new Error('Unsupported test operator: ' + operator);
   }
 }
@@ -73,13 +105,12 @@ test('recognized matched codes correct only affected ordinary-road fragments in 
     const surface = style.layers.find(layer => layer.id === 'digiroad-surface');
     const casing = style.layers.find(layer => layer.id === 'digiroad-surface-casing');
     const theme = dark ? 'dark' : 'light';
-    assert.deepEqual(surface.paint['line-color'].slice(2), [pavedRoadColor(dark), surfaceGroups[1][theme]]);
     for (const code of [1, 2, 99, 3]) {
       assert.equal(evaluate(surface.filter, {...match, surface_code: code}), true);
     }
     const gravel = {...match, surface_code: 3};
     assert.equal(evaluate(surface.paint['line-color'], gravel), surfaceGroups[1][theme]);
-    assert.equal(evaluate(casing.filter, gravel), true);
+    assert.equal(evaluate(casing.filter, gravel), false);
     assert.equal(evaluate(casing.filter, {...gravel, highway: 'primary'}), false);
     assert.equal(evaluate(casing.filter, {...gravel, osm_surface_group: 'unknown', surface_change: 'added'}), false);
     assert.equal(evaluate(surface.filter, {...gravel, osm_surface_group: 'unknown', surface_change: 'added'}), true);
@@ -93,7 +124,63 @@ test('recognized matched codes correct only affected ordinary-road fragments in 
       assert.equal(evaluate(surface.filter, {...gravel, ...overrides}), false);
     }
     const baseRoad = mapStyle(archive, dark).layers.find(layer => layer.id === 'roads');
-    assert.deepEqual(style.layers.find(layer => layer.id === 'roads'), baseRoad);
+    assert.deepEqual(style.layers.find(layer => layer.id === 'roads').paint['line-color'], baseRoad.paint['line-color']);
+  }
+});
+
+test('approved palette, one-pixel edges and width steps stay above the base in both themes', () => {
+  for (const dark of [false, true]) {
+    const style = addDigiroadStyle(mapStyle(archive, dark), overlay, dark, options);
+    const layer = id => style.layers.find(item => item.id === id);
+    const base = layer('roads'), casing = layer('road-casing');
+    const road = layer('digiroad-surface'), edge = layer('digiroad-surface-casing');
+    const get = (item, key, props, zoom = 13) => evaluate(item.paint[key], props, zoom);
+    for (const zoom of [10, 11.7, 13, 17]) {
+      const motorway = {highway: 'motorway', surface: 'asphalt'};
+      const reference = get(base, 'line-width', motorway, zoom) / 2;
+      assert.equal(get(base, 'line-color', motorway), '#FE7F01');
+      assert.equal(get(casing, 'line-color', motorway), '#B25901');
+      for (const highway of ['trunk','primary','secondary','tertiary']) {
+        const properties = {highway, surface: 'asphalt', osm_surface_group: 'paved',
+          surface_code: 1, matched_sources: 'surface,width', surface_change: 'unchanged'};
+        assert.equal(get(base, 'line-color', properties), '#F4D03F');
+        assert.equal(get(casing, 'line-color', properties), '#AB922C');
+        assert.equal(get(base, 'line-width', properties, zoom), reference);
+        assert.equal(get(casing, 'line-width', properties, zoom), reference + 2);
+        for (const [width, ratio] of [[640,1], [650,1.5], [699,1.5], [700,2]]) {
+          const measured = {...properties, width_cm: width};
+          assert.equal(evaluate(road.filter, measured), true);
+          const rendered = get(road, 'line-width', measured, zoom);
+          assert.ok(Math.abs(rendered - reference * ratio) < 1e-8);
+          assert.ok(Math.abs(get(edge, 'line-width', measured, zoom) - rendered - 2) < 1e-8);
+        }
+      }
+      for (const highway of ['tertiary', 'unclassified', 'secondary']) {
+        const properties = {highway, surface: 'gravel', osm_surface_group: 'unpaved',
+          surface_code: 3, matched_sources: 'surface,width', surface_change: 'unchanged'};
+        const floor = get(base, 'line-width', properties, zoom);
+        assert.equal(get(base, 'line-color', properties), '#155DFC');
+        assert.equal(evaluate(casing.filter, properties), false);
+        for (const [width, ratio] of [[449,1], [450,1.7], [599,1.7], [600,2.4]]) {
+          const measured = {...properties, width_cm: width};
+          assert.equal(evaluate(road.filter, measured), true);
+          assert.equal(evaluate(edge.filter, measured), false);
+          assert.ok(Math.abs(get(road, 'line-width', measured, zoom) - floor * ratio) < 1e-8);
+        }
+      }
+    }
+    // Width-only observations preserve the recorded OSM surface and do not
+    // infer a width from a source token or an untrusted/nonpositive value.
+    const fallback = {highway: 'tertiary', osm_surface_group: 'unpaved', matched_sources: 'width', width_cm: 600};
+    assert.equal(evaluate(road.filter, fallback), true);
+    assert.equal(get(road, 'line-color', fallback), '#155DFC');
+    for (const props of [{...fallback,width_cm:0}, {...fallback,width_cm:'600'}, {...fallback,matched_sources:'surface'}, {...fallback,highway:'track'}, {...fallback,osm_surface_group:'unknown'}]) {
+      assert.equal(evaluate(road.filter, props), false);
+    }
+    const correction = {highway:'tertiary',surface:'asphalt',osm_surface_group:'paved',
+      matched_sources:'surface,width',surface_change:'conflict',surface_code:3,width_cm:400};
+    assert.equal(evaluate(edge.filter, correction), false);
+    assert.ok(get(road, 'line-width', correction) >= get(casing,'line-width', correction));
   }
 });
 

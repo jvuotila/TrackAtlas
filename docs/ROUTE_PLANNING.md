@@ -75,10 +75,9 @@ packaging or licensing to RP02. See
   public road may be gravel. Do not equate every unpaved road with gravel.
   For map readability, group known gravel and other recognized unpaved
   surfaces into one visual color and legend category (Gravel / unpaved),
-  while preserving original tags for details and routing. Identical road
-  classes use identical widths and patterns regardless of surface; the
-  separate width/casing experiment was rejected after local inspection.
-  The maintainer subsequently approved a prototype palette: ordinary known
+  while preserving original tags for details and routing. The original
+  equal-width rule is superseded by the approved 2027-01-02 road-style
+  refinement below. The maintainer previously approved a prototype palette: ordinary known
   unpaved roads share blue, paved motorways are terracotta, paved main roads
   gold and paved minor roads light with a fine casing. Ordinary unknown
   surfaces remain neutral. For tracks, the five explicit OSM track grades
@@ -1257,3 +1256,165 @@ unlock or reload without saving map position or route geometry. Returning
 to history restores its prior filters; the explicitly selected history
 mode takes priority. The mode selector displays all three labels in every
 view, including narrow mobile screens.
+
+
+### RP02 — Road readability and additional optional map layers (approved 2027-01-02)
+
+The maintainer approved the following work after the existing route planner
+interaction PR (#136) has merged. First implement the style-only refinement
+from a clean, updated main branch in its own PR; then resume the already
+approved pavement work, followed by separate speed-limit, fuel-station and
+outdoor/overnight-location work. Iterate the style after visual HAOS QA.
+These approvals do not waive data license, schema, compatibility, security,
+package distribution or release acceptance gates.
+
+#### Road readability
+
+- Use the existing motorway stroke width at each zoom as the reference
+  (100%). Draw paved motorways at 200%. For both golden main and smaller
+  numbered paved roads, accepted widths below 650 cm / 650–699 cm / at least
+  700 cm use 100% / 150% / 200%. Their compatible-enrichment base stroke
+  is 100%, so no measured overlay can be narrower than the underlying road.
+  Without compatible enrichment, retain the earlier 150% main / 100% smaller
+  fallback. With enrichment, unmatched golden roads remain at the neutral
+  100% base; an explicit surface correction without width may retain the road
+  class fallback. The maintainer specifies the brighter
+  motorway `#FE7F01`, main and smaller numbered paved roads `#F4D03F`, and
+  known ordinary gravel/unpaved `#155DFC` palette. Add a one CSS-pixel casing
+  on each side of the ordinary non-blue road stroke, 30% darker in each RGB
+  channel (rounded): motorway `#B25901`, golden paved `#AB922C`; derive the
+  corresponding darker casing from other retained ordinary road colors.
+  No casing on blue gravel/unpaved strokes. Retain the narrower light
+  residential/service colors and track/path patterns. Test the new palette
+  in both themes; iterate dark-theme adjustments only if visual QA warrants.
+  Do not copy a third-party style.
+- The current national OSM tile schema and Digiroad overlay have `highway`
+  but not road-number `ref`. In the first style-only iteration use the
+  existing motorway, trunk, primary, secondary and tertiary classes (and
+  links) as the available hierarchy; tertiary is the initial proxy for
+  smaller numbered roads. Do not claim exact road-number coverage or
+  classify all unclassified or unknown roads as numbered. Evaluate whether
+  retaining `ref` in a future compatible archive revision is worthwhile.
+- Use blue for known gravel/other unpaved ordinary roads. Retain the
+  independent OSM/Digiroad surface rules; select a visibly wider stroke
+  when an accepted matching fragment supplies a positive `width_cm`:
+  below 450 cm narrow, 450–599 cm intermediate, 600 cm and above wide.
+  Respect the maintainer's final request that nothing is narrower than its
+  underlying stroke: use the existing class-specific blue road stroke as
+  100%, with 100% / 170% / 240% width steps (the requested 50:85:120 ratio
+  normalized to the base). Unknown/unmatched width retains its base stroke;
+  do not infer actual width from surface, grade, condition or road class.
+  Tune ratios after visual QA rather than claiming physical scale. Avoid
+  changing track/path presentation or stretching matched attributes into
+  gaps. If a valid surface correction replaces a non-blue base, its solid
+  blue stroke must cover the old casing; this exceptional width floor can
+  exceed the nominal width step, without a contrasting blue casing.
+- Apply equivalent styles to base roads and Digiroad surface corrections,
+  including casing and feature hit areas. Keep condition, contours,
+  hillshade, roads, gate symbols and labels legible independently and
+  together; retain the existing visibility and owner preference behavior.
+  No changes to routes, road access, routing costs or map package contracts
+  in the style-only PR. No new archive download solely for a style change.
+
+#### Width distribution evidence (national Digiroad snapshot)
+
+Read-only analysis of the actual `roads.gpkg` used to create the national
+Digiroad archive `91ff234a0a13` (558,223,666 bytes). GeoPackage SHA-256
+`d2dedae00dc97737e19d845f48c13e2a223c59d0b01d276a49bf53590022e775`
+matched its `gpkg.json` manifest; the width source was
+`digiroad:dr_leveys`, retrieved 2026-12-29. The archive's ordinary-road
+blue visual category uses a clear matched Digiroad unpaved code 3 first;
+where no clear surface code is available, the OSM unpaved group is used.
+Exclude tracks and paths, matching the ordinary-road style. Sum the
+unclipped EPSG:4326 fragment lengths on a sphere (mean Earth radius
+6,371.0088 km), before vector-tile subdivision; count each input fragment
+once instead of counting duplicate tile occurrences. This is coverage in
+the enrichment input, not a census of all Finnish gravel roads or a
+physical-width survey. Report explicit source-code 3 separately from the
+broader OSM fallback category. Do not infer access or condition from width.
+
+| Width | Digiroad code 3 (km) | OSM unpaved fallback (km) | Combined (km) |
+| --- | ---: | ---: | ---: |
+| Under 4.5 m | 979.109 | 77,839.115 | 78,818.224 |
+| 4.5–under 6 m | 10,841.009 | 17.768 | 10,858.777 |
+| At least 6 m | 8,314.702 | 85.015 | 8,399.717 |
+| Unknown/nonpositive | 33.923 | 299.182 | 333.105 |
+| Total | 20,168.743 | 78,241.080 | 98,409.823 |
+
+Source-code 3: 41.23% of fragment length has a width of at least 6 m;
+53.75% is 4.5–under 6 m. In the combined visual category the corresponding
+shares are 8.54% and 11.03%; 80.09% is narrower, 0.34% unknown within
+this input. The large fallback difference means the apparent narrow
+width prevalence must not be extrapolated to all OSM roads. Widths stored
+in the selected input ranged from 200 to 850 cm; no independent survey
+verification or coverage claim outside the matched input. The approved
+450/600 cm cutoffs are suitable starting points for visual iteration.
+
+#### Paved width distribution evidence
+
+Same GeoPackage and length method as above, excluding link/ramp classes
+and motorways, using clear paved source codes 1/2/99 or OSM paved where
+there is no clear source code. Highway is an approximation, not an exact
+road-number classification (trunk/primary/secondary versus tertiary).
+
+| Width | Main roads (km) | Smaller roads (km) |
+| --- | ---: | ---: |
+| Under 6.5 m | 6,728.788 | 13,397.173 |
+| 6.5–under 7 m | 4,248.196 | 4,821.887 |
+| At least 7 m | 11,881.759 | 1,228.250 |
+| Unknown/nonpositive | 671.422 | 541.467 |
+| Total | 23,530.165 | 19,988.777 |
+
+Width present on 97.15% and 97.29% of the respective input lengths. Main
+roads have a larger wide class (50.5%) than smaller ones (6.1%). The two
+approved cutoffs apply equally across gold road classes so the same
+reported width has the same visual step. The class-based fallback is not
+a width observation.
+
+#### Speed limits (separate future package)
+
+- Use validated Finland-wide Tievelho collections for state roads with
+  regular and winter/darkness limits; evaluate coverage gaps (including
+  municipalities) and other permitted sources separately. Do not assume
+  actual seasonal change dates. Explicit summer/winter selection and
+  owner-triggered refresh directly from the source; optional automatic
+  refresh defaults off and requires source/terms and HAOS validation.
+  Keep public data local, verify schema and complete snapshots, preserve
+  prior valid data on failure, show provenance and retrieval/freshness.
+  Do not require software releases for compatible data refreshes.
+- Independent speed/condition toggles, both simultaneously readable:
+  condition color in the central stroke, distinct speed palette on the
+  outside, with separate legends. Use circular sign-like labels (yellow
+  field, red rim, black numeric limit) at suitable zooms with collision
+  suppression and avoid tile-boundary duplicates. The marker denotes the
+  limit on the road section and not the physical location of a sign.
+  Respect source segmentation/direction; unknown stays unknown. Display
+  available regular/seasonal limits and source in clicked road details.
+  Posted signs remain authoritative; no routing safety guarantee.
+
+#### Fuel stations and outdoor/overnight locations (separate future packages)
+
+- Finland fuel-station package with separately selectable ABC, Neste,
+  SEO, St1 and other stations. Use OSM brand/operator normalization,
+  fuel types and station attributes where present. Investigate permitted
+  operator feeds or permission to verify operating status; public station
+  search pages are not redistribution or automated-fetch permissions.
+  Exclude confirmed closed/nonoperating sites from the active layer and
+  distinguish unknown or unverified listings explicitly; do not claim
+  real-time pump availability. Handle closures/rebranding, distinguish
+  heavy-vehicle-only or non-petrol sites and show available opening hours,
+  fuels/services, address, source and verification date in details.
+  User-triggered independent source refresh; optional automatic refresh
+  only with the same validated local lifecycle and terms as above.
+- Separate Finland outdoor/overnight-location package with independently
+  selectable campsites, lean-tos and wilderness huts. Evaluate LIPAS
+  (including outdoor-interest locations), Metsähallitus and OSM permitted
+  sources, verify coverage, access/booking, source terms, duplicates and
+  closure/status semantics. Display available service and source details,
+  including free/paid or reservation requirements when supplied; never
+  infer unrestricted use or actual availability. User-triggered refresh
+  and optional validated automatic refresh as above.
+- No extra external calls on map pan or private route requests. Preserve
+  offline maps, existing owner layer choices and local package validation,
+  signed distribution requirements where applicable, backup exclusion and
+  release gates. Localize control labels in Finnish, Swedish and English.

@@ -6254,3 +6254,83 @@ requirements and decision records before starting work.
   could not collect due to the absent SQLCipher dependency. CI and
   real HAOS acceptance are required; do not mark these regressions as
   verified before those checks.
+
+
+### Session — 2027-01-02 / Road readability plan and national width analysis
+
+- Maintainer approved the updated road hierarchy, two gravel width cutoff
+  values (450/600 cm), sign-like speed-limit symbols, simultaneous condition
+  and speed coloring, chain-specific fuel stations, and campsites/lean-tos/
+  wilderness huts. Updated ROADMAP.md, ROUTE_PLANNING.md, DECISIONS.md and
+  UI_GUIDELINES.md with the approved scope and future validation gates.
+- Read-only analysis of the actual nationwide Digiroad GeoPackage used for
+  `91ff234a0a13`. Verified its SHA-256 against `gpkg.json`. Within ordinary
+  road fragments of the explicit Digiroad unpaved code 3 group, 8,314.702 km
+  (41.23%) is at least 6 m wide and 10,841.009 km (53.75%) is 4.5–under 6 m;
+  only 979.109 km is narrower and 33.923 km unknown. Combined with OSM
+  fallback unpaved fragments in the same enrichment input, the wide/mid
+  lengths are 8,399.717 km and 10,858.777 km of 98,409.823 km total.
+  This is matched-fragment coverage, not all Finnish unpaved roads, a
+  current ground survey or a permission/condition inference. Use the
+  approved cutoffs as starting points and iterate with visual tests.
+- Current schemas omit road-number `ref`. Initial stylesheet must work
+  with the existing highway classes without requiring package rebuilds;
+  exact numbered-road classification may merit a future compatible data
+  revision. Documentation prepared in an isolated checkout; PR #136 is
+  still open when checked. No runtime/style/package changes made; wait
+  until it is merged, then start the style-only implementation on clean
+  updated main and include these documented requirements in its PR.
+
+- Palette refinement requested: motorway `#FE7F01`, main/smaller numbered
+  paved `#F4D03F`, gravel/unpaved `#155DFC`, one-pixel darker casing on each
+  side of ordinary non-blue roads (30% lower RGB channels). Keep these
+  changes in the forthcoming style PR; schematic comparison only, not a
+  rendered HAOS map or verification. Existing PR remains untouched.
+- Investigated the maintainer's proposed width-based styling for both
+  categories of golden paved roads. Read-only length analysis of the same
+  national GeoPackage used the displayed surface precedence (matched
+  paved codes 1/2/99, otherwise known OSM paved where no clear code),
+  excluding motorways and link/ramp classes. Highway class is a proxy:
+  trunk/primary/secondary for main roads (23,530.165 km, width known 97.15%),
+  tertiary for smaller numbered roads (19,988.777 km, width known 97.29%).
+  Under 650 cm / 650–699 cm / at least 700 cm / unknown lengths: main
+  6,728.788 / 4,248.196 / 11,881.759 / 671.422 km; smaller
+  13,397.173 / 4,821.887 / 1,228.250 / 541.467 km. Values are matched
+  fragment lengths, not nationwide road-number or survey coverage.
+  Proposed, pending explicit approval: both gold categories use common
+  measured width cutoffs of 650/700 cm and 100/125/150% of the previous
+  motorway stroke, retaining the already approved road-class fallback
+  for unknown/unmatched width. After the maintainer suggested emphasizing
+  motorways further, the updated proposal uses a fixed orange motorway
+  stroke of 200% of the previous motorway stroke (superseding 150% once
+  approved). No style code changed; the pending PR remains untouched.
+
+- PR #136 merged (`ec6cf98`); maintainer fetched main, and the isolated
+  style branch was reset to that exact merge commit (identical code tree
+  to the old PR head) while retaining the approved documentation edits.
+  Implement final palette, 200% motorway, golden 100/150/200% width steps
+  at 650/700 cm and unpaved 100/170/240% (normalized from 50/85/120%) at
+  450/600 cm. Use the existing class-specific blue stroke as the floor;
+  the gold base is 100% with compatible enrichment so overlays cannot
+  shrink it. Without enrichment the 150/100 class fallback is retained.
+  A solid blue surface correction covers any underlying non-blue casing
+  where necessary. Keep all other layers, track/path styles, routing,
+  package format and privacy behavior unchanged. The current schema lacks
+  road ref; use tertiary as the smaller numbered-road proxy.
+- Implemented the style-only change in the production local-map modules
+  and added width-floor, palette, casing, source matching and zoom-level
+  regression cases. Local validation: 33 Node tests, frontend build and
+  strict TypeScript check, two package tests, and diff checks passed.
+  The existing MapLibre style-spec engine validated four styles (with/
+  without Digiroad in both themes) and 192 width evaluations passed.
+  Two targeted viewport browser cases could not start Chromium due to the
+  local macOS Mach port restriction. CI and real HAOS visual acceptance
+  are still required; no archives or companion image need rebuilding.
+- Maintainer reported another planner lifecycle regression: leaving the
+  HAOS browser tab inactive for a while returns to the previous Routes or
+  Heatmap view. The current code persists `planner_active` separately from
+  the history mode and closes the planner on loss of vault/transport state.
+  Actual background-tab reconnect and saved-mode behavior remain unverified.
+  Investigate separately from the style PR; reproduce suspend/resume and
+  transient status failure, check persisted mode and restore on authorized
+  reconnect, and retain mandatory vault auto-lock and owner authorization.
