@@ -2328,7 +2328,7 @@ planned changes, not implemented or validated capabilities.
   switchable; optional installation. Do not assume nationwide 2 m
   is viable or treat hillshade as elevation measurements. Preserve
   package lifecycle, offline operation and backup-exclusion rules.
-- **Aerial imagery (RP02):** evaluate MML's nationwide natural-color
+- **Aerial imagery (RP02, superseded 2027-01-01):** the original plan was to evaluate MML's nationwide natural-color
   orthophoto (open CC BY 4.0, native 0.5 m pixels, normally renewed
   every three years and every twelve years in Upper Lapland). Preserve
   source attribution, acquisition and imagery dates separately.
@@ -2391,3 +2391,177 @@ retrieval with observation date; retain the existing raw provenance and
 warn about potentially outdated data. Verify actual fragment rendering,
 both themes, mobile/desktop diagnostics and a source-specific freshness
 policy before marking the approved follow-up fully accepted.
+
+#### RP02 MML barrier pilot — current source and display boundary (2027-01-01)
+
+Use a bounded, local development candidate before any production package.
+The [KMTK product description](https://www.maanmittauslaitos.fi/kartat-ja-paikkatieto/aineistot-ja-rajapinnat/tuotekuvaukset/kansallinen-maastotietokanta)
+and [KMTK feature definitions dated 16.12.2026](https://www.maanmittauslaitos.fi/sites/maanmittauslaitos.fi/files/attachments/2026/12/KMTK_kohteiden_kuvaus.pdf)
+identify the successor collections as `barrier` and `gate`, not the
+legacy numeric class identifiers. A fence opening may lack a movable
+structure; a KMTK barrier can be movable, fixed, a ditch or unspecified.
+Until the actual exported attribute schema has been reviewed, render
+MML-only road barriers generically and fence openings separately. Do
+not infer passability or closure. Retain the supplied original attributes
+and source geometry; supplier delivery and observation dates differ.
+
+Use the existing public OSM barrier overview and explicit separate WGS84
+MML point exports. The regional candidate uses a provisional 5 m local
+metric distance, reciprocal unique compatible pairs only. All other
+neighbors (including same-source competitors, incompatible types and
+boundary-near candidates) remain separate; no chaining or snapping.
+Source IDs, raw values/coordinates, source delivery dates, explicit
+uncertainty, hashes and counts remain available. Coordinate proximity,
+particularly with quantized OSM overview positions, is not proof of
+identity. A fence opening and a bollard/block are not equivalent.
+MML also receives Digiroad obstacle feedback, so shared data provenance
+does not establish independent corroboration.
+
+The pilot preview deliberately replaces barrier markers with the
+regional candidate only when explicitly selected; the dashed extent and
+note disclose limited coverage, and overlapping marker details show
+distinct observations. Cluster counts describe display markers. No HAOS,
+routing, private data, runtime source downloads or production package
+lifecycle changes. The [MML beta API description](https://www.maanmittauslaitos.fi/rajapintapalvelut/maastotietojen-kyselypalvelu-beta/tekninen-kuvaus)
+requires a key; verify the actual delivered schema, pagination and
+freshness. Fintraffic's [publication schedule](https://www.fintraffic.fi/fi/digitaalisetpalvelut-17)
+does not establish a validated current closure-device input. Defer that
+adapter rather than guess source fields.
+
+MML KMTK is CC BY 4.0 and requires dataset, organisation and delivery
+date attribution. The [OSMF horizontal map layers guideline](https://osmfoundation.org/wiki/Licence/Licence_and_Legal_FAQ/Community_Guidelines/Horizontal_Map_Layers_-_Guideline)
+warns that complementary same-type data can be subject to ODbL share-alike
+even across separate layers. Keep original sources independent and the
+combined candidate local, not distributed, pending dataset-specific
+licensing review. No combined real data is checked in. Real data coverage,
+association precision, actual rendering/resource measurements and
+production acceptance remain open.
+
+#### RP02 MML barrier pilot — detailed OSM input (2027-01-01)
+
+Prefer z16 public base points for local regional association, not the
+z12 display overview. The real sample contained 303 points at both
+zooms; z12 exported zero feature IDs, z16 exported 303 unique IDs.
+The z12 run associated 70 MML observations; z16 retained those 70 MML
+IDs and associated one additional observation at the unchanged 5 m
+threshold. This supports using detailed tiles for provenance and lower
+quantization, not widening the threshold or claiming match accuracy.
+The bounded exporter reads only existing local tiles, retains MVT IDs,
+geometry and attributes, rejects missing/repeated IDs and excludes
+buffered tile duplicates. The ordinary overview and production map
+remain unchanged. The actual field values and counts are recorded in
+PROGRESS.md. Most road barriers have no subtype; retain raw unknowns
+and do not treat fence openings as closures or interpret a code without
+its verified codelist. The delivery API supplied no total count in the
+available download metadata; do not claim verified exhaustive coverage.
+
+#### RP02 hillshade — bounded grayscale raster candidate (2027-01-01)
+
+Use the official MML [Rinnevarjoste product](https://www.maanmittauslaitos.fi/kartat-ja-paikkatieto/aineistot-ja-rajapinnat/tuotekuvaukset/rinnevarjostus)
+(8 and 32 m from KM10, EPSG:3067 GeoTIFF, CC BY 4.0). Explicit offline
+file delivery only. The regional prototype clips/reprojects a mosaic
+of supplied Byte grayscale sheets to EPSG:3857, preserves transparent
+uncovered areas, and writes separate PNG raster PMTiles (256 px,
+z8–13 for 8 m and z8–11 for 32 m). At the latitude of the pilot these
+are approximately 9 and 37 m ground pixels at maximum source zoom;
+source pixel size does not describe the reprojected output exactly.
+Use GDAL's existing raster tools and go-pmtiles converter, not custom
+raster reprojection or PMTiles writer. The optional local layer sits
+above land tint and below water, contours and all road-related layers,
+with provisional light/dark opacity 0.36/0.24 and independent default-on
+visibility when loaded. Never treat pre-rendered shadows as elevation.
+Validate the manifest, archive size, SHA-256, type, zooms and extent
+before local preview. Only source delivery date (not terrain acquisition
+date) is asserted in attribution. Source sheets and outputs stay outside
+Git and no production package/download behavior changes. Actual source
+pixel type, transparency, visual rendering, relative sizes, CPU/RAM
+and licensing notices for production remain validation tasks, not proven
+by the synthetic preview. No new runtime dependency.
+
+The maintainer accepted comparing the two delivered sheets before
+obtaining complete 8 m coverage. L4241 (8 m) is a partial pilot,
+L42 (32 m) covers the region. Use the same shaded area for visual
+comparison and leave missing imagery transparent; do not infer relative
+full-region resource costs from unequal coverage. Actual MML sidecars
+record file update timestamps, not observation or delivery dates.
+Retain the optional per-sheet metadata records and source extents in
+the manifest. The [MML CC BY 4.0 terms](https://www.maanmittauslaitos.fi/avoindata-lisenssi-cc40)
+and [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) allow
+modified and redistributed data with attribution (provider, dataset,
+delivery date, license link and modifications), without further
+restrictions on the data. Keep these rights separate from the software
+license; this does not resolve other datasets' licenses or approve
+production distribution.
+
+The real Docker run exposed incomplete GDAL MBTiles overviews for
+both small regional rasters. Preserve z8–13 and z8–11 rather than
+weakening the completeness check. Generate each zoom independently
+using GDAL's exact Web Mercator pixel size (average for coarser levels),
+copy the encoded PNG tiles without changing TMS coordinates, update
+the MBTiles zoom metadata, validate the entire pyramid and use the
+same go-pmtiles converter. The change remains a bounded regional
+development workflow, with no custom raster encoder, and awaits
+successful real Docker rerun.
+
+#### RP02 hillshade — prefer 32 m for follow-up (2027-01-01)
+
+Both real packages passed technical validation and rendered in the
+maintainer's light-theme preview. The maintainer found no useful added
+value from 8 m for route planning; 32 m shows the major terrain shapes
+while exact visual elevation detail is represented by the separate
+contour layer. Prefer the 32 m grayscale source (z8–11) for subsequent
+validation; retain the 8 m developer candidate for reproducibility.
+For the same ground area 32 m imagery has one sixteenth the native
+pixel count of 8 m imagery, but compressed package size does not
+scale predictably from unequal pilot coverage. Do not equate this
+visual choice with elevation or route slope accuracy, and do not
+commit to nationwide downloads or production availability until
+the remaining theme/mobile, resource and packaging checks pass.
+
+The maintainer explicitly chose 32 m and reported dark-theme and
+mobile preview acceptance. Proceed with a bounded 32 m national
+development conversion (z8–11), not production data delivery.
+Using measured 479,431-byte regional archive and density per Web
+Mercator area, estimate approximately 0.4 GB by area of the
+existing Finland administrative polygon or 0.77 GB by its enclosing
+rectangle. Retain uncertainty for compression, terrain and coverage.
+Provision 12 GiB scratch and a 2 GiB candidate archive ceiling.
+The 100–256 unique source-sheet guard is not a completeness check;
+audit the actual nationwide delivery. No OSM geometry is used to
+clip the MML raster; the OSM polygon is for size estimation only.
+The national manifest remains distinct from regional previews and
+will not be recognized by the production package installer.
+
+#### RP02 orthophoto — initial bounded PNG baseline (2027-01-01)
+
+Use a fixed Tervakoski rectangle (24.62, 60.78, 24.69, 60.82)
+and compare nominal 4/2/1/0.5 m targets (z14/15/16/17) using the
+same public source sheets. These are nominal ground resolutions;
+the Web Mercator ground pixel size varies with latitude. Start with
+PNG so partial coverage remains transparent with the existing GDAL 3.6.2
+development image. This is not a compression or packaging decision:
+test alternative encodings, actual storage and rendering before adoption.
+Keep delivery date separate from imagery capture date; retain matching
+source metadata checksums and verify capture dates from the real delivery.
+The standard basemap remains default. This experimental plan is superseded
+by the rejection below.
+
+
+#### RP02 orthophoto — rejected after pilot (2027-01-01)
+
+Maintainer explicitly decided not to implement aerial imagery because
+of the storage requirements. The four PNG variants of the same roughly
+17 km² Tervakoski rectangle rendered successfully and passed archive
+validation. Measured sizes were 2,265,426 bytes (4 m), 8,409,427 bytes
+(2 m), 32,608,226 bytes (1 m) and 125,719,538 bytes (0.5 m).
+4 m was coarse; 2 m improved readability, while 1 m and 0.5 m added
+detail primarily at close zoom. Direct area extrapolation for Finland
+(338,493 km² excluding seawater) gives approximately 167 GB at 2 m,
+with substantial uncertainty due to coverage, raster projection and
+content. This is not a measured national archive or a compression
+benchmark. JPEG and WebP were not tested. No regional or national aerial
+imagery package, basemap option, compression follow-up or production
+download implementation will be pursued. Retain the local downloaded
+data and documented experiment results, remove the experimental
+builder, preview layer and related CI tests, and preserve the approved
+32 m hillshade, automatic elevation colors and all existing overlays.

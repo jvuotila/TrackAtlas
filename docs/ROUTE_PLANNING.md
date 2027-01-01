@@ -293,12 +293,32 @@ with OSM fallback, preserve unknowns/conflicts/provenance, and keep
 coverage as a diagnostic rather than a normal layer control. Pilot MML
 road-barrier and gate points as complementary OSM map data, and optional
 local MML raster hillshade with a default-on visibility switch when
-installed. Also pilot optional MML natural-color orthophoto raster
-PMTiles as a switchable offline basemap, retaining road, route, label
-and barrier overlays. Compare target 4/2/1/0.5 m resolution, regional
-scope and measured storage before deciding national packaging.
+installed. The separate MML orthophoto experiment was completed and
+rejected on 2027-01-01 due to storage requirements; aerial imagery is
+not part of TrackAtlas scope. See DECISIONS.md for measured evidence.
 These are separate follow-ups, not prerequisites for the
-inventory layout or grounds to bypass existing HAOS acceptance gates.
+inventory layout or grounds to bypass existing HAOS acceptance gates. The
+regional MML barrier experiment now has an offline candidate builder and
+explicit development preview mode; see
+[RP02 barrier pilot](../experiments/route_planning/README.md#rp02-follow-up-regional-mml-barrier-association-pilot).
+Real KMTK exports for the Tervakoski/Riihimäki rectangle have been
+processed locally; the detailed OSM export preserves feature IDs and
+reduces tile quantization. Source completeness, real association precision,
+coverage and render validation are still required. Do not adopt a
+production package or derive route exclusions from this candidate. The next independent hillshade pilot now has an
+explicit offline regional conversion recipe and optional preview layer; see
+[RP02 hillshade pilot](../experiments/route_planning/README.md#rp02-follow-up-regional-mml-hillshade-pilot).
+Both real regional 8/32 m raster candidates passed archive validation and
+rendered successfully. The maintainer selected 32 m after the visual
+comparison and reported dark-theme/mobile acceptance. A separate bounded
+national 32 m development candidate has been built (240,349,381 bytes)
+and visually accepted by the maintainer. Real HAOS resource costs and
+independent package lifecycle validation remain pending. The standalone
+preview also restores the approved automatic KM10 elevation colors using
+the separate relief package. The regional orthophoto pilot was visually
+evaluated at all four resolutions. No production aerial map, regional
+aerial package, compression comparison or download functionality will
+be implemented.
 
 For RP03–RP04, plan routing preference controls for highways, tolls,
 ferries/lossis, unpaved roads, poor condition, gates and private roads.

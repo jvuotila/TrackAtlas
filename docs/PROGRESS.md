@@ -5227,3 +5227,504 @@ requirements and decision records before starting work.
   declaring this follow-up fully accepted; verify real map colors and
   diagnostic behavior in both themes. Do not start the next source pilot
   on the basis of unverified acceptance.
+
+### Session — 2027-01-01 / RP02 MML barrier and fence-opening pilot
+
+- PR #126 passed both CI runs (including the rerun of an intermittent
+  existing browser test) and was merged into main at `b7833e7`. The
+  isolated local checkout at `c89b534` has identical tracked contents,
+  verified via GitHub compare (zero changed files). The direct fetch
+  remains blocked by DNS. Continued on a separate local branch; no
+  modification to the original archived worktree. The maintainer requested
+  the next roadmap step; Digiroad real-rendering/freshness and RP02.4.5 HAOS
+  gates remain open, not waived by this independent development pilot.
+- Reviewed the current KMTK product description and 16.12.2026 source
+  definitions. The successor uses `barrier` and `gate`; the latter can
+  be a permanently open fence gap, so do not equate it with a closed road.
+  Reviewed MML CC BY attribution and OSMF same-type layer share-alike
+  guidance, and Fintraffic successor publication schedule. No new
+  Digiroad closure dataset was verified.
+- Added offline `build_barrier_pilot.py` for explicitly supplied public
+  WGS84 GeoJSON exports. It bounds input and region size, retains raw
+  source evidence/dates/hashes/counts and collapses only isolated
+  compatible reciprocal pairs within the experimental 5 m threshold.
+  Ambiguous, same-source, incompatible and boundary-near points remain
+  separate. The local prototype accepts `--barriers`, shows a dashed
+  regional boundary, count-based clusters, separate fence-opening and
+  unspecified-obstacle icons, provenance details and the existing barrier
+  visibility control. Outside the pilot boundary, no barrier markers
+  are displayed in this mode. Normal preview and production integration
+  unchanged. No new dependencies or combined dataset published.
+- The existing public OSM overview contains 45,366 Finland barrier
+  features, of which 303 are inside the existing Tervakoski/Riihimäki
+  pilot rectangle (24.40, 60.68, 24.91, 60.87). This is an input count,
+  not proof of real coverage. A synthetic CLI sample of six observations
+  produced five markers (one candidate pair, two ambiguous and two
+  single), 2,767 bytes before compression. No genuine MML observations
+  were loaded, and the sample is not a coverage or precision estimate.
+- Local validation: 12 pilot Python tests, 25 main Node tests, 15 existing
+  experimental prototype/overview Node tests, MapLibre style-spec checks
+  in both themes and both visibility states, Ruff lint/format (116 files),
+  mypy (33 sources), TypeScript, build and diff checks passed. Added a
+  dedicated pilot Python test step to CI. Initial root pytest import
+  failed because experiment namespace modules require the repository
+  on the Python path; placed the pilot tests alongside other experiments
+  and ran with `python -m pytest`. Local Chromium launch still fails
+  (MachPort permission denial); actual mobile/desktop rendering,
+  interactive overlap details, local server operation and resource
+  measurements not verified.
+- Next: obtain public KMTK `barrier` and `gate` exports for the sample
+  region using a supported delivery channel and record actual dates,
+  schema and completeness; inspect real source points, match precision,
+  coverage and visuals before a national package or subsequent pilot.
+  The available API requires a key and the managed environment cannot
+  fetch the sources directly. Do not invent counts or subtype codes and
+  do not distribute the combined candidate pending licensing review.
+  No commit, push or HAOS action performed.
+
+### Session — 2027-01-01 / RP02 real MML regional source pilot
+
+- Maintainer downloaded KMTK `barrier` and `gate` via the official beta
+  API for (24.40, 60.68, 24.91, 60.87) on 2027-01-01. The local GeoJSON
+  exports contain respectively 235 and 48 valid WGS84 points, all inside
+  the rectangle, with unique feature IDs, KMTK IDs and coordinates per
+  collection. The local acquisition metadata agrees with both counts;
+  `numberMatched` is null for both. The downloader followed next links,
+  but the retained files have no page-level evidence or authoritative
+  totals; completeness cannot independently be confirmed. Keep the
+  original separate exports and metadata outside Git. No API key stored.
+- Observed barrier schema: `barrier_type_id`, `country_of_location_id`,
+  `data_source_id`, `end_time`, `kmtk_id`, `start_time`, `version`,
+  `version_end_time`, `version_start_time`. Gate has the same observed
+  fields except `barrier_type_id`. Barrier subtype is null on 234 points
+  and raw code 2 on one; both collections have raw data source code 1.
+  No subtype or source-code meaning assumed without the verified codelist.
+  Record lifecycle timestamps are in September 2026 (start and version
+  start); they do not establish physical observation dates or current
+  access. The API beta snapshot is not a live closure feed.
+- Used the retained Finland schema-5 public base (built 2026-12-29,
+  source replication 2026-12-28T21:21:02Z). The z12 overview from that
+  base has 303 regional points but zero exported IDs. A z16 detail
+  extraction across 6,768 tile positions found 303 points with unique
+  IDs; both exports have the same regional input count. The nearest
+  same-type detailed position for each overview point is within 0.83 m
+  (not necessarily a one-to-one identity). Added bounded, repeatable
+  `export_barrier_region.mjs` and detailed extraction in `overview-data.mjs`,
+  no external downloads, dependencies or changes to the normal overview.
+  The actual exporter reproduced the one-off detailed export byte for byte.
+- Real z12 association: 586 observations, 516 markers, 70 candidate pairs,
+  425 singles and 21 ambiguous observations. Preferred z16 association:
+  586 observations, 515 markers, 71 candidate pairs (45 OSM–MML road
+  barrier, 26 OSM–MML fence opening), 423 singles and 21 ambiguous
+  observations (18 OSM, 3 MML gate). All 70 previously paired MML IDs
+  stayed paired; one additional MML barrier was paired. There are 212
+  MML-only display markers, not 212 confirmed new road obstacles; the
+  candidate display count is 70.0% higher than OSM alone. Every original
+  observation remains in the output, including ambiguous points. These
+  are association candidates, not verified match precision or coverage.
+  The 5 m threshold and generic marker policy remain unchanged.
+- Detailed combined candidate is 273,856 bytes (23,386 gzip bytes, Python
+  gzip default); retain only locally. No national size claim, routing
+  inference or distribution. Round-trip verification confirmed all 586
+  source IDs, input point coordinates and raw attributes exactly preserved.
+  The real-data JavaScript schema and MapLibre styles passed in both
+  themes and both barrier visibility states. Local validation: 12 pilot
+  Python tests, 25 root Node tests, 26 prototype Node tests, TypeScript,
+  build, Ruff lint/format (116 files), mypy (33 sources), and diff checks
+  passed. Added locked prototype npm install/test steps to CI; CI itself
+  has not run. The initial local TypeScript check lacked the executable;
+  installed the existing lockfile offline and reran successfully.
+- Preview server startup reached the loopback bind and failed with
+  EPERM under the managed runtime. Actual mobile/desktop rendering,
+  interaction, field validation and resource measurements still require
+  a running local preview on the maintainer's computer. No production
+  adoption, subsequent source pilot, Git commit/push or HAOS action.
+
+### Session — 2027-01-01 / RP02 preview query-string fix
+
+- Maintainer reached the local preview but the browser added
+  `?utm_source=chatgpt.com` to the root URL, which previously returned
+  HTTP 404. The development server now uses the literal request path
+  without the query string in all allowlist checks and tile-cache keys.
+  It neither decodes nor normalizes path segments and does not use query
+  parameters to select files. Raw exports remain inaccessible.
+- Actual handler regression checks cover the reported root URL, asset
+  queries, query-based file selection and both literal/encoded traversal.
+  All 26 prototype Node tests, server syntax and Git diff checks passed.
+  The maintainer must restart the local preview process to load the fix;
+  actual browser rendering is not yet confirmed. No commit or push.
+
+### Session — 2027-01-01 / RP02 optional MML raster hillshade pilot
+
+- Maintainer reported the barrier/port pilot works and its symbols look
+  good, and explicitly requested the next roadmap step. Screenshot shows
+  a working detailed map with barrier symbols and Digiroad status, but
+  not the regional candidate notice or MML-specific provenance. Record
+  the maintainer's report; do not infer independent proof of regional
+  matching, completeness, dark/mobile acceptance or production approval.
+- Reviewed approved RP02 scope and the current [MML Rinnevarjoste
+  product](https://www.maanmittauslaitos.fi/kartat-ja-paikkatieto/aineistot-ja-rajapinnat/tuotekuvaukset/rinnevarjostus).
+  The 8 and 32 m grayscale GeoTIFFs are derived from KM10, EPSG:3067,
+  CC BY 4.0, not elevation measurements. Use the existing rectangle and
+  source delivery date; the [file service technical description](https://www.maanmittauslaitos.fi/paikkatiedon-tiedostopalvelu/tekninen-kuvaus)
+  lists sheet numbers or whole country for this product, not BBOX.
+  Select covering sheets via Karttapaikka rather than downloading a
+  national package or harvesting WMTS tiles. Acquisition is explicit,
+  outside TrackAtlas and never required by runtime.
+- Added `build_hillshade_pilot.py` and an optional development-only
+  `hillshade.Dockerfile`. The builder validates bounded byte grayscale
+  source sheets/CRS/resolution, mosaics with alpha, clips to the region,
+  reprojects to EPSG:3857 and builds independent 256 px PNG MBTiles,
+  then `pmtiles convert`/`verify`. Initial candidates: 8 m z8–13 and
+  32 m z8–11 (native source resolution is distinct from rendered tile
+  pixel size). Records source hashes, actual delivery date, tile counts,
+  tool versions, build duration, archive size/hash, no credential.
+  Existing tools only: GDAL CLI, go-pmtiles v1.29.1 pinned multiarch
+  image; Debian bookworm build recipe. No runtime, HACS or HAOS changes.
+- Preview `--hillshade CACHE` adds a fixed local raster layer above the
+  land tint but below contours, water, roads, labels and barriers. It is
+  default visible only when the package is explicitly supplied; separate
+  checkbox, dark/light initial opacity, regional notice, CC BY attribution,
+  checksum/header/zoom/bounds checks, only manifest and archive served.
+  Two candidates are separate caches; restart preview with one or the
+  other for comparison. No external tile requests, terrain-RGB or routing.
+- Local runtime cannot resolve MML host and Docker socket access is denied;
+  host GDAL and pmtiles commands are unavailable. The actual conversion
+  pipeline/image, source nodata behavior, rendered seams, user review,
+  archive sizes/CPU/RAM and nationwide estimates are unverified. Synthetic
+  archive validation used the actual PMTiles reader and PNG fixture; the
+  test does not substitute for MML delivery or GDAL conversion. Next:
+  acquire only covering sheets for both resolutions, run the conversion
+  locally, check both themes/overlays and measure resource costs before
+  deciding a production package. Do not waive RP02.4.5 HAOS gates or
+  prior surface/barrier limitations. No commit/push or distribution.
+- Validation: 14 combined barrier/hillshade Python tests, 29 prototype
+  Node tests, 25 root Node tests, TypeScript, build, Ruff lint/format
+  (118 files), mypy (33 sources), and Git diff check passed. The Python
+  tests validate source metadata and MBTiles PNG header/zoom contracts;
+  the Node tests validate actual synthetic PMTiles reader/range handling,
+  corrupt archive rejection and both themes with terrain and Digiroad.
+  CI configuration includes the hillshade Python tests; CI not run yet.
+
+### Session — 2027-01-01 / RP02 delivered hillshade inputs
+
+- Inspected the actual L4241 (8 m, 4,301,040 bytes) and L42 (32 m,
+  4,381,269 bytes) GeoTIFFs using Pillow, including decoded grayscale
+  values. Both are 3000 × 1500, unsigned 8-bit single-band, LZW,
+  EPSG:3067, NoData 0, decoded values 1–255. Their original extents
+  in ETRS-TM35FIN are respectively (356000, 6738000, 380000, 6750000)
+  and (308000, 6714000, 404000, 6762000). Both sidecars confirm
+  TIFF, CRS, sheet ID and update timestamps 2025-03-03T04:59:22.382980Z
+  and 2025-03-03T04:59:44.130973Z respectively; the actual delivery
+  date is 2027-01-01, not a measured terrain date.
+- L42 covers the agreed WGS84 pilot rectangle; L4241 covers part.
+  The additional 8 m sheets for coverage are L4242, L4243, L4244,
+  L4232 and L4234, based on the local sheet index. The maintainer
+  asked to test with these two sheets first. Compare imagery inside
+  the overlap; do not infer full-region size/cost from the two
+  unequal inputs. Missing imagery is intentionally transparent.
+- Builder now includes actual sheet bounds, optional sidecar file hash,
+  sheet and update timestamp in the manifest, without requiring sidecars
+  that were not supplied. Validates CRS, TIFF format, sheet ID and
+  timezone for provided sidecars. Preview attribution now links CC BY
+  4.0 and specifies modifications. Reviewed MML and Creative Commons
+  terms; keep data rights separate from TrackAtlas software license.
+- Real raster conversion and browser preview remain pending: Docker
+  socket access is denied in this session and the required host CLIs
+  are missing. The TIFFs and sidecars remain in Downloads, outside Git.
+  Use the documented Docker commands on the maintainer's Mac for both
+  resolutions. No additional downloads necessary for this first test.
+- Validation after the metadata/attribution changes: 15 combined
+  barrier/hillshade Python tests, 29 prototype Node tests, Ruff
+  format/lint on the changed Python files, parsing both actual MML
+  sidecars and Git diff check passed. The Docker conversion was not run.
+
+### Session — 2027-01-01 / RP02 hillshade overview conversion fix
+
+- Maintainer's terminal log confirms Docker image build success and
+  both real TIFFs successfully passed source validation, VRT creation,
+  Web Mercator warp (8 m: 2972 × 2268; 32 m: 743 × 568), PNG MBTiles
+  creation and GDAL overview return status. Both then failed the
+  strict complete-zoom check, before PMTiles conversion or publication.
+  Neither output directory was created. Do not claim real visual success.
+- The small raster extent is consistent with the GDAL MBTiles overview
+  limit below a tile-sized image. Replace implicit `gdaladdo` with
+  direct GDAL raster creation at each required zoom, bilinear at the
+  finest level and average downsampling at coarser levels. Copy GDAL's
+  encoded PNG tiles with unchanged TMS coordinates into the highest-zoom
+  MBTiles database, update minzoom/maxzoom and keep full validation.
+  No dependency, tile format, zoom contract or security change. Missing
+  or wrong levels now report actual and expected zooms.
+- Validation: 16 combined barrier/hillshade Python tests (including
+  SQLite tile/metadata merge, wrong zoom and duplicate rejection),
+  three hillshade Node tests, Ruff format/lint and Git diff check passed.
+  Docker socket remains denied locally. The maintainer can rerun both
+  commands with the existing image and mounted updated code; no rebuild
+  or new downloads needed. Actual conversion, resource measurements
+  and browser acceptance remain pending. No commit/push.
+
+### Session — 2027-01-01 / RP02 real hillshade PMTiles validation
+
+- Maintainer successfully reran both conversions. Inspected both
+  delivered archives and manifests locally with the actual preview
+  cache validator, PMTiles reader and Pillow PNG decoder. Archive
+  SHA-256, byte sizes, PMTiles v3 PNG headers, bounds, tile counts at
+  every zoom and the original source TIFF/sidecar hashes all match.
+  Decoded every tile at 256 × 256; grayscale and grayscale+alpha only.
+  No entirely transparent stored tile or corrupt PNG; partially
+  transparent edge tiles are present at every zoom.
+- 8 m L4241: 2,730,574 bytes, 2.18 s conversion (manifest, excluding
+  initial container startup), z8–13 counts 1/2/4/11/23/61 (102 total).
+  32 m L42: 479,431 bytes, 0.57 s, z8–11 counts 1/2/4/12 (19 total).
+  GDAL 3.6.2 and go-pmtiles v1.29.1. Both use the agreed WGS84
+  bounds and contain CC BY 4.0 provenance and delivery date.
+- Verified raster pixels at longitude/latitude 24.65/60.78
+  are fully opaque in both max-zoom candidates. At 24.85/60.72
+  the 8 m candidate has no imagery while 32 m is opaque, as expected
+  from incomplete sheet coverage. The sizes are not a like-for-like
+  regional resource comparison; no nationwide estimate or package
+  choice is justified yet.
+- Attempted to start the full preview with the existing schema 5
+  national OSM, contours, Digiroad, regional barriers and 8 m shade.
+  OSM/Digiroad checksums and cache loading succeeded; the local
+  execution sandbox denied listening on 127.0.0.1:8765 (EPERM).
+  The maintainer must launch the preview from their Terminal; actual
+  MapLibre rendering, theme/mobile usability, seams, toggle, visual
+  contrast and user acceptance remain pending. Prototype Node tests
+  29/29 and Git diff check passed. No source code change, commit or push.
+
+- Maintainer's first browser screenshot displayed the older base preview
+  (no Hillshade checkbox or MML pilot notice). Their terminal log confirms
+  both new preview launches failed with EADDRINUSE on 127.0.0.1:8765.
+  Local lsof independently identified Node PID 41402 listening on that
+  port, with working directory in the archived original project checkout,
+  which does not contain the hillshade module. Restart the old server
+  from the active pilot worktree with the explicit --hillshade cache,
+  then confirm /hillshade.json and the checkbox before evaluating contrast.
+  This is a preview process conflict, not evidence of a raster defect.
+
+- Maintainer supplied three subsequent screenshots demonstrating actual
+  light-theme hillshade rendering at detailed, intermediate and wider
+  map scales. The detailed/intermediate views show shaded relief with
+  readable surface lines, contours and barrier symbols; water is not
+  shaded. The wider view shows the expected abrupt edge of the regional
+  raster, with the remainder of the basemap unshaded. No obvious tile
+  seam is visible at screenshot scale. The screenshot crop does not
+  identify the manifest resolution and the views are not a controlled
+  8 m versus 32 m comparison. Record initial visual success, not final
+  acceptance. Same-extent comparison, toggle, dark theme and mobile
+  validation remain open. No source changes.
+
+- Maintainer confirmed the first three screenshots were 8 m and supplied
+  three 32 m screenshots (32 m attribution visible), including a close
+  view, the complete regional footprint and an overview at z8.2.
+  The coarser imagery visibly renders relief while contours, roads and
+  barriers remain legible; no obvious corrupt tiles or seams are visible.
+  At close scale the shade is smoother than the 8 m example. The
+  maintainer considers the finer resolution to add no practical value.
+  Prefer 32 m (z8–11) as the candidate for subsequent validation.
+  The views are not pixel-aligned A/B measurements and do not establish
+  performance, full-country size, dark-theme or mobile acceptance.
+  Retain both conversion paths and artifacts for reproducibility;
+  no production defaults, distribution, source code or git changes.
+
+### Session — 2027-01-01 / RP02 Finland 32 m hillshade preparation
+
+- Maintainer explicitly selected 32 m, confirmed dark theme and mobile
+  views are OK. Record maintainer acceptance, not independent device QA.
+- Estimated national size from measured regional 479,431-byte archive:
+  projected pilot area 2,459.43 km² (Web Mercator); existing local
+  Finland OSM administrative multipolygon 2,072,029.98 projected km²,
+  factor 842.48 (403.91 MB); enclosing rectangle factor 1595.73
+  (765.04 MB). These are compression-density scenarios, not a confidence
+  interval or measured nationwide size. Provisional installed budget
+  1 GB. Old 2019 KM10 source index has 122 parent 32 m sheet codes;
+  source TIFF L42 4,381,269 bytes implies approximately 0.53 GB
+  at equal compression. The current delivery list and size are unknown.
+- Added explicit `--finland` development conversion and manifest
+  status `finland-preview` only for 32 m with fixed rectangle
+  (19.0,59.4,31.7,70.2), z8–11, 100–256 unique sheet names,
+  2 GiB source/archive limits, 50,000 tiles, 12 GiB scratch floor.
+  The broader count/size limits apply only to national mode.
+  Existing regional limits and optional 8 m developer recipe retained.
+  Country preview validates its manifest and complete archive hash
+  separately; national shade does not force initial zoom to a region.
+  Intermediates are removed after consumption. Source data, independent
+  map inventory, production package installation and release gates
+  remain unchanged. No new dependencies.
+- National delivery is missing and Docker is not accessible from the
+  local session. The actual conversion, completeness/coverage, national
+  rendering, CPU/RAM, final size and HAOS acceptance remain pending.
+  Next: maintainer downloads national 32 m TIFF + metadata from
+  Karttapaikka and runs documented offline Docker build; validate before
+  adopting a production package or starting orthophoto work.
+- Validation: 18 combined barrier/hillshade Python tests, 30 Node
+  prototype tests, Ruff format/lint on changed Python files and Git diff
+  check passed. The new server validator also accepted both existing
+  real regional archives. The local Downloads volume had 77 GiB free.
+  No commit, push or production changes.
+
+### Session — 2027-01-01 / RP02 Finland 32 m delivery inspection
+
+- Karttapaikka allowed at most 100 sheets per order; the maintainer's
+  screenshot showed 120 selected nationwide. Two delivered ZIPs contain
+  30 and 90 GeoTIFFs, respectively. All 120 unique sheets are extracted
+  in `Downloads/TrackAtlas-MML-hillshade/finland-32m`, byte-for-byte
+  CRC/size matching the ZIP directory entries. No extra/missing or
+  duplicate delivery entries; 288,187,530 bytes extracted.
+- Opened and decoded all 120 GeoTIFFs with Pillow: 3000 × 1500,
+  unsigned 8-bit single-band grayscale, EPSG:3067, 32 × 32 m,
+  LZW, NoData 0; 120 distinct sheet extents. Aggregate bounds
+  E20000–788000, N6570000–7818000. The historical 2019 KM10
+  parent index also contains K23 and K24, not in this current
+  120-sheet delivery; do not infer missing current sheets solely
+  from that different historical product. No separate metadata
+  sidecars were supplied in either national ZIP. Preserve actual
+  delivery date 2027-01-01 and GeoTIFF-derived provenance without
+  inventing source update dates.
+- The intended national output directory does not exist and 77 GiB
+  free on the Downloads volume exceeds the 12 GiB scratch floor.
+  All supplied input sheets are valid; national conversion and
+  rendered geographical coverage are still pending. Docker remains
+  inaccessible from the session; maintainer will run the existing
+  image with the updated mounted builder. No code change or commit.
+
+### Session — 2027-01-01 / RP02 real Finland 32 m PMTiles inspection
+
+- Maintainer successfully built national raster with GDAL 3.6.2 and
+  go-pmtiles v1.29.1. Actual archive is 240,349,381 bytes
+  (240.35 MB / 229.21 MiB); conversion took 160.9 s (manifest).
+  The earlier 400–800 MB area-density estimate was conservative;
+  use the measured result for this candidate rather than extrapolation.
+- Preview's actual cache validator accepted file length, SHA-256,
+  PMTiles v3 PNG header, bounds and zoom range. All 120 original
+  TIFF source hashes match the manifest; actual delivery 2027-01-01.
+  The actual PMTiles reader enumerated and Pillow decoded every
+  addressed tile (7,686; z8:120, z9:410, z10:1,491, z11:5,665).
+  Every tile is 256 × 256 grayscale PNG; 6,624 L and 1,062 LA
+  (transparent edges), no entirely transparent stored tile or
+  corrupt raster. Header bounds agree with the fixed Finland extent.
+- Sampled opaque pixels at z8 and z11 in Helsinki, Turku, Åland,
+  Tampere, Tervakoski, Joensuu, Vaasa, Oulu, Kuusamo, Rovaniemi,
+  Ivalo, Utsjoki, Kilpisjärvi and Käsivarsi; test point outside the
+  declared rectangle has no tile. These are representative sample
+  checks, not exhaustive geographic coverage or seam validation.
+- Next: maintainer launches national preview with Finland shade,
+  existing contours and Digiroad. Omit the regional MML barrier
+  candidate for the national coverage test; ordinary OSM barriers
+  remain present. Check northern/coastal details, sheet transitions,
+  dark/light and mobile. Real HAOS resource, backup/restore and
+  independent package lifecycle acceptance remain mandatory.
+  No commit, production package or push.
+
+### Session — 2027-01-01 / RP02 relief regression and orthophoto preparation
+
+- Maintainer confirmed national 32 m hillshade renders well. This is
+  visual approval of the development candidate, not HAOS package lifecycle
+  acceptance. The measured national archive remains 240,349,381 bytes.
+- Maintainer noticed missing elevation coloring in the standalone pilot.
+  The approved HAOS relief style was never wired into this separate preview.
+  Restored it through an explicit `--relief CACHE` option, with the same
+  always-visible palette and opacity in both themes, below hillshade and
+  contours, water, roads and labels. Actual existing 3,495,659-byte relief
+  PMTiles passed the new size/hash/vector-header validator; no rebuild
+  or new download is needed. Browser visual retest is pending.
+- Prepared the independent orthophoto experiment: bounded Tervakoski
+  rectangle, native RGB JPEG2000 inputs, four nominal resolutions,
+  PNG transparency, independently versioned manifests and optional local
+  aerial-map toggle. No actual orthophoto sheets have been supplied or
+  converted yet. Compression comparison and real resource/render tests,
+  source photography dates and coverage remain open. No production changes.
+- Validation: 24 focused Python tests and 33 prototype Node tests passed,
+  including palette parity with the HAOS style, layer order, opt-in and
+  manifest guards. Ruff lint passed for the new Python files. No commit.
+
+### Session — 2027-01-01 / RP02 orthophoto input selection
+
+- Maintainer confirmed the restored elevation tint and 32 m hillshade
+  render well together. Standalone visual acceptance recorded; HAOS
+  resource/lifecycle validation remains pending.
+- Orthophoto pilot uses the existing 8 m hillshade sheet L4241's
+  EPSG:3067 bounds (356000–380000 E, 6738000–6750000 N), and the
+  official TM35 1:10,000 subdivision. The fixed pilot rectangle
+  intersects four 6 km sheets: L4241E, L4241F, L4241G and L4241H.
+  Request the latest natural-color Ortokuva JPEG2000 files and
+  associated metadata through Karttapaikka. Confirm delivery and
+  coverage against real source metadata before conversion.
+- No new implementation or commit; awaiting source JP2 delivery.
+
+### Session — 2027-01-01 / RP02 real orthophoto input inspection
+
+- Four JP2 sheets delivered to `Downloads/TrackAtlas-MML-orthophoto/source`
+  (2027-01-01): L4241E 107,962,291 bytes, L4241F 107,470,279 bytes,
+  L4241G 107,981,769 bytes, L4241H 107,981,384 bytes. Total
+  431,395,723 bytes (411.41 MiB). All four file SHA-256 values were
+  computed, and JP2 box lengths agree with the actual file sizes.
+- JP2 embedded GML and GeoTIFF UUID both specify EPSG:3067 and
+  0.5 m pixel spacing. All four are 12,000 × 12,000 RGB images;
+  Pillow/OpenJPEG decoded each at reduced 1:8 resolution successfully.
+  The four adjacent sheets cover E 368000–380000, N 6738000–6750000,
+  containing the whole fixed pilot rectangle. No separate metadata
+  sidecars or capture dates supplied; do not infer photography dates
+  from the delivery date. Full GDAL conversion remains to be tested.
+- Host reports 76 GiB free disk space. Maintainer will run the existing
+  Docker conversion image sequentially for 4/2/1/0.5 m PNG baselines;
+  source remains read-only to the builder and outputs separate.
+  No implementation change, commit, or production packaging.
+
+### Session — 2027-01-01 / RP02 real orthophoto PNG candidates
+
+- Maintainer built all four variants with GDAL 3.6.2 and go-pmtiles
+  v1.29.1. Measured archives and recorded conversion duration:
+  4 m z8–14: 2,265,426 bytes, 32 tiles, 3.21 s;
+  2 m z8–15: 8,409,427 bytes, 104 tiles, 5.84 s;
+  1 m z8–16: 32,608,226 bytes, 328 tiles, 12.92 s;
+  0.5 m z8–17: 125,719,538 bytes, 1,165 tiles, 40.49 s.
+- Actual preview cache validator accepted each archive's size, checksum,
+  bounds, PNG PMTiles v3 header and zoom range. Source sizes and hashes
+  match all original JP2 files in all four manifests. Enumerated all
+  1,629 addressed tiles through the real PMTiles reader; Pillow decoded
+  every PNG as 256 × 256 RGB/RGBA with no entirely transparent tile.
+  At each variant's max zoom, 25 representative interior points had
+  opaque pixels, including across source-sheet boundaries. Sample checks
+  do not prove exhaustive geographic or visual seam quality.
+- Next: visually compare all four archives at the same map scale and
+  location using `--orthophoto`, switch between standard and aerial
+  maps, verify other overlays, light/dark/mobile, render cost and
+  imagery quality. PNG is a baseline; compression comparison,
+  production package lifecycle, source capture dates and HAOS
+  resource/acceptance remain pending. No commit.
+
+### Session — 2027-01-01 / RP02 orthophoto experiment closed
+
+- Maintainer reviewed all four real aerial-map variants. 4 m was coarse,
+  2 m improved readability, and finer imagery provided mainly close-zoom
+  detail. The 2 m PNG archive extrapolates to roughly 167 GB for Finland
+  excluding seawater; this is a simple area estimate, not a measured
+  national size. Maintainer explicitly rejected aerial imagery due to
+  storage requirements. Do not implement even regional aerial packs or
+  continue with compression experiments.
+- Removed the experimental JP2 converter, aerial map style, preview
+  flag/routes/controls and corresponding tests/CI step; retained the
+  separate relief/hillshade layer-order test. The existing base map,
+  contours, 32 m hillshade, Digiroad and barriers are unchanged.
+  Local downloaded source and generated archives are preserved outside
+  the repository. ROADMAP, DECISIONS, ROUTE_PLANNING and preview README
+  reflect the closed experiment; historical measurements remain here.
+- Validation: 18 focused Python tests and 31 prototype Node tests passed;
+  Git diff whitespace check passed. No commit, push or production changes.
+
+### Session — 2027-01-01 / RP02 PR preparation
+
+- Reviewed the accumulated RP02 MML barrier/gate and 32 m hillshade
+  experiments, relief restoration and orthophoto rejection as one
+  development-only change set. Source raster/GeoJSON/PMTiles files are
+  excluded; no production installer or routing change.
+- GitHub comparison confirms PR #126's merged main has identical tree
+  content to the local branch base c89b534 (one merge commit ahead).
+- Local Ruff lint/format (118 files), mypy (33 files), frontend type check
+  and build, 18 focused Python, 25 frontend Node and 31 prototype Node
+  tests passed. Full pytest could not collect five SQLCipher-dependent
+  test modules because the available local venv lacks `sqlcipher3`;
+  full CI including encryption tests and HAOS acceptance remains required.
+  Local git fetch failed due to restricted network/DNS.

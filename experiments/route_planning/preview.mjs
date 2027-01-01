@@ -1,7 +1,9 @@
 import { bindBarrierIcons, renderBarrierLegend, setBarrierVisibility, barrierHits, expandBarrierCluster, barrierPointLayers } from "./barriers.mjs";
 import { loadDigiroad, addDigiroadStyle, digiroadOptions, bindDigiroadControls, reportDigiroad, isDigiroadArchiveRequest, updateDigiroadLegend, digiroadDetailLayer } from "./digiroad.mjs";
-import { loadTerrain, addTerrainStyle, bindTerrainControl, reportTerrain, isTerrainArchiveRequest } from "./terrain.mjs";
+import { loadRelief, addReliefStyle, isReliefArchiveRequest, loadTerrain, addTerrainStyle, bindTerrainControl, reportTerrain, isTerrainArchiveRequest } from "./terrain.mjs";
+import { loadHillshade, addHillshadeStyle, bindHillshadeControl, isHillshadeArchiveRequest } from "./hillshade.mjs";
 import { localMapRequest, mapStyle, roadLegend } from "./style.mjs";
+import { addBarrierPilotStyle, validateBarrierPilot, appendBarrierPilotDetails } from "./barrier-pilot.mjs";
 
 const status = document.querySelector("#status");
 const gates = document.querySelector("#gates");
@@ -29,12 +31,32 @@ async function openMap() {
   const metadata = await archive.getMetadata();
   const contextLayers = (metadata.vector_layers ?? []).map(layer => layer.id);
   const terrain = await loadTerrain();
+  loadingStage = "reading optional elevation-color manifest";
+  const relief = await loadRelief();
+  loadingStage = "reading optional hillshade manifest";
+  const hillshade = await loadHillshade();
   loadingStage = "reading optional Digiroad manifest";
   const digiroad = await loadDigiroad();
-  const style = () => addDigiroadStyle(
-    addTerrainStyle(mapStyle(archiveUrl, dark.checked, gates.checked, contextLayers),
+  loadingStage = "reading regional barrier candidate";
+  const barrierResponse = await fetch("/barrier-pilot.geojson");
+  if (!barrierResponse.ok) throw new Error("Barrier candidate unavailable");
+  const barrierData = await barrierResponse.json();
+  const barrierPilot = barrierData ? validateBarrierPilot(barrierData) : null;
+  if (barrierPilot) {
+    const candidate = barrierPilot.pilot;
+    const note = document.querySelector("#barrier-pilot-note");
+    note.hidden = false;
+    note.textContent = "Regional association pilot only. Barriers are shown only inside the dashed boundary. " +
+      candidate.observations + " supplied observations, " + candidate.markers + " candidate markers. " +
+      "OSM: " + candidate.sources.osm.delivery_date + "; MML barrier: " +
+      candidate.sources.mml_barrier.delivery_date + "; MML gate: " + candidate.sources.mml_gate.delivery_date +
+      ". Source coverage may be incomplete. Dates describe source delivery, not live conditions. Nearby pairs are not confirmed identities.";
+  }
+  const style = () => addBarrierPilotStyle(addDigiroadStyle(
+    addTerrainStyle(addReliefStyle(addHillshadeStyle(mapStyle(archiveUrl, dark.checked, gates.checked, contextLayers),
+      hillshade, dark.checked, document.querySelector("#hillshade").checked), relief, dark.checked),
       terrain, dark.checked, document.querySelector("#contours").checked),
-    digiroad, dark.checked, digiroadOptions());
+    digiroad, dark.checked, digiroadOptions()), barrierPilot, dark.checked);
   const schemaVersion = String(metadata.version ?? "unknown");
   status.dataset.schemaVersion = schemaVersion;
   // Fixed public test locations, never write the viewed position to the URL.
@@ -45,7 +67,11 @@ async function openMap() {
     "#nuuksio": { center: [24.56, 60.29], zoom: 12 },
     "#inari": { center: [27.0270, 68.9060], zoom: 12 },
   };
-  const initialView = countryViews[location.hash] ?? {
+  const regionalBounds = (hillshade?.status === "regional-preview" ? hillshade.bounds : null) ?? barrierPilot?.pilot.bounds;
+  const initialView = regionalBounds ? {
+    bounds: [regionalBounds.slice(0, 2), regionalBounds.slice(2)],
+    fitBoundsOptions: {padding: 25},
+  } : countryViews[location.hash] ?? {
     center: [header.centerLon, header.centerLat],
     zoom: Math.min(header.maxZoom, Math.max(header.centerZoom, 12)),
   };
@@ -58,6 +84,8 @@ async function openMap() {
     style: style(),
     transformRequest(url) {
       if (isDigiroadArchiveRequest(url, location.origin, digiroad)) return { url };
+      if (isHillshadeArchiveRequest(url, location.origin, hillshade)) return { url };
+      if (isReliefArchiveRequest(url, location.origin, relief)) return { url };
       if (isTerrainArchiveRequest(url, location.origin, terrain)) return { url };
       // The registered protocol converts this local archive URL into range requests.
       if (url === "pmtiles://" + archiveUrl) return { url };
@@ -66,8 +94,9 @@ async function openMap() {
     },
   });
   bindBarrierIcons(map);
-  renderBarrierLegend(document.querySelector("#barrier-legend"));
+  renderBarrierLegend(document.querySelector("#barrier-legend"), Boolean(barrierPilot));
   bindTerrainControl(map, terrain);
+  bindHillshadeControl(map, hillshade);
   bindDigiroadControls(map, digiroad);
   map.addControl(new maplibregl.NavigationControl());
   let mapFailed = false;
@@ -79,6 +108,7 @@ async function openMap() {
   map.on("idle", () => {
     if (mapFailed) return;
     reportTerrain(map, terrain, status);
+    if (hillshade) status.dataset.hillshade = String(document.querySelector("#hillshade").checked);
     reportDigiroad(map, digiroad, status);
     initialLoadMs ??= Math.round(performance.now() - start);
     const roadFeatures = map.queryRenderedFeatures({
@@ -134,13 +164,19 @@ async function openMap() {
     if (!map.isStyleLoaded()) return;
     const visibleLayers = ["roads", "better-tracks", "other-tracks", "paths"];
     if (gates.checked && expandBarrierCluster(map, event.point)) return;
-    const gate = gates.checked && barrierHits(map, event.point)[0];
+    const gateHits = gates.checked ? barrierHits(map, event.point) : [];
+    const gate = gateHits[0];
     const base = map.queryRenderedFeatures(event.point, { layers: visibleLayers })[0];
     const hit = digiroadDetailLayer(map, digiroad);
     const supplemental = hit && map.queryRenderedFeatures(event.point, { layers: [hit] })[0];
     const feature = gate || supplemental || base;
     if (!feature) return;
     const details = document.createElement("div");
+    if (barrierPilot && gate) {
+      appendBarrierPilotDetails(details, gateHits);
+      new maplibregl.Popup().setLngLat(event.lngLat).setDOMContent(details).addTo(map);
+      return;
+    }
     for (const [name, value] of Object.entries(feature.properties)) {
       const row = document.createElement("div");
       if (feature.source === "digiroad" && (value === "" || value === 0)) continue;
