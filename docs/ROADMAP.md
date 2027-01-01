@@ -144,12 +144,13 @@ automatic network-coverage optimization is not a prerequisite.
      restart/offline and rollback); see PROGRESS.md. Pilot PR #131 merged
      before starting hillshade. Public distribution remains gated by
      RP02-A03 and RP02-A04; remaining acceptance checks are open.
-  2. Production lifecycle support for the accepted national 32 m MML
-     hillshade implemented in a focused branch; companion release and
-     actual HAOS installation/render acceptance remain pending.
-  3. Prioritize integrating the local map into the existing map workspace
-     as the third Route planner mode, replacing the test dialog (approved
-     by the maintainer as the next focused PR before the pavement pilot).
+  2. National 32 m MML hillshade production lifecycle support merged
+     (PR #132), Valhalla 1.6.2 released (PR #133 and Apps commit
+     `66d2b56`), and installation/render/restart acceptance confirmed
+     by the maintainer on reference HAOS. See PROGRESS.md.
+  3. Full-workspace Route planner mode implemented in this focused PR,
+     replacing the test dialog. CI and real HAOS acceptance pending
+     before the pavement pilot.
      Hide the recorded-activity shortcuts, filter ribbon, library launcher
      and history summary only in Route planner. Retain shared map settings,
      update badge, mode navigation and vault controls. Design new planning

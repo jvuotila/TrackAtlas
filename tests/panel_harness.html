@@ -323,7 +323,11 @@
           return;
         }
         if (path === "/api/trackatlas/public-map/status") {
-          resolve(Response.json({error: "not_installed"}, {status: 404}));
+          window.plannerStatusRequests = (window.plannerStatusRequests ?? 0) + 1;
+          window.plannerStatusSignal = options.signal;
+          const missing = () => resolve(Response.json({error: "not_installed"}, {status: 404}));
+          if (params.has("waitPlanner")) window.finishPlannerStatus = missing;
+          else missing();
           return;
         }
         if (path === "/api/trackatlas/usage-report") {

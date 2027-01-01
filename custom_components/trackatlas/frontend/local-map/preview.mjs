@@ -7,7 +7,7 @@ const base = new URL("./", import.meta.url).href;
 const endpoint = "/api/trackatlas/public-map/";
 const scripts = new Map();
 
-// Load the bundled renderer only if the experimental view is opened.
+// Load the bundled renderer only when the planner is opened.
 function loadScript(name) {
   if (!scripts.has(name)) {
     const promise = new Promise((resolve, reject) => {
@@ -26,8 +26,8 @@ function loadScript(name) {
   return scripts.get(name);
 }
 
-function loadStyles(dialog) {
-  if (dialog.querySelector("link[data-local-map]")) return Promise.resolve();
+function loadStyles(workspace) {
+  if (workspace.querySelector("link[data-local-map]")) return Promise.resolve();
   return new Promise((resolve, reject) => {
     const link = document.createElement("link");
     link.rel = "stylesheet";
@@ -38,7 +38,7 @@ function loadStyles(dialog) {
       link.remove();
       reject(new Error("Local map stylesheet unavailable"));
     };
-    dialog.prepend(link);
+    workspace.prepend(link);
   });
 }
 
@@ -48,29 +48,26 @@ export function compatibleDigiroadPackage(info, baseVersion) {
     typeof baseVersion === "string" && info.base_sha256 === baseVersion;
 }
 
-export async function openPreview(dialog, hass, signal, text) {
-  const status = dialog.querySelector(".local-map-status");
-  const container = dialog.querySelector(".local-map-canvas");
-  const gates = dialog.querySelector(".local-map-gates");
-  const dark = dialog.querySelector(".local-map-dark");
-  const diagnostics = dialog.querySelector(".local-map-diagnostics");
-  const coverage = dialog.querySelector(".local-map-digiroad-coverage");
-  const condition = dialog.querySelector(".local-map-digiroad-condition");
-  const terrain = dialog.querySelector(".local-map-terrain");
-  const hillshade = dialog.querySelector(".local-map-hillshade");
-  const received = dialog.querySelector(".local-map-condition-date");
+export async function openPreview(workspace, hass, signal, text) {
+  const status = workspace.querySelector(".local-map-status");
+  const refresh = workspace.querySelector(".local-map-refresh");
+  const container = workspace.querySelector(".local-map-canvas");
+  const gates = workspace.querySelector(".local-map-gates");
+  const dark = workspace.querySelector(".local-map-dark");
+  const diagnostics = workspace.querySelector(".local-map-diagnostics");
+  const coverage = workspace.querySelector(".local-map-digiroad-coverage");
+  const condition = workspace.querySelector(".local-map-digiroad-condition");
+  const terrain = workspace.querySelector(".local-map-terrain");
+  const hillshade = workspace.querySelector(".local-map-hillshade");
+  const received = workspace.querySelector(".local-map-condition-date");
   received.hidden = true;
   terrain.closest("label").hidden = true;
-  terrain.checked = false;
   hillshade.closest("label").hidden = true;
-  hillshade.checked = true;
   let hillshadeDelivered;
   const terrainOptions = () => ({ terrain: terrain.checked, hillshade: hillshade.checked, hillshadeDelivered });
-  const note = dialog.querySelector(".local-map-digiroad-note");
+  const note = workspace.querySelector(".local-map-digiroad-note");
   const controls = [coverage, condition];
-  diagnostics.open = false;
   diagnostics.hidden = true;
-  coverage.checked = false;
   condition.closest("label").hidden = true;
   note.hidden = true;
   const options = () => ({ coverage: coverage.checked, condition: condition.checked });
@@ -91,8 +88,10 @@ export async function openPreview(dialog, hass, signal, text) {
   try {
     status.textContent = text.localMapLoading;
     const response = await hass.fetchWithAuth(endpoint + "status", { signal });
+    if (!active()) return;
     if (response.status === 404) {
       status.textContent = text.localMapMissing;
+      refresh.hidden = false;
       return;
     }
     if (!response.ok) throw new Error("Local map service unavailable");
@@ -102,7 +101,7 @@ export async function openPreview(dialog, hass, signal, text) {
       throw new Error("Incompatible map package");
     }
     if (!active()) return;
-    await Promise.all([loadScript("maplibre-gl.js"), loadScript("pmtiles.js"), loadStyles(dialog)]);
+    await Promise.all([loadScript("maplibre-gl.js"), loadScript("pmtiles.js"), loadStyles(workspace)]);
     if (!active()) return;
     const baseVersion = info.sha256;
     const archiveUrl = location.origin + endpoint + "finland.pmtiles";
@@ -167,6 +166,7 @@ export async function openPreview(dialog, hass, signal, text) {
         throw new Error("Digiroad service unavailable");
       }
     } catch {
+      if (!active()) return;
       note.textContent = text.localMapDigiroadUnavailable;
       note.hidden = false;
     }
@@ -270,7 +270,7 @@ export async function openPreview(dialog, hass, signal, text) {
     });
     bindBarrierIcons(map);
     map.on("click", event => expandBarrierCluster(map, event.point));
-    map.addControl(new window.maplibregl.NavigationControl());
+    map.addControl(new window.maplibregl.NavigationControl(), "bottom-right");
     gates.addEventListener("change", () => { if (map) setBarrierVisibility(map, gates.checked); }, { signal });
     for (const control of controls) control.addEventListener("change", () => { if (map) setDigiroadVisibility(map, options()); }, { signal });
     diagnostics.addEventListener("toggle", () => {
@@ -289,8 +289,10 @@ export async function openPreview(dialog, hass, signal, text) {
     let loadMs;
     let failed = false;
     map.on("error", () => {
+      if (!active()) return;
       failed = true;
       status.textContent = text.localMapFailed;
+      refresh.hidden = false;
     });
     map.on("idle", () => {
       if (!active() || failed || !map) return;
@@ -301,6 +303,9 @@ export async function openPreview(dialog, hass, signal, text) {
     });
   } catch {
     close();
-    if (active()) status.textContent = text.localMapFailed;
+    if (active()) {
+      status.textContent = text.localMapFailed;
+      refresh.hidden = false;
+    }
   }
 }

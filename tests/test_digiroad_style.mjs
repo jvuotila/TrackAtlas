@@ -192,3 +192,42 @@ test('national hillshade is an independent raster overlay in both themes', async
     const without = addTerrainStyle(mapStyle(archive), {}, false, {});
     assert.equal(without.sources.hillshade, undefined);
 });
+
+test('missing planner package offers a retry without loading the renderer', async () => {
+    const { openPreview } = await import('../custom_components/trackatlas/frontend/local-map/preview.mjs');
+    const elements = new Map();
+    const workspace = {
+        querySelector(selector) {
+            if (!elements.has(selector)) elements.set(selector, { hidden: true, closest() { return this; } });
+            return elements.get(selector);
+        },
+    };
+    const controller = new AbortController();
+    await openPreview(workspace, { fetchWithAuth: async () => ({ status: 404 }) },
+        controller.signal, { localMapLoading: 'Loading', localMapMissing: 'Missing' });
+    assert.equal(elements.get('.local-map-status').textContent, 'Missing');
+    assert.equal(elements.get('.local-map-refresh').hidden, false);
+    controller.abort();
+});
+
+test('late missing-package response cannot overwrite a newer planner session', async () => {
+    const { openPreview } = await import('../custom_components/trackatlas/frontend/local-map/preview.mjs');
+    const elements = new Map();
+    const workspace = {
+        querySelector(selector) {
+            if (!elements.has(selector)) elements.set(selector, { hidden: true, closest() { return this; } });
+            return elements.get(selector);
+        },
+    };
+    const controller = new AbortController();
+    let resolveStatus;
+    const pending = openPreview(workspace, {
+        fetchWithAuth: () => new Promise(resolve => { resolveStatus = resolve; }),
+    }, controller.signal, { localMapLoading: 'Loading', localMapMissing: 'Missing' });
+    controller.abort();
+    elements.get('.local-map-status').textContent = 'New session';
+    resolveStatus({ status: 404 });
+    await pending;
+    assert.equal(elements.get('.local-map-status').textContent, 'New session');
+    assert.equal(elements.get('.local-map-refresh').hidden, true);
+});
