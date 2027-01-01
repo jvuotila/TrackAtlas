@@ -71,7 +71,7 @@ def test_plan_and_copy_preserve_all_public_files(appliance):
     before = inventory(old, markers(old))
     plan = migrate(old, new, settings)
     assert plan["fits"]
-    assert len(plan["package_versions"]) == 6
+    assert len(plan["package_versions"]) == 7
     assert not list(new.iterdir())
     result = migrate(old, new, settings, execute=True)
     assert result["copied"]
@@ -91,7 +91,7 @@ def test_low_space_never_writes(appliance, monkeypatch):
     assert not list(new.iterdir())
 
 
-@pytest.mark.parametrize("kind", ["base", "digiroad", "terrain"])
+@pytest.mark.parametrize("kind", ["base", "digiroad", "terrain", "hillshade"])
 def test_corrupt_archive_fails_before_copy(appliance, kind):
     old, new = appliance
     folder, _, name = module["PACKAGES"][kind]

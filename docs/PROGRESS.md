@@ -6044,3 +6044,31 @@ requirements and decision records before starting work.
   label correction: all 25 Node tests, TypeScript and build checks passed.
   Next: land this focused pilot/documentation PR, then implement the
   national 32 m hillshade production package from updated main as agreed.
+
+
+### Session — 2027-01-01 / RP02 national 32 m hillshade production support
+
+- Started from updated main after merged PR #131 (4a13a63). Added the
+  seventh optional package, `finland.hillshade`, with strict national
+  raster manifest/header validation, independent lifecycle, authenticated
+  version-pinned reads, catalog compatibility, migration recognition and
+  Finnish/Swedish/English package descriptions and layer control.
+- Preserve the accepted elevation tint and independently toggle the
+  default-on 32 m raster in light/dark themes. Existing installations
+  without hillshade continue to use their existing map style. Older
+  integration clients retain the six-row inventory.
+- Actual national artifact copied into an isolated temporary cache using
+  the production installer, with full size and SHA-256 verification:
+  240,349,381 bytes, SHA-256
+  `639e972edc8b9fb46ac40b2ac3ce03a8b78f76587fdacf81fde011a0d4e646f8`.
+  Inventory reported installed. Temporary copy removed after the test.
+- Public distribution, companion release and real HAOS installation,
+  light/dark/mobile rendering and performance acceptance remain open.
+  Next approved focused task after this PR: full-screen Route planner
+  workspace replacing the test dialog, before the pavement pilot.
+- Validation: 80 focused public-map/migration Python tests passed,
+  36 additional package/cache/software-version tests passed, and all
+  26 frontend Node tests, TypeScript, build, Ruff lint/format and Git
+  diff checks passed. Eight public-map HTTP tests and one software
+  version HTTP test could not bind a loopback socket in the restricted
+  development environment (PermissionError); these remain CI gates.

@@ -126,6 +126,8 @@ def test_handler_serves_only_exact_range(tmp_path, monkeypatch):
     [
         "finland.pmtiles",
         "digiroad.pmtiles",
+        "hillshade.pmtiles",
+        "hillshade-status",
         "barriers-overview",
         "condition-8-145-70.mvt",
         "package-inventory",
@@ -473,6 +475,7 @@ def test_package_inventory_is_read_only_when_missing(tmp_path):
         "finland.sea",
         "finland.relief",
         "finland.terrain",
+        "finland.hillshade",
     }
     assert all(row["state"] == "missing" for row in result["packages"])
     assert not root.exists()
@@ -530,7 +533,10 @@ def test_inventory_distinguishes_compatibility_and_preserves_packages(tmp_path):
     assert overview.is_dir() and digiroad.is_dir()
 
 
-def test_inventory_http_endpoint_returns_fixed_contract(tmp_path, monkeypatch):
+@pytest.mark.parametrize("hillshade_supported", [False, True])
+def test_inventory_http_endpoint_returns_fixed_contract(
+    tmp_path, monkeypatch, hillshade_supported
+):
     from io import BytesIO
     from unittest.mock import Mock
 
@@ -540,7 +546,7 @@ def test_inventory_http_endpoint_returns_fixed_contract(tmp_path, monkeypatch):
     )
     handler = handler_type.__new__(handler_type)
     handler.path = "/package-inventory"
-    handler.headers = {}
+    handler.headers = {"X-TrackAtlas-Hillshade": "1"} if hillshade_supported else {}
     handler.send_response = Mock()
     handler.send_header = Mock()
     handler.end_headers = Mock()
@@ -548,7 +554,7 @@ def test_inventory_http_endpoint_returns_fixed_contract(tmp_path, monkeypatch):
     handler.do_GET()
     handler.send_response.assert_called_once_with(200)
     result = json.loads(handler.wfile.getvalue())
-    assert len(result["packages"]) == 6
+    assert len(result["packages"]) == (7 if hillshade_supported else 6)
     assert all(row["state"] == "missing" for row in result["packages"])
     assert not list(tmp_path.iterdir())
 
@@ -1197,6 +1203,7 @@ def test_acceptance_restart_preserves_all_packages_and_restores_only_on_approval
             )
         )
 
+    stage_hillshade(source)
     initialize = MODULE["initialize_packages"]
     network = Mock(side_effect=AssertionError("Unexpected provider connection"))
     monkeypatch.setitem(initialize.__globals__, "build_opener", network)
@@ -1687,3 +1694,118 @@ def test_relief_distribution_pilot_installs_signed_release(tmp_path, monkeypatch
     with pytest.raises(ValueError, match="checksum"):
         prepare(source, tmp_path / "bad", key, 2, "2099-01-01T00:00:00Z")
     assert not (tmp_path / "bad").exists()
+
+
+def stage_hillshade(source, *, tile_type=2, revision=0, **changes):
+    source.mkdir(exist_ok=True)
+    payload = bytearray(b"PMTiles\x03" + bytes(200))
+    payload[99:102] = bytes((tile_type, 8, 11))
+    payload[-1] = revision
+    manifest = {
+        "schema": 1,
+        "status": "finland-preview",
+        "source": "Maanmittauslaitos Rinnevarjoste",
+        "license": "https://creativecommons.org/licenses/by/4.0/",
+        "changes": "mosaicked, cropped, reprojected and resampled",
+        "format": "pmtiles",
+        "resolution_m": 32,
+        "delivered": "2027-01-01",
+        "bounds": [19.0, 59.4, 31.7, 70.2],
+        "tile_size": 256,
+        "min_zoom": 8,
+        "max_zoom": 11,
+        "archive": {
+            "bytes": len(payload),
+            "sha256": hashlib.sha256(payload).hexdigest(),
+        },
+        **changes,
+    }
+    (source / "hillshade.json").write_text(json.dumps(manifest))
+    (source / "hillshade.pmtiles").write_bytes(payload)
+    return manifest
+
+
+def test_hillshade_install_and_catalog_compatibility(tmp_path):
+    source = tmp_path / "import"
+    manifest = stage_hillshade(source)
+    root = tmp_path / "cache"
+    cache = root / "planner-hillshade"
+    assert install_once(source, cache, "hillshade")
+    assert archive_info(cache, "hillshade") == manifest
+    row = next(
+        row
+        for row in MODULE["package_inventory"](root)["packages"]
+        if row["kind"] == "hillshade"
+    )
+    assert row["state"] == "installed"
+    assert row["dependencies"] == []
+    assert row["provenance"]["delivered"] == "2027-01-01"
+    release = {
+        "schema": 1,
+        "capabilities": ["map-catalog-v2"],
+        "minimum_trackatlas": None,
+        "minimum_valhalla": None,
+        "manifest": manifest,
+    }
+    assert not MODULE["compatible_release"](release, "hillshade", None, None)
+    release["capabilities"].append("hillshade-png-v1")
+    assert MODULE["compatible_release"](release, "hillshade", None, None)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"status": "regional-preview"},
+        {"resolution_m": 8},
+        {"delivered": "2027-02-30"},
+        {"tile_type": 1},
+        {"max_zoom": 13},
+        {"bounds": [24, 60, 25, 61]},
+    ],
+)
+def test_hillshade_rejects_wrong_pilot_or_raster(tmp_path, changes):
+    source = tmp_path / "import"
+    stage_hillshade(source, **changes)
+    cache = tmp_path / "cache"
+    with pytest.raises(ValueError):
+        install_once(source, cache, "hillshade")
+    assert not cache.exists()
+
+
+def test_hillshade_update_range_restore_and_removal(tmp_path, monkeypatch):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    root = tmp_path / "cache"
+    source = tmp_path / "import"
+    old = stage_hillshade(source)["archive"]["sha256"]
+    change = MODULE["change_package"]
+    change(root, source, "hillshade", "install", None, old)
+    new = stage_hillshade(source, revision=1)["archive"]["sha256"]
+    change(root, source, "hillshade", "update", old, new)
+    cache = root / "planner-hillshade"
+    handler_type = MODULE["Handler"]
+    monkeypatch.setitem(handler_type._get.__globals__, "HILLSHADE_CACHE", cache)
+    handler = handler_type.__new__(handler_type)
+    handler.path = "/hillshade-status"
+    handler.headers = {}
+    handler.send_response = Mock()
+    handler.send_header = Mock()
+    handler.send_error = Mock()
+    handler.end_headers = Mock()
+    handler.wfile = BytesIO()
+    handler.do_GET()
+    assert json.loads(handler.wfile.getvalue())["delivered"] == "2027-01-01"
+    handler.path = "/hillshade.pmtiles"
+    handler.headers = {"Range": "bytes=0-7", "If-Match": f'"{old}"'}
+    handler.do_GET()
+    handler.send_error.assert_called_once_with(412)
+    handler.wfile = BytesIO()
+    handler.headers["If-Match"] = f'"{new}"'
+    handler.do_GET()
+    handler.send_response.assert_called_with(206)
+    assert handler.wfile.getvalue() == b"PMTiles\x03"
+    change(root, source, "hillshade", "rollback", new, old)
+    assert archive_info(cache, "hillshade")["archive"]["sha256"] == old
+    change(root, source, "hillshade", "remove", old, None)
+    assert not cache.exists()

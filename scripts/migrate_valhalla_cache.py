@@ -22,6 +22,7 @@ PACKAGES = {
     "overview": ("planner-overview", "overview.json", "overview.zip"),
     "sea": ("planner-sea", "sea.json", "sea.pmtiles"),
     "relief": ("planner-relief", "relief.json", "relief.pmtiles"),
+    "hillshade": ("planner-hillshade", "hillshade.json", "hillshade.pmtiles"),
     "terrain": ("planner-terrain", "terrain.json", "contours.pmtiles"),
 }
 COUNTRIES = {"estonia", "finland", "norway", "sweden"}

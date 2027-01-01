@@ -223,6 +223,7 @@ caches on app restart:
 | --- | --- |
 | terrain.json + contours.pmtiles | planner-terrain |
 | relief.json + relief.pmtiles | planner-relief |
+| hillshade.json + hillshade.pmtiles | planner-hillshade |
 | sea.json + sea.pmtiles | planner-sea |
 
 Use the existing KM10 contour package directly. No KM10 re-download or
@@ -232,7 +233,19 @@ verified copy on the preparation machine. Only remove staging files after
 successful import has been confirmed. Backups exclude the installed public
 caches. Contours are initially off and independently selectable.
 Installed elevation colors and sea geometry are always drawn below roads;
-without these packages the map uses its regular base style.
+without these packages the map uses its regular base style. The optional
+32 m national MML hillshade is initially visible when installed and may be
+switched off independently of contours and elevation colors.
+
+Use the accepted national 32 m `hillshade.json` and `hillshade.pmtiles`
+pair directly (240,349,381 bytes, approximately 229 MiB). The original
+schema 1 `finland-preview` manifest is the accepted production package
+format; regional and 8 m candidates are rejected. Install from Map packages
+using the existing local import workflow. TrackAtlas and the companion
+must both contain hillshade support. The raster does not provide numerical
+elevation samples or require a routing graph rebuild. Delivery date,
+MML source, CC BY 4.0 and conversion changes are shown as attribution.
+Public catalog publication is not part of this implementation.
 
 Build the elevation colors on the preparation machine with Docker and
 prototype Node dependencies installed:
@@ -386,7 +399,7 @@ restored. No private activity data is involved.
 
 #### Valhalla routing graph (experimental appliance maintenance)
 
-The graph is maintained independently of the six map packages. A normal app
+The graph is maintained independently of the seven map packages. A normal app
 restart or update reuses the active graph. Each country selection has its
 own active graph, one previous generation and backed-up recovery metadata.
 A managed graph missing after backup restore does not download automatically;

@@ -2733,6 +2733,7 @@ class TrackAtlasPanel extends HTMLElement {
               <label><input class="local-map-gates" type="checkbox" checked><span></span></label>
               <label><input class="local-map-dark" type="checkbox"><span></span></label>
               <label hidden><input class="local-map-digiroad-condition" type="checkbox"><span></span></label>
+              <label hidden><input class="local-map-hillshade" type="checkbox"><span></span></label>
               <label hidden><input class="local-map-terrain" type="checkbox"><span></span></label>
               <details class="local-map-diagnostics" hidden>
                 <summary style="cursor:pointer;padding:8px 0"></summary>
@@ -3565,7 +3566,7 @@ class TrackAtlasPanel extends HTMLElement {
           const inventory = await inventoryResponse.json();
           if (controller.signal.aborted) return;
           /** @type {string[]} */
-          const kinds = ["base", "digiroad", "overview", "sea", "relief", "terrain"];
+          const kinds = ["base", "digiroad", "overview", "sea", "relief", "hillshade", "terrain"];
           /** @type {{kind: string, id: string, state: string, archive_bytes: number}[]} */
           const rows = inventory.packages;
           if (inventory.inventory_version === 1 && Array.isArray(rows) && rows.length === kinds.length &&
@@ -3780,6 +3781,7 @@ class TrackAtlasPanel extends HTMLElement {
     label(".local-map-coverage-note", text.localMapCoverageNote);
     label(".local-map-digiroad-coverage + span", text.localMapDigiroadCoverage);
     label(".local-map-digiroad-condition + span", text.localMapDigiroadCondition);
+    label(".local-map-hillshade + span", text.mapPackageHillshade);
     label(".local-map-terrain + span", text.localMapTerrain);
     label(".local-map-close", text.localMapClose);
     label(".local-map-status", text.localMapLoading);

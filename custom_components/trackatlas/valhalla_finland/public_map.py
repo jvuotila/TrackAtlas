@@ -35,6 +35,7 @@ PACKAGE_DIRECTORIES = {
     "overview": "planner-overview",
     "sea": "planner-sea",
     "relief": "planner-relief",
+    "hillshade": "planner-hillshade",
     "terrain": "planner-terrain",
 }
 
@@ -43,11 +44,13 @@ DIGIROAD_CACHE = CACHE.with_name(PACKAGE_DIRECTORIES["digiroad"])
 OVERVIEW_CACHE = CACHE.with_name(PACKAGE_DIRECTORIES["overview"])
 TERRAIN_CACHE = CACHE.with_name(PACKAGE_DIRECTORIES["terrain"])
 RELIEF_CACHE = CACHE.with_name(PACKAGE_DIRECTORIES["relief"])
+HILLSHADE_CACHE = CACHE.with_name(PACKAGE_DIRECTORIES["hillshade"])
 SEA_CACHE = CACHE.with_name(PACKAGE_DIRECTORIES["sea"])
 PACKAGE_FILES = {
     "overview": ("overview.json", "overview.zip"),
     "terrain": ("terrain.json", "contours.pmtiles"),
     "relief": ("relief.json", "relief.pmtiles"),
+    "hillshade": ("hillshade.json", "hillshade.pmtiles"),
     "sea": ("sea.json", "sea.pmtiles"),
     "base": ("map.json", "finland.pmtiles"),
     "digiroad": ("digiroad.json", "digiroad.pmtiles"),
@@ -79,6 +82,7 @@ CATALOG_SCHEMA = {
     "overview": 1,
     "sea": 1,
     "relief": 1,
+    "hillshade": 1,
     "terrain": 1,
 }
 # Fixed P-256 SubjectPublicKeyInfo header; OpenSSL validates the point and signature.
@@ -324,6 +328,25 @@ def validate_manifest(manifest: Any, kind: str) -> dict[str, Any]:
             or (kind == "relief" and manifest["schema"] != 1)
         ):
             raise ValueError("Unsupported KM10 manifest")
+    elif kind == "hillshade":
+        # The accepted national pilot manifest is the production schema 1 format.
+        if (
+            manifest["schema"] != 1
+            or manifest["status"] != "finland-preview"
+            or manifest["format"] != "pmtiles"
+            or manifest["source"] != "Maanmittauslaitos Rinnevarjoste"
+            or manifest["license"] != "https://creativecommons.org/licenses/by/4.0/"
+            or manifest["changes"] != "mosaicked, cropped, reprojected and resampled"
+            or manifest["resolution_m"] != 32
+            or manifest["tile_size"] != 256
+            or manifest["bounds"] != [19.0, 59.4, 31.7, 70.2]
+            or manifest["min_zoom"] != 8
+            or manifest["max_zoom"] != 11
+            or archive["bytes"] > 2 * 1024**3
+            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", manifest["delivered"])
+        ):
+            raise ValueError("Unsupported Finland hillshade manifest")
+        datetime.strptime(manifest["delivered"], "%Y-%m-%d")
     elif kind == "sea":
         if (
             manifest["region"] != "Finland"
@@ -360,6 +383,11 @@ def archive_info(cache: Path, kind: str = "base") -> dict[str, Any]:
                 else stream.read(8) == b"PMTiles\x03"
             ):
                 raise ValueError("Invalid PMTiles header")
+            if kind == "hillshade":
+                stream.seek(99)
+                # PMTiles v3 tile type PNG (2), minimum zoom 8, maximum zoom 11.
+                if stream.read(3) != bytes((2, 8, 11)):
+                    raise ValueError("Invalid hillshade PNG tile type or zoom range")
         return manifest
     finally:
         os.close(directory_fd)
@@ -499,6 +527,13 @@ def package_inventory(cache_root: Path, source: Path | None = None) -> dict[str,
             }
             if provenance:
                 entry["provenance"] = provenance
+        if kind == "hillshade":
+            entry.setdefault("provenance", {}).update(
+                delivered=manifest["delivered"],
+                attribution=(
+                    "Maanmittauslaitos – Rinnevarjoste 32 m, " + manifest["changes"]
+                ),
+            )
         if kind == "digiroad":
             entry["condition_retrieved"] = condition_retrieved(manifest)
         if kind in ("terrain", "relief"):
@@ -1019,9 +1054,13 @@ def compatible_release(
     trackatlas_version: str | None,
     app_version: str | None,
 ) -> bool:
-    if entry["schema"] != CATALOG_SCHEMA[kind] or set(entry["capabilities"]) != {
-        "map-catalog-v2"
-    }:
+    capabilities = {"map-catalog-v2"}
+    if kind == "hillshade":
+        capabilities.add("hillshade-png-v1")
+    if (
+        entry["schema"] != CATALOG_SCHEMA[kind]
+        or set(entry["capabilities"]) != capabilities
+    ):
         return False
     for actual, field in (
         (trackatlas_version, "minimum_trackatlas"),
@@ -2028,6 +2067,12 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, ValueError, TypeError, RecursionError):
             self.send_error(400)
             return
+        if (
+            command["kind"] == "hillshade"
+            and self.headers.get("X-TrackAtlas-Hillshade") != "1"
+        ):
+            self.send_error(403)
+            return
         with OPERATION_LOCK:
             if command["action"] == "cancel":
                 if (
@@ -2093,6 +2138,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(403)
                 return
             inventory = package_inventory(CACHE.parent, IMPORT)
+            # Older integrations require exactly the original six package rows.
+            if self.headers.get("X-TrackAtlas-Hillshade") != "1":
+                inventory["packages"] = [
+                    row for row in inventory["packages"] if row["kind"] != "hillshade"
+                ]
             inventory["management_enabled"] = self._authorized_management()
             if inventory["management_enabled"]:
                 with OPERATION_LOCK:
@@ -2136,6 +2186,8 @@ class Handler(BaseHTTPRequestHandler):
             "/contours.pmtiles": (TERRAIN_CACHE, "terrain", False),
             "/relief-status": (RELIEF_CACHE, "relief", True),
             "/relief.pmtiles": (RELIEF_CACHE, "relief", False),
+            "/hillshade-status": (HILLSHADE_CACHE, "hillshade", True),
+            "/hillshade.pmtiles": (HILLSHADE_CACHE, "hillshade", False),
             "/sea-status": (SEA_CACHE, "sea", True),
             "/sea.pmtiles": (SEA_CACHE, "sea", False),
         }
@@ -2161,6 +2213,11 @@ class Handler(BaseHTTPRequestHandler):
                     "schema": manifest["schema"]["version"] if kind == "base" else 1,
                     "bytes": manifest["archive"]["bytes"],
                     "sha256": manifest["archive"]["sha256"],
+                    **(
+                        {"delivered": manifest["delivered"]}
+                        if kind == "hillshade"
+                        else {}
+                    ),
                     **(
                         {
                             "condition_retrieved": condition_retrieved(manifest),

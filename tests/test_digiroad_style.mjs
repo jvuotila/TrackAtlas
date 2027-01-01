@@ -160,3 +160,35 @@ test('condition date distinguishes unknown from retrieval date', () => {
   assert.equal(conditionDateLabel('invalid', text, 'fi'), 'Unknown');
   assert.match(conditionDateLabel('2026-12-29T22:01:21+00:00', text, 'fi'), /^Retrieved .*2026$/);
 });
+
+
+test('national hillshade is an independent raster overlay in both themes', async () => {
+    const { addTerrainStyle, setTerrainVisibility } = await import('../custom_components/trackatlas/frontend/local-map/terrain-style.mjs');
+    const hillshade = 'https://local.test/api/trackatlas/public-map/hillshade.pmtiles';
+    for (const dark of [false, true]) {
+        const style = addTerrainStyle(mapStyle(archive, dark),
+            { relief: overlay, hillshade, terrain: overlay, sea: overlay }, dark,
+            { terrain: true, hillshade: true, hillshadeDelivered: '2027-01-01' });
+        const source = style.sources.hillshade;
+        assert.equal(source.type, 'raster');
+        assert.equal(source.url, 'pmtiles://' + hillshade);
+        assert.equal(source.maxzoom, 11);
+        assert.match(source.attribution, /Rinnevarjoste 32 m.*2027-01-01.*CC BY 4.0/);
+        const index = id => style.layers.findIndex(layer => layer.id === id);
+        assert.ok(index('elevation-tint') < index('hillshade'));
+        for (const id of ['contours-major', 'sea-fill', 'water', 'barriers']) {
+            assert.ok(index('hillshade') < index(id));
+        }
+        const layer = style.layers[index('hillshade')];
+        assert.equal(layer.paint['raster-opacity'], dark ? 0.24 : 0.36);
+        const map = {
+            getLayer: id => style.layers[index(id)],
+            setLayoutProperty: (id, property, value) => { style.layers[index(id)].layout[property] = value; },
+        };
+        setTerrainVisibility(map, { terrain: true, hillshade: false });
+        assert.equal(layer.layout.visibility, 'none');
+        assert.equal(style.layers[index('contours-major')].layout.visibility, 'visible');
+    }
+    const without = addTerrainStyle(mapStyle(archive), {}, false, {});
+    assert.equal(without.sources.hillshade, undefined);
+});
