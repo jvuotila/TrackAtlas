@@ -184,6 +184,10 @@ export const PANEL_LAYOUT_STYLES = `
 .workspace[data-area="activities"] .activity-index {
   scroll-padding-block-start: calc(var(--activity-controls-height, 0px) + 12px);
 }
+/* Keep scrolled activity actions clear of the sticky detail heading. */
+.workspace[data-area="activities"] .activity-detail {
+  scroll-padding-block-start: calc(var(--activity-detail-header-height, 0px) + 12px);
+}
 .workspace[data-area="activities"] .activity-list-controls { inset-block-start: 0; }
 .workspace > .drawer-header,
 .workspace .activity-list-controls { border-block-end-color: var(--ta-divider); }

@@ -113,6 +113,10 @@ def test_route_planner_replaces_history_controls_and_preserves_filters(chromium,
     heatmap = page.get_by_role("button", name="Heatmap", exact=True)
     expect(heatmap).to_have_attribute("aria-pressed", "true")
     planner = page.get_by_role("button", name="Route planner", exact=True)
+    if width <= 520:
+        expect(planner.locator("span")).not_to_be_visible()
+    else:
+        expect(planner.locator("span")).to_be_visible()
     expect(page.locator('[data-map="rating"]')).to_have_attribute("data-active", "")
     planner.click()
     workspace = page.get_by_role("region", name="Route planner")
@@ -120,6 +124,7 @@ def test_route_planner_replaces_history_controls_and_preserves_filters(chromium,
         "Finland map package is not installed."
     )
     expect(planner).to_have_attribute("aria-pressed", "true")
+    expect(planner.locator("span")).to_be_visible()
     expect(heatmap).to_have_attribute("aria-pressed", "false")
     expect(page.locator("dialog.local-map-dialog")).to_have_count(0)
     assert workspace.bounding_box() == page.locator(".map-surface").bounding_box()
@@ -158,6 +163,8 @@ def test_route_planner_replaces_history_controls_and_preserves_filters(chromium,
     expect(workspace).not_to_be_visible()
     expect(heatmap).to_have_attribute("aria-pressed", "true")
     expect(page.locator(".map-filters")).to_be_visible()
+    if width <= 520:
+        expect(planner.locator("span")).not_to_be_visible()
     expect(page.locator(".map-summary")).to_be_visible()
     expect(page.locator('[data-map="rating"]')).to_have_attribute("data-active", "")
     page.wait_for_function("window.lastMapFilters.rating_range?.[0] === 5")

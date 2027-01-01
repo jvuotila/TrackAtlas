@@ -944,6 +944,9 @@ class TrackAtlasPanel extends HTMLElement {
         .map-ribbon { padding: 4px; justify-content: center; box-sizing: border-box; max-width: 100%; }
         .map-ribbon button { display: flex; align-items: center; gap: 7px; border: 0; }
         .map-ribbon button[hidden] { display: none; }
+        @media (max-width: 520px) {
+          .map-surface:not([data-mode="planner"]) .map-layers button[data-map="planner"] span { display: none; }
+        }
         .map-surface[data-mode="planner"] :is(.map-shortcuts > button, .map-filters,
           .activity-launcher, .map-information, .map-zoom, .map-attribution,
           .map-tiles, .map-profile-marker, .map-speed-tooltip) { display: none; }
@@ -3266,6 +3269,10 @@ class TrackAtlasPanel extends HTMLElement {
       }
       const header = /** @type {HTMLElement} */ (root.querySelector(".drawer-header"));
       const controls = /** @type {HTMLElement} */ (root.querySelector(".activity-list-controls"));
+      const detailHeader = /** @type {HTMLElement} */ (root.querySelector(".activity-detail > header"));
+      if (detailHeader.offsetHeight) {
+        this.#workspace.style.setProperty("--activity-detail-header-height", `${detailHeader.offsetHeight}px`);
+      }
       if (this.#workspace.clientHeight && header.offsetHeight) {
         this.#workspace.style.setProperty("--drawer-height", `${this.#workspace.clientHeight}px`);
         this.#workspace.style.setProperty("--drawer-header-height", `${header.offsetHeight}px`);
@@ -3442,6 +3449,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#toolbarObserver.observe(this.#workspace);
     this.#toolbarObserver.observe(/** @type {HTMLElement} */ (this.shadowRoot?.querySelector(".drawer-header")));
     this.#toolbarObserver.observe(/** @type {HTMLElement} */ (this.shadowRoot?.querySelector(".activity-list-controls")));
+    this.#toolbarObserver.observe(/** @type {HTMLElement} */ (this.shadowRoot?.querySelector(".activity-detail > header")));
     this.#map.connect();
     if (Object.hasOwn(this, "narrow")) {
       const narrow = Reflect.get(this, "narrow");

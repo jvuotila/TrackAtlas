@@ -6166,3 +6166,19 @@ requirements and decision records before starting work.
   be verified. This is not RP02 release acceptance.
 - Next: validate this PR and perform maintainer HAOS acceptance before
   the three-dataset Väylävirasto pavement pilot.
+
+- GitHub Validate TrackAtlas [run #500](https://github.com/jvuotila/TrackAtlas/actions/runs/53191127541)
+  on the initial workspace commit: Hassfest, lint, type checks, Node
+  tests/build and route-planning experiment checks passed. Pytest:
+  853 passed, 1 skipped, 2 failed (85% coverage). All new planner browser
+  cases passed; existing 320 px poster selection and repeated category
+  editing timed out on intercepted clicks. Restored the compact
+  icon-only planner entry in history views at widths up to 520 px
+  (accessible name retained; full label in planner). This restores
+  the pre-PR history toolbar footprint. Reserve the actual sticky
+  activity detail heading height in its scroll padding, following
+  the existing list-controls pattern. Added label visibility assertions
+  without relaxing the failing tests. Local rerun: 28 Node and 2
+  package tests, TypeScript, build, Ruff and diff checks passed.
+  All six targeted browser cases were attempted but Chromium launch
+  was denied locally; full CI revalidation remains required.
