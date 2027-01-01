@@ -313,10 +313,10 @@
           resolve(Response.json({inventory_version: 1, free_bytes: window.packageInventoryRequests === 1 ? 4200000000 : 4300000000,
             ...(params.has("packageUpdates") ? {management_enabled: true, update_discovery: "ready", update_count: window.packageUpdateCount ?? 1} : {}),
             ...(params.has("packageDownload") ? {management_enabled: true, operation: {state: "running", action: "download", phase: "downloading", kind: "sea", data_version: "c".repeat(64), downloaded_bytes: window.packageInventoryRequests * 1000, download_bytes: 10000}} : {}), packages:
-            ["base", "digiroad", "overview", "sea", "relief", "terrain"].map(kind => ({
-              kind, id: `finland.${kind}`, state: kind === "base" ? "installed" : "missing",
-              archive_bytes: kind === "base" ? 2100000000 : null,
-              data_version: kind === "base" ? "a".repeat(64) : null,
+            ["base", "digiroad", "overview", "sea", "relief", "terrain", ...(params.has("hillshadeInstalled") ? ["hillshade"] : [])].map(kind => ({
+              kind, id: `finland.${kind}`, state: ["base", "hillshade"].includes(kind) ? "installed" : "missing",
+              archive_bytes: kind === "base" ? 2100000000 : kind === "hillshade" ? 240349381 : null,
+              data_version: kind === "base" ? "a".repeat(64) : kind === "hillshade" ? "d".repeat(64) : null,
               dependencies: kind === "digiroad" ? ["finland.base"] : [],
               staged: kind === "terrain" ? {state: "ready", archive_bytes: 1700000000, required_free_bytes: 1968435456} : {state: "missing"},
             }))}));

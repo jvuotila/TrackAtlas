@@ -6072,3 +6072,18 @@ requirements and decision records before starting work.
   diff checks passed. Eight public-map HTTP tests and one software
   version HTTP test could not bind a loopback socket in the restricted
   development environment (PermissionError); these remain CI gates.
+
+- Hillshade PR CI run 492: Hassfest, Ruff, mypy, TypeScript, Node,
+  build and prototype checks passed; the main Python suite reported
+  847 passed, one skipped and three failures. The software-version
+  storage summary incorrectly required seven inventory rows, hiding
+  valid six-package inventories on older companions; it now accepts
+  both supported inventories while rejecting unknown, duplicate and
+  incomplete rows. Browser regressions cover both versions at 390
+  and 1440 px, including the installed hillshade size. The proxy test
+  now expects JSON for the hillshade status and continues to require
+  binary content for archive ranges. Local Ruff, TypeScript, Node
+  (26 tests), build, diff checks and 80 focused Python tests passed.
+  The targeted HTTP and Chromium tests were attempted but could not
+  start due to local socket and browser process permissions. CI
+  revalidation remains required.

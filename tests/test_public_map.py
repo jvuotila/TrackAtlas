@@ -195,7 +195,7 @@ async def test_proxy_forwards_only_bounded_range_and_no_credentials(
         assert result.body == b"1234"
         assert result.content_type == (
             "application/json"
-            if resource == "package-inventory"
+            if resource in ("package-inventory", "hillshade-status")
             else "application/octet-stream"
         )
         if is_range:

@@ -3566,12 +3566,15 @@ class TrackAtlasPanel extends HTMLElement {
           const inventory = await inventoryResponse.json();
           if (controller.signal.aborted) return;
           /** @type {string[]} */
-          const kinds = ["base", "digiroad", "overview", "sea", "relief", "hillshade", "terrain"];
+          const requiredKinds = ["base", "digiroad", "overview", "sea", "relief", "terrain"];
           /** @type {{kind: string, id: string, state: string, archive_bytes: number}[]} */
           const rows = inventory.packages;
-          if (inventory.inventory_version === 1 && Array.isArray(rows) && rows.length === kinds.length &&
-              new Set(rows.map(row => row.kind)).size === kinds.length &&
-              rows.every(row => kinds.includes(row.kind) && row.id === "finland." + row.kind &&
+          // Older companions return the original six rows without hillshade.
+          if (inventory.inventory_version === 1 && Array.isArray(rows) &&
+              requiredKinds.every(kind => rows.some(row => row?.kind === kind)) &&
+              new Set(rows.map(row => row?.kind)).size === rows.length &&
+              rows.every(row => (requiredKinds.includes(row?.kind) || row?.kind === "hillshade") &&
+                row.id === "finland." + row.kind &&
                 ["installed", "missing", "incompatible", "invalid"].includes(row.state))) {
             const installed = rows.filter(row => row.state === "installed");
             const bytes = installed.reduce((sum, row) => sum + row.archive_bytes, 0);
