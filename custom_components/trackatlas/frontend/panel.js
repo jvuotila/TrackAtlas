@@ -1537,18 +1537,6 @@ class TrackAtlasPanel extends HTMLElement {
         .recovery-dialog label.recovery-confirmation:not([hidden]) { display: flex; align-items: flex-start; }
         .recovery-confirmation input { flex: none; margin: 3px 0 0; }
         .recovery-setup { margin-block-start: 16px; }
-        dialog.map-packages-dialog { width: min(44rem, calc(100vw - 32px)); max-height: 90dvh; overflow: auto;
-          box-sizing: border-box; padding: 18px; border: 1px solid var(--divider-color);
-          border-radius: 15px; color: var(--primary-text-color); background: var(--card-background-color, Canvas); }
-        dialog.map-packages-dialog::backdrop { background: rgb(0 0 0 / 60%); }
-        .map-packages-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-        .map-packages-header h2 { flex: 1 1 160px; margin: 0; font-size: 1.25rem; }
-        .map-package-list { list-style: none; padding: 0; display: grid; gap: 8px; }
-        .map-package-row { padding: 12px; border: 1px solid var(--divider-color); border-radius: 8px; overflow-wrap: anywhere; }
-        .map-package-title { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
-        .map-package-state, .map-package-row p { color: var(--secondary-text-color); }
-        .map-package-row p { margin: 5px 0 0; font-size: .9rem; }
-        .map-package-staged { border-top: 1px solid var(--divider-color); margin-top: 8px; padding-top: 8px; }
         dialog.archives-dialog {
           box-sizing: border-box; inline-size: min(72rem, calc(100% - 24px));
           max-block-size: calc(100dvh - 24px); padding: 0;
@@ -2742,8 +2730,10 @@ class TrackAtlasPanel extends HTMLElement {
         <dialog class="map-packages-dialog" id="map-packages-dialog" aria-labelledby="map-packages-heading">
           <div class="map-packages-header">
             <h2 id="map-packages-heading"></h2>
-            <button type="button" class="map-packages-refresh"></button>
-            <button type="button" class="map-packages-close"></button>
+            <div class="map-packages-header-actions">
+              <button type="button" class="map-packages-refresh"></button>
+              <button type="button" class="map-packages-close"></button>
+            </div>
           </div>
           <div class="map-packages-inventory" aria-live="polite"></div>
         </dialog>

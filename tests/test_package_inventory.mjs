@@ -55,10 +55,13 @@ test("package action is enabled only with management pairing and sends exact app
     const rows = ["base", "digiroad", "overview", "sea", "relief", "terrain"].map(kind => ({
       kind, id: "finland." + kind, state: kind === "sea" ? "installed" : "missing",
       data_version: kind === "sea" ? current : null,
+      archive_bytes: kind === "sea" ? 3500000 : null,
       staged: kind === "sea" ? {state: "ready", data_version: candidate} : {state: "missing"},
     }));
     const inventory = {inventory_version: 1, packages: rows};
-    const text = new Proxy({}, {get: (_target, key) => key});
+    const text = new Proxy({softwarePackageSummary: "Installed: {count} · {size}"}, {
+      get: (target, key) => target[key] ?? key,
+    });
     const container = makeNode("div");
     const execute = command => commands.push(command);
     renderInventory(container, inventory, text, "en", execute);
@@ -66,6 +69,12 @@ test("package action is enabled only with management pairing and sends exact app
     assert.equal(container.querySelectorAll("details").length, 1);
     const paragraphs = container.querySelectorAll("p").map(node => node.textContent);
     assert.ok(paragraphs.includes("mapPackagesNoCatalog"));
+    assert.ok(paragraphs.includes("Installed: 1 · 3.5 MB"));
+    assert.equal(container.querySelectorAll("h3")[0].textContent, "Finland");
+    rows.find(row => row.kind === "sea").archive_bytes = null;
+    renderInventory(container, inventory, text, "en", execute);
+    assert.ok(!container.querySelectorAll("p").some(node => node.textContent.startsWith("Installed:")));
+    rows.find(row => row.kind === "sea").archive_bytes = 3500000;
     assert.ok(paragraphs.includes("mapPackageRequiredFiles: terrain.json + contours.pmtiles"));
     assert.ok(paragraphs.includes("mapPackageRequiredFiles: overview.json + overview.zip"));
     assert.ok(!paragraphs.includes("mapPackageRequiredFiles: sea.json + sea.pmtiles"));
@@ -114,8 +123,12 @@ test("package action is enabled only with management pairing and sends exact app
       control.click();
       assert.deepEqual(commands.at(-1), {kind: "sea", action, expected_current: current, expected_candidate: candidate});
     }
-    inventory.operation = {state: "running", action: "download", phase: "downloading", kind: "sea", data_version: candidate};
+    inventory.operation = {state: "running", action: "download", phase: "downloading", kind: "sea", data_version: candidate,
+      downloaded_bytes: 100, download_bytes: 300};
     renderInventory(container, inventory, text, "en", execute);
+    const [progress] = container.querySelectorAll("progress");
+    assert.equal(progress.value, 100);
+    assert.equal(progress.max, 300);
     const pause = container.querySelectorAll("button").find(item => item.textContent === "mapDownloadPause");
     assert.ok(pause);
     pause.click();

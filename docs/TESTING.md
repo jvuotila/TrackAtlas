@@ -319,3 +319,10 @@ On the test HAOS instance, make no concurrent Supervisor/host changes
 or pending routing graph requests; retain a backup and measure the
 data-preservation evidence before declaring acceptance. Native service
 completion by itself is insufficient.
+
+For the RP02.5.4 map inventory presentation, test narrow phone, tablet and
+wide desktop layouts, sticky heading/actions while scrolling, Finnish dark
+theme with enlarged text, valid/unknown archive totals, and download progress.
+Retain existing read-only/administrator, exact command payload, confirmation,
+failure, dependency, pause and refresh/focus tests. UI checks do not replace
+any physical HAOS package or software-update acceptance gate.

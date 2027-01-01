@@ -536,6 +536,83 @@ export const PANEL_LAYOUT_STYLES = `
     min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
 }
+/* Map packages: storage summary, status and responsive country inventory. */
+:host .map-packages-dialog {
+  box-sizing: border-box; inline-size: min(64rem, calc(100% - 24px));
+  max-block-size: calc(100dvh - 24px); padding: 0; overflow: auto;
+  border: 1px solid var(--ta-border); border-radius: 16px;
+  background: var(--ta-page); color: var(--ta-text); box-shadow: var(--ta-shadow);
+}
+:host .map-packages-dialog::backdrop { background: rgb(0 0 0 / 60%); }
+:host .map-packages-header {
+  position: sticky; inset-block-start: 0; z-index: 1;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 16px; padding: 12px clamp(12px, 2vw, 24px);
+  background: var(--ta-surface); border-block-end: 1px solid var(--ta-divider);
+}
+:host .map-packages-header h2 { margin: 0; min-width: 0; font-size: 1.25rem; overflow-wrap: anywhere; }
+:host .map-packages-header-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+:host .map-packages-inventory {
+  display: grid; gap: 12px; padding: clamp(12px, 2vw, 24px);
+  min-width: 0; overflow-wrap: anywhere;
+}
+:host .map-packages-inventory p { margin: 0; }
+:host .map-package-summary {
+  display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: space-between;
+  padding: 14px; border: 1px solid var(--ta-border); border-radius: 12px;
+  background: var(--ta-surface); font-weight: 600; font-variant-numeric: tabular-nums;
+}
+:host .map-package-guidance { display: grid; gap: 8px; color: var(--ta-muted); }
+:host .map-package-country { margin: 8px 0 0; font-size: 1.1rem; }
+:host .map-package-list {
+  list-style: none; padding: 0; margin: 0; display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 12px;
+}
+:host .map-package-row {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  padding: 14px; border: 1px solid var(--ta-border); border-radius: 12px;
+  background: var(--ta-surface);
+}
+:host .map-package-title {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px;
+}
+:host .map-package-state {
+  border-radius: 8px; padding: 4px 8px; font-size: .85rem;
+  font-weight: 600; background: var(--ta-page); color: var(--ta-muted);
+}
+:host .map-package-state[data-state="installed"] { color: var(--ta-primary); background: var(--ta-tint); }
+:host .map-package-state:is([data-state="invalid"], [data-state="incompatible"]) { color: var(--ta-danger); }
+:host .map-package-row p { color: var(--ta-muted); font-size: .9rem; }
+:host .map-package-staged {
+  display: grid; gap: 6px; padding: 10px; margin-block-start: 4px;
+  border: 1px solid var(--ta-border); border-radius: 8px; background: var(--ta-page);
+}
+:host .map-package-actions {
+  display: flex; flex-wrap: wrap; gap: 8px; padding-block-start: 10px;
+  margin-block-start: auto; border-block-start: 1px solid var(--ta-divider);
+}
+:host .map-package-actions:empty { display: none; }
+:host .map-packages-dialog button {
+  min-height: 44px; max-width: 100%; padding: 8px 12px; border-radius: 8px;
+  border: 1px solid var(--ta-field-border); background: var(--ta-surface);
+  color: var(--ta-text); white-space: normal; overflow-wrap: anywhere;
+}
+:host .map-packages-dialog button:focus-visible { outline: 2px solid var(--ta-primary); outline-offset: 2px; }
+:host .map-package-actions button:is([data-action="install"], [data-action="update"], [data-action="download"]) {
+  background: var(--ta-primary); color: var(--ta-on-primary); border-color: var(--ta-primary);
+}
+:host .map-package-actions button:is([data-action="remove"], [data-action^="discard_"], [data-action="quarantine"]) {
+  color: var(--ta-danger);
+}
+:host .map-package-operation {
+  display: grid; gap: 8px; padding: 14px; border: 1px solid var(--ta-border);
+  border-radius: 12px; background: var(--ta-surface);
+}
+:host .map-package-operation > [role="status"] { font-weight: 600; }
+:host .map-package-operation[data-state="failed"] > [role="status"] { color: var(--ta-danger); }
+:host .map-package-operation progress { width: 100%; accent-color: var(--ta-primary); }
+:host .map-package-operation button { justify-self: start; }
+
 /* Pairing guidance is prominent when package operations are unavailable. */
 :host .map-packages-dialog .map-management-setup {
   padding: 14px; border: 1px solid var(--ta-primary);

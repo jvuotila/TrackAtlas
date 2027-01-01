@@ -5154,3 +5154,36 @@ requirements and decision records before starting work.
   assertion with checks for the current app/repository names and absence
   of obsolete local-install guidance in every locale. Matching keys
   and placeholders are still checked. No runtime changes.
+
+### Session — 2027-01-01 / RP02.5.4 map package inventory presentation
+
+- Based the changes on `origin/main` at `a6ae54d` (PR #124 merged).
+  The original local working tree contains unrelated uncommitted changes;
+  used its own isolated checkout rather than switching/resetting it.
+- Refined the existing administrator-only Map packages dialog, with sticky
+  heading and refresh/close controls, free-space and verified installed
+  archive summary, country grouping, responsive package cards, differentiated
+  status/action treatments and bounded download progress. Kept all package,
+  source, candidate, dependency and recovery information, existing setup
+  instructions, operation confirmations and exact-version command guards.
+  Reused theme tokens and translations; localized Finland using Intl region
+  names. No package API, acquisition, graph, authorization or storage change;
+  no new dependencies.
+- Local validation: Ruff lint/format (114 files), TypeScript with cached
+  compiler, 21 Node tests, frontend build and 2 package/locale Python tests
+  passed. Browser checks cover 320/390/768/1440 widths, Finnish dark theme
+  with text enlargement, sticky controls, refresh focus/scroll and progress;
+  local Chromium cannot launch due to MachPortRendezvousServer permission
+  denial. Responsive appearance and CI remain unverified. No HAOS change,
+  commit or push was made.
+- Next: verify the layout in CI and real HAOS, then proceed with the already
+  approved RP02 map follow-ups separately. Production RP02.4.5 acceptance
+  and measured software-update preservation remain open.
+- Maintainer approved archiving the old local worktree and opening a separate
+  PR from the verified main commit. The old worktree and its prior reconciliation
+  files were archived locally with a verified Git bundle and file checksums;
+  its original Git metadata was not writable in the execution environment.
+- Repeated checks: mypy (33 sources), Ruff lint/format (114 files), TypeScript,
+  21 Node tests and build passed. Package/public-map Python suite: 50 passed,
+  6 could not bind their loopback test servers (PermissionError). No tests
+  were modified to bypass the environment; full CI remains required.
