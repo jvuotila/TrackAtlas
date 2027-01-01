@@ -4,16 +4,10 @@ Valhalla matches GPX positions to roads using OpenStreetMap data on your Home
 Assistant machine. TrackAtlas sends coordinates to the local service when you
 start matching. Start with a synthetic GPX while TrackAtlas is in development.
 
-## Install the app (new installations)
+## Install the app
 
 The supported installation path is the **TrackAtlas Apps** Home Assistant
 repository. No Samba share or ZIP download is required for a normal install.
-
-**Already using a local Valhalla Finland / Valhalla for TrackAtlas app?**
-Do not uninstall it, reset its data or start the store app alongside it.
-Read [migration from an existing local app](#rp0253--offline-local-to-store-migration)
-first. Older installations (including 1.0.0) require a separately validated
-upgrade path; the reference migration only covers 1.6.0/1.6.1.
 
 1. In Home Assistant, open **Settings → Apps → Install app** (older versions
    say **Add-ons → Add-on Store**).
@@ -21,11 +15,10 @@ upgrade path; the reference migration only covers 1.6.0/1.6.1.
 
    `https://github.com/jvuotila/TrackAtlas-Apps`
 
-3. Find **Valhalla for TrackAtlas** in TrackAtlas Apps and install it
-   (published app version 1.6.1 at the time of this guide).
+3. Find **Valhalla for TrackAtlas** in TrackAtlas Apps and install it.
 4. In the app's **Configuration** tab select the countries you need
    (Finland, Sweden, Norway, Estonia). Save the settings.
-5. For a new installation only, start the app. Open its **Log** tab and
+5. Start the app. Open its **Log** tab and
    wait for the road downloads and graph build to complete. Large selections
    need more disk space and memory. Existing compatible graphs are reused
    on subsequent starts.
@@ -75,10 +68,6 @@ VM/disk snapshot where available); the public map cache is excluded from
 Supervisor app backups. Production software-update preservation acceptance
 remains pending.
 
-For an earlier local installation, follow the migration section below
-rather than uninstalling the app or installing over its existing files.
-The local ZIP is a developer-only path, not the normal installation workflow.
-
 To change coverage, open the app's **Configuration** tab. Add or
 remove countries there, save and restart the app. A new combination may build
 a new graph; existing compatible graphs are reused. In TrackAtlas, use **Retry unmatched** to try previously rejected
@@ -89,31 +78,17 @@ publishing updates.
 
 ## Public map data and backups (RP02)
 
-The development app version 1.2.0 moves existing country graphs from
-`/data/<country-selection>` to `/data/map_cache/<country-selection>` on
-startup, including graphs for currently unselected countries. This is a
-same-filesystem rename rather than a copy. Existing country configuration
-(`/data/options.json`) remains outside the cache.
-
 The manifest declares `map_cache` and `map_cache/**` as Supervisor backup
 exclusions. The cache is dedicated to public, reproducible data. Never put
 private tracks, route drafts, vault files, secrets or unique settings there.
 
-- A successful app start is necessary to migrate the old graph directories.
-  Backups created before migration may still include them.
-- If an old directory and its destination both exist, startup stops rather
-  than choosing between them or deleting either copy. Inspect the app log
-  and resolve the conflict before retrying.
-- Before RP02.4, restoring without a public graph caused a normal startup
-  download/rebuild. With the RP02.4.4 selection metadata present, recovery
-  instead requires an explicit graph build request; see the independent
-  graph workflow below. A brand-new, unmanaged routing installation retains
-  its initial setup behavior.
-- The previous app version does not use the new cache path. Do not silently
-  downgrade it; a rollback needs a deliberate cache migration.
+The selected countries and recovery metadata remain outside the
+reproducible cache. After restoring a backup without a managed routing
+graph, explicitly request a graph build when ready; a brand-new,
+unmanaged routing installation retains its initial setup behavior.
 
-**Validation pending:** local tests establish the migration behavior and
-manifest contents, not Supervisor's actual backup filter. Before relying
+**Validation pending:** local tests establish cache behavior and manifest
+contents, not Supervisor's actual backup filter. Before relying
 on this policy, use a disposable HA OS instance containing synthetic
 activity data. Upgrade and start the app; verify matching still works and
 existing graphs are reused. Create a full backup including the app,
@@ -126,9 +101,8 @@ outside Supervisor may still include the cache.
 
 ## Troubleshoot
 
-- **The app doesn’t appear in Local apps.** Check that the copied folder is
-  directly inside the `local_apps` or `addons` share, with `config.yaml`
-  directly inside `valhalla_finland`. Refresh the app store.
+- **The app doesn’t appear in the app store.** Check that the TrackAtlas Apps
+  repository URL is correct and refresh the app store.
 - **TrackAtlas only shows setup instructions.** Make sure the port is under
   `trackatlas:` in `configuration.yaml` and restart Home Assistant.
 - **The app starts but matching fails.** First check the app log. From the
@@ -146,19 +120,14 @@ outside Supervisor may still include the cache.
 
 ## RP02.3b.1 experimental Finland basemap
 
-Use app 1.3.1 or later for the separate loopback-only read service on port 8003.
-Version 1.3.0 used exception syntax unsupported by the app Python runtime;
-1.3.1 also validates both Python service files during the container build.
+The companion app provides a separate loopback-only read service on port 8003.
 The integration exposes bounded authenticated byte ranges through HA; the
 browser never needs direct access to either Valhalla port. The historical
 matching port remains 8002. This is a development preview, not a released
 Route Planner or automatic package manager.
 
 1. Install the compatible TrackAtlas custom component and restart HA Core.
-   For a new installation use the repository instructions above; for an
-   existing local app use the validated migration path. This preview
-   section documents developer-era map staging, not routine app updates.
-   Do not uninstall or reset existing app data.
+   Use the repository installation instructions above.
 2. In Samba's `share` share create `trackatlas-map-import`. Copy the
    already-built schema 5 Finland PMTiles archive and its corresponding
    `map.json` into that folder (the archive must be named
@@ -200,8 +169,7 @@ Routes/Heatmap still work before marking this phase passed.
 
 ## RP02.3b.2 development increment: optional Digiroad and overviews
 
-The candidate app 1.4.0 retains the independent Finland basemap and graph
-cache. Stage the existing, verified pair `digiroad.json` and
+Digiroad is independent of the Finland basemap and graph cache. Stage the existing, verified pair `digiroad.json` and
 `digiroad.pmtiles` in `/share/trackatlas-map-import` (no subdirectory).
 The optional archive is imported into `/data/map_cache/planner-digiroad`
 only if its manifest matches the installed base OSM SHA-256 and size.
@@ -240,9 +208,8 @@ This increment is not yet a tested HAOS deployment or production release.
 
 ## RP02.3b.3 candidate: independent elevation and sea packages
 
-The candidate app version is 1.5.0. The light basemap uses #f2f3f2;
-existing land-cover green and road colors remain unchanged. Previously
-installed base, Digiroad and overview packages are not replaced.
+Installing optional elevation or sea packages does not replace the base,
+Digiroad or overview packages.
 The condition toggle displays the last condition-source retrieval date
 from the installed Digiroad manifest (browser-local date), or explicitly
 states that it is unknown. This is not the road measurement or publication
@@ -306,12 +273,11 @@ Map settings → Map packages, for HA administrators. It checks installed and
 locally staged packages in the existing `/share/trackatlas-map-import` folder
 without importing or altering them. It reports sizes, versions, free space,
 source compatibility and affected dependencies. A preview is not a checksum
-verification. The released 1.5.0 app does not expose this inventory; the view reports unavailable.
+verification.
 
 ### RP02.4.2b development: opt-in local package management
 
-The local package-management UI is available with the RP02.4 integration
-and app 1.6.0. Open Settings → Map settings → Map packages. Until paired,
+Open Settings → Map settings → Map packages. Until paired,
 the inventory is read-only and the setup instructions explain the following
 steps. Generate a unique random 256-bit management key on a trusted machine:
 
@@ -391,8 +357,7 @@ of old abandoned partial versions and rollback history are RP02.4.4.
 
 ### RP02.4.4 development — recovery and rollback
 
-The RP02.4 review-hardening app version is 1.6.1. Update the integration and
-companion app together; retain all installed map archives and graph data.
+Use compatible versions of TrackAtlas and the companion app; retain all installed map archives and graph data.
 
 Each successfully replaced map package retains one preceding verified
 generation under the excluded cache. Map packages shows its version and
@@ -477,9 +442,8 @@ An incomplete active routing graph can be replaced by an explicitly
 approved build while preserving the incomplete data separately. Saved
 selections are not changed by an ordinary restart if a different cached
 version exists. Inspect the reported mismatch and explicitly restore or
-approve a new version. These recovery changes require the matching
-integration and companion app 1.6.1; no production HAOS acceptance
-or release is asserted by local tests alone.
+approve a new version. Use compatible integration and companion app versions; no production HAOS
+acceptance or release is asserted by local tests alone.
 
 ## RP02.5 — app store distribution
 
@@ -492,12 +456,10 @@ uv run --locked python scripts/package_valhalla_app.py /tmp/trackatlas-app-store
 ```
 
 The destination must not exist. The generated repository is published at
-`https://github.com/jvuotila/TrackAtlas-Apps` (first release 1.6.1). It contains
+`https://github.com/jvuotila/TrackAtlas-Apps`. It contains
 only the public app configuration, runtime sources and software notices,
-not map archives, graph extracts, secrets or user data. The local ZIP
-endpoint remains available for developer testing of local app sources;
-it is no longer linked from the normal TrackAtlas UI. Developers can
-also work directly from the source directory. The generated manifest references the multi-arch
+not map archives, graph extracts, secrets or user data. The generated
+manifest references the multi-arch
 image `ghcr.io/jvuotila/trackatlas-valhalla`, tagged by app version.
 
 The **Build Valhalla app image** GitHub workflow runs source validation and
@@ -521,145 +483,6 @@ future app updates through its native update UI; it pulls software images,
 not TrackAtlas map archives. HACS/Marketplace still manages the integration.
 Catalog/map versions remain separate. Do not enable unattended app updates
 until compatibility and interrupted-update behavior are accepted.
-
-**Existing local installs: do not uninstall the original app or run both apps concurrently.**
-The Supervisor prefixes the slug with a repository ID derived from its URL;
-`local_valhalla_finland` and a store-installed `valhalla_finland` therefore
-have separate data directories. Both also bind host ports 8002 and 8003.
-A normal update under the same slug preserves `/data`; a change of slug does
-not imply a migration. A Supervisor backup deliberately excludes
-`map_cache`, so a backup/restore alone is not a cache migration. Validate a
-one-time offline migration on a disposable HAOS with no live port conflict,
-retained original data, and verified selection markers and public file hashes
-before inviting existing users to switch. Do not grant the integration host
-filesystem/Docker access, or weaken Supervisor protections for migration.
-
-The cross-slug migration was accepted on the reference HAOS/Proxmox
-appliance on 2026-12-31 (see below). The in-integration store update UI
-and broader production qualification remain separate gates.
-
-### RP02.5.3 — offline local-to-store migration
-
-**Reference HAOS acceptance complete (2026-12-31):** local Valhalla 1.6.0
-was migrated to store Valhalla 1.6.1 on HAOS 18.4/Proxmox without rebuilding
-the graph or downloading map archives. Preserve the local app until all
-checks and rollback pass on each installation. This result is not general
-production qualification for all hardware or future versions. If the appliance can be snapshotted, take an offline VM/disk
-snapshot including app data; a Supervisor backup alone excludes the map cache.
-
-The migration helper is a standalone, standard-library Python script:
-`scripts/migrate_valhalla_cache.py`. It is not executed by either app or HA.
-Use the already installed store image with its entrypoint overridden. No
-network or Docker socket is exposed to the helper. It checks every source
-cache file (including inactive graph selections, previous package generations
-and retained downloads), the active package archive SHA-256 values and the
-selected graph, and refuses configuration or selection mismatches. It first
-reports the required and free space, and only writes on an explicit
-`--copy` invocation. The original directory is mounted read-only and kept
-intact, so the rollback procedure does not depend on copying data back.
-Unlike a rename-only approach this requires room for a second complete cache
-and a 256 MiB reserve plus per-file overhead. **If space is insufficient,
-stop; expand the test disk rather than delete valuable cache files.**
-
-Preconditions, in order:
-
-1. Record the six installed package versions, test local maps and routing,
-   and record the old graph evidence (see TESTING.md). Verify the local app
-   is 1.6.0 or 1.6.1 and the store app is 1.6.1. Do not start the store app.
-2. In Supervisor, configure identical country selections, management key and
-   catalog settings; clear `routing_graph_request` in both apps. Do not share
-   these settings in logs or chat. Disable automatic boot and watchdog on
-   both, ensure no package operation is running, and stop both apps.
-   If a successful stop leaves the **old** app in Supervisor's `error`
-   state, the host operator must independently verify that both Valhalla
-   containers are absent in `docker ps -a` and that no running container
-   mounts either app data directory. Only a host wrapper that checks these
-   conditions immediately before the operation may pass
-   `--old-error-confirmed`. The new app must still be `stopped`; both
-   must have manual boot and watchdog disabled. Never pass the flag merely
-   because Supervisor reports an error, or while there is any uncertainty.
-3. On the isolated test host's existing local console, identify the exact
-   old and new Supervisor slugs (not their duplicate friendly names) and
-   verify their data directory locations. Use only already-authorized host
-   access; do not enable SSH, disable protection, expose Docker or grant
-   privileged access to the integration just to migrate. The HAOS console
-   can enter the host shell via `login` at the `ha >` prompt; see the
-   [developer documentation](https://developers.home-assistant.io/docs/operating-system/network/).
-   HAOS 18.4 uses `apps/data` and `ha apps info`; verify on the actual host.
-4. Copy **only** the reviewed migration script to the test host's share,
-   e.g. `/mnt/data/supervisor/share/migrate_valhalla_cache.py`. Verify
-   the exact script checksum against the reviewed source. Do not stage
-   credentials or copy `options.json` into share.
-
-Example host-console preflight, replacing the new slug with the actual
-Supervisor value and verifying the data paths and target image locally first.
-This reads Supervisor options via a pipe directly to the helper; do not run
-the raw app-info commands separately in a logged console.
-
-```sh
-OLD=local_valhalla_finland
-NEW=REPLACE_WITH_EXACT_STORE_SLUG
-DATA=/mnt/data/supervisor/apps/data
-SCRIPT=/mnt/data/supervisor/share/migrate_valhalla_cache.py
-IMAGE=ghcr.io/jvuotila/trackatlas-valhalla:1.6.1
-
-# Verify directories exist and belong to the exact apps before proceeding.
-# --mount (unlike -v) refuses a nonexistent source rather than creating it.
-test -d "$DATA/$OLD" && test -d "$DATA/$NEW" && test -f "$SCRIPT" || exit 1
-docker image inspect "$IMAGE" --format '{{.Id}}' || exit 1
-
-# Both app-info responses are read from stdin. Never echo their options.
-{ ha apps info "$OLD" --raw-json; ha apps info "$NEW" --raw-json; } |
-  docker run --rm -i --pull never --network none --read-only \
-    --mount "type=bind,src=$DATA/$OLD,dst=/old,readonly" \
-    --mount "type=bind,src=$DATA/$NEW,dst=/new,readonly" \
-    --mount "type=bind,src=$SCRIPT,dst=/migration.py,readonly" \
-    --entrypoint python3 "$IMAGE" /migration.py /old /new \
-    --old-slug "$OLD" --new-slug "$NEW"
-```
-
-The preflight is strictly read-only. Check all expected package digests,
-graph archive digest, `fits: true`, and the reported bytes. A new installed
-app may have no on-disk options file until first start; use Supervisor's
-current options rather than creating or editing that file manually. A
-nonempty destination, unexpected Supervisor response, unavailable source
-or any mismatch blocks the operation. Do not bypass these checks.
-
-After reviewing successful preflight on that **same** offline test appliance,
-run the same command with the destination mount writable (omit only its
-`,readonly`) and append `--copy` to the Python arguments. Recheck that both
-apps are stopped before invocation, keep both stopped until the helper exits
-successfully with `copied: true`, and retain the output locally. The copied
-cache is staged and verified before its atomic directory publication;
-selection markers are copied without overwriting. The old app's data and
-Supervisor-managed options are untouched. A failed/interrupted copy may
-leave a staging directory and/or new target markers. The helper refuses an
-automatic retry against a populated destination. Do not start the new app
-or delete anything; retain the old app and inspect the failed destination
-offline. To restore service, start only the old app. Cleanup/retry requires
-separate explicit approval of the failed **new** destination.
-
-After successful copy, start only the store app. Confirm no download/build
-messages in the log, all six original map package versions and the same graph
-digest, map/routing smoke tests and matching settings. Stop the store app
-before testing rollback by starting the old app. Repeat store startup and a
-HAOS restart, with only the store app set to auto boot. Do not uninstall the
-old app until the maintainer explicitly accepts the migration and separately
-authorizes reclaiming its duplicate storage. Use Supervisor to uninstall the
-exact old slug, not a manual recursive deletion of its private data. If a
-new app cache was created before migration, keep its separate quarantine
-until the same acceptance and explicit cleanup approval. Reverify the
-store app and the original archive digests before and after each cleanup.
-Do not remove the VM snapshot as part of this operation.
-
-The reference run verified 1,448 files, all six map archive SHA-256 values
-and the 1,422-tile graph, successful road matching and map layers, rollback
-to local 1.6.0, repeat cutover, and a full HAOS restart with only store
-1.6.1 auto-starting. After explicit maintainer approval, the old app and
-separate 1.3 GiB quarantine were removed and all seven archive hashes
-verified again. Free space increased from 14.4 to 22.8 GiB. See PROGRESS.md
-for the recorded evidence and remaining gates. The migration script does
-not add a UI, alter HA permissions or require a new Valhalla software release.
 
 ### RP02 compatible map-package update discovery (development)
 
@@ -729,3 +552,42 @@ Other local replacements remain explicit manual operations. Exact
 archive checksums, storage, dependency and recovery rules still apply.
 No production catalog or distribution rights are implied; complete
 RP02-A04 and real HAOS verification before release.
+
+#### Maintainer-only private relief distribution pilot
+
+Use the original, matching `relief.json` and `relief.pmtiles` from the
+verified Finland relief build. This is a private test, not a public release.
+Keep the signing key outside the repository and outside the served directory.
+For example, on the build machine, after copying the original files into
+`$HOME/Downloads/TrackAtlas-Distribution-Pilot`:
+
+```sh
+WORK="$HOME/Downloads/TrackAtlas-Distribution-Pilot"
+mkdir -p "$WORK"
+(umask 077; set -C; openssl ecparam -name prime256v1 -genkey -noout > "$WORK/pilot.pem")
+python3 scripts/prepare_relief_distribution_pilot.py \
+  --source "$WORK" --output "$WORK/site" --key "$WORK/pilot.pem" \
+  --sequence 1 --expires-at 2027-01-15T00:00:00Z
+```
+
+Choose a future expiration in UTC; increment the sequence for a new
+catalog. The utility checks the archive against the original manifest,
+signs the exact JSON payload, verifies the signature and creates a new
+directory. The source date in this pilot denotes the verified retrieval
+date; attribution also identifies the 2019 source snapshot and processing.
+Only serve the contents of `site` over the approved HTTPS hostname (port
+443, no redirects, compression or credentials). Use a certificate normally
+trusted by the test app; do not disable certificate verification. Keep the
+host accessible only to the intended pilot network. The script prints the
+public key for the companion configuration. It does not host or upload
+anything.
+
+Use a separately approved development companion built from the current
+source on a disposable HAOS with no conflicting app running. The existing
+store version 1.6.1 does not support signed catalogs. Configure the signed
+catalog as described above; refresh the inventory and confirm only relief
+is offered before installing. Verify progress and successful installation,
+the exact archive hash and provenance, rendering, restart persistence,
+and absence of unrelated package downloads. Repeat failure checks with
+a tampered catalog or archive and confirm no install. Disable discovery
+after the test. Do not treat this pilot as public release approval.

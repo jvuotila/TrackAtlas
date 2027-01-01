@@ -5863,3 +5863,184 @@ requirements and decision records before starting work.
 - Local targeted map-cache and app-distribution tests: 20 passed.
   Ruff lint and format checks passed for the changed test. Full CI rerun
   remains required; no release or merge performed.
+
+
+### Session — 2027-01-01 / approved RP02 follow-up sequence
+
+- Recorded remaining ordering, the accepted national 32 m hillshade
+  candidate, and the 2026 pavement dataset pilot with subsequent 2027
+  refresh. Source layer families, year rollover and completeness checks
+  are documented; publisher declares CC BY 4.0, distribution review open.
+- Maintainer requested replacing Local map (test) with the full map
+  workspace early. Documented the approved dedicated RP02 UI PR after
+  hillshade, before pavement pilot; actual route editing remains RP03.
+- Documentation only; prepared in a separate worktree based on the
+  pending notification PR, leaving that PR untouched. Synchronize from
+  clean main after its merge before implementation. No production change,
+  downloads, release, or publication in this session. Live WFS access
+  from the execution environment failed DNS resolution; source metadata
+  was checked through public web documentation.
+
+- Maintainer approved the updated ordering. PR #130 is still open and
+  CI is in progress; wait for its merge before starting production
+  implementation from clean main. The national hillshade preview remains
+  locally available, with PMTiles v3 header and matching archive size and
+  SHA-256, 120 source sheets and 7,686 manifest tiles. The three reported
+  pavement downloads could not be located in the expected Downloads
+  directory; their content is not yet verified.
+
+- Maintainer specified the initial Route planner UI exclusion list:
+  activity shortcut group, filter ribbon, activity-list launcher and
+  lower-left history summary. Documented mode-specific behavior and
+  retained shared settings/lock/navigation. Future editor controls are
+  intentionally not defined here. Documentation only; no UI implementation.
+
+#### 2026 pavement source download verified (2027-01-01)
+
+- Maintainer downloaded all three national annual WFS collections.
+  Verified local manifest counts, sizes and SHA-256 for 4,180 road paving,
+  471 walking/cycling paving and 32 paved-road-to-gravel features
+  (4,683 total, 6,123,477 GeoJSON bytes). All had unique feature IDs
+  within their respective datasets, nonempty LineString/MultiLineString
+  geometries and finite in-range WGS84 positions (51,359 total). This is
+  structural validation, not a road match or a coverage guarantee.
+- All 4,683 schedule-update dates were in 2026; 11 road-paving features
+  have 2027 start/paving dates despite the source collection's 2026 title.
+  None of the 32 gravel-conversion features has populated start or
+  completion dates. Do not infer completion or drop cross-year records.
+  Retain the source collection year separately from attribute dates.
+- Raw GeoJSON and download-manifest.json remain outside the repository
+  under Downloads/TrackAtlas-Vaylavirasto-2026. Pilot conversion and
+  production package implementation remain pending. PR #130 is still
+  open; corrected CI run 486 is in progress. Hillshade production work
+  remains gated on its merge and a clean main branch.
+
+- Compared the actual GeoJSON source feature fid 369 with the maintainer's
+  Suomen väylät screenshot: all shown pavement feature attributes match.
+  Verified that all 32 gravel-conversion features retain road-address,
+  location, lane length, work method and source update fields despite
+  missing schedule dates and contract IDs. Maintainer approved showing
+  available feature information without requiring dates; documented
+  clickable offline details and partial-record acceptance in
+  ROUTE_PLANNING.md. UI implementation remains part of the future pilot.
+
+- Maintainer approved direct source updates for the optional pavement
+  works/change package. Updated ROADMAP.md, DECISIONS.md and
+  ROUTE_PLANNING.md to replace the central artifact plan for this package
+  alone with owner-controlled local nationwide WFS refresh, validated
+  snapshots, offline fallback, freshness and year rollover. Daily opt-in
+  schedule is a proposal pending provider/resource validation. No runtime
+  changes; retain the agreed hillshade/UI/pavement sequencing.
+
+### Session — 2027-01-01 / first relief distribution pilot
+
+- PR #130 merged; started a separate clean-main worktree at 61e4567.
+  Maintainer prioritized a private relief-only distribution pilot and
+  requested a new-user-focused Valhalla setup guide. Removed historic
+  local-to-store migration instructions from VALHALLA_SETUP.md, preserving
+  the migration implementation and historical acceptance records.
+- Added a local-only publisher preparation script and regression test
+  covering real P-256 signing, catalog verification, capability selection,
+  archive acquisition and installation with synthetic bytes and an
+  injected HTTP transport. Actual archive bytes, live HTTPS and HAOS UI
+  acceptance remain unverified. No new dependencies or published artifacts.
+- The original relief package was not found on the development machine.
+  Recover the original matching pair from the HAOS import share and
+  establish a private trusted HTTPS origin; the maintainer confirmed no
+  suitable host is currently available. Companion image build and actual
+  HAOS acceptance remain pending.
+
+- Validation: 52 public-map tests passed, including the new relief pilot;
+  six existing HTTP tests stopped at the sandbox's loopback socket bind
+  restriction (PermissionError). Ruff lint, format and git diff --check
+  passed. No live HTTPS test and no production acceptance claimed.
+
+- Maintainer copied the original relief pair. Verified 3,495,659 bytes
+  and exact manifest SHA-256 df8a4a7c66f998583d7f1203c675bd6b03faccd7b97cfd638ccd942601e72e5a.
+  PMTiles v3 vector archive has 2,091 addressed tiles; existing overlay
+  inspector passed Tervakoski, Halti, Rovaniemi and outside-Finland
+  samples. Prepared and verified a private sequence-1 P-256 signed
+  catalog and immutable archive path outside the repository. No upload.
+  The signing key is stored privately outside the served directory.
+  Installed the actual archive through the signed-catalog download and
+  installation code into an isolated temporary cache using an injected
+  transport reading the prepared files. Verified the installed SHA-256,
+  license and absence of unrelated package downloads. This is not a live
+  HTTPS or HAOS UI test; those remain the next acceptance steps.
+
+- Prepared a disposable LAN HTTPS test bundle outside the repository at
+  the maintainer's request: short-lived private test CA and server
+  certificate with trackatlas-pilot.home.arpa DNS SAN, Nginx static
+  configuration, and a distinct local Supervisor app build context.
+  The latter uses the unchanged public_map.py from main, trusts the pilot
+  CA via SSL_CERT_FILE only inside the test container, omits the share
+  mount and starts just the map service (no routing graph build). Keep
+  production Valhalla stopped while testing the conflicting loopback port;
+  retain its data and disable its watchdog/autostart temporarily.
+  Verified certificate chain, TLS key match, SAN and byte-identical map
+  service source. Docker API is inaccessible in the execution sandbox;
+  maintainer must run the host and HAOS steps. Actual HTTPS download,
+  installation via UI and restart have not yet been observed.
+
+- Maintainer verified LAN HTTPS catalog GET with the private CA, HAOS DNS
+  resolution, and test-app startup after stopping store Valhalla 1.6.1
+  (both use port 8003). First inventory displayed no free bytes and old
+  frontend strings. Found that the test-only entrypoint skipped the
+  standard map_cache.py startup; confirmed an empty cache reports
+  free_bytes=None until initialized. Corrected the disposable app to
+  0.1.1, running the existing map_cache.py before public_map.py. Verified
+  initialization with a temporary directory. No production code change.
+  Check the running integration and browser resources are from merged
+  PR #130; actual signed catalog eligibility and UI install still pending.
+
+- Real HAOS pilot: after updating the integration and disposable
+  companion app, inventory reported 24.88 GB free and only the signed
+  relief candidate. Maintainer explicitly selected Download and install.
+  Nginx reported catalog GET 200 (1,328 bytes) and one archive GET 200
+  (3,495,659 bytes, full expected digest in the immutable path).
+  UI reported successful package change, installed relief version
+  df8a4a7c66f9, one installed package (3.5 MB), CC BY 4.0 provenance and
+  all other packages missing. No production publication. Restart
+  persistence, offline behavior and rendering remain to be checked.
+
+- Maintainer confirmed restart persistence both with HTTPS origin running
+  and with it stopped. Prepared private catalog sequence 2 signed with
+  the same pilot key. Release 2 is a metadata-only PMTiles repack of the
+  identical 2019 source and unchanged tile bytes (3,495,707 bytes,
+  SHA-256 cf36761463fcf7167ceabb8de439ab595cbd4050cd2f54c38d0627b716bfa52a).
+  All four representative tile tests passed, with 2,091 addressed tiles.
+  Preserved sequence 1 evidence and both immutable artifact paths; the
+  private site now serves sequence 2 with both release records. Confirmed
+  against an isolated cache holding release 1 that the production
+  selection logic yields exactly one eligible update. Real HAOS update
+  notification, explicit installation and rollback still pending.
+
+- Maintainer verified all three notification badges show one update in
+  real HAOS and the package card identifies the installed release 1
+  and available release 2. Updated the remote action label to reuse the
+  existing localized Update text for a confirmed installed-package update;
+  first installs retain Download and install. The operation and approved
+  version parameters are unchanged. Extended the inventory DOM regression
+  to cover both labels and exact download commands. All four targeted
+  inventory Node tests passed.
+
+- Real HAOS update succeeded: signed sequence-2 catalog GET 200
+  (2,532 bytes), followed only after confirmation by release-2 archive
+  GET 200 (3,495,707 bytes). Confirmation displayed the exact old and
+  new short versions, HTTPS origin, transfer and free-space requirements.
+  UI reported successful package change, one installed package, active
+  version cf36761463fc and retained previous version df8a4a7c66f9
+  available for restoration. Other five packages remained missing.
+  Verify badge disappearance and actual rollback before closing the pilot.
+
+- Maintainer confirmed all three update badges cleared after installation.
+  Restore previous version succeeded: active df8a4a7c66f9, retained
+  cf36761463fc, exactly one available update on all three buttons again.
+  Nginx logged no new requests during restoration. The private relief
+  end-to-end install/update/restart/offline/rollback workflow is accepted
+  on the reference HAOS. Actual protection/failure scenarios, map
+  rendering with the base map, broader RP02 acceptance, public distribution
+  and companion release approval remain separate open gates. Frontend
+  label correction: all 25 Node tests, TypeScript and build checks passed.
+  Next: land this focused pilot/documentation PR, then implement the
+  national 32 m hillshade production package from updated main as agreed.
