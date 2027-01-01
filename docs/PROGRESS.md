@@ -5851,3 +5851,15 @@ requirements and decision records before starting work.
   RP02-A04 and actual HAOS/browser/CI acceptance remain open. Next:
   validate the PR in CI, then verify the companion build on real HAOS
   with synthetic signed releases before distributing actual datasets.
+
+#### PR #130 CI correction (2027-01-01)
+
+- CI run 484: 836 tests passed, one failed and one was skipped.
+  The legacy downloaded app archive intentionally sets selected countries;
+  the new Dockerfile COPY of config.yaml exposed an incorrect byte-equality
+  expectation in the archive test. Compare the entire parsed manifest with
+  the expected country override instead; retain byte equality for all other
+  copied runtime files. No runtime or configuration change.
+- Local targeted map-cache and app-distribution tests: 20 passed.
+  Ruff lint and format checks passed for the changed test. Full CI rerun
+  remains required; no release or merge performed.

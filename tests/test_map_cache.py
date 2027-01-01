@@ -138,12 +138,16 @@ def test_downloaded_app_includes_migration_and_backup_configuration():
         for line in dockerfile.splitlines():
             if line.startswith("COPY "):
                 source = line.split()[1]
-                assert (
-                    archive.read(f"valhalla_finland/{source}")
-                    == (APP_DIRECTORY / source).read_bytes()
-                )
+                # The archive manifest intentionally selects requested countries.
+                if source != "config.yaml":
+                    assert (
+                        archive.read(f"valhalla_finland/{source}")
+                        == (APP_DIRECTORY / source).read_bytes()
+                    )
         config = yaml.safe_load(archive.read("valhalla_finland/config.yaml"))
-        assert config["options"]["countries"] == ["finland", "sweden"]
+        expected_config = yaml.safe_load((APP_DIRECTORY / "config.yaml").read_text())
+        expected_config["options"]["countries"] = ["finland", "sweden"]
+        assert config == expected_config
         assert config["backup_exclude"] == ["map_cache", "map_cache/**"]
         assert (
             archive.read("valhalla_finland/map_cache.py")
