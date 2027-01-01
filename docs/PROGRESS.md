@@ -5187,3 +5187,43 @@ requirements and decision records before starting work.
   21 Node tests and build passed. Package/public-map Python suite: 50 passed,
   6 could not bind their loopback test servers (PermissionError). No tests
   were modified to bypass the environment; full CI remains required.
+
+### Session — 2027-01-01 / RP02 Digiroad surface display follow-up
+
+- PR #125 (RP02.5.4) passed both CI validation runs and was merged into main
+  at `a053925`. The available isolated checkout at `3ab75a7` has the same
+  tracked contents as the merge, confirmed by GitHub commit comparison.
+  Network and original Git metadata remain restricted; worked in a separate
+  branch without modifying the archived old worktree.
+- The local map preview now automatically applies recognized, accepted
+  Digiroad fragment corrections to ordinary-road surface colors at zoom 10
+  and above, including both directions of known OSM conflicts. No matched
+  surface, mixed/unrecognized codes, matching rejection, missing package or
+  mismatched/unbound base snapshot leaves OSM styling intact. Track grades,
+  paths, road condition, routing and access remain independent. Existing
+  schema 1 packages and their raw codes, original OSM values, conflict
+  markers, matched source lists and manifest retrieval periods are unchanged.
+- Replaced the surface checkbox with automatic styling and moved coverage
+  to a collapsed, off-by-default map diagnostics section; closing diagnostics
+  clears coverage. Updated all 12 locales and retained the surface-age
+  warning and independent condition control. No package rebuild,
+  download, dependency, persistent data or app update was requested.
+- Added style/filter cases for both themes, recognized codes, conflicts,
+  unknown/mixed codes, unmatched sources, excluded paths/tracks, and stale
+  or unbound OSM snapshot. The missing-package browser regression checks
+  that diagnostics stay hidden and the normal surface control is absent.
+- Validation: 23 Node tests passed; TypeScript, build, JS module syntax,
+  Ruff lint/format (114 files) passed; 7 targeted Python package/locale and
+  Digiroad tests passed. The proxy loopback test failed to bind locally
+  (PermissionError); the updated browser test could not start Chromium
+  (MachPort permission denial). CI, actual map rendering at tile/fragment
+  seams, real responsive UI and HAOS still need verification.
+- Remaining acceptance gap: schema 1 provides accepted-match provenance
+  and aggregate retrieval periods, not a verified per-observation surface
+  measurement date or numerical confidence. A stale base snapshot is
+  rejected, but the age of an individual surface observation cannot be
+  established. No arbitrary age cutoff or claim that Digiroad is newer has
+  been introduced. Confirm a freshness policy and source metadata before
+  declaring this follow-up fully accepted; verify real map colors and
+  diagnostic behavior in both themes. Do not start the next source pilot
+  on the basis of unverified acceptance.
