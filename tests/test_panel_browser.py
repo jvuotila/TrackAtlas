@@ -182,6 +182,46 @@ def test_route_planner_replaces_history_controls_and_preserves_filters(chromium,
     assert not unexpected
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+def test_route_planner_canvas_fills_workspace_after_vendor_styles_load(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Route planner", exact=True).click()
+    workspace = page.get_by_role("region", name="Route planner")
+    expect(workspace.get_by_role("status")).to_have_text(
+        "Finland map package is not installed."
+    )
+    container = workspace.locator(".local-map-canvas")
+    assert container.bounding_box() == workspace.bounding_box()
+    # MapLibre applies this class and loads the bundled stylesheet after the
+    # panel CSS. Test the actual cascade without requiring a GPU or map data.
+    workspace.evaluate(
+        """async element => {
+          const container = element.querySelector(".local-map-canvas");
+          container.classList.add("maplibregl-map");
+          const canvas = document.createElement("canvas");
+          canvas.className = "maplibregl-canvas";
+          container.append(canvas);
+          const link = document.createElement("link");
+          link.rel = "stylesheet";
+          link.href = "/trackatlas-assets/test-version/local-map/maplibre-gl.css";
+          await new Promise((resolve, reject) => {
+            link.onload = resolve;
+            link.onerror = reject;
+            element.prepend(link);
+          });
+        }"""
+    )
+    expect(container).to_have_css("position", "absolute")
+    expect(container.locator("canvas")).to_have_css("position", "absolute")
+    assert container.bounding_box() == workspace.bounding_box()
+    assert container.bounding_box()["height"] > 0
+    assert not unexpected
+
+
 def test_route_planner_aborts_pending_status_when_switching_or_locking(chromium):
     page = chromium.new_page()
     unexpected = serve_panel(page)
@@ -1849,6 +1889,7 @@ def serve_panel(page, tile_requests=None):
                 f"/local-map/{name}": PANEL.parent / "local-map" / name
                 for name in (
                     "preview.mjs",
+                    "maplibre-gl.css",
                     "style.mjs",
                     "barriers.mjs",
                     "digiroad-style.mjs",

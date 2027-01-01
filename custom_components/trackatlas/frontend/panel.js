@@ -952,7 +952,8 @@ class TrackAtlasPanel extends HTMLElement {
           .map-tiles, .map-profile-marker, .map-speed-tooltip) { display: none; }
         .map-surface[data-mode="planner"] > canvas { display: none; }
         .route-planner { position: absolute; inset: 0; overflow: hidden; z-index: 0; }
-        .local-map-canvas { position: absolute; inset: 0; }
+        /* MapLibre loads its own position: relative rule after these styles. */
+        .route-planner > .local-map-canvas { position: absolute; inset: 0; }
         .local-map-panel {
           position: absolute; z-index: 1;
           inset: var(--map-panel-top, 86px) auto auto 12px;
