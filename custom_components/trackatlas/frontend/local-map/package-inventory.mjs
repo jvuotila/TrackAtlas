@@ -47,8 +47,9 @@ export function renderInventory(container, inventory, text, language, onChange) 
   for (const row of inventory.packages) {
     const item = element("li", "", "map-package-row");
     const title = element("div", "", "map-package-title");
-    title.append(element("strong", text[names[row.kind]]),
-      element("span", text[states[row.state]], "map-package-state"));
+    const status = element("span", text[states[row.state]], "map-package-state");
+    status.setAttribute("data-state", row.state);
+    title.append(element("strong", text[names[row.kind]]), status);
     item.append(title);
     if (Number.isSafeInteger(row.archive_bytes)) {
       const version = /^[a-f0-9]{64}$/.test(row.data_version) ? ` · ${text.mapPackageVersion}: ${row.data_version.slice(0, 12)}` : "";
@@ -127,8 +128,10 @@ export function renderInventory(container, inventory, text, language, onChange) 
     if (management && !running) {
       const currentVersion = /^[a-f0-9]{64}$/.test(row.data_version) ? row.data_version : null;
       const candidateVersion = /^[a-f0-9]{64}$/.test(staged?.data_version) ? staged.data_version : null;
+      const actions = element("div", "", "map-package-actions");
       const addAction = (action, label, expectedCurrent, expectedCandidate) => {
         const button = element("button", label);
+        button.setAttribute("data-action", action);
         button.type = "button";
         button.setAttribute("data-package-focus", `${row.kind}:${action}:${expectedCandidate ?? expectedCurrent}`);
         button.addEventListener("click", () => {
@@ -142,7 +145,7 @@ export function renderInventory(container, inventory, text, language, onChange) 
             void onChange({kind: row.kind, action, expected_current: expectedCurrent, expected_candidate: expectedCandidate});
           }
         });
-        item.append(button);
+        actions.append(button);
       };
       if (row.state === "invalid" && /^[a-f0-9]{64}$/.test(row.damage_token) && !(row.kind === "base" && baseHasDependents)) {
         item.append(element("p", text.mapPackageQuarantineNote));
@@ -171,14 +174,26 @@ export function renderInventory(container, inventory, text, language, onChange) 
       } else if (row.kind === "base" && baseHasDependents) {
         item.append(element("p", text.mapOperationBaseDependency));
       }
+      item.append(actions);
     }
     list.append(item);
   }
-  container.replaceChildren(element("p", `${text.mapPackagesFree}: ${formatBytes(inventory.free_bytes, language)}`),
-    element("p", `${text.mapPackagesLocalNote} ${text.mapPackagesLocalInstructions}`));
-  if (inventory.catalog_state !== "ready" && inventory.packages.some(row => row.state === "missing" && (!row.staged || row.staged.state === "missing"))) {
-    container.append(element("p", text.mapPackagesNoCatalog));
+  const summary = element("div", "", "map-package-summary");
+  summary.append(element("p", `${text.mapPackagesFree}: ${formatBytes(inventory.free_bytes, language)}`));
+  const installed = inventory.packages.filter(row => row.state === "installed");
+  const totalBytes = installed.reduce((sum, row) => sum + row.archive_bytes, 0);
+  if (installed.every(row => Number.isSafeInteger(row.archive_bytes) && row.archive_bytes >= 0) &&
+      Number.isSafeInteger(totalBytes)) {
+    summary.append(element("p", text.softwarePackageSummary
+      .replace("{count}", String(installed.length)).replace("{size}", formatBytes(totalBytes, language))));
   }
+  container.replaceChildren(summary);
+  const guidance = element("div", "", "map-package-guidance");
+  guidance.append(element("p", `${text.mapPackagesLocalNote} ${text.mapPackagesLocalInstructions}`));
+  if (inventory.catalog_state !== "ready" && inventory.packages.some(row => row.state === "missing" && (!row.staged || row.staged.state === "missing"))) {
+    guidance.append(element("p", text.mapPackagesNoCatalog));
+  }
+  container.append(guidance);
   if (!management) {
     const setup = element("details", "", "map-management-setup");
     const summary = element("summary", text.mapManagementSetup);
@@ -208,19 +223,29 @@ export function renderInventory(container, inventory, text, language, onChange) 
   if (management && Object.hasOwn(operationText, inventory.operation?.state)) {
     const kind = inventory.operation.kind;
     const label = Object.hasOwn(names, kind) ? text[names[kind]] + ": " : "";
+    const operationCard = element("div", "", "map-package-operation");
+    operationCard.setAttribute("data-state", inventory.operation.state);
     const status = element("p", label + operationText[inventory.operation.state]);
     status.setAttribute("role", "status");
-    container.append(status);
+    operationCard.append(status);
     if (inventory.operation.state === "failed") {
       const failures = {checksum: text.mapFailureChecksum, space: text.mapFailureSpace, dependency: text.mapFailureDependency,
         transfer: text.mapFailureTransfer, stale: text.mapFailureStale, storage: text.mapFailureStorage,
         recovery: text.mapFailureRecovery, invalid: text.mapFailureInvalid};
-      if (Object.hasOwn(failures, inventory.operation.failure_code)) container.append(element("p", failures[inventory.operation.failure_code]));
+      if (Object.hasOwn(failures, inventory.operation.failure_code)) operationCard.append(element("p", failures[inventory.operation.failure_code]));
     }
     if (running && inventory.operation.action === "download") {
       const operation = inventory.operation;
       if (Number.isSafeInteger(operation.downloaded_bytes) && Number.isSafeInteger(operation.download_bytes)) {
-        container.append(element("p", formatBytes(operation.downloaded_bytes, language) + " / " + formatBytes(operation.download_bytes, language)));
+        operationCard.append(element("p", formatBytes(operation.downloaded_bytes, language) + " / " + formatBytes(operation.download_bytes, language)));
+        if (operation.download_bytes > 0 && operation.downloaded_bytes >= 0 &&
+            operation.downloaded_bytes <= operation.download_bytes) {
+          const progress = element("progress", "");
+          progress.max = operation.download_bytes;
+          progress.value = operation.downloaded_bytes;
+          progress.setAttribute("aria-label", label + operationText.running);
+          operationCard.append(progress);
+        }
       }
       if (operation.phase === "downloading" && Object.hasOwn(names, operation.kind) && /^[a-f0-9]{64}$/.test(operation.data_version)) {
         const cancel = element("button", text.mapDownloadPause);
@@ -230,11 +255,13 @@ export function renderInventory(container, inventory, text, language, onChange) 
           cancel.disabled = true;
           void onChange({kind: operation.kind, action: "cancel", expected_current: null, expected_candidate: operation.data_version});
         });
-        container.append(cancel);
+        operationCard.append(cancel);
       }
     }
+    container.append(operationCard);
   }
-  container.append(list);
+  const country = new Intl.DisplayNames(language, {type: "region"}).of("FI");
+  container.append(element("h3", country, "map-package-country"), list);
 }
 
 export async function loadInventory(container, load, signal, text, language, onChange) {

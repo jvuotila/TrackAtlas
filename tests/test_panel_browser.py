@@ -123,7 +123,7 @@ def test_local_preview_missing_package_preserves_history_map_mode(chromium):
     assert not unexpected
 
 
-@pytest.mark.parametrize("width", [390, 1440])
+@pytest.mark.parametrize("width", [320, 390, 768, 1440])
 def test_package_inventory_is_explicit_and_handles_staged_candidates(chromium, width):
     page = chromium.new_page(viewport={"width": width, "height": 844})
     unexpected = serve_panel(page)
@@ -146,7 +146,23 @@ def test_package_inventory_is_explicit_and_handles_staged_candidates(chromium, w
     page.keyboard.press("Enter")
     dialog = page.get_by_role("dialog", name="Map packages")
     expect(dialog.get_by_text("Free space: 4.2 GB")).to_be_visible()
+    expect(dialog.get_by_text("Installed map packages: 1 · 2.1 GB")).to_be_visible()
+    expect(dialog.get_by_role("heading", name="Finland")).to_be_visible()
     expect(dialog.get_by_role("listitem")).to_have_count(6)
+    assert dialog.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+    rows = dialog.locator(".map-package-row")
+    first = rows.nth(0).bounding_box()
+    second = rows.nth(1).bounding_box()
+    assert first is not None and second is not None
+    if width == 1440:
+        assert abs(first["y"] - second["y"]) <= 1
+        assert second["x"] > first["x"]
+    else:
+        assert abs(first["x"] - second["x"]) <= 1
+        assert second["y"] > first["y"]
+    close = dialog.get_by_role("button", name="Close", exact=True)
+    close_box = close.bounding_box()
+    assert close_box is not None and close_box["height"] >= 44
     expect(dialog.get_by_text("OSM basemap", exact=True)).to_be_visible()
     expect(
         dialog.get_by_text("Local candidate: Ready for verification")
@@ -169,7 +185,38 @@ def test_package_inventory_is_explicit_and_handles_staged_candidates(chromium, w
     dialog.get_by_role("button", name="Refresh").click()
     expect(dialog.get_by_text("Free space: 4.3 GB")).to_be_visible()
     assert page.evaluate("window.packageInventoryRequests") == 2
+    assert setup.locator("summary").evaluate("node => node.parentElement.open")
+    dialog.evaluate("node => node.scrollTop = node.scrollHeight")
+    assert close.evaluate(
+        "node => { const r = node.getBoundingClientRect(); "
+        "return node.getRootNode().elementFromPoint("
+        "r.x + r.width / 2, r.y + r.height / 2) === node; }"
+    )
     page.keyboard.press("Escape")
+    expect(dialog).not_to_be_visible()
+    assert not unexpected
+
+
+def test_package_inventory_finnish_dark_theme_and_text_enlargement(chromium):
+    page = chromium.new_page(viewport={"width": 390, "height": 844}, has_touch=True)
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&packages&language=fi-FI&dark")
+    page.get_by_label("Holvin tunnuslause").fill("synthetic current")
+    page.get_by_role("button", name="Avaa holvin lukitus").click()
+    page.get_by_role("button", name="Integraation asetukset", exact=True).click()
+    page.get_by_text("Kartan asetukset", exact=True).click()
+    page.get_by_role("button", name="Kartta-aineistot", exact=True).click()
+    dialog = page.get_by_role("dialog", name="Kartta-aineistot")
+    expect(dialog.get_by_role("heading", name="Suomi", exact=True)).to_be_visible()
+    expect(
+        dialog.get_by_text("Asennettuja karttapaketteja: 1 · 2,1 GB")
+    ).to_be_visible()
+    expect(dialog.locator('.map-package-state[data-state="installed"]')).to_have_text(
+        "Asennettu"
+    )
+    page.add_style_tag(content="html { font-size: 200%; }")
+    assert dialog.evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+    dialog.get_by_role("button", name="Sulje", exact=True).click()
     expect(dialog).not_to_be_visible()
     assert not unexpected
 
@@ -186,6 +233,8 @@ def test_package_progress_preserves_pause_focus_and_dialog_scroll(chromium):
     dialog = page.get_by_role("dialog", name="Map packages")
     pause = dialog.locator('[data-package-focus^="pause:"]')
     expect(pause).to_be_visible()
+    expect(dialog.get_by_role("progressbar")).to_have_attribute("max", "10000")
+    expect(dialog.get_by_role("progressbar")).to_have_attribute("value", "1000")
     pause.focus()
     scroll = dialog.evaluate(
         "node => { node.scrollTop = node.scrollHeight; return node.scrollTop; }"

@@ -190,3 +190,13 @@ All core functions must be available on both mobile and desktop: setup/unlock, G
   usable without optional packages or network access. Preserve map center
   and saved routes when a package becomes unavailable.
 - Use accessible, responsive controls in both themes and languages.
+- RP02.5.4: keep the map-package dialog heading, Refresh and Close visible
+  during scrolling. Place a free-space and installed-archive summary above
+  the country inventory; never present unknown archive sizes as zero or
+  imply that the archive sum includes the routing graph or retained files.
+  Use a single column on narrow displays and two package cards side by side
+  when their content fits. Keep the existing source, version, candidate,
+  recovery and compatibility information visible. Distinguish available
+  installation/update actions from destructive actions with text and theme
+  colors; keep all existing confirmations and version guards. Show transfer
+  progress only when a valid total and transferred byte count are reported.
