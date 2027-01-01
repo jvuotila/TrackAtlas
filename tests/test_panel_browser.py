@@ -103,26 +103,113 @@ def test_panel_waits_for_status_and_handles_denial(chromium, query, message):
     assert not unexpected
 
 
-def test_local_preview_missing_package_preserves_history_map_mode(chromium):
-    page = chromium.new_page()
+@pytest.mark.parametrize("width", [320, 390, 1440])
+def test_route_planner_replaces_history_controls_and_preserves_filters(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked")
+    page.goto(f"{ORIGIN}/?locked&bulk&restoreMap&packages&packageUpdates")
     page.get_by_label("Vault passphrase").fill("synthetic current")
     page.get_by_role("button", name="Unlock vault").click()
     heatmap = page.get_by_role("button", name="Heatmap", exact=True)
-    heatmap.click()
-    page.get_by_role("button", name="Local map (test)", exact=True).click()
-    dialog = page.get_by_role("dialog", name="Finland local map (test)")
-    expect(dialog.get_by_role("status")).to_have_text(
+    expect(heatmap).to_have_attribute("aria-pressed", "true")
+    planner = page.get_by_role("button", name="Route planner", exact=True)
+    if width <= 520:
+        expect(planner.locator("span")).not_to_be_visible()
+    else:
+        expect(planner.locator("span")).to_be_visible()
+    expect(page.locator('[data-map="rating"]')).to_have_attribute("data-active", "")
+    planner.click()
+    workspace = page.get_by_role("region", name="Route planner")
+    expect(workspace.get_by_role("status")).to_have_text(
         "Finland map package is not installed."
     )
-    expect(dialog.locator(".local-map-relief")).to_have_count(0)
-    expect(dialog.locator(".local-map-digiroad-surface")).to_have_count(0)
-    expect(dialog.locator(".local-map-diagnostics")).not_to_be_visible()
-    expect(dialog.locator(".local-map-digiroad-coverage")).not_to_be_checked()
+    expect(planner).to_have_attribute("aria-pressed", "true")
+    expect(planner.locator("span")).to_be_visible()
+    expect(heatmap).to_have_attribute("aria-pressed", "false")
+    expect(page.locator("dialog.local-map-dialog")).to_have_count(0)
+    assert workspace.bounding_box() == page.locator(".map-surface").bounding_box()
+    for selector in (
+        ".map-shortcuts > button",
+        ".map-filters",
+        ".activity-launcher",
+        ".map-information",
+        ".map-zoom",
+        ".map-surface > canvas",
+    ):
+        for control in page.locator(selector).all():
+            expect(control).not_to_be_visible()
+    # Hidden history actions must not change mode or invoke history requests.
+    history_requests = page.evaluate("window.mapRequests")
+    page.locator('[data-map="reports"]').evaluate("button => button.click()")
+    expect(page.locator(".workspace")).not_to_be_visible()
+    assert page.evaluate("window.mapRequests") == history_requests
+    expect(page.locator(".map-brand")).to_be_visible()
+    wrench = page.locator('[data-map="settings"]')
+    expect(wrench).to_have_attribute(
+        "aria-description", "1 map package updates available"
+    )
+    wrench.click()
+    expect(page.get_by_text("Map settings", exact=True)).to_be_visible()
     page.keyboard.press("Escape")
-    expect(dialog).not_to_be_visible()
+    expect(workspace).to_be_visible()
+    expect(page.locator(".map-about")).to_be_visible()
+    expect(page.locator(".map-lock")).to_be_visible()
+    workspace.get_by_text("Map layers", exact=True).click()
+    expect(workspace.get_by_label("Gates and barriers")).to_be_checked()
+    workspace.get_by_label("Dark map").check()
+    expect(workspace.locator(".local-map-diagnostics")).not_to_be_visible()
+    expect(workspace.locator(".local-map-hillshade")).not_to_be_visible()
+    heatmap.click()
+    expect(workspace).not_to_be_visible()
     expect(heatmap).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".map-filters")).to_be_visible()
+    if width <= 520:
+        expect(planner.locator("span")).not_to_be_visible()
+    expect(page.locator(".map-summary")).to_be_visible()
+    expect(page.locator('[data-map="rating"]')).to_have_attribute("data-active", "")
+    page.wait_for_function("window.lastMapFilters.rating_range?.[0] === 5")
+    planner.click()
+    expect(workspace.get_by_role("status")).to_have_text(
+        "Finland map package is not installed."
+    )
+    expect(workspace.get_by_label("Dark map")).to_be_checked()
+    workspace.get_by_role("button", name="Refresh", exact=True).click()
+    expect(workspace.get_by_role("status")).to_have_text(
+        "Finland map package is not installed."
+    )
+    assert page.evaluate("window.plannerStatusRequests") == 3
+    assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
+
+def test_route_planner_aborts_pending_status_when_switching_or_locking(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&waitPlanner")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    planner = page.get_by_role("button", name="Route planner", exact=True)
+    planner.click()
+    page.wait_for_function("window.plannerStatusRequests === 1")
+    page.get_by_role("button", name="Routes", exact=True).click()
+    assert page.evaluate("window.plannerStatusSignal.aborted")
+    page.evaluate("window.finishPlannerStatus()")
+    expect(page.locator(".route-planner")).not_to_be_visible()
+    planner.click()
+    page.wait_for_function("window.plannerStatusRequests === 2")
+    expect(page.locator(".local-map-status")).to_have_text(
+        "Checking local map package…"
+    )
+    page.get_by_role("button", name="Lock vault").click()
+    expect(page.get_by_role("button", name="Unlock vault")).to_be_visible()
+    assert page.evaluate("window.plannerStatusSignal.aborted")
+    page.evaluate("window.finishPlannerStatus()")
+    expect(page.locator(".route-planner")).not_to_be_visible()
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    expect(page.get_by_role("button", name="Routes", exact=True)).to_have_attribute(
+        "aria-pressed", "true"
+    )
     assert not unexpected
 
 

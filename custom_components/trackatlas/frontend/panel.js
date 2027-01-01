@@ -512,7 +512,8 @@ class TrackAtlasPanel extends HTMLElement {
   #settingsLanguage;
   #mapActions;
   /** @type {AbortController | undefined} */
-  #localPreviewAbort;
+  #plannerAbort;
+  #plannerActive = false;
   /** @type {AbortController | undefined} */
   #packageInventoryAbort;
   /** @type {AbortController | undefined} */
@@ -886,9 +887,9 @@ class TrackAtlasPanel extends HTMLElement {
         .map-surface[data-mode="heatmap"] .map-tiles {
           filter: invert(.88) hue-rotate(180deg) saturate(.68) brightness(.88);
         }
-        .map-surface canvas { position: relative; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
-        .map-surface canvas.route-hover { cursor: pointer; }
-        .map-surface canvas:active { cursor: grabbing; }
+        .map-surface > canvas { position: relative; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+        .map-surface > canvas.route-hover { cursor: pointer; }
+        .map-surface > canvas:active { cursor: grabbing; }
         .map-profile-marker {
           position: absolute; z-index: 1; width: 18px; height: 18px;
           box-sizing: border-box; border: 3px solid white; border-radius: 50%;
@@ -944,8 +945,29 @@ class TrackAtlasPanel extends HTMLElement {
         .map-ribbon button { display: flex; align-items: center; gap: 7px; border: 0; }
         .map-ribbon button[hidden] { display: none; }
         @media (max-width: 520px) {
-          .map-layers button[data-map="local-preview"] span { display: none; }
+          .map-surface:not([data-mode="planner"]) .map-layers button[data-map="planner"] span { display: none; }
         }
+        .map-surface[data-mode="planner"] :is(.map-shortcuts > button, .map-filters,
+          .activity-launcher, .map-information, .map-zoom, .map-attribution,
+          .map-tiles, .map-profile-marker, .map-speed-tooltip) { display: none; }
+        .map-surface[data-mode="planner"] > canvas { display: none; }
+        .route-planner { position: absolute; inset: 0; overflow: hidden; z-index: 0; }
+        .local-map-canvas { position: absolute; inset: 0; }
+        .local-map-panel {
+          position: absolute; z-index: 1;
+          inset: var(--map-panel-top, 86px) auto auto 12px;
+          width: min(360px, calc(100% - 24px)); max-height: calc(100% - var(--map-panel-top, 86px) - 48px);
+          overflow: auto; box-sizing: border-box; padding: 8px 12px;
+          border: 1px solid var(--divider-color, ButtonBorder); border-radius: 12px;
+          background: var(--card-background-color, Canvas); color: var(--primary-text-color, CanvasText);
+          box-shadow: var(--ha-card-box-shadow, 0 4px 16px #0002);
+        }
+        .local-map-refresh { min-height: 44px; }
+        .local-map-panel summary { cursor: pointer; min-height: 44px; align-content: center; }
+        .local-map-panel label:not([hidden]) { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+        .local-map-panel input { accent-color: var(--primary-color, Highlight); }
+        .local-map-panel p { margin: 4px 0; font-size: .8rem; }
+        .local-map-canvas .maplibregl-ctrl-group button { width: 44px; height: 44px; }
         .map-ribbon svg { width: 16px; height: 16px; flex: none; }
         .map-filters .map-chevron { width: 12px; height: 12px; }
         .map-filter-popover {
@@ -2129,6 +2151,28 @@ class TrackAtlasPanel extends HTMLElement {
         <section class="map-surface" hidden>
           <div class="map-tiles" aria-hidden="true"></div>
           <canvas aria-hidden="true"></canvas>
+          <section class="route-planner" hidden>
+            <div class="local-map-canvas"></div>
+            <div class="local-map-panel">
+              <details class="local-map-options">
+                <summary></summary>
+                <label><input class="local-map-gates" type="checkbox" checked><span></span></label>
+                <label><input class="local-map-dark" type="checkbox"><span></span></label>
+                <label hidden><input class="local-map-digiroad-condition" type="checkbox"><span></span></label>
+                <label hidden><input class="local-map-hillshade" type="checkbox" checked><span></span></label>
+                <label hidden><input class="local-map-terrain" type="checkbox"><span></span></label>
+                <details class="local-map-diagnostics" hidden>
+                  <summary></summary>
+                  <label><input class="local-map-digiroad-coverage" type="checkbox"><span></span></label>
+                  <p class="local-map-coverage-note"></p>
+                </details>
+                <p class="local-map-digiroad-note" hidden></p>
+                <p class="local-map-condition-date" hidden></p>
+              </details>
+              <p class="local-map-status" role="status"></p>
+              <button type="button" class="local-map-refresh" hidden></button>
+            </div>
+          </section>
           <div class="map-profile-marker" aria-hidden="true" hidden></div>
           <div class="map-speed-tooltip" aria-hidden="true" hidden></div>
           <div class="map-toolbar">
@@ -2202,7 +2246,7 @@ class TrackAtlasPanel extends HTMLElement {
                     <path d="M12 22a3 3 0 0 1-3-3c0-1.6 1.4-3 3-4.5 1.6 1.5 3 2.9 3 4.5a3 3 0 0 1-3 3Z"/>
                   </svg><span></span>
                 </button>
-                <button type="button" data-map="local-preview" aria-haspopup="dialog">
+                <button type="button" data-map="planner" aria-pressed="false">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Zm6-2v16m6-14v16"/></svg><span></span>
                 </button>
               </div>
@@ -2726,28 +2770,6 @@ class TrackAtlasPanel extends HTMLElement {
           </div>
           <div class="map-packages-inventory" aria-live="polite"></div>
         </dialog>
-        <dialog class="local-map-dialog" aria-labelledby="local-map-heading" style="width:95vw;max-width:none;height:90dvh;max-height:none;padding:0;border:1px solid var(--divider-color,#aaa);border-radius:8px;background:var(--card-background-color,#fff);color:var(--primary-text-color,#222)">
-          <div style="display:flex;flex-direction:column;height:100%;min-height:0">
-            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px">
-              <strong id="local-map-heading"></strong>
-              <label><input class="local-map-gates" type="checkbox" checked><span></span></label>
-              <label><input class="local-map-dark" type="checkbox"><span></span></label>
-              <label hidden><input class="local-map-digiroad-condition" type="checkbox"><span></span></label>
-              <label hidden><input class="local-map-hillshade" type="checkbox"><span></span></label>
-              <label hidden><input class="local-map-terrain" type="checkbox"><span></span></label>
-              <details class="local-map-diagnostics" hidden>
-                <summary style="cursor:pointer;padding:8px 0"></summary>
-                <label><input class="local-map-digiroad-coverage" type="checkbox"><span></span></label>
-                <p class="local-map-coverage-note" style="margin:4px 0"></p>
-              </details>
-              <button type="button" class="local-map-close" style="margin-inline-start:auto"></button>
-            </div>
-            <div class="local-map-canvas" style="position:relative;flex:1;min-height:0"></div>
-            <p class="local-map-digiroad-note" hidden style="margin:4px 12px"></p>
-            <p class="local-map-condition-date" hidden style="margin:4px 12px"></p>
-            <p class="local-map-status" role="status" style="margin:8px 12px"></p>
-          </div>
-        </dialog>
       </main>`;
     root.querySelector(".map-packages-open")?.addEventListener("click", () => void this.#openPackageInventory());
     root.querySelector(".software-versions")?.addEventListener("toggle", () => {
@@ -3247,6 +3269,10 @@ class TrackAtlasPanel extends HTMLElement {
       }
       const header = /** @type {HTMLElement} */ (root.querySelector(".drawer-header"));
       const controls = /** @type {HTMLElement} */ (root.querySelector(".activity-list-controls"));
+      const detailHeader = /** @type {HTMLElement} */ (root.querySelector(".activity-detail > header"));
+      if (detailHeader.offsetHeight) {
+        this.#workspace.style.setProperty("--activity-detail-header-height", `${detailHeader.offsetHeight}px`);
+      }
       if (this.#workspace.clientHeight && header.offsetHeight) {
         this.#workspace.style.setProperty("--drawer-height", `${this.#workspace.clientHeight}px`);
         this.#workspace.style.setProperty("--drawer-header-height", `${header.offsetHeight}px`);
@@ -3267,6 +3293,7 @@ class TrackAtlasPanel extends HTMLElement {
       /** @type {HTMLElement} */ (root.querySelector(".map-tiles")),
       /** @type {HTMLElement} */ (root.querySelector(".map-attribution")),
       (id) => {
+        if (this.#plannerActive) return;
         if (this.#drawerSide) {
           this.#closeDrawer(false);
           return;
@@ -3279,7 +3306,7 @@ class TrackAtlasPanel extends HTMLElement {
       },
       () => {
         const center = this.#map.center;
-        if (center && this.#state === "unlocked" && this.#transportPermitted()) {
+        if (!this.#plannerActive && center && this.#state === "unlocked" && this.#transportPermitted()) {
           this.#renderMapLocation(center, "");
           this.#queueMapDetail();
         }
@@ -3298,7 +3325,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#drawerClose.addEventListener("click", () => this.#closeDrawer(true));
     root.addEventListener("keydown", (event) => {
       if (!(event instanceof KeyboardEvent) || event.key !== "Escape") return;
-      if (root.querySelector("dialog.local-map-dialog[open], dialog.map-packages-dialog[open], dialog.map-about-dialog[open]")) return;
+      if (root.querySelector("dialog.map-packages-dialog[open], dialog.map-about-dialog[open]")) return;
       if (event.composedPath().some((item) => item instanceof HTMLDialogElement &&
           (item.classList.contains("poster-dialog") || item.classList.contains("recovery-dialog") ||
            item.classList.contains("recovery-reset-dialog") || item.classList.contains("archives-dialog")))) return;
@@ -3311,7 +3338,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#mapClearFiltersButton = /** @type {HTMLButtonElement} */ (root.querySelector(".map-clear-filters"));
     this.#mapClearFiltersCount = /** @type {HTMLElement} */ (this.#mapClearFiltersButton.querySelector(".map-filter-count"));
     this.#mapClearFiltersButton.addEventListener("click", () => {
-      if (this.#metadataAbort && !this.#mapTrackDetail.hidden) return;
+      if (this.#plannerActive || (this.#metadataAbort && !this.#mapTrackDetail.hidden)) return;
       this.#closeMapFilter();
       this.#clearSharedFilters();
       this.#mapActions.find((button) => button.dataset.map === "date")?.focus();
@@ -3320,6 +3347,8 @@ class TrackAtlasPanel extends HTMLElement {
       button.addEventListener("click", () => {
         if (this.#metadataAbort && !this.#mapTrackDetail.hidden) return;
         const action = button.dataset.map;
+        if (this.#plannerActive && action !== "planner" && action !== "routes" &&
+            action !== "heatmap" && action !== "settings") return;
         if (action === "zoom-in") this.#map.zoom(2 / 3);
         else if (action === "zoom-out") this.#map.zoom(1.5);
         else if (action === "reset-view") {
@@ -3329,9 +3358,10 @@ class TrackAtlasPanel extends HTMLElement {
           } else this.#map.resetView();
         }
         else if (action === "home") this.#map.centerHome();
-        else if (action === "local-preview") void this.#openLocalPreview();
+        else if (action === "planner") void this.#openRoutePlanner();
         else if (action === "routes" || action === "heatmap") {
-          if (action === this.#mapMode && !this.#mapFailed) return;
+          if (!this.#plannerActive && action === this.#mapMode && !this.#mapFailed) return;
+          this.#closeRoutePlanner();
           this.#mapMode = action;
           void this.#loadLibraryMap("remember");
         }
@@ -3419,6 +3449,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#toolbarObserver.observe(this.#workspace);
     this.#toolbarObserver.observe(/** @type {HTMLElement} */ (this.shadowRoot?.querySelector(".drawer-header")));
     this.#toolbarObserver.observe(/** @type {HTMLElement} */ (this.shadowRoot?.querySelector(".activity-list-controls")));
+    this.#toolbarObserver.observe(/** @type {HTMLElement} */ (this.shadowRoot?.querySelector(".activity-detail > header")));
     this.#map.connect();
     if (Object.hasOwn(this, "narrow")) {
       const narrow = Reflect.get(this, "narrow");
@@ -3757,27 +3788,43 @@ class TrackAtlasPanel extends HTMLElement {
     await reload();
   }
 
-  #closeLocalPreview() {
-    this.#localPreviewAbort?.abort();
-    this.#localPreviewAbort = undefined;
-    const dialog = this.shadowRoot?.querySelector("dialog.local-map-dialog");
-    if (dialog instanceof HTMLDialogElement && dialog.open) dialog.close();
+  #closeRoutePlanner() {
+    this.#plannerAbort?.abort();
+    this.#plannerAbort = undefined;
+    this.#plannerActive = false;
   }
 
-  async #openLocalPreview() {
+  async #openRoutePlanner() {
     if (!this.#hass || this.#state !== "unlocked" || this.#closingVault || !this.#transportPermitted()) return;
-    const dialog = this.shadowRoot?.querySelector("dialog.local-map-dialog");
-    if (!(dialog instanceof HTMLDialogElement) || dialog.open) return;
+    const workspace = this.shadowRoot?.querySelector(".route-planner");
+    if (!(workspace instanceof HTMLElement)) return;
+    if (this.#drawerSide && !this.#closeDrawer(false)) return;
+    this.#closeMapFilter();
+    this.#closeMapTrack(false);
+    this.#closeRoutePlanner();
+    this.#plannerActive = true;
+    // The persisted history mode and filters remain independent of this local map.
+    this.#mapAbort?.abort();
+    this.#mapAbort = undefined;
+    this.#focusRouteAbort?.abort();
+    this.#focusRouteAbort = undefined;
+    window.clearTimeout(this.#mapDetailTimer);
+    window.clearTimeout(this.#mapSpeedTimer);
+    this.#map.setBasemap(false);
+    this.#map.clear();
+    this.#mapResult = undefined;
+    this.#mapDetail = undefined;
     const controller = new AbortController();
-    this.#localPreviewAbort = controller;
+    this.#plannerAbort = controller;
     const hass = this.#hass;
     const text = messages[this.#language()];
     /** @param {string} selector @param {string} value */
     const label = (selector, value) => {
-      const element = dialog.querySelector(selector);
+      const element = workspace.querySelector(selector);
       if (element) element.textContent = value;
     };
-    label("#local-map-heading", text.localMapTitle);
+    workspace.setAttribute("aria-label", text.mapRoutePlanner);
+    label(".local-map-options > summary", text.localMapLayers);
     label(".local-map-gates + span", text.localMapGates);
     label(".local-map-dark + span", text.localMapDark);
     label(".local-map-diagnostics summary", text.localMapDiagnostics);
@@ -3786,25 +3833,24 @@ class TrackAtlasPanel extends HTMLElement {
     label(".local-map-digiroad-condition + span", text.localMapDigiroadCondition);
     label(".local-map-hillshade + span", text.mapPackageHillshade);
     label(".local-map-terrain + span", text.localMapTerrain);
-    label(".local-map-close", text.localMapClose);
     label(".local-map-status", text.localMapLoading);
-    dialog.querySelector(".local-map-close")?.addEventListener("click", () => this.#closeLocalPreview(), { signal: controller.signal });
-    dialog.addEventListener("cancel", (event) => {
-      event.preventDefault();
-      this.#closeLocalPreview();
-    }, { signal: controller.signal });
-    dialog.addEventListener("close", () => {
-      controller.abort();
-      if (this.#localPreviewAbort === controller) this.#localPreviewAbort = undefined;
-    }, { once: true, signal: controller.signal });
-    dialog.showModal();
+    const refresh = workspace.querySelector(".local-map-refresh");
+    if (refresh instanceof HTMLButtonElement) {
+      refresh.textContent = text.mapPackagesRefresh;
+      refresh.hidden = true;
+      refresh.addEventListener("click", () => void this.#openRoutePlanner(), {signal: controller.signal});
+    }
+    this.#render(false);
     try {
-      // Keep vendor loading outside the ordinary history-map initialization.
+      // Keep vendor loading outside ordinary history-map initialization.
       const moduleUrl = new URL("./local-map/preview.mjs", import.meta.url).href;
       const { openPreview } = await import(moduleUrl);
-      if (!controller.signal.aborted) await openPreview(dialog, hass, controller.signal, text);
+      if (!controller.signal.aborted) await openPreview(workspace, hass, controller.signal, text);
     } catch {
-      if (!controller.signal.aborted) label(".local-map-status", text.localMapFailed);
+      if (!controller.signal.aborted) {
+        label(".local-map-status", text.localMapFailed);
+        if (refresh instanceof HTMLButtonElement) refresh.hidden = false;
+      }
     }
   }
 
@@ -3812,7 +3858,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#clearPackageUpdates();
     this.#clearSoftwareVersions();
     this.#closePackageInventory();
-    this.#closeLocalPreview();
+    this.#closeRoutePlanner();
     const about = this.shadowRoot?.querySelector(".map-about-dialog");
     if (about instanceof HTMLDialogElement && about.open) about.close();
     void this.#clearRecoverySetup();
@@ -5245,6 +5291,7 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #queueMapDetail() {
+    if (this.#plannerActive) return;
     window.clearTimeout(this.#mapDetailTimer);
     if (!this.#mapResult || this.#mapAbort) return;
     const detail = this.#map.detail(this.#mapDetail);
@@ -5258,7 +5305,7 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {"restore" | "remember" | "filter"} [view] @param {boolean} [cameraRefresh] */
   async #loadLibraryMap(view, cameraRefresh = false) {
     const hass = this.#hass;
-    if (!hass || !this.isConnected || this.#state !== "unlocked" || !this.#transportPermitted()) return;
+    if (this.#plannerActive || !hass || !this.isConnected || this.#state !== "unlocked" || !this.#transportPermitted()) return;
     this.#focusRouteAbort?.abort();
     this.#focusRouteAbort = undefined;
     this.#mapAbort?.abort();
@@ -5356,7 +5403,7 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {string} id @param {boolean} [fromMap] */
   async #loadFocusedActivityRoute(id, fromMap = false) {
     const hass = this.#hass;
-    if (!hass || !this.isConnected || this.#state !== "unlocked" ||
+    if (this.#plannerActive || !hass || !this.isConnected || this.#state !== "unlocked" ||
         !this.#transportPermitted()) return;
 
     this.#focusRouteAbort?.abort();
@@ -7874,9 +7921,9 @@ class TrackAtlasPanel extends HTMLElement {
   /** @param {typeof messages.en} text @param {boolean} unlocked */
   #renderBasemap(text, unlocked) {
     const available = supportsBasemap(this.#homeLocation());
-    const showBasemap = unlocked && available && this.#osmAllowed;
+    const showBasemap = unlocked && !this.#plannerActive && available && this.#osmAllowed;
     this.#map.setBasemap(showBasemap);
-    this.#basemapConsent.hidden = !unlocked || showBasemap;
+    this.#basemapConsent.hidden = !unlocked || this.#plannerActive || showBasemap;
     const resetView = this.#mapActions.find((button) => button.dataset.map === "reset-view");
     if (resetView) resetView.hidden = showBasemap;
     const warning = this.#basemapConsent.querySelector("p");
@@ -7900,10 +7947,12 @@ class TrackAtlasPanel extends HTMLElement {
     if (!unlocked || this.#closingVault || !this.#transportPermitted()) {
       this.#clearPackageUpdates();
       this.#closePackageInventory();
-      this.#closeLocalPreview();
+      this.#closeRoutePlanner();
     }
     this.#mapSurface.hidden = !unlocked;
-    this.#mapSurface.dataset.mode = this.#mapMode;
+    this.#mapSurface.dataset.mode = this.#plannerActive ? "planner" : this.#mapMode;
+    const planner = this.#mapSurface.querySelector(".route-planner");
+    if (planner instanceof HTMLElement) planner.hidden = !unlocked || !this.#plannerActive;
     const brandHost = unlocked ? this.#mapShortcuts : this.#mapSurface.parentElement;
     if (brandHost && this.#brand.parentElement !== brandHost) brandHost.prepend(this.#brand);
     this.#mapSurface.setAttribute("aria-label", text.mapTitle);
@@ -7920,9 +7969,9 @@ class TrackAtlasPanel extends HTMLElement {
       unlocked ? this.#hass?.config?.location_name || text.mapHome : "");
     const homeButton = /** @type {HTMLButtonElement} */ (this.#mapSummary.querySelector(".map-summary-pin"));
     homeButton.hidden = !home;
-    const selected = unlocked && this.#reportTrack && (!this.#drawerSide || this.#area === "reports")
+    const selected = unlocked && !this.#plannerActive && this.#reportTrack && (!this.#drawerSide || this.#area === "reports")
       ? this.#reportTrack
-      : unlocked && !this.#drawerSide && this.#mapMode === "routes"
+      : unlocked && !this.#plannerActive && !this.#drawerSide && this.#mapMode === "routes"
         ? this.#findActivity(this.#map.selection) : undefined;
     this.#mapTrackDetail.hidden = !selected;
     this.#mapTrackDetail.toggleAttribute("data-tcx", hasRecordingDetails(selected));
@@ -8012,7 +8061,7 @@ class TrackAtlasPanel extends HTMLElement {
       import: "mapImport", manage: "mapManage", "road-matching": "roadQueueTitle", reports: "reports", activities: "mapActivityList",
       settings: "integrationSettings",
       "zoom-in": "mapZoomIn", "zoom-out": "mapZoomOut", "reset-view": "mapReset", home: "mapCenterHome",
-      routes: "mapRoutes", heatmap: "mapHeatmap", "local-preview": "mapLocalPreview",
+      routes: "mapRoutes", heatmap: "mapHeatmap", planner: "mapRoutePlanner",
     });
     let totalMapFilters = 0;
     for (const button of this.#mapActions) {
@@ -8061,10 +8110,10 @@ class TrackAtlasPanel extends HTMLElement {
             if (count === undefined) button.removeAttribute("aria-description");
             else button.setAttribute("aria-description", `${countLabel} · ${text.libraryHistory}`);
           }
-          if (action === "routes" || action === "heatmap" || action === "local-preview") {
+          if (action === "routes" || action === "heatmap" || action === "planner") {
             const label = button.querySelector("span");
             if (label) label.textContent = title;
-            if (action !== "local-preview") button.setAttribute("aria-pressed", String(this.#mapMode === action));
+            button.setAttribute("aria-pressed", String(action === (this.#plannerActive ? "planner" : this.#mapMode)));
           }
         }
       }
@@ -8102,12 +8151,12 @@ class TrackAtlasPanel extends HTMLElement {
     const selected = this.#findActivity(this.#selectedId);
     const reportTrack = this.#reportTrack && (!this.#drawerSide || this.#area === "reports")
       ? this.#reportTrack : undefined;
-    const speedId = !unlocked ? undefined : reportTrack?.id ?? (this.#drawerSide
+    const speedId = !unlocked || this.#plannerActive ? undefined : reportTrack?.id ?? (this.#drawerSide
       ? (this.#area === "activities" ? selected?.id : undefined)
       : (this.#mapMode === "routes" ? this.#map.selection : undefined));
     void this.#loadActivitySpeeds(speedId, text, language);
-    void this.#loadActivityNotes(reportTrack ?? this.#findActivity(speedId));
-    const activeMapTrackId = !unlocked || this.#mapMode !== "routes" ? undefined
+    void this.#loadActivityNotes(this.#plannerActive ? undefined : reportTrack ?? this.#findActivity(speedId));
+    const activeMapTrackId = !unlocked || this.#plannerActive || this.#mapMode !== "routes" ? undefined
       : reportTrack
         ? (Object.hasOwn(this.#mapResult?.routes ?? {}, reportTrack.id) ? reportTrack.id : undefined)
       : this.#drawerSide

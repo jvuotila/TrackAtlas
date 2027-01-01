@@ -147,12 +147,13 @@ Route Planner or automatic package manager.
    The 2.11 GB base requires roughly 4.23 GB of temporary storage while
    both copies exist, in addition to the existing Valhalla data and
    working space. The importer checks for an extra 256 MiB of free space.
-5. Unlock TrackAtlas and select **Local map (test)** next to Routes and
+5. Unlock TrackAtlas and select **Route planner** next to Routes and
    Heatmap. The initial benchmark location is Tervakoski. Test zooming,
    panning, gate visibility and dark mode. The status shows the first
    ready time and rendered road-feature count. This view does not
-   display private activities, enrichments, contours, or the
-   lower-zoom barrier overview yet.
+   display private activities. Installed compatible enrichment packages
+   are used automatically; optional layers are available under Map layers.
+   Return to Routes or Heatmap using the shared mode selector.
 
 If it reports an unavailable service, check the app log and port 8003
 for conflicts. If the archive is missing, verify the staging names and
