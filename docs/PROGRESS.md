@@ -6087,3 +6087,24 @@ requirements and decision records before starting work.
   The targeted HTTP and Chromium tests were attempted but could not
   start due to local socket and browser process permissions. CI
   revalidation remains required.
+
+### Session — 2027-01-01 / Valhalla 1.6.2 release candidate
+
+- PR #132 merged to main at `644b06c`; GitHub Validate TrackAtlas
+  workflow 494 succeeded for the final PR head. Store app still reports
+  1.6.1. Prepared 1.6.2 on a branch from that updated main for the
+  maintainer-requested hillshade HAOS test.
+- Bumped canonical companion version; added generated store changelog
+  and updated provenance heading. No upstream dependency, base image,
+  app slug, country selection, graph format or cache layout change.
+  Added the national hillshade acceptance procedure to VALHALLA_SETUP.md.
+- Release candidate only: source PR validation, native AMD64/ARM64
+  build and package/version/notice checks, actual software publication
+  and HAOS verification remain pending. No public PMTiles upload,
+  signed public catalog, or RP02 production acceptance is approved here.
+- Local checks: 81 focused app-distribution, map-cache and public-map
+  tests passed (eight loopback HTTP cases deselected due to the already
+  documented local socket restriction); Ruff lint/format and Git diff
+  check passed. Generated a temporary 1.6.2 store bundle, verified its
+  image reference, changelog, shell syntax and Python compilation, and
+  confirmed no PMTiles or PBF files were bundled.
