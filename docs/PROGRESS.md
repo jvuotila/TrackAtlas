@@ -6688,3 +6688,16 @@ requirements and decision records before starting work.
   Both local data packages are ready for a subsequent HAOS test after
   compatible TrackAtlas and companion software updates. The combined
   branch has not been committed or pushed; CI and HAOS acceptance pending.
+- PR CI run 53308876761 (head 4da91b0): Hassfest, Ruff, mypy,
+  TypeScript, Node tests/build, experiment Node tests and barrier/hillshade
+  tests passed. Main pytest collection stopped because the console-script
+  entry point did not include the repository root in sys.path; the new
+  road reconciliation test imports the offline experiments module. Reproduced
+  with the local pytest executable, then configured pytest's repository-relative
+  pythonpath in pyproject.toml (test environment only, no runtime or builder
+  changes). The four previously uncollectable tests and all 148 focused
+  tests passed via the same console entry point; eight socket tests remain
+  excluded locally. Ruff lint/format (126 files), mypy (35 files) and diff
+  check passed. Full local collection separately remains blocked by absent
+  fitdecode and SQLCipher dependencies; the experiments import error is
+  gone. Full CI rerun required; no checks removed or weakened.
