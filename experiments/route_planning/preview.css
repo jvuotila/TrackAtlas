@@ -59,3 +59,6 @@ li { display: flex; align-items: center; gap: .6rem; padding: .3rem 0; }
 .barrier-pilot-details { max-height: 40dvh; overflow-y: auto; overflow-wrap: anywhere; }
 .barrier-pilot-details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .75rem; }
 .barrier-pilot-details summary { cursor: pointer; min-height: 32px; }
+
+#pavement-controls:not([hidden]) { display: flex; flex-wrap: wrap; gap: .5rem 1rem; min-width: 0; max-width: 100%; }
+#pavement-controls .sample { flex: 0 0 20px; margin: 0 5px; border-top-style: dashed; }

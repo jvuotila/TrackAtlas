@@ -6414,3 +6414,51 @@ requirements and decision records before starting work.
   changed. Ruff lint/format and diff checks passed. Local Chromium
   still cannot launch due to macOS Mach port permissions; CI rerun
   required before merge.
+
+- Maintainer approved the estimated-good display rule for completed-date
+  resurfacing and its ordering between pavement direct-source refresh
+  and speed-limit support. Documented match/precedence rules, measurement
+  provenance, date uncertainty, localization and regression acceptance in
+  ROUTE_PLANNING.md, DECISIONS.md and ROADMAP.md. This is documentation
+  only: the source downloads are verified but pavement conversion,
+  package/refresh and estimated-condition rendering are still pending.
+  Next: after the current planner resume/layer-toolbar PR merges and
+  planner HAOS acceptance is confirmed, start the pavement pilot in its
+  own branch from updated clean main; continue with the approved sequence.
+
+- Maintainer confirmed that all six ordered work items (pavement data,
+  source refresh, estimated condition, speed limits, fuel stations and
+  outdoor/overnight points) must be implemented and accepted in RP02,
+  followed by combined HAOS acceptance on both reference instances,
+  before starting RP03 route editing. Recorded the exit gate and shared
+  package/UI requirements in ROADMAP.md, ROUTE_PLANNING.md and
+  DECISIONS.md; this is a documentation-only decision. Keep focused PRs,
+  source validation and companion release approvals. Implementation remains
+  gated on merge of the current planner resume/layer-toolbar PR.
+
+### Session — 2027-01-02 / national pavement pilot
+
+- Maintainer reported PR #138 merged and requested the pavement pilot.
+  Started from local updated origin/main (`bdeb01b`); the existing main
+  workspace and its unrelated edits were left untouched. Carried forward
+  the maintainer-approved RP02 sequencing and estimated-condition decisions.
+- Added a reproducible local converter and optional localhost preview for
+  the three 2026 nationwide exports. Validated source manifest records,
+  checksums, types, feature identity, coordinates and counts; retained
+  raw attributes and separate source dates/year. All 4,683 features passed;
+  output 6,134,592 bytes, gzip measurement 980,708 bytes. No raw or derived
+  public data committed; local pilot only. No added dependencies.
+- Three independent, initially off dashed line layers distinguish work
+  families, with clickable localized details (Finnish, Swedish, English),
+  source attribution and original reported dates. No completion inference,
+  condition override, road matching, routing change, package lifecycle,
+  source refresh or external requests. See experiment README for visual
+  acceptance. Production package/direct refresh and estimated condition
+  remain separate later steps; PMTiles comparison and real browser/HAOS
+  performance have not been measured.
+- Validation: TypeScript, root Node tests (35), frontend syntax build,
+  experiment Node tests (37, including six new pavement scenarios),
+  and diff checks passed. Rebuilding the actual source snapshot yielded
+  identical bytes. Local live server startup was attempted and refused
+  by the sandbox (`listen EPERM`); interactive desktop/mobile rendering
+  and timings remain for maintainer QA before pilot acceptance.

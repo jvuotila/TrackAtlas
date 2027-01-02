@@ -1057,6 +1057,22 @@ rather than committing to an unverified architecture.
 | RP05 Road coverage | Versioned partial segment coverage and known/unknown route composition | Matching confidence, filtering, updates and distance-counting tests |
 | RP06 History-aware routing | New-road preference, favorite preferences and round-trip search | Measured route quality and performance, clear trade-offs, no privacy or access regressions |
 
+**RP02 exit gate (maintainer-approved 2027-01-02):** complete and
+accept the pavement works/surface-change package with direct-source
+refresh, estimated-good condition, speed limits, fuel stations and
+outdoor/overnight layers in that order, before starting RP03 route
+editing. Use focused PRs and retain all source-specific acceptance and
+licensing gates. Each supported dataset must support independent
+installation/update/removal, compatible-package-driven layer visibility,
+persisted owner preferences, local clickable details with attribution and
+freshness, and Finnish/Swedish/English labels. Use the validated local
+snapshot when offline; only refresh through approved source/distribution
+paths. Perform combined acceptance on both reference HAOS instances
+using desktop and mobile layouts, independent and simultaneous layer
+visibility, condition and speed legibility, data lifecycle and
+performance. No permission to release or distribute unreviewed sources
+is implied.
+
 RP03 uses the full available application viewport, alongside Routes and
 Heatmap, rather than a test-map dialog. Only shared controls that are relevant
 to planning should carry over; planner-specific tools belong to the planner
@@ -1184,7 +1200,15 @@ road-paving records carry 2027 start/paving dates; all gravel-conversion
 records lack start/completion dates. Preserve the source collection year
 and reported dates independently, and distinguish unknown work status
 from completion. Do not treat the collection year as every feature's
-execution year. No PMTiles size or map performance has been measured yet.
+execution year. The local pilot combines the validated three snapshots into
+one 6,134,592-byte GeoJSON (980,708 bytes when gzip-compressed in the build
+measurement), preserving all 4,683 source IDs and geometry without tile
+simplification. Use three independently selectable dashed, offset line
+layers with localized details. Colors identify source families, never
+work status, condition or access. The compact GeoJSON is the initial
+candidate for locally refreshed data; PMTiles size and browser/HAOS
+performance have not been measured. Reconsider encoding only if measured
+resource use warrants it. See the [pilot procedure](../experiments/route_planning/README.md#national-pavement-works-pilot).
 
 #### Pavement feature details (approved 2027-01-01)
 
@@ -1244,6 +1268,73 @@ year explicit and preserve historical years separately.
   neither uses nor changes their trust boundary. Test source/schema
   changes, year rollover, partial/empty responses, offline and interrupted
   refresh, update failure and no hidden network on software updates.
+
+#### Estimated pavement condition after resurfacing (approved 2027-01-02)
+
+After the optional pavement works/change package and direct-source
+refresh are accepted, derive a separate display-only condition estimate
+for matching paved-road sections. The purpose is to bridge the lag
+between resurfacing and publication of updated pavement measurements.
+Never modify the original published condition class or claim a verified
+measurement or live road condition from a project schedule.
+
+| Source evidence for the matched section | Displayed road condition |
+| --- | --- |
+| Planned or ongoing paving | Original published condition |
+| Reported paving completion date has passed, with no contradictory evidence | Estimated good (existing green condition color) |
+| Paving completion date missing, invalid or not yet passed | Original published condition |
+| A published condition measurement is known to be newer than paving completion | Newer measured condition |
+
+Use the reported **paving completion date**, not the project start,
+marking completion, source update/retrieval date, collection year or a
+future scheduled date. Evaluate date-only values in Finland's local
+calendar; a date equal to today has not yet passed. An explicit ongoing,
+cancelled or postponed status, when supplied, takes precedence over a
+past planned date. Preserve the source's date semantics: a past
+scheduled completion is an assumption, not confirmation of performed work.
+
+Match only the affected road sections with validated overlap, road
+address/number, direction and lane/carriageway evidence where available;
+reject ambiguous matches and never extend the estimate to adjacent or
+unmatched road sections, ramps or parallel paths. Walking/cycling
+projects must not improve the motor-vehicle road by association.
+Conversion from paved road to gravel is not resurfacing evidence; do
+not invent a change or completion from missing dates. Conflicting or
+later surface-change evidence must not result in an unjustified green
+estimate. Preserve segment boundaries and the underlying matched
+condition information.
+
+A known newer measurement always wins (including a poor class). Keep
+measurement observation date separate from dataset retrieval/update
+date; do not infer measurement order from retrieval time. Where the
+observation date is unknown, any estimate based on a passed paving date
+must explicitly disclose that the original measurement date/order is
+unknown. Do not silently present it as a new measurement. Where
+date-only observations are simultaneous and order cannot be established,
+retain the measured class. The estimate must never worsen an existing
+good class or alter source surface, access or routing decisions.
+
+Show estimated-good using the existing green color in the independent
+Road condition layer, in both detailed and overview rendering where
+supported. The condition legend and local clicked road details must
+distinguish measured good from estimated good, explain the estimate
+basis, and retain the original published class, available measurement
+date, reported paving date and source. No estimated tint when the
+condition layer is off. Recalculate deterministically from the current
+validated local snapshots and date after source updates, without a new
+software release; retain existing local/offline, atomic refresh,
+authorization and privacy requirements. Removing or invalidating the
+pavement package restores the unmodified measured presentation.
+
+Before accepting the feature, use synthetic cases covering past,
+today/future and missing dates; planned, ongoing and cancelled works;
+newer, same-day and unknown-date measurements; partial, parallel and
+ambiguous segment matches; walk/cycle and gravel-conversion features;
+source refresh, removal, rollover, both map detail levels and localized
+provenance. Confirm the semantics and validity of actual source
+attributes and matching coverage in the pavement pilot before enabling
+the estimate. No change to Valhalla routing, legal access, or advice
+about safe travel is authorized.
 
 #### Planner workspace interaction (2027-01-02)
 

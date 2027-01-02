@@ -209,6 +209,16 @@ test("server handler streams only requested bytes and denies arbitrary paths", a
   assert.equal((await send("/barrier-pilot.geojson", undefined, "HEAD", barrierServer)).body.length, 0);
   assert.equal((await send("/barrier-pilot.geojson", undefined, "POST", barrierServer)).status, 405);
   assert.equal((await send("/mml_barrier.geojson", undefined, "GET", barrierServer)).status, 404);
+  assert.equal((await send("/pavement-pilot.geojson")).body.toString(), "null");
+  const pavementFixture = Buffer.from('{"type":"FeatureCollection","features":[]}');
+  const pavementServer = previewServer(path, null, null, null, null, null, null, pavementFixture);
+  const pavementResponse = await send("/pavement-pilot.geojson", undefined, "GET", pavementServer);
+  assert.equal(pavementResponse.status, 200);
+  assert.equal(pavementResponse.headers["Cache-Control"], "no-store");
+  assert.deepEqual(pavementResponse.body, pavementFixture);
+  assert.equal((await send("/pavement-pilot.geojson", undefined, "HEAD", pavementServer)).body.length, 0);
+  assert.equal((await send("/pavement-pilot.geojson", undefined, "POST", pavementServer)).status, 405);
+  assert.equal((await send("/download-manifest.json", undefined, "GET", pavementServer)).status, 404);
   assert.equal((await send("/digiroad.json")).body.toString(), "null");
   assert.equal((await send("/digiroad.pmtiles")).status, 404);
   assert.equal((await send("/contours.geojson")).status, 404);

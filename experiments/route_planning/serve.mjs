@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { resolve, dirname } from "node:path";
 import { createHash } from "node:crypto";
 import { buildBarrierOverview, buildConditionOverviewTile } from "./overview-data.mjs";
+import { maxPavementBytes, validatePavementPilot } from "./pavement-pilot.mjs";
 import { validateBarrierPilot } from "./barrier-pilot.mjs";
 import { validateHillshadeManifest } from "./hillshade.mjs";
 import { bytesToHeader, TileType } from "pmtiles";
@@ -121,7 +122,7 @@ export async function validateHillshadeCache(cache) {
   if (hash.digest("hex") !== manifest.archive.sha256) throw new Error(`Hillshade archive checksum mismatch`);
 }
 
-export function previewServer(archivePath, enrichmentCache = null, terrainCache = null, digiroadCache = null, barrierPilot = null, hillshadeCache = null, reliefCache = null) {
+export function previewServer(archivePath, enrichmentCache = null, terrainCache = null, digiroadCache = null, barrierPilot = null, hillshadeCache = null, reliefCache = null, pavementPilot = null) {
   const root = fileURLToPath(new URL(".", import.meta.url));
   const assets = new Map([
     ["/", ["index.html", "text/html; charset=utf-8"]],
@@ -132,6 +133,7 @@ export function previewServer(archivePath, enrichmentCache = null, terrainCache 
     ["/enrichment-style.mjs", ["enrichment-style.mjs", "text/javascript"]],
     ["/style.mjs", ["style.mjs", "text/javascript"]],
     ["/barriers.mjs", ["barriers.mjs", "text/javascript"]],
+    ["/pavement-pilot.mjs", ["pavement-pilot.mjs", "text/javascript"]],
     ["/barrier-pilot.mjs", ["barrier-pilot.mjs", "text/javascript"]],
     ["/hillshade.mjs", ["hillshade.mjs", "text/javascript"]],
     ["/maplibre-gl.css", ["node_modules/maplibre-gl/dist/maplibre-gl.css", "text/css"]],
@@ -186,6 +188,11 @@ export function previewServer(archivePath, enrichmentCache = null, terrainCache 
         (requestPath === "/hillshade.json" && !hillshadeCache)) {
       response.writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" });
       response.end(request.method === "HEAD" ? undefined : "null");
+      return;
+    }
+    if (requestPath === "/pavement-pilot.geojson") {
+      response.writeHead(200, {"Content-Type": "application/json", "Cache-Control": "no-store"});
+      response.end(request.method === "HEAD" ? undefined : pavementPilot ?? "null");
       return;
     }
     if (requestPath === "/barrier-pilot.geojson") {
@@ -280,8 +287,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const options = new Map();
   for (let index = 0; index < flags.length; index += 2) {
     const flag = flags[index];
-    if (!["--enrichment", "--terrain", "--digiroad", "--barriers", "--hillshade", "--relief"].includes(flag) || !flags[index + 1] || options.has(flag)) {
-      console.error("Expected --enrichment CACHE, --terrain CACHE, --digiroad CACHE and/or --barriers GEOJSON --hillshade CACHE --relief CACHE");
+    if (!["--enrichment", "--terrain", "--digiroad", "--barriers", "--hillshade", "--relief", "--pavement"].includes(flag) || !flags[index + 1] || options.has(flag)) {
+      console.error("Expected --enrichment CACHE, --terrain CACHE, --digiroad CACHE and/or --barriers GEOJSON --hillshade CACHE --relief CACHE --pavement GEOJSON");
       process.exit(1);
     }
     options.set(flag, flags[index + 1]);
@@ -292,6 +299,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const barrierPath = options.get("--barriers");
   const hillshadeCache = options.get("--hillshade");
   const reliefCache = options.get("--relief");
+  const pavementPath = options.get("--pavement");
+  if (enrichmentCache && pavementPath) {
+    console.error("Pavement pilot cannot be combined with the regional road QA preview");
+    process.exit(1);
+  }
   if (enrichmentCache && hillshadeCache) {
     console.error("Hillshade pilot cannot be combined with the regional road QA preview");
     process.exit(1);
@@ -355,7 +367,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         barrierPilot = await readFile(barrierPath);
         validateBarrierPilot(JSON.parse(barrierPilot));
       }
-      previewServer(path, enrichmentCache, terrainCache, digiroadCache, barrierPilot, hillshadeCache, reliefCache).listen(port, "127.0.0.1", () => {
+      let pavementPilot = null;
+      if (pavementPath) {
+        const info = await stat(pavementPath);
+        if (!info.isFile() || !info.size || info.size > maxPavementBytes) throw new Error("Invalid pavement pilot size");
+        pavementPilot = await readFile(pavementPath);
+        if (pavementPilot.length > maxPavementBytes) throw new Error("Invalid pavement pilot size");
+        validatePavementPilot(JSON.parse(pavementPilot));
+      }
+      previewServer(path, enrichmentCache, terrainCache, digiroadCache, barrierPilot, hillshadeCache, reliefCache, pavementPilot).listen(port, "127.0.0.1", () => {
         console.log(`Public archive: ${path} (${info.size} bytes)`);
         console.log(`${enrichmentCache ? "RP02.3a QA" : "RP01"} preview: http://127.0.0.1:${port}`);
       });

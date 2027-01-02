@@ -160,23 +160,47 @@ automatic network-coverage optimization is not a prerequisite.
      clean main: wider paved road hierarchy, unified gold on main/smaller
      numbered roads, and matched gravel width classes. Iterate after HAOS
      visual QA; retain current archives, routing and layer behavior.
-  5. Pilot the three nationwide 2026 Väylävirasto pavement-work/change
-     datasets; repeat with validated 2027 data when available.
-  6. Add the separate optional pavement package in its own PR after pilot
-     acceptance, with direct nationwide Väylävirasto source acquisition,
-     local validation and owner-controlled refresh; no TrackAtlas artifact
-     hosting required for this package. Keep planned and actual work distinct.
-  7. Validate the companion build, obtain approval for Valhalla 1.7.0
+  5. PR #138 merged; maintainer requested the next focused PR from updated
+     main. Pilot the three nationwide 2026 Väylävirasto pavement-work/change
+     datasets; repeat with validated 2027 data when available. Real planner
+     background/resume acceptance and pavement preview QA remain pending.
+  6. Add the separate optional pavement package after pilot acceptance,
+     with direct nationwide Väylävirasto source acquisition, local
+     validation and owner-controlled refresh; no TrackAtlas artifact
+     hosting required for this package. Keep planned and actual work
+     distinct. Keep the pavement work separate from the planner UI PR.
+  7. Implement the approved display-only estimated-good condition based
+     on a passed reported paving completion date, after pavement package
+     and refresh acceptance. Keep original measurements and provenance;
+     newer measurements take precedence. See
+     [estimated pavement condition](ROUTE_PLANNING.md#estimated-pavement-condition-after-resurfacing-approved-2027-01-02).
+  8. Validate the companion build, obtain approval for Valhalla 1.7.0
      release, and perform real acceptance on both HAOS instances.
-  8. Add an optional speed-limit package with direct source refresh,
+  9. Add an optional speed-limit package with direct source refresh,
      regular/winter selection, simultaneous road-condition and speed
      styling and sign-like labels.
-  9. Add an optional fuel-station package with chain-specific layer filters
-     (ABC, Neste, SEO, St1, other), source/license review and freshness.
-  10. Add an optional outdoor/overnight package with campsites, lean-tos
+  10. Add an optional fuel-station package with chain-specific layer filters
+      (ABC, Neste, SEO, St1, other), source/license review and freshness.
+  11. Add an optional outdoor/overnight package with campsites, lean-tos
       and wilderness huts independently selectable.
-  11. Approve production distribution, licenses, hosting and signed catalog
+  12. Perform combined RP02 HAOS acceptance on both reference instances
+      with all supported layers installed, including concurrent road
+      condition/speed-limit display and independent layer toggles,
+      source refresh and failure recovery, saved selections,
+      install/update/remove, local/offline use and desktop/mobile
+      performance. Validate companion builds/releases as required
+      for each focused change; retain separate release approval.
+  13. Approve production distribution, licenses, hosting and signed catalog
       publication only after the remaining mandatory RP02 gates.
+
+  Maintainer-approved RP02 completion gate (2027-01-02): finish and accept
+  the pavement package/direct-source refresh, estimated condition,
+  speed limits, fuel stations and outdoor/overnight locations before
+  starting RP03 route editing. Each dataset/major lifecycle change is a
+  focused PR from updated main after the preceding change is merged.
+  Data-specific pilot, license, privacy, compatibility and distribution
+  gates remain mandatory; no source or release is approved by scheduling
+  alone.
   See [pavement pilot](ROUTE_PLANNING.md#rp02--pavement-works-and-surface-change-pilot)
   and [road readability and additional layers](ROUTE_PLANNING.md#rp02--road-readability-and-additional-optional-map-layers-approved-2027-01-02).
   The integrated workspace does not waive any release gate.

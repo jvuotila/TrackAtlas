@@ -2917,3 +2917,44 @@ speed, fuel and outdoor controls remain hidden until their supported
 data and rendering are implemented, not just disabled or falsely active.
 This UI-only work joins the planner resume PR; the separate data package
 work and release/licensing gates remain unchanged.
+
+### RP02 — Estimated good pavement condition after resurfacing (2027-01-02)
+
+The maintainer approved the display-only estimate to address the delay
+between resurfacing and updated published condition data. Keep planned,
+ongoing or undated work at the published condition. A passed reported
+paving completion date may produce an explicitly labeled estimated-good
+green condition on the reliably matched paved section, unless evidence
+contradicts completion or a newer measurement exists. A past date is
+not proof that work occurred. Never replace the original measurement or
+conflate retrieval date with measurement date. Preserve source values,
+provenance and uncertainty in details and the legend. Do not infer
+motor-road improvements from walking/cycling work or gravel conversion.
+No changes to routing or access decisions. Follow the detailed
+precedence, matching, validity and test requirements in ROUTE_PLANNING.md.
+
+Approved delivery order: pavement works/change package, direct-source
+refresh, estimated condition, speed limits, fuel stations, and outdoor/
+overnight locations. Keep the existing pilot, CI, HAOS, companion
+release and licensing gates. Start pavement work in a separate PR from
+updated clean main only after the current planner resume/layer-toolbar
+PR has merged; do not add pavement runtime changes to that PR.
+
+### RP02 — Complete the map-data foundation before route editing (2027-01-02)
+
+The maintainer approved completing all agreed map datasets in RP02 before
+starting RP03. Proceed through pavement works/surface changes and their
+direct-source refresh, estimated pavement condition, speed limits,
+fuel stations and outdoor/overnight points. Keep each dataset/major
+lifecycle change in a focused PR from updated clean main after its
+predecessor merges. All require independent install/update/remove,
+package-aware layer visibility, retained owner selection, offline local
+feature details, source/freshness information, and fi/sv/en UI.
+
+Complete combined HAOS acceptance of the supported layers on both
+reference instances, including concurrent speed/condition styling,
+mobile and desktop behavior, data lifecycle, failure recovery and
+performance, before RP03. Existing source licensing, verification,
+privacy, distribution, companion version/release and security gates
+remain unchanged. This decision changes milestone ordering, not the
+approved distribution rights or scope of route-engine functionality.
