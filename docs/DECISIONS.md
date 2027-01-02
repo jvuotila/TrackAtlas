@@ -2945,9 +2945,9 @@ PR has merged; do not add pavement runtime changes to that PR.
 The maintainer approved completing all agreed map datasets in RP02 before
 starting RP03. Proceed through pavement works/surface changes and their
 direct-source refresh, estimated pavement condition, speed limits,
-fuel stations and outdoor/overnight points. Keep each dataset/major
-lifecycle change in a focused PR from updated clean main after its
-predecessor merges. All require independent install/update/remove,
+fuel stations and outdoor/overnight points. The later approved
+three-PR bundling decision supersedes the original per-dataset PR split.
+All require independent install/update/remove,
 package-aware layer visibility, retained owner selection, offline local
 feature details, source/freshness information, and fi/sv/en UI.
 
@@ -2983,3 +2983,34 @@ Revisit only with a documented, reliable, acceptable-cost availability
 mechanism and new maintainer approval. If approved later, retain the
 requirement to open in a separate browser tab with referrer isolation.
 See ROUTE_PLANNING.md. No Google runtime integration exists.
+
+
+### RP02 — Three larger functional implementation PRs (2027-01-02)
+
+The maintainer approved more functionality per PR to make each HAOS test
+round more useful. The previous per-dataset/lifecycle PR split is
+superseded for remaining RP02 work; retain focused commits and validation
+of individual features within each bundle.
+
+1. Pavement works and road condition: three Väylävirasto datasets,
+   direct-source acquisition/refresh and local package lifecycle, layer
+   controls and clickable work details, display-only estimated-good
+   condition, localized road details redesign and complete-road
+   reconciliation to restore measured width/surface styling.
+2. Speed limits: nationwide optional data, user-controlled seasonal
+   refresh, sign-like labels, simultaneous condition and speed display,
+   speed in details and updated legend.
+3. Fuel stations, outdoor and overnight points: independent optional
+   packages, chain filters ABC/Neste/SEO/St1/other, campsites, lean-tos,
+   wilderness huts, symbols, clickable details and layer controls.
+
+Start bundle 1 from updated clean main after the current pavement pilot
+and visual/touch regression PR is merged and required QA recorded.
+Start each subsequent bundle only after the predecessor is merged and
+accepted. Preserve source-specific attribution, license and data
+validation, independent package lifecycles, local-first operation,
+privacy, source provenance, CI and HAOS acceptance. Preserve separate
+maintainer approval for software releases, Docker publication and
+public data distribution. Street View remains deferred. Combined
+desktop/mobile HAOS acceptance on both reference systems still precedes
+RP03. See ROADMAP.md and ROUTE_PLANNING.md for bundle acceptance.

@@ -164,48 +164,58 @@ automatic network-coverage optimization is not a prerequisite.
      main. Pilot the three nationwide 2026 Väylävirasto pavement-work/change
      datasets; repeat with validated 2027 data when available. Real planner
      background/resume acceptance and pavement preview QA remain pending.
-  6. Add the separate optional pavement package after pilot acceptance,
-     with direct nationwide Väylävirasto source acquisition, local
-     validation and owner-controlled refresh; no TrackAtlas artifact
-     hosting required for this package. Keep planned and actual work
-     distinct. Keep the pavement work separate from the planner UI PR.
-  7. Implement the approved display-only estimated-good condition based
-     on a passed reported paving completion date, after pavement package
-     and refresh acceptance. Keep original measurements and provenance;
-     newer measurements take precedence. See
-     [estimated pavement condition](ROUTE_PLANNING.md#estimated-pavement-condition-after-resurfacing-approved-2027-01-02).
-  8. Validate the companion build, obtain approval for Valhalla 1.7.0
-     release, and perform real acceptance on both HAOS instances.
-  9. Add an optional speed-limit package with direct source refresh,
-     regular/winter selection, simultaneous road-condition and speed
-     styling and sign-like labels.
-  10. Add an optional fuel-station package with chain-specific layer filters
-      (ABC, Neste, SEO, St1, other), source/license review and freshness.
-  11. Add an optional outdoor/overnight package with campsites, lean-tos
-      and wilderness huts independently selectable.
-  12. Redesign road feature details with localized useful attributes
-      and provenance. Defer Street View: no reliable keyless coverage
-      check has been established; no Google API credentials, billing,
-      requests or guessed availability in RP02. See
-      [road details](ROUTE_PLANNING.md#rp02--road-feature-details-and-deferred-street-view-2027-01-02).
-      Reconcile whole-road surface/width before restoring fragment-based
-      measurement styling; verify the visual regression fixes.
-  13. Perform combined RP02 HAOS acceptance on both reference instances
+  6. **Combined PR 1 — Pavement works and road condition.** Start from
+     updated clean main only after the current pavement pilot PR is merged
+     and its pilot/HAOS regression acceptance is recorded. Add all three
+     optional Väylävirasto pavement-work/surface-change datasets, with
+     direct nationwide source acquisition, local validation, independent
+     installation/update/removal, owner-controlled refresh and package-aware
+     layer controls. No TrackAtlas artifact hosting is required for these
+     datasets. Keep planned and completed work distinct; show available
+     localized, clickable work details. After verifying the work matching
+     and refresh lifecycle, implement the display-only estimated-good
+     condition with completion-date and newer-measurement precedence.
+     Redesign the localized road feature details with meaningful attributes
+     and source provenance; restore measurement-based width/surface styling
+     through whole-road reconciliation, not fragment overpainting. Validate
+     each of these steps within the same PR, and preserve the original
+     condition values, explicit unknowns/conflicts, existing map archives'
+     compatibility and routing behavior. See
+     [estimated pavement condition](ROUTE_PLANNING.md#estimated-pavement-condition-after-resurfacing-approved-2027-01-02)
+     and [road details](ROUTE_PLANNING.md#rp02--road-feature-details-and-deferred-street-view-2027-01-02).
+     Street View remains deferred.
+  7. **Combined PR 2 — Speed limits.** After PR 1 is merged and accepted,
+     add the nationwide optional speed-limit package with direct, easy
+     user-controlled refresh for regular/winter limits and source validity.
+     Render sign-like labels without hiding condition colors, show speed
+     limits in road details and extend the map legend. Verify simultaneous
+     condition/speed display and lifecycle.
+  8. **Combined PR 3 — Fuel stations, outdoor and overnight points.**
+     After PR 2 is merged and accepted, add the independently managed
+     optional POI packages and source/license/freshness checks. Provide
+     fuel-station chain filters (ABC, Neste, SEO, St1, other) and independent
+     campsite, lean-to and wilderness-hut layers, local symbols, clickable
+     details, and package-aware controls. Verify installation, update,
+     removal, independent visibility, and offline behavior for each package.
+  9. Validate companion builds and obtain separate approval for any required
+     companion release (including planned Valhalla 1.7.0) before real
+     HAOS tests that depend on the released software. Software publication
+     is not authorized by bundling implementation work in these PRs.
+  10. Perform combined RP02 HAOS acceptance on both reference instances
       with all supported layers installed, including concurrent road
       condition/speed-limit display and independent layer toggles,
       source refresh and failure recovery, saved selections,
       install/update/remove, local/offline use and desktop/mobile
-      performance. Validate companion builds/releases as required
-      for each focused change; retain separate release approval.
-  14. Approve production distribution, licenses, hosting and signed catalog
+      performance. Retain all source-specific acceptance checks.
+  11. Approve production distribution, licenses, hosting and signed catalog
       publication only after the remaining mandatory RP02 gates.
 
   Maintainer-approved RP02 completion gate (2027-01-02): finish and accept
-  the pavement package/direct-source refresh, estimated condition,
-  speed limits, fuel stations and outdoor/overnight locations before
-  starting RP03 route editing. Each dataset/major lifecycle change is a
-  focused PR from updated main after the preceding change is merged.
-  Data-specific pilot, license, privacy, compatibility and distribution
+  the three combined functional PRs before starting RP03 route editing.
+  Each PR starts from updated clean main after its predecessor is merged;
+  use focused commits within a PR rather than splitting tightly related
+  implementation into separate PRs. CI, dataset-specific validation,
+  license, privacy, compatibility, companion release and distribution
   gates remain mandatory; no source or release is approved by scheduling
   alone.
   See [pavement pilot](ROUTE_PLANNING.md#rp02--pavement-works-and-surface-change-pilot)

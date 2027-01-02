@@ -6504,3 +6504,15 @@ requirements and decision records before starting work.
   explicit approval and a documented reliable availability mechanism.
   Updated ROADMAP.md, DECISIONS.md and ROUTE_PLANNING.md; documentation
   only, no runtime changes or Google integration.
+
+
+- Maintainer approved the three larger RP02 implementation bundles:
+  (1) pavement works/direct refresh, estimated condition, details card
+  and whole-road measurement styling; (2) seasonal speed-limit package
+  and simultaneous speed/condition UI; (3) fuel, outdoor and overnight
+  POI packages and controls. Updated ROADMAP.md, ROUTE_PLANNING.md and
+  DECISIONS.md, superseding the earlier one-dataset-per-PR split.
+  Documentation only. Start bundle 1 in its own branch from updated
+  clean main after the current pavement pilot/cartography regression
+  PR is merged and required QA is confirmed. No new implementation,
+  companion release or public distribution authorized by this change.

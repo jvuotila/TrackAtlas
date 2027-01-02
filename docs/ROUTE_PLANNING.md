@@ -1061,8 +1061,9 @@ rather than committing to an unverified architecture.
 accept the pavement works/surface-change package with direct-source
 refresh, estimated-good condition, speed limits, fuel stations and
 outdoor/overnight layers in that order, before starting RP03 route
-editing. Use focused PRs and retain all source-specific acceptance and
-licensing gates. Each supported dataset must support independent
+editing. Group the remaining work into the three maintainer-approved
+functional PRs below; retain all source-specific acceptance and licensing
+gates. Each supported dataset must support independent
 installation/update/removal, compatible-package-driven layer visibility,
 persisted owner preferences, local clickable details with attribution and
 freshness, and Finnish/Swedish/English labels. Use the validated local
@@ -1072,6 +1073,35 @@ using desktop and mobile layouts, independent and simultaneous layer
 visibility, condition and speed legibility, data lifecycle and
 performance. No permission to release or distribute unreviewed sources
 is implied.
+
+#### Remaining RP02 implementation bundles (approved 2027-01-02)
+
+The maintainer requested more HAOS-testable functionality in each PR.
+The following sequence supersedes earlier instructions to split the
+remaining datasets and related lifecycle changes into individual PRs.
+Keep focused, reviewable commits and validate individual features before
+integration. Begin the first bundle only after the existing pavement pilot
+and cartography regression PR is merged and its required QA is confirmed.
+Start each subsequent bundle from updated clean main after the preceding
+bundle is merged and accepted. No change to release approval or security
+and data-source acceptance gates.
+
+| PR | Scope | Additional acceptance |
+| --- | --- | --- |
+| 1 — Pavement works and road condition | Three pavement-work/change layers; nationwide direct-source acquisition, local validation and owner-controlled refresh; package management and layer controls; clickable work details; estimated-good condition; localized road detail redesign; complete-road reconciliation and restored measured-width/surface display | Verify all three work families and available date fields; reject corrupt/partial refresh without replacing active data; verify passed completion date, newer measurement priority, uncertainty, source provenance and no false green on walking/cycling or gravel-conversion works; real road-width and surface transitions without fragment artifacts in both themes and on mobile |
+| 2 — Speed limits | Nationwide optional package, easy direct-source refresh for seasonal limits, sign-like map labels, road detail field and legend | Confirm source freshness and seasonal limitations, simultaneous speed and measured/estimated condition legibility, no hiding of either layer, local operation and lifecycle recovery |
+| 3 — Fuel stations, outdoor and overnight points | Independently managed optional POI packages; ABC, Neste, SEO, St1 and other station filters; campsites, lean-tos and wilderness huts; symbols, clickable details and layer controls | Check verified source coverage/freshness, avoid representing stale closure status as confirmed open, independent installation/update/removal and layer visibility, saved preferences, offline use and mobile/desktop interaction |
+
+The pavement package refresh and estimated-condition logic remain ordered
+dependencies *within* PR 1; whole-road reconciliation must establish
+adequate matching evidence before measured styling is restored. Do not
+substitute road class for a measured width in the details. Street View
+remains deferred. The fuel/outdoor bundles still have independent package
+lifecycles and source/license review. The grouped PRs do not authorize
+a companion version release, Docker image publication, or public data
+distribution; each still requires its own applicable approval and QA.
+Complete combined HAOS acceptance on both reference installations before
+RP03.
 
 RP03 uses the full available application viewport, alongside Routes and
 Heatmap, rather than a test-map dialog. Only shared controls that are relevant
@@ -1354,8 +1384,9 @@ view, including narrow mobile screens.
 The maintainer approved the following work after the existing route planner
 interaction PR (#136) has merged. First implement the style-only refinement
 from a clean, updated main branch in its own PR; then resume the already
-approved pavement work, followed by separate speed-limit, fuel-station and
-outdoor/overnight-location work. Iterate the style after visual HAOS QA.
+approved pavement work, followed by speed-limit, fuel-station and
+outdoor/overnight-location work. The later approved implementation bundles
+in section 9 govern PR grouping. Iterate the style after visual HAOS QA.
 These approvals do not waive data license, schema, compatibility, security,
 package distribution or release acceptance gates.
 
