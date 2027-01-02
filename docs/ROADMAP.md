@@ -183,11 +183,11 @@ automatic network-coverage optimization is not a prerequisite.
       (ABC, Neste, SEO, St1, other), source/license review and freshness.
   11. Add an optional outdoor/overnight package with campsites, lean-tos
       and wilderness huts independently selectable.
-  12. Redesign road feature details with localized useful attributes,
-      provenance and optional, explicitly requested availability-checked
-      Google Street View links opening in a new browser tab. Complete
-      privacy, credentials and terms review first. See
-      [road details](ROUTE_PLANNING.md#rp02--road-feature-details-and-optional-street-view-approved-2027-01-02).
+  12. Redesign road feature details with localized useful attributes
+      and provenance. Defer Street View: no reliable keyless coverage
+      check has been established; no Google API credentials, billing,
+      requests or guessed availability in RP02. See
+      [road details](ROUTE_PLANNING.md#rp02--road-feature-details-and-deferred-street-view-2027-01-02).
       Reconcile whole-road surface/width before restoring fragment-based
       measurement styling; verify the visual regression fixes.
   13. Perform combined RP02 HAOS acceptance on both reference instances

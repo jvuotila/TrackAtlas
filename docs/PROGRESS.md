@@ -6495,3 +6495,12 @@ requirements and decision records before starting work.
   road regressions and browser pinch/canvas tests. Playwright launch failed
   before tests due to macOS Mach port permission denial; browser/real HAOS
   verification remains mandatory. No new dependencies.
+
+
+- Maintainer superseded the earlier Street View plan: defer the feature
+  rather than require Google credentials/billing or guess coverage from
+  main-road classification and gravel width. Road details redesign remains
+  an RP02 item. Street View is not an RP02 acceptance gate; revisit only with
+  explicit approval and a documented reliable availability mechanism.
+  Updated ROADMAP.md, DECISIONS.md and ROUTE_PLANNING.md; documentation
+  only, no runtime changes or Google integration.

@@ -2972,11 +2972,14 @@ Restore measured classes and surface corrections after whole-road
 reconciliation; the previous cutoffs remain the target. No routing or
 package migration. See ROUTE_PLANNING.md.
 
-The maintainer approved adding an external Google Street View link and
-redesigned road details to RP02, before RP03. A normal Maps URL needs no
-key, but availability must be established through an explicitly requested,
-opt-in metadata check with a user-supplied restricted key, verified
-proximity and valid panorama ID; no availability means no link. Google
-Maps URL launches a separate browser tab with referrer isolation. See
-ROUTE_PLANNING.md for privacy, billing/terms review and limitations.
-This is a plan, not a shipped Google integration.
+The maintainer initially approved an external Google Street View link
+as part of redesigned road details, then deferred it after reviewing the
+availability-check API credential and billing requirements. A keyless
+Maps URL cannot establish coverage; do not infer availability from main
+road classes or gravel width above 4.5 m. No Google key, credential
+setting, requests or speculative link is approved. Keep the localized road
+details redesign in RP02; Street View is not an RP02 exit requirement.
+Revisit only with a documented, reliable, acceptable-cost availability
+mechanism and new maintainer approval. If approved later, retain the
+requirement to open in a separate browser tab with referrer isolation.
+See ROUTE_PLANNING.md. No Google runtime integration exists.

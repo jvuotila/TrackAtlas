@@ -1549,40 +1549,34 @@ a width observation.
   release gates. Localize control labels in Finnish, Swedish and English.
 
 
-### RP02 — Road feature details and optional Street View (approved 2027-01-02)
+### RP02 — Road feature details and deferred Street View (2027-01-02)
 
 Redesign the existing road feature details in fi/sv/en before RP03; show
 meaningful available fields (name, road class, reported surface, actual
 measured width, condition and provenance) rather than raw technical field
 names. Preserve unknown/conflicting values and separate assumptions from
-source observations. The maintainer approved a Google Street View external
-link opening in a new browser tab, not an embedded panorama.
+source observations.
 
-Google's official [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started#displaying-a-street-view-panorama)
-supports a panorama link without an API key/billing. However it cannot report
-availability by itself. To meet the maintainer's requirement to show a link
-only for an available nearby panorama, evaluate the documented
-[Street View Static API metadata](https://developers.google.com/maps/documentation/streetview/metadata)
-with a user-supplied restricted API key and Google Cloud billing setup.
-Metadata requests themselves are documented as free. A positive metadata
-response must include a panorama ID and coordinates close to the selected
-public road point; propose a conservative distance limit (e.g. 25 m) and
-validate the returned distance locally, not rely on optional request
-parameters. This cannot prove the camera is on the same road (parallel
-roads and changed/deleted imagery remain possible). Link the confirmed
-panorama ID using the official HTTPS Maps URL; open with target="_blank"
-and rel="noopener noreferrer". On mobile an OS-associated Maps app may
-intercept an external URL; validate supported browsers and app behavior.
+The maintainer deferred Google Street View because reliable keyless
+availability checking has not been established. Google's official
+[Maps URLs](https://developers.google.com/maps/documentation/urls/get-started#displaying-a-street-view-panorama)
+can open a panorama without a key, but do not return availability.
+The documented [Street View Static API metadata](https://developers.google.com/maps/documentation/streetview/metadata)
+can verify nearby imagery, but requires API credentials and Google Cloud
+billing setup despite metadata queries themselves being documented as free.
+Neither a shared nor a user-supplied key is approved at this stage.
 
-Keep disabled by default, no automatic requests when panning or opening
-road details. Only after explicit informed opt-in and a deliberate
-availability-check action may a fixed HTTPS endpoint receive the selected
-public map coordinate. Never send private history, route metadata, wider
-viewport, or vault information. Keep the key out of frontend, logs and
-commits; do not persist response data without a reviewed need. No key,
-no connectivity, non-OK response, missing/too distant panorama or stale
-selection means no Street View link; errors are distinct from no imagery.
-No scraping, imagery caching, downloaded image distribution or automatic
-enrichment from Google. Review EEA terms, credential storage, billing,
-rate limits and error/lock/cancellation behavior before implementation.
-No Google traffic, code or API key added by this documentation decision.
+Do not infer Street View coverage from highway class or gravel width
+(e.g. above 4.5 m). These are not evidence of available imagery on the
+selected road. Do not show guessed or unverified links, add a Google
+credential setting, perform Google requests, scrape coverage, or embed
+imagery. Street View is not a prerequisite for closing RP02 or starting
+RP03.
+
+Revisit only if a reliable, documented, acceptable-cost and privacy-reviewed
+availability mechanism is available and the maintainer explicitly approves
+it. If later approved, open verified Street View in a new browser tab
+using an isolated external link, not an embedded panorama. Mobile OS
+link handling and proximity/same-road limitations would need verification.
+Never send private activity data or route geometry to Google. No Google
+runtime integration has been implemented.
