@@ -1435,3 +1435,43 @@ requirements. The pilot builder and preview switch are removed, and
 the local source and PMTiles data are retained outside the repository.
 See docs/DECISIONS.md and PROGRESS.md for measured results. There is no
 aerial imagery feature or follow-up compression experiment.
+
+## National pavement works pilot
+
+This standalone, localhost-only preview does not install a HAOS package,
+change road condition or routing, or request any remote resources. Use the
+three validated nationwide WFS exports and their download manifest, stored
+outside the repository. The build rejects incorrect source identity/year,
+checksum/count mismatches, duplicate feature IDs, invalid geometry and
+unexpected source attributes. Each feature retains its own source ID and
+all supplied attributes (including raw schedule dates and valid zeros).
+
+From the repository root, with the preview's Node dependencies installed:
+
+```bash
+npm ci --prefix experiments/route_planning
+node experiments/route_planning/build_pavement_pilot.mjs \
+  "$HOME/Downloads/TrackAtlas-Vaylavirasto-2026" \
+  /tmp/trackatlas-pavement-2026.geojson
+node experiments/route_planning/serve.mjs /path/to/finland.pmtiles \
+  --pavement /tmp/trackatlas-pavement-2026.geojson
+```
+
+The builder intentionally refuses to overwrite an existing output. Use a new
+output filename for subsequent builds. Open `http://127.0.0.1:8765/?lang=fi#finland`
+(`lang=en` or `lang=sv` changes pavement labels). Enable the three pavement
+choices independently; by default they are off. Zoom to a road, click a
+purple, teal or pink dashed line and examine the details. Colors denote the
+three dataset families, not work status. Verify overlapping features are
+listed separately, missing values are omitted, zeros are kept, original
+reported dates (including dates outside 2026) are unchanged, and the source
+and year are visible. Toggle dark mode and other existing map overlays and
+check desktop/mobile fit. The offset is a display aid, not lane geometry.
+With no `--pavement` option the controls stay hidden. Stop with Ctrl+C.
+
+The 2026 pilot build measured 6,134,592 encoded bytes, 980,708 bytes gzip
+(measurement only; this preview serves uncompressed GeoJSON), and 4,683
+features. No PMTiles build or HAOS memory/latency measurement is claimed.
+The next step after visual acceptance is a separate companion package
+and direct-source refresh implementation with atomic validation/rollback;
+no public distribution is part of this experiment.

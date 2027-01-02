@@ -152,6 +152,8 @@ export class ActivityMap {
   #viewChanged;
   /** @type {{id: number, x: number, y: number, moved: boolean} | undefined} */
   #drag;
+  /** @type {Map<number, {x: number, y: number}>} */
+  #touches = new Map();
 
   /**
    * @param {HTMLCanvasElement} canvas
@@ -177,12 +179,47 @@ export class ActivityMap {
     this.#observer = new ResizeObserver(() => this.draw());
     this.#palette = getComputedStyle(canvas);
     canvas.addEventListener("pointerdown", (event) => {
-      if (!event.isPrimary || event.button !== 0) return;
+      if (event.button !== 0) return;
+      if (event.pointerType === "touch") {
+        this.#touches.set(event.pointerId, {x: event.offsetX, y: event.offsetY});
+        if (this.#touches.size > 1) {
+          canvas.setPointerCapture(event.pointerId);
+          this.#drag = undefined;
+          this.#clearHover();
+          return;
+        }
+      } else if (!event.isPrimary) return;
       this.#clearHover();
       this.#drag = {id: event.pointerId, x: event.offsetX, y: event.offsetY, moved: false};
       canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener("pointermove", (event) => {
+      if (event.pointerType === "touch" && this.#touches.has(event.pointerId)) {
+        const previous = [...this.#touches.values()];
+        this.#touches.set(event.pointerId, {x: event.offsetX, y: event.offsetY});
+        if (previous.length === 2) {
+          const [oldFirst, oldSecond] = previous;
+          const [first, second] = this.#touches.values();
+          const scale = this.#scale();
+          const oldDistance = Math.hypot(oldFirst.x - oldSecond.x, oldFirst.y - oldSecond.y);
+          const distance = Math.hypot(first.x - second.x, first.y - second.y);
+          if (!scale || !oldDistance || !distance) return;
+          this.#changeRange(oldDistance / distance);
+          const newScale = this.#scale();
+          // Preserve the geographic point beneath the moving pinch midpoint.
+          const oldX = (oldFirst.x + oldSecond.x - canvas.clientWidth) / 2;
+          const oldY = (oldFirst.y + oldSecond.y - canvas.clientHeight) / 2;
+          const x = (first.x + second.x - canvas.clientWidth) / 2;
+          const y = (first.y + second.y - canvas.clientHeight) / 2;
+          this.#moveCenter(this.#east + oldX / scale - x / newScale,
+            this.#north - oldY / scale + y / newScale);
+          this.#scheduleDraw();
+          return;
+        }
+        // Three or more fingers, or a remaining finger after a pinch, must
+        // not resume a drag or accidentally select an activity.
+        if (previous.length !== 1 || !this.#drag) return;
+      }
       const drag = this.#drag;
       if (!drag) {
         if (event.pointerType !== "touch") {
@@ -204,6 +241,7 @@ export class ActivityMap {
       this.#scheduleDraw();
     });
     canvas.addEventListener("pointerup", (event) => {
+      this.#touches.delete(event.pointerId);
       const drag = this.#drag;
       if (!drag || drag.id !== event.pointerId) return;
       this.#drag = undefined;
@@ -214,7 +252,13 @@ export class ActivityMap {
       }
     });
     canvas.addEventListener("pointerleave", () => this.#clearHover());
-    canvas.addEventListener("lostpointercapture", () => { this.#drag = undefined; });
+    /** @param {PointerEvent} event */
+    const cancelPointer = (event) => {
+      this.#touches.delete(event.pointerId);
+      if (this.#drag?.id === event.pointerId) this.#drag = undefined;
+    };
+    canvas.addEventListener("pointercancel", cancelPointer);
+    canvas.addEventListener("lostpointercapture", cancelPointer);
     canvas.addEventListener("wheel", (event) => {
       const mode = event.deltaMode;
       if (event.ctrlKey || event.metaKey || !event.deltaY) return;
@@ -457,6 +501,7 @@ export class ActivityMap {
     this.#drawn.clear();
     this.#pathScale = 0;
     this.#drag = undefined;
+    this.#touches.clear();
     this.#clearHover();
     this.#heatCanvas.width = this.#heatCanvas.height = 0;
     if (!resetBasemap) {

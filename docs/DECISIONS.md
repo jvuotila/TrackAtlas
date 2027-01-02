@@ -2917,3 +2917,100 @@ speed, fuel and outdoor controls remain hidden until their supported
 data and rendering are implemented, not just disabled or falsely active.
 This UI-only work joins the planner resume PR; the separate data package
 work and release/licensing gates remain unchanged.
+
+### RP02 — Estimated good pavement condition after resurfacing (2027-01-02)
+
+The maintainer approved the display-only estimate to address the delay
+between resurfacing and updated published condition data. Keep planned,
+ongoing or undated work at the published condition. A passed reported
+paving completion date may produce an explicitly labeled estimated-good
+green condition on the reliably matched paved section, unless evidence
+contradicts completion or a newer measurement exists. A past date is
+not proof that work occurred. Never replace the original measurement or
+conflate retrieval date with measurement date. Preserve source values,
+provenance and uncertainty in details and the legend. Do not infer
+motor-road improvements from walking/cycling work or gravel conversion.
+No changes to routing or access decisions. Follow the detailed
+precedence, matching, validity and test requirements in ROUTE_PLANNING.md.
+
+Approved delivery order: pavement works/change package, direct-source
+refresh, estimated condition, speed limits, fuel stations, and outdoor/
+overnight locations. Keep the existing pilot, CI, HAOS, companion
+release and licensing gates. Start pavement work in a separate PR from
+updated clean main only after the current planner resume/layer-toolbar
+PR has merged; do not add pavement runtime changes to that PR.
+
+### RP02 — Complete the map-data foundation before route editing (2027-01-02)
+
+The maintainer approved completing all agreed map datasets in RP02 before
+starting RP03. Proceed through pavement works/surface changes and their
+direct-source refresh, estimated pavement condition, speed limits,
+fuel stations and outdoor/overnight points. The later approved
+three-PR bundling decision supersedes the original per-dataset PR split.
+All require independent install/update/remove,
+package-aware layer visibility, retained owner selection, offline local
+feature details, source/freshness information, and fi/sv/en UI.
+
+Complete combined HAOS acceptance of the supported layers on both
+reference instances, including concurrent speed/condition styling,
+mobile and desktop behavior, data lifecycle, failure recovery and
+performance, before RP03. Existing source licensing, verification,
+privacy, distribution, companion version/release and security gates
+remain unchanged. This decision changes milestone ordering, not the
+approved distribution rights or scope of route-engine functionality.
+
+
+### RP02 — Repair alternating road strokes and plan Street View (2027-01-02)
+
+For schema-1 installed road archives, the short matched fragment overlay is
+temporarily removed from automatic road styling. Raw observations,
+coverage and condition remain available. Stable class-based widths and a
+missing-tag fallback for numbered-class roads and residential streets
+address the observed artifacts without asserting measured width or changing
+source attributes. Explicitly recorded unpaved surfaces remain blue.
+Restore measured classes and surface corrections after whole-road
+reconciliation; the previous cutoffs remain the target. No routing or
+package migration. See ROUTE_PLANNING.md.
+
+The maintainer initially approved an external Google Street View link
+as part of redesigned road details, then deferred it after reviewing the
+availability-check API credential and billing requirements. A keyless
+Maps URL cannot establish coverage; do not infer availability from main
+road classes or gravel width above 4.5 m. No Google key, credential
+setting, requests or speculative link is approved. Keep the localized road
+details redesign in RP02; Street View is not an RP02 exit requirement.
+Revisit only with a documented, reliable, acceptable-cost availability
+mechanism and new maintainer approval. If approved later, retain the
+requirement to open in a separate browser tab with referrer isolation.
+See ROUTE_PLANNING.md. No Google runtime integration exists.
+
+
+### RP02 — Three larger functional implementation PRs (2027-01-02)
+
+The maintainer approved more functionality per PR to make each HAOS test
+round more useful. The previous per-dataset/lifecycle PR split is
+superseded for remaining RP02 work; retain focused commits and validation
+of individual features within each bundle.
+
+1. Pavement works and road condition: three Väylävirasto datasets,
+   direct-source acquisition/refresh and local package lifecycle, layer
+   controls and clickable work details, display-only estimated-good
+   condition, localized road details redesign and complete-road
+   reconciliation to restore measured width/surface styling.
+2. Speed limits: nationwide optional data, user-controlled seasonal
+   refresh, sign-like labels, simultaneous condition and speed display,
+   speed in details and updated legend.
+3. Fuel stations, outdoor and overnight points: independent optional
+   packages, chain filters ABC/Neste/SEO/St1/other, campsites, lean-tos,
+   wilderness huts, symbols, clickable details and layer controls.
+
+Start bundle 1 from updated clean main after the current pavement pilot
+and visual/touch regression PR is merged and required QA recorded.
+Start each subsequent bundle only after the predecessor is merged and
+accepted. Preserve source-specific attribution, license and data
+validation, independent package lifecycles, local-first operation,
+privacy, source provenance, CI and HAOS acceptance. Preserve separate
+maintainer approval for software releases, Docker publication and
+public data distribution. Street View remains deferred. Combined
+desktop/mobile HAOS acceptance on both reference systems still precedes
+RP03. See ROADMAP.md and ROUTE_PLANNING.md for bundle acceptance.

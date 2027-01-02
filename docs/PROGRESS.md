@@ -6414,3 +6414,124 @@ requirements and decision records before starting work.
   changed. Ruff lint/format and diff checks passed. Local Chromium
   still cannot launch due to macOS Mach port permissions; CI rerun
   required before merge.
+
+- Maintainer approved the estimated-good display rule for completed-date
+  resurfacing and its ordering between pavement direct-source refresh
+  and speed-limit support. Documented match/precedence rules, measurement
+  provenance, date uncertainty, localization and regression acceptance in
+  ROUTE_PLANNING.md, DECISIONS.md and ROADMAP.md. This is documentation
+  only: the source downloads are verified but pavement conversion,
+  package/refresh and estimated-condition rendering are still pending.
+  Next: after the current planner resume/layer-toolbar PR merges and
+  planner HAOS acceptance is confirmed, start the pavement pilot in its
+  own branch from updated clean main; continue with the approved sequence.
+
+- Maintainer confirmed that all six ordered work items (pavement data,
+  source refresh, estimated condition, speed limits, fuel stations and
+  outdoor/overnight points) must be implemented and accepted in RP02,
+  followed by combined HAOS acceptance on both reference instances,
+  before starting RP03 route editing. Recorded the exit gate and shared
+  package/UI requirements in ROADMAP.md, ROUTE_PLANNING.md and
+  DECISIONS.md; this is a documentation-only decision. Keep focused PRs,
+  source validation and companion release approvals. Implementation remains
+  gated on merge of the current planner resume/layer-toolbar PR.
+
+### Session — 2027-01-02 / national pavement pilot
+
+- Maintainer reported PR #138 merged and requested the pavement pilot.
+  Started from local updated origin/main (`bdeb01b`); the existing main
+  workspace and its unrelated edits were left untouched. Carried forward
+  the maintainer-approved RP02 sequencing and estimated-condition decisions.
+- Added a reproducible local converter and optional localhost preview for
+  the three 2026 nationwide exports. Validated source manifest records,
+  checksums, types, feature identity, coordinates and counts; retained
+  raw attributes and separate source dates/year. All 4,683 features passed;
+  output 6,134,592 bytes, gzip measurement 980,708 bytes. No raw or derived
+  public data committed; local pilot only. No added dependencies.
+- Three independent, initially off dashed line layers distinguish work
+  families, with clickable localized details (Finnish, Swedish, English),
+  source attribution and original reported dates. No completion inference,
+  condition override, road matching, routing change, package lifecycle,
+  source refresh or external requests. See experiment README for visual
+  acceptance. Production package/direct refresh and estimated condition
+  remain separate later steps; PMTiles comparison and real browser/HAOS
+  performance have not been measured.
+- Validation: TypeScript, root Node tests (35), frontend syntax build,
+  experiment Node tests (37, including six new pavement scenarios),
+  and diff checks passed. Rebuilding the actual source snapshot yielded
+  identical bytes. Local live server startup was attempted and refused
+  by the sandbox (`listen EPERM`); interactive desktop/mobile rendering
+  and timings remain for maintainer QA before pilot acceptance.
+
+
+### Session — 2027-01-02 / road visual and touch regressions
+
+- Maintainer asked to include three regression fixes in the current
+  pavement pilot branch before push/PR. The installed OSM archive has
+  mixed explicit asphalt and absent surface tags at the reported sites.
+  Schema-1 Digiroad short-fragment automatic strokes are temporarily
+  removed to avoid false gaps and repeated jagged width transitions.
+  Retain source attributes/details, condition and diagnostic layers.
+  Apply the approved colors/casing with stable highway-based widths;
+  use a paved display fallback only for missing surfaces on numbered-class
+  roads and residential streets. Explicit unpaved and other unknowns
+  retain blue. Localized legend discloses the class-based approximation.
+  Whole-road reconciliation is needed to restore measured width and
+  authoritative matched surface rendering; no new archive, routing,
+  package schema, or migration. The existing independent pilot is unchanged.
+- History map now tracks two touch pointers and zooms around the moving
+  midpoint, cancels drag/selection on multitouch, and clears pointer state
+  on cancellation/lock. Planner explicitly enables native MapLibre pinch
+  and drag and sets map canvas touch-action independent of vendor cascade.
+  Real mobile planner behavior still needs HAOS verification.
+- Maintainer approved road feature detail redesign and availability-checked
+  external Street View link opening a new tab in RP02. Recorded in
+  ROADMAP.md, DECISIONS.md and ROUTE_PLANNING.md. Metadata API requires
+  a user-supplied restricted key/billing setup; no Google integration or
+  requests implemented yet.
+- Validation: TypeScript, root Node tests (35), frontend syntax build,
+  experiment Node tests (37), Ruff, diff checks and MapLibre style-spec
+  validation in both themes passed. Added synthetic
+  road regressions and browser pinch/canvas tests. Playwright launch failed
+  before tests due to macOS Mach port permission denial; browser/real HAOS
+  verification remains mandatory. No new dependencies.
+
+
+- Maintainer superseded the earlier Street View plan: defer the feature
+  rather than require Google credentials/billing or guess coverage from
+  main-road classification and gravel width. Road details redesign remains
+  an RP02 item. Street View is not an RP02 acceptance gate; revisit only with
+  explicit approval and a documented reliable availability mechanism.
+  Updated ROADMAP.md, DECISIONS.md and ROUTE_PLANNING.md; documentation
+  only, no runtime changes or Google integration.
+
+
+- Maintainer approved the three larger RP02 implementation bundles:
+  (1) pavement works/direct refresh, estimated condition, details card
+  and whole-road measurement styling; (2) seasonal speed-limit package
+  and simultaneous speed/condition UI; (3) fuel, outdoor and overnight
+  POI packages and controls. Updated ROADMAP.md, ROUTE_PLANNING.md and
+  DECISIONS.md, superseding the earlier one-dataset-per-PR split.
+  Documentation only. Start bundle 1 in its own branch from updated
+  clean main after the current pavement pilot/cartography regression
+  PR is merged and required QA is confirmed. No new implementation,
+  companion release or public distribution authorized by this change.
+
+- PR #139 first CI run (53276923228) stopped at Ruff formatting of the
+  new touch browser test; Hassfest and Ruff lint passed. Applied Ruff's
+  formatter without changing test behavior. Local full Ruff lint/format,
+  mypy (33 files), TypeScript, root Node tests (35), frontend build,
+  map pilot Node tests (37), and barrier/hillshade Python tests (18)
+  passed. Browser and remaining CI results are still pending after push.
+
+- PR #139 second CI run (53277183320): all earlier checks passed;
+  pytest reported 878 passed, one skipped and one failure in the Heatmap
+  variant of the new pinch-zoom regression (viewport detail did not change
+  before timeout). Routes variant passed. Wait for the selected mode and
+  map result before recording the baseline, and verify touch coordinates
+  hit unobstructed canvas rather than the taller heatmap summary or
+  consent controls. Preserve the actual two-pointer gesture and required
+  reduction in requested map radius. Ruff lint/format and diff checks
+  passed; local Playwright launch again blocked by Mach port permissions.
+  Updated browser test still needs execution on the maintainer's machine
+  or CI; no production code changed in this follow-up.

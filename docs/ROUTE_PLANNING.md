@@ -1057,6 +1057,52 @@ rather than committing to an unverified architecture.
 | RP05 Road coverage | Versioned partial segment coverage and known/unknown route composition | Matching confidence, filtering, updates and distance-counting tests |
 | RP06 History-aware routing | New-road preference, favorite preferences and round-trip search | Measured route quality and performance, clear trade-offs, no privacy or access regressions |
 
+**RP02 exit gate (maintainer-approved 2027-01-02):** complete and
+accept the pavement works/surface-change package with direct-source
+refresh, estimated-good condition, speed limits, fuel stations and
+outdoor/overnight layers in that order, before starting RP03 route
+editing. Group the remaining work into the three maintainer-approved
+functional PRs below; retain all source-specific acceptance and licensing
+gates. Each supported dataset must support independent
+installation/update/removal, compatible-package-driven layer visibility,
+persisted owner preferences, local clickable details with attribution and
+freshness, and Finnish/Swedish/English labels. Use the validated local
+snapshot when offline; only refresh through approved source/distribution
+paths. Perform combined acceptance on both reference HAOS instances
+using desktop and mobile layouts, independent and simultaneous layer
+visibility, condition and speed legibility, data lifecycle and
+performance. No permission to release or distribute unreviewed sources
+is implied.
+
+#### Remaining RP02 implementation bundles (approved 2027-01-02)
+
+The maintainer requested more HAOS-testable functionality in each PR.
+The following sequence supersedes earlier instructions to split the
+remaining datasets and related lifecycle changes into individual PRs.
+Keep focused, reviewable commits and validate individual features before
+integration. Begin the first bundle only after the existing pavement pilot
+and cartography regression PR is merged and its required QA is confirmed.
+Start each subsequent bundle from updated clean main after the preceding
+bundle is merged and accepted. No change to release approval or security
+and data-source acceptance gates.
+
+| PR | Scope | Additional acceptance |
+| --- | --- | --- |
+| 1 — Pavement works and road condition | Three pavement-work/change layers; nationwide direct-source acquisition, local validation and owner-controlled refresh; package management and layer controls; clickable work details; estimated-good condition; localized road detail redesign; complete-road reconciliation and restored measured-width/surface display | Verify all three work families and available date fields; reject corrupt/partial refresh without replacing active data; verify passed completion date, newer measurement priority, uncertainty, source provenance and no false green on walking/cycling or gravel-conversion works; real road-width and surface transitions without fragment artifacts in both themes and on mobile |
+| 2 — Speed limits | Nationwide optional package, easy direct-source refresh for seasonal limits, sign-like map labels, road detail field and legend | Confirm source freshness and seasonal limitations, simultaneous speed and measured/estimated condition legibility, no hiding of either layer, local operation and lifecycle recovery |
+| 3 — Fuel stations, outdoor and overnight points | Independently managed optional POI packages; ABC, Neste, SEO, St1 and other station filters; campsites, lean-tos and wilderness huts; symbols, clickable details and layer controls | Check verified source coverage/freshness, avoid representing stale closure status as confirmed open, independent installation/update/removal and layer visibility, saved preferences, offline use and mobile/desktop interaction |
+
+The pavement package refresh and estimated-condition logic remain ordered
+dependencies *within* PR 1; whole-road reconciliation must establish
+adequate matching evidence before measured styling is restored. Do not
+substitute road class for a measured width in the details. Street View
+remains deferred. The fuel/outdoor bundles still have independent package
+lifecycles and source/license review. The grouped PRs do not authorize
+a companion version release, Docker image publication, or public data
+distribution; each still requires its own applicable approval and QA.
+Complete combined HAOS acceptance on both reference installations before
+RP03.
+
 RP03 uses the full available application viewport, alongside Routes and
 Heatmap, rather than a test-map dialog. Only shared controls that are relevant
 to planning should carry over; planner-specific tools belong to the planner
@@ -1184,7 +1230,15 @@ road-paving records carry 2027 start/paving dates; all gravel-conversion
 records lack start/completion dates. Preserve the source collection year
 and reported dates independently, and distinguish unknown work status
 from completion. Do not treat the collection year as every feature's
-execution year. No PMTiles size or map performance has been measured yet.
+execution year. The local pilot combines the validated three snapshots into
+one 6,134,592-byte GeoJSON (980,708 bytes when gzip-compressed in the build
+measurement), preserving all 4,683 source IDs and geometry without tile
+simplification. Use three independently selectable dashed, offset line
+layers with localized details. Colors identify source families, never
+work status, condition or access. The compact GeoJSON is the initial
+candidate for locally refreshed data; PMTiles size and browser/HAOS
+performance have not been measured. Reconsider encoding only if measured
+resource use warrants it. See the [pilot procedure](../experiments/route_planning/README.md#national-pavement-works-pilot).
 
 #### Pavement feature details (approved 2027-01-01)
 
@@ -1245,6 +1299,73 @@ year explicit and preserve historical years separately.
   changes, year rollover, partial/empty responses, offline and interrupted
   refresh, update failure and no hidden network on software updates.
 
+#### Estimated pavement condition after resurfacing (approved 2027-01-02)
+
+After the optional pavement works/change package and direct-source
+refresh are accepted, derive a separate display-only condition estimate
+for matching paved-road sections. The purpose is to bridge the lag
+between resurfacing and publication of updated pavement measurements.
+Never modify the original published condition class or claim a verified
+measurement or live road condition from a project schedule.
+
+| Source evidence for the matched section | Displayed road condition |
+| --- | --- |
+| Planned or ongoing paving | Original published condition |
+| Reported paving completion date has passed, with no contradictory evidence | Estimated good (existing green condition color) |
+| Paving completion date missing, invalid or not yet passed | Original published condition |
+| A published condition measurement is known to be newer than paving completion | Newer measured condition |
+
+Use the reported **paving completion date**, not the project start,
+marking completion, source update/retrieval date, collection year or a
+future scheduled date. Evaluate date-only values in Finland's local
+calendar; a date equal to today has not yet passed. An explicit ongoing,
+cancelled or postponed status, when supplied, takes precedence over a
+past planned date. Preserve the source's date semantics: a past
+scheduled completion is an assumption, not confirmation of performed work.
+
+Match only the affected road sections with validated overlap, road
+address/number, direction and lane/carriageway evidence where available;
+reject ambiguous matches and never extend the estimate to adjacent or
+unmatched road sections, ramps or parallel paths. Walking/cycling
+projects must not improve the motor-vehicle road by association.
+Conversion from paved road to gravel is not resurfacing evidence; do
+not invent a change or completion from missing dates. Conflicting or
+later surface-change evidence must not result in an unjustified green
+estimate. Preserve segment boundaries and the underlying matched
+condition information.
+
+A known newer measurement always wins (including a poor class). Keep
+measurement observation date separate from dataset retrieval/update
+date; do not infer measurement order from retrieval time. Where the
+observation date is unknown, any estimate based on a passed paving date
+must explicitly disclose that the original measurement date/order is
+unknown. Do not silently present it as a new measurement. Where
+date-only observations are simultaneous and order cannot be established,
+retain the measured class. The estimate must never worsen an existing
+good class or alter source surface, access or routing decisions.
+
+Show estimated-good using the existing green color in the independent
+Road condition layer, in both detailed and overview rendering where
+supported. The condition legend and local clicked road details must
+distinguish measured good from estimated good, explain the estimate
+basis, and retain the original published class, available measurement
+date, reported paving date and source. No estimated tint when the
+condition layer is off. Recalculate deterministically from the current
+validated local snapshots and date after source updates, without a new
+software release; retain existing local/offline, atomic refresh,
+authorization and privacy requirements. Removing or invalidating the
+pavement package restores the unmodified measured presentation.
+
+Before accepting the feature, use synthetic cases covering past,
+today/future and missing dates; planned, ongoing and cancelled works;
+newer, same-day and unknown-date measurements; partial, parallel and
+ambiguous segment matches; walk/cycle and gravel-conversion features;
+source refresh, removal, rollover, both map detail levels and localized
+provenance. Confirm the semantics and validity of actual source
+attributes and matching coverage in the pavement pilot before enabling
+the estimate. No change to Valhalla routing, legal access, or advice
+about safe travel is authorized.
+
 #### Planner workspace interaction (2027-01-02)
 
 The local planner opens clicked road and gate details using available
@@ -1263,8 +1384,9 @@ view, including narrow mobile screens.
 The maintainer approved the following work after the existing route planner
 interaction PR (#136) has merged. First implement the style-only refinement
 from a clean, updated main branch in its own PR; then resume the already
-approved pavement work, followed by separate speed-limit, fuel-station and
-outdoor/overnight-location work. Iterate the style after visual HAOS QA.
+approved pavement work, followed by speed-limit, fuel-station and
+outdoor/overnight-location work. The later approved implementation bundles
+in section 9 govern PR grouping. Iterate the style after visual HAOS QA.
 These approvals do not waive data license, schema, compatibility, security,
 package distribution or release acceptance gates.
 
@@ -1322,6 +1444,37 @@ package distribution or release acceptance gates.
   together; retain the existing visibility and owner preference behavior.
   No changes to routes, road access, routing costs or map package contracts
   in the style-only PR. No new archive download solely for a style change.
+
+#### HAOS visual regression correction (2027-01-02)
+
+The previous per-fragment style described above produced jagged width steps
+and false-looking alternating asphalt/gravel sections. Inspection of the
+national OSM archive also found both explicit asphalt and missing surface
+tags on Rehakantie and Kartanontie. The schema-1 Digiroad archive cannot
+establish a single reconciled width or surface over a complete OSM road;
+overpainting short independently matched fragments is not a reliable fix.
+
+For the installed schema-1 packages, temporarily supersede the fragment
+styling rules above: retain all source observations in feature details,
+optional coverage diagnostics and measured condition. Draw the base road
+with a stable highway-class width, keeping the approved colors and casing.
+Paved motorway/trunk/primary use 200%, secondary 150%, tertiary 100% of
+the original motorway stroke. Known unpaved main classes use 240%, regional
+and connecting classes 170%, others 100% of their original class-specific
+stroke. The legend describes visual classes, not measured metres. Missing
+surface tags on numbered-class roads and residential/living streets use
+the corresponding paved visual class; an explicitly tagged unpaved
+surface stays blue. Other unknown surfaces remain blue at the base width.
+This is presentation only, not a confirmed surface, road width, access or
+routing decision. No archive or routing change; the independent pilot
+remains available to investigate candidate matches.
+
+Restore measured-width and Digiroad surface rendering only after designing
+and testing a reconciliation on complete road geometry, including real
+surface transitions, split ways, junctions and source conflicts. Preserve
+the approved measured cutoffs as the target rather than silently presenting
+class-based width as an actual measurement. Retest the supplied HAOS visual
+sites, both themes, and mobile pinch/pan before acceptance.
 
 #### Width distribution evidence (national Digiroad snapshot)
 
@@ -1425,3 +1578,36 @@ a width observation.
   offline maps, existing owner layer choices and local package validation,
   signed distribution requirements where applicable, backup exclusion and
   release gates. Localize control labels in Finnish, Swedish and English.
+
+
+### RP02 — Road feature details and deferred Street View (2027-01-02)
+
+Redesign the existing road feature details in fi/sv/en before RP03; show
+meaningful available fields (name, road class, reported surface, actual
+measured width, condition and provenance) rather than raw technical field
+names. Preserve unknown/conflicting values and separate assumptions from
+source observations.
+
+The maintainer deferred Google Street View because reliable keyless
+availability checking has not been established. Google's official
+[Maps URLs](https://developers.google.com/maps/documentation/urls/get-started#displaying-a-street-view-panorama)
+can open a panorama without a key, but do not return availability.
+The documented [Street View Static API metadata](https://developers.google.com/maps/documentation/streetview/metadata)
+can verify nearby imagery, but requires API credentials and Google Cloud
+billing setup despite metadata queries themselves being documented as free.
+Neither a shared nor a user-supplied key is approved at this stage.
+
+Do not infer Street View coverage from highway class or gravel width
+(e.g. above 4.5 m). These are not evidence of available imagery on the
+selected road. Do not show guessed or unverified links, add a Google
+credential setting, perform Google requests, scrape coverage, or embed
+imagery. Street View is not a prerequisite for closing RP02 or starting
+RP03.
+
+Revisit only if a reliable, documented, acceptable-cost and privacy-reviewed
+availability mechanism is available and the maintainer explicitly approves
+it. If later approved, open verified Street View in a new browser tab
+using an isolated external link, not an embedded panorama. Mobile OS
+link handling and proximity/same-road limitations would need verification.
+Never send private activity data or route geometry to Google. No Google
+runtime integration has been implemented.

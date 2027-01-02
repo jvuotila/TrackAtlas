@@ -1,6 +1,6 @@
 import { barrierLayers } from "./barriers.mjs";
 
-// Surface and road purpose are independent. Do not infer either from the other.
+// Keep recorded surface and visual fallback distinct.
 const gravelColor = "#155DFC";
 export const surfaceGroups = [
   { label: "Paved", values: ["paved", "asphalt", "concrete", "concrete:lanes",
@@ -17,6 +17,9 @@ const mainRoad = { label: "Paved main road", light: "#F4D03F", dark: "#F4D03F" }
 const motorwayTypes = ["motorway", "motorway_link"];
 const mainRoadTypes = ["trunk", "trunk_link", "primary", "primary_link", "secondary", "secondary_link"];
 const numberedRoadTypes = [...mainRoadTypes, "tertiary", "tertiary_link"];
+const wideRoadTypes = [...motorwayTypes, "trunk", "trunk_link", "primary", "primary_link"];
+const middleRoadTypes = ["secondary", "secondary_link"];
+const gravelMiddleRoadTypes = [...middleRoadTypes, "tertiary", "tertiary_link"];
 export const trackLegend = [
   { value: "grade1", label: "Track grade 1", light: "#14849a", dark: "#67d2e0", pattern: "long-dash" },
   { value: "grade2", label: "Track grade 2", light: "#247b52", dark: "#74d7a0", pattern: "long-dash" },
@@ -31,8 +34,8 @@ export const roadLegend = [
   ...surfaceGroups.slice(1), ...trackLegend, pathLegend,
 ];
 
-const pavedWidths = { middle: 650, wide: 700, middleRatio: 1.5, wideRatio: 2 };
-const gravelWidths = { middle: 450, wide: 600, middleRatio: 1.7, wideRatio: 2.4 };
+const pavedWidths = { middleRatio: 1.5, wideRatio: 2 };
+const gravelWidths = { middleRatio: 1.7, wideRatio: 2.4 };
 const trackDashes = { long: [5, 2], short: [2, 2], path: [0.5, 2] };
 
 function darker(color) {
@@ -75,47 +78,35 @@ export function pavedRoadColor(dark, casing = false) {
 export const osmRoadSurface = ["match", ["get", "surface"],
   surfaceGroups[0].values, "paved", surfaceGroups[1].values, "unpaved", "unknown"];
 
+// A missing surface tag on a numbered road or residential street should
+// not introduce a gravel-coloured gap. Explicit surface tags still win.
+// This fallback is only for drawing, not routing or the reported surface.
+const displayRoadSurface = ["case",
+  ["all", ["==", ["coalesce", ["get", "surface"], ""], ""],
+    ["in", ["get", "highway"], ["literal", [...motorwayTypes, ...numberedRoadTypes,
+      "residential", "living_street"]]]], "paved", osmRoadSurface];
+
 export function roadColor(dark, surface, casing = false) {
   const palette = dark ? "dark" : "light";
-  // Unknown ordinary surfaces are visually treated as the narrowest
-  // gravel class, without changing their recorded surface classification.
   return ["match", surface, "paved", pavedRoadColor(dark, casing),
     "unpaved", surfaceGroups[1][palette], surfaceGroups[2][palette]];
 }
 
-const widthObservation = ["case", ["in", ",width,",
-  ["concat", ",", ["coalesce", ["get", "matched_sources"], ""], ","]],
-  ["number", ["get", "width_cm"], 0], 0];
-
-// The original motorway width defines the scale, not a physical map width.
-// A compatible overlay uses the 100% golden base stroke everywhere.
-// Gravel widths use their existing class-specific base as 100%, so no
-// measured width overlay is narrower than its corresponding base stroke.
-export function roadStrokeWidth(surface, { measured = false, underlay = false, extra = 0,
-  coverOldCasing = false } = {}) {
+// Schema 1 Digiroad observations describe short, independently matched
+// fragments. Use a stable class-based stroke until a complete-road
+// reconciliation can supply consistent surface and width information.
+export function roadStrokeWidth(surface, { extra = 0 } = {}) {
   const highway = ["get", "highway"];
-  const isMotorway = ["in", highway, ["literal", motorwayTypes]];
-  const isNumbered = ["in", highway, ["literal", numberedRoadTypes]];
-  const isMain = ["in", highway, ["literal", mainRoadTypes]];
   const widthAt = (reference, secondary, other) => {
-    const ordinary = ["match", highway,
-      [...motorwayTypes, "trunk", "trunk_link", "primary", "primary_link"], reference,
-      ["secondary", "secondary_link"], secondary, other];
-    const fallbackPaved = ["case", isMain, reference * (underlay ? 1 : 1.5), reference];
-    const paved = ["case", isMotorway, reference * 2, isNumbered,
-      measured ? ["case", [">=", widthObservation, pavedWidths.wide], reference * pavedWidths.wideRatio,
-        [">=", widthObservation, pavedWidths.middle], reference * pavedWidths.middleRatio,
-        [">", widthObservation, 0], reference, fallbackPaved] : fallbackPaved, other];
-    const gravel = measured ? ["case", [">=", widthObservation, gravelWidths.wide], ["*", ordinary, gravelWidths.wideRatio],
-      [">=", widthObservation, gravelWidths.middle], ["*", ordinary, gravelWidths.middleRatio], ordinary] : ordinary;
-    // A surface correction cannot erase the old non-blue line behind it.
-    // Cover its casing with the same solid blue, without a contrasting edge.
-    const oldPaved = ["case", isMotorway, reference * 2, isNumbered, reference, other];
-    const correctedGravel = coverOldCasing ? ["case",
-      ["==", ["get", "osm_surface_group"], "paved"],
-      ["max", gravel, ["+", oldPaved, 2]],
-      gravel] : gravel;
-    const stroke = ["match", surface, "paved", paved, "unpaved", correctedGravel, ordinary];
+    const ordinary = ["match", highway, wideRoadTypes, reference,
+      middleRoadTypes, secondary, other];
+    const paved = ["match", highway, wideRoadTypes, reference * pavedWidths.wideRatio,
+      middleRoadTypes, reference * pavedWidths.middleRatio,
+      ["tertiary", "tertiary_link"], reference, other];
+    const gravel = ["match", highway,
+      wideRoadTypes, ["*", ordinary, gravelWidths.wideRatio],
+      gravelMiddleRoadTypes, ["*", ordinary, gravelWidths.middleRatio], ordinary];
+    const stroke = ["match", surface, "paved", paved, "unpaved", gravel, ordinary];
     return extra ? ["+", stroke, extra] : stroke;
   };
   const stops = [[4, 2, 1.3, 0.8], [8, 2.8, 1.8, 1.2],
@@ -142,7 +133,7 @@ export function mapStyle(archiveUrl, dark = false, gates = true, contextLayers =
     "text-halo-color": dark ? "#202b32" : "#f2f3f2",
     "text-halo-width": 1.4,
   };
-  const roadLayer = (id, filter, dash, color = roadColor(dark, osmRoadSurface), extraWidth = 0) => ({
+  const roadLayer = (id, filter, dash, color = roadColor(dark, displayRoadSurface), extraWidth = 0) => ({
     id, type: "line", source: "osm", "source-layer": "roads", filter,
     layout: { "line-cap": "round", "line-join": "round" },
     paint: {
@@ -196,12 +187,12 @@ export function mapStyle(archiveUrl, dark = false, gates = true, contextLayers =
         })),
       ] : []),
       { ...roadLayer("road-casing", ["all", ["!", isTrack], ["!", isPath],
-        ["==", osmRoadSurface, "paved"]], null, roadColor(dark, osmRoadSurface, true)),
-        paint: { "line-color": roadColor(dark, osmRoadSurface, true),
-          "line-width": roadStrokeWidth(osmRoadSurface, { extra: 2 }) } },
+        ["==", displayRoadSurface, "paved"]], null, roadColor(dark, displayRoadSurface, true)),
+        paint: { "line-color": roadColor(dark, displayRoadSurface, true),
+          "line-width": roadStrokeWidth(displayRoadSurface, { extra: 2 }) } },
       { ...roadLayer("roads", ["all", ["!", isTrack], ["!", isPath]]),
-        paint: { "line-color": roadColor(dark, osmRoadSurface),
-          "line-width": roadStrokeWidth(osmRoadSurface) } },
+        paint: { "line-color": roadColor(dark, displayRoadSurface),
+          "line-width": roadStrokeWidth(displayRoadSurface) } },
       roadLayer("better-tracks", ["all", isTrack, betterTrack], trackDashes.long, trackColor(dark)),
       roadLayer("other-tracks", ["all", isTrack, ["!", betterTrack]], trackDashes.short, trackColor(dark)),
       roadLayer("paths", isPath, trackDashes.path, pathLegend[dark ? "dark" : "light"]),

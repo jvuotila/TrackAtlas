@@ -1,3 +1,4 @@
+import { addPavementStyle, validatePavementPilot, pavementKinds, pavementText, pavementLayerId, appendPavementDetails } from "./pavement-pilot.mjs";
 import { bindBarrierIcons, renderBarrierLegend, setBarrierVisibility, barrierHits, expandBarrierCluster, barrierPointLayers } from "./barriers.mjs";
 import { loadDigiroad, addDigiroadStyle, digiroadOptions, bindDigiroadControls, reportDigiroad, isDigiroadArchiveRequest, updateDigiroadLegend, digiroadDetailLayer } from "./digiroad.mjs";
 import { loadRelief, addReliefStyle, isReliefArchiveRequest, loadTerrain, addTerrainStyle, bindTerrainControl, reportTerrain, isTerrainArchiveRequest } from "./terrain.mjs";
@@ -52,11 +53,40 @@ async function openMap() {
       candidate.sources.mml_barrier.delivery_date + "; MML gate: " + candidate.sources.mml_gate.delivery_date +
       ". Source coverage may be incomplete. Dates describe source delivery, not live conditions. Nearby pairs are not confirmed identities.";
   }
-  const style = () => addBarrierPilotStyle(addDigiroadStyle(
+  loadingStage = "reading national pavement pilot";
+  const pavementResponse = await fetch("/pavement-pilot.geojson");
+  if (!pavementResponse.ok) throw new Error("Pavement candidate unavailable");
+  const pavementData = await pavementResponse.json();
+  const pavementPilot = pavementData ? validatePavementPilot(pavementData) : null;
+  const pavementLanguage = new URLSearchParams(location.search).get("lang") ?? "en";
+  const pavementControls = new Map();
+  const selectedPavement = () => [...pavementControls].filter(([, input]) => input.checked).map(([kind]) => kind);
+  if (pavementPilot) {
+    const text = pavementText(pavementLanguage);
+    const controls = document.querySelector("#pavement-controls");
+    controls.hidden = false;
+    Object.entries(pavementKinds).forEach(([kind, definition], index) => {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.id = pavementLayerId(kind);
+      const swatch = document.createElement("span");
+      swatch.className = "sample";
+      swatch.style.color = definition.color;
+      swatch.setAttribute("aria-hidden", "true");
+      label.append(input, swatch, `${text.kinds[index]} (${pavementPilot.pilot.year})`);
+      controls.append(label);
+      pavementControls.set(kind, input);
+    });
+    const note = document.querySelector("#pavement-note");
+    note.hidden = false;
+    note.textContent = `${text.note} Väylävirasto · CC BY 4.0 · ${pavementPilot.pilot.year} · ${pavementPilot.pilot.retrieved_utc}`;
+  }
+  const style = () => addPavementStyle(addBarrierPilotStyle(addDigiroadStyle(
     addTerrainStyle(addReliefStyle(addHillshadeStyle(mapStyle(archiveUrl, dark.checked, gates.checked, contextLayers),
       hillshade, dark.checked, document.querySelector("#hillshade").checked), relief, dark.checked),
       terrain, dark.checked, document.querySelector("#contours").checked),
-    digiroad, dark.checked, digiroadOptions()), barrierPilot, dark.checked);
+    digiroad, dark.checked, digiroadOptions()), barrierPilot, dark.checked), pavementPilot, dark.checked, selectedPavement());
   const schemaVersion = String(metadata.version ?? "unknown");
   status.dataset.schemaVersion = schemaVersion;
   // Fixed public test locations, never write the viewed position to the URL.
@@ -155,13 +185,31 @@ async function openMap() {
     updateDigiroadLegend(dark.checked);
   }
   gates.addEventListener("change", () => setBarrierVisibility(map, gates.checked));
+  for (const [kind, input] of pavementControls) {
+    input.addEventListener("change", () => {
+      const layer = pavementLayerId(kind);
+      if (map.getLayer(layer)) map.setLayoutProperty(layer, "visibility", input.checked ? "visible" : "none");
+    });
+  }
   dark.addEventListener("change", () => {
     updateLegend();
+    for (const [kind, input] of pavementControls) {
+      input.parentElement.querySelector(".sample").style.color = pavementKinds[kind][dark.checked ? "dark" : "color"];
+    }
     map.setStyle(style());
   });
   map.on("styledata", () => setBarrierVisibility(map, gates.checked));
   map.on("click", event => {
     if (!map.isStyleLoaded()) return;
+    const pavementLayers = selectedPavement().map(pavementLayerId).filter(id => map.getLayer(id));
+    const pavementHits = pavementLayers.length ? map.queryRenderedFeatures(
+      [[event.point.x - 4, event.point.y - 4], [event.point.x + 4, event.point.y + 4]], {layers: pavementLayers}) : [];
+    if (pavementHits.length) {
+      const details = document.createElement("div");
+      appendPavementDetails(details, pavementHits, pavementPilot, pavementLanguage);
+      new maplibregl.Popup().setLngLat(event.lngLat).setDOMContent(details).addTo(map);
+      return;
+    }
     const visibleLayers = ["roads", "better-tracks", "other-tracks", "paths"];
     if (gates.checked && expandBarrierCluster(map, event.point)) return;
     const gateHits = gates.checked ? barrierHits(map, event.point) : [];

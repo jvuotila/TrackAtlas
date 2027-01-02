@@ -43,7 +43,14 @@
       };
       window.maplibregl = {
         Map: class {
-          constructor(options) { this.style = options.style; }
+          constructor(options) {
+            this.style = options.style;
+            window.plannerGestureOptions = {
+              touchZoomRotate: options.touchZoomRotate,
+              dragPan: options.dragPan,
+              cooperativeGestures: options.cooperativeGestures,
+            };
+          }
           on(event, callback) { if (event === "idle") queueMicrotask(callback); }
           addControl() {}
           remove() {}
