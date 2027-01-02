@@ -6516,3 +6516,10 @@ requirements and decision records before starting work.
   clean main after the current pavement pilot/cartography regression
   PR is merged and required QA is confirmed. No new implementation,
   companion release or public distribution authorized by this change.
+
+- PR #139 first CI run (53276923228) stopped at Ruff formatting of the
+  new touch browser test; Hassfest and Ruff lint passed. Applied Ruff's
+  formatter without changing test behavior. Local full Ruff lint/format,
+  mypy (33 files), TypeScript, root Node tests (35), frontend build,
+  map pilot Node tests (37), and barrier/hillshade Python tests (18)
+  passed. Browser and remaining CI results are still pending after push.

@@ -7714,16 +7714,26 @@ def test_touch_pinch_zooms_history_map_without_opening_activity(chromium, mode):
     page.wait_for_function("window.mapDetails.some(Boolean)")
     initial = page.evaluate("window.mapDetails.filter(Boolean).at(-1)[2]")
     client = page.context.new_cdp_session(page)
-    client.send("Input.dispatchTouchEvent", {
-        "type": "touchStart", "touchPoints": [
-            {"x": 155, "y": 400, "id": 1}, {"x": 235, "y": 400, "id": 2},
-        ],
-    })
-    client.send("Input.dispatchTouchEvent", {
-        "type": "touchMove", "touchPoints": [
-            {"x": 75, "y": 400, "id": 1}, {"x": 315, "y": 400, "id": 2},
-        ],
-    })
+    client.send(
+        "Input.dispatchTouchEvent",
+        {
+            "type": "touchStart",
+            "touchPoints": [
+                {"x": 155, "y": 400, "id": 1},
+                {"x": 235, "y": 400, "id": 2},
+            ],
+        },
+    )
+    client.send(
+        "Input.dispatchTouchEvent",
+        {
+            "type": "touchMove",
+            "touchPoints": [
+                {"x": 75, "y": 400, "id": 1},
+                {"x": 315, "y": 400, "id": 2},
+            ],
+        },
+    )
     client.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
     page.wait_for_function(
         "initial => window.mapDetails.filter(Boolean).at(-1)[2] < initial * 0.75",
