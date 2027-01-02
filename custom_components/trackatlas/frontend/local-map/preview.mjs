@@ -103,7 +103,7 @@ export function pickMapFeature(map, point, gates) {
     return layers.length ? map.queryRenderedFeatures(point, {layers})[0] : undefined;
   };
   const supplemental = hit(["digiroad-condition-overview", "digiroad-condition",
-    "digiroad-coverage", "digiroad-details", "digiroad-surface"]);
+    "digiroad-coverage", "digiroad-details"]);
   if (supplemental) {
     return {feature: supplemental, title: supplemental.source === "condition-overview"
       ? "localMapConditionOverviewDetails" : "localMapDigiroadDetails"};
@@ -352,6 +352,9 @@ export async function openPreview(workspace, hass, signal, text) {
       zoom: 12,
       minZoom: header.minZoom,
       maxZoom: 18,
+      touchZoomRotate: true,
+      dragPan: true,
+      cooperativeGestures: false,
       style: style(),
       transformRequest(url) {
         // No external tiles, glyphs, fonts, sprites, or fallback.

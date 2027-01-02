@@ -967,6 +967,8 @@ class TrackAtlasPanel extends HTMLElement {
         .route-planner { position: absolute; inset: 0; overflow: hidden; z-index: 0; container-type: size; }
         /* MapLibre loads its own position: relative rule after these styles. */
         .route-planner > .local-map-canvas { position: absolute; inset: 0; }
+        .local-map-canvas .maplibregl-canvas-container,
+        .local-map-canvas .maplibregl-canvas { touch-action: none; }
         .local-map-panel {
           position: absolute; z-index: 1;
           inset: var(--map-panel-top, 86px) auto auto 12px;

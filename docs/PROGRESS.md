@@ -6462,3 +6462,36 @@ requirements and decision records before starting work.
   identical bytes. Local live server startup was attempted and refused
   by the sandbox (`listen EPERM`); interactive desktop/mobile rendering
   and timings remain for maintainer QA before pilot acceptance.
+
+
+### Session — 2027-01-02 / road visual and touch regressions
+
+- Maintainer asked to include three regression fixes in the current
+  pavement pilot branch before push/PR. The installed OSM archive has
+  mixed explicit asphalt and absent surface tags at the reported sites.
+  Schema-1 Digiroad short-fragment automatic strokes are temporarily
+  removed to avoid false gaps and repeated jagged width transitions.
+  Retain source attributes/details, condition and diagnostic layers.
+  Apply the approved colors/casing with stable highway-based widths;
+  use a paved display fallback only for missing surfaces on numbered-class
+  roads and residential streets. Explicit unpaved and other unknowns
+  retain blue. Localized legend discloses the class-based approximation.
+  Whole-road reconciliation is needed to restore measured width and
+  authoritative matched surface rendering; no new archive, routing,
+  package schema, or migration. The existing independent pilot is unchanged.
+- History map now tracks two touch pointers and zooms around the moving
+  midpoint, cancels drag/selection on multitouch, and clears pointer state
+  on cancellation/lock. Planner explicitly enables native MapLibre pinch
+  and drag and sets map canvas touch-action independent of vendor cascade.
+  Real mobile planner behavior still needs HAOS verification.
+- Maintainer approved road feature detail redesign and availability-checked
+  external Street View link opening a new tab in RP02. Recorded in
+  ROADMAP.md, DECISIONS.md and ROUTE_PLANNING.md. Metadata API requires
+  a user-supplied restricted key/billing setup; no Google integration or
+  requests implemented yet.
+- Validation: TypeScript, root Node tests (35), frontend syntax build,
+  experiment Node tests (37), Ruff, diff checks and MapLibre style-spec
+  validation in both themes passed. Added synthetic
+  road regressions and browser pinch/canvas tests. Playwright launch failed
+  before tests due to macOS Mach port permission denial; browser/real HAOS
+  verification remains mandatory. No new dependencies.

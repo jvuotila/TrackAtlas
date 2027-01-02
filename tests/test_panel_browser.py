@@ -592,6 +592,24 @@ def test_route_planner_restores_owner_layer_preferences(chromium):
     assert not unexpected
 
 
+def test_route_planner_enables_native_touch_zoom_and_pan(chromium):
+    page = chromium.new_page(
+        viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True
+    )
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&plannerBase")
+    page.get_by_label("Vault passphrase").fill("synthetic pinch test")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Route planner", exact=True).click()
+    page.wait_for_function("window.plannerGestureOptions !== undefined")
+    assert page.evaluate("window.plannerGestureOptions") == {
+        "touchZoomRotate": True,
+        "dragPan": True,
+        "cooperativeGestures": False,
+    }
+    assert not unexpected
+
+
 @pytest.mark.parametrize("width", [390, 1440])
 def test_route_planner_canvas_fills_workspace_after_vendor_styles_load(chromium, width):
     page = chromium.new_page(viewport={"width": width, "height": 844})
@@ -614,7 +632,12 @@ def test_route_planner_canvas_fills_workspace_after_vendor_styles_load(chromium,
           container.classList.add("maplibregl-map");
           const canvas = document.createElement("canvas");
           canvas.className = "maplibregl-canvas";
-          container.append(canvas);
+          const canvasContainer = document.createElement("div");
+          canvasContainer.classList.add("maplibregl-canvas-container",
+            "maplibregl-interactive", "maplibregl-touch-zoom-rotate",
+            "maplibregl-touch-drag-pan");
+          canvasContainer.append(canvas);
+          container.append(canvasContainer);
           const link = document.createElement("link");
           link.rel = "stylesheet";
           link.href = "/trackatlas-assets/test-version/local-map/maplibre-gl.css";
@@ -627,6 +650,10 @@ def test_route_planner_canvas_fills_workspace_after_vendor_styles_load(chromium,
     )
     expect(container).to_have_css("position", "absolute")
     expect(container.locator("canvas")).to_have_css("position", "absolute")
+    expect(container.locator("canvas")).to_have_css("touch-action", "none")
+    expect(container.locator(".maplibregl-canvas-container")).to_have_css(
+        "touch-action", "none"
+    )
     assert container.bounding_box() == workspace.bounding_box()
     assert container.bounding_box()["height"] > 0
     assert not unexpected
@@ -7671,6 +7698,39 @@ def test_map_filter_fits_matching_routes_and_keeps_empty_view(chromium):
     popover.get_by_role("button", name="Synthetic hills").click()
     expect(count).to_have_text("0")
     expect(page.locator(".map-summary-home strong")).to_have_text(center)
+    assert not unexpected
+
+
+@pytest.mark.parametrize("mode", ["Routes", "Heatmap"])
+def test_touch_pinch_zooms_history_map_without_opening_activity(chromium, mode):
+    page = chromium.new_page(
+        viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True
+    )
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
+    page.get_by_label("Vault passphrase").fill("synthetic pinch test")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name=mode, exact=True).click()
+    page.wait_for_function("window.mapDetails.some(Boolean)")
+    initial = page.evaluate("window.mapDetails.filter(Boolean).at(-1)[2]")
+    client = page.context.new_cdp_session(page)
+    client.send("Input.dispatchTouchEvent", {
+        "type": "touchStart", "touchPoints": [
+            {"x": 155, "y": 400, "id": 1}, {"x": 235, "y": 400, "id": 2},
+        ],
+    })
+    client.send("Input.dispatchTouchEvent", {
+        "type": "touchMove", "touchPoints": [
+            {"x": 75, "y": 400, "id": 1}, {"x": 315, "y": 400, "id": 2},
+        ],
+    })
+    client.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    page.wait_for_function(
+        "initial => window.mapDetails.filter(Boolean).at(-1)[2] < initial * 0.75",
+        arg=initial,
+    )
+    detail = page.get_by_role("dialog", name="previously-imported.gpx")
+    expect(detail).not_to_be_visible()
     assert not unexpected
 
 

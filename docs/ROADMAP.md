@@ -183,14 +183,21 @@ automatic network-coverage optimization is not a prerequisite.
       (ABC, Neste, SEO, St1, other), source/license review and freshness.
   11. Add an optional outdoor/overnight package with campsites, lean-tos
       and wilderness huts independently selectable.
-  12. Perform combined RP02 HAOS acceptance on both reference instances
+  12. Redesign road feature details with localized useful attributes,
+      provenance and optional, explicitly requested availability-checked
+      Google Street View links opening in a new browser tab. Complete
+      privacy, credentials and terms review first. See
+      [road details](ROUTE_PLANNING.md#rp02--road-feature-details-and-optional-street-view-approved-2027-01-02).
+      Reconcile whole-road surface/width before restoring fragment-based
+      measurement styling; verify the visual regression fixes.
+  13. Perform combined RP02 HAOS acceptance on both reference instances
       with all supported layers installed, including concurrent road
       condition/speed-limit display and independent layer toggles,
       source refresh and failure recovery, saved selections,
       install/update/remove, local/offline use and desktop/mobile
       performance. Validate companion builds/releases as required
       for each focused change; retain separate release approval.
-  13. Approve production distribution, licenses, hosting and signed catalog
+  14. Approve production distribution, licenses, hosting and signed catalog
       publication only after the remaining mandatory RP02 gates.
 
   Maintainer-approved RP02 completion gate (2027-01-02): finish and accept

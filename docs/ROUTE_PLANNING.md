@@ -1414,6 +1414,37 @@ package distribution or release acceptance gates.
   No changes to routes, road access, routing costs or map package contracts
   in the style-only PR. No new archive download solely for a style change.
 
+#### HAOS visual regression correction (2027-01-02)
+
+The previous per-fragment style described above produced jagged width steps
+and false-looking alternating asphalt/gravel sections. Inspection of the
+national OSM archive also found both explicit asphalt and missing surface
+tags on Rehakantie and Kartanontie. The schema-1 Digiroad archive cannot
+establish a single reconciled width or surface over a complete OSM road;
+overpainting short independently matched fragments is not a reliable fix.
+
+For the installed schema-1 packages, temporarily supersede the fragment
+styling rules above: retain all source observations in feature details,
+optional coverage diagnostics and measured condition. Draw the base road
+with a stable highway-class width, keeping the approved colors and casing.
+Paved motorway/trunk/primary use 200%, secondary 150%, tertiary 100% of
+the original motorway stroke. Known unpaved main classes use 240%, regional
+and connecting classes 170%, others 100% of their original class-specific
+stroke. The legend describes visual classes, not measured metres. Missing
+surface tags on numbered-class roads and residential/living streets use
+the corresponding paved visual class; an explicitly tagged unpaved
+surface stays blue. Other unknown surfaces remain blue at the base width.
+This is presentation only, not a confirmed surface, road width, access or
+routing decision. No archive or routing change; the independent pilot
+remains available to investigate candidate matches.
+
+Restore measured-width and Digiroad surface rendering only after designing
+and testing a reconciliation on complete road geometry, including real
+surface transitions, split ways, junctions and source conflicts. Preserve
+the approved measured cutoffs as the target rather than silently presenting
+class-based width as an actual measurement. Retest the supplied HAOS visual
+sites, both themes, and mobile pinch/pan before acceptance.
+
 #### Width distribution evidence (national Digiroad snapshot)
 
 Read-only analysis of the actual `roads.gpkg` used to create the national
@@ -1516,3 +1547,42 @@ a width observation.
   offline maps, existing owner layer choices and local package validation,
   signed distribution requirements where applicable, backup exclusion and
   release gates. Localize control labels in Finnish, Swedish and English.
+
+
+### RP02 — Road feature details and optional Street View (approved 2027-01-02)
+
+Redesign the existing road feature details in fi/sv/en before RP03; show
+meaningful available fields (name, road class, reported surface, actual
+measured width, condition and provenance) rather than raw technical field
+names. Preserve unknown/conflicting values and separate assumptions from
+source observations. The maintainer approved a Google Street View external
+link opening in a new browser tab, not an embedded panorama.
+
+Google's official [Maps URLs](https://developers.google.com/maps/documentation/urls/get-started#displaying-a-street-view-panorama)
+supports a panorama link without an API key/billing. However it cannot report
+availability by itself. To meet the maintainer's requirement to show a link
+only for an available nearby panorama, evaluate the documented
+[Street View Static API metadata](https://developers.google.com/maps/documentation/streetview/metadata)
+with a user-supplied restricted API key and Google Cloud billing setup.
+Metadata requests themselves are documented as free. A positive metadata
+response must include a panorama ID and coordinates close to the selected
+public road point; propose a conservative distance limit (e.g. 25 m) and
+validate the returned distance locally, not rely on optional request
+parameters. This cannot prove the camera is on the same road (parallel
+roads and changed/deleted imagery remain possible). Link the confirmed
+panorama ID using the official HTTPS Maps URL; open with target="_blank"
+and rel="noopener noreferrer". On mobile an OS-associated Maps app may
+intercept an external URL; validate supported browsers and app behavior.
+
+Keep disabled by default, no automatic requests when panning or opening
+road details. Only after explicit informed opt-in and a deliberate
+availability-check action may a fixed HTTPS endpoint receive the selected
+public map coordinate. Never send private history, route metadata, wider
+viewport, or vault information. Keep the key out of frontend, logs and
+commits; do not persist response data without a reviewed need. No key,
+no connectivity, non-OK response, missing/too distant panorama or stale
+selection means no Street View link; errors are distinct from no imagery.
+No scraping, imagery caching, downloaded image distribution or automatic
+enrichment from Google. Review EEA terms, credential storage, billing,
+rate limits and error/lock/cancellation behavior before implementation.
+No Google traffic, code or API key added by this documentation decision.

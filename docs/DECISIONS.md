@@ -2958,3 +2958,25 @@ performance, before RP03. Existing source licensing, verification,
 privacy, distribution, companion version/release and security gates
 remain unchanged. This decision changes milestone ordering, not the
 approved distribution rights or scope of route-engine functionality.
+
+
+### RP02 — Repair alternating road strokes and plan Street View (2027-01-02)
+
+For schema-1 installed road archives, the short matched fragment overlay is
+temporarily removed from automatic road styling. Raw observations,
+coverage and condition remain available. Stable class-based widths and a
+missing-tag fallback for numbered-class roads and residential streets
+address the observed artifacts without asserting measured width or changing
+source attributes. Explicitly recorded unpaved surfaces remain blue.
+Restore measured classes and surface corrections after whole-road
+reconciliation; the previous cutoffs remain the target. No routing or
+package migration. See ROUTE_PLANNING.md.
+
+The maintainer approved adding an external Google Street View link and
+redesigned road details to RP02, before RP03. A normal Maps URL needs no
+key, but availability must be established through an explicitly requested,
+opt-in metadata check with a user-supplied restricted key, verified
+proximity and valid panorama ID; no availability means no link. Google
+Maps URL launches a separate browser tab with referrer isolation. See
+ROUTE_PLANNING.md for privacy, billing/terms review and limitations.
+This is a plan, not a shipped Google integration.

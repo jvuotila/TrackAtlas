@@ -1,5 +1,4 @@
 // Local candidate data only; never alters routing or access decisions.
-import { roadColor, roadStrokeWidth, osmRoadSurface, pathTypes } from "./style.mjs";
 
 export const conditionLegend = [
   { value: 4, label: "Good / very good", light: "#168344", dark: "#54df86" },
@@ -31,26 +30,10 @@ export function addDigiroadStyle(style, archiveUrl, dark, options, overview = fa
     attribution: "© Digiroad/Fintraffic (CC BY 4.0); Väylävirasto · candidate road data",
   };
   const baseRoad = style.layers.find(layer => layer.id === "roads");
-  const baseCasing = style.layers.find(layer => layer.id === "road-casing");
-  baseRoad.paint["line-width"] = roadStrokeWidth(osmRoadSurface, { underlay: true });
-  baseCasing.paint["line-width"] = roadStrokeWidth(osmRoadSurface, { underlay: true, extra: 2 });
-  // Legacy schema 1 stores only accepted, reciprocal fragment matches in
-  // matched_sources. candidate_surface deliberately says "unknown" on a
-  // conflict; the raw code is the authoritative input for this display rule.
-  const ordinary = ["!", ["in", ["get", "highway"], ["literal", ["track", ...pathTypes]]]];
-  const changed = ["in", ["get", "surface_change"], ["literal", ["added", "conflict"]]];
-  const paved = ["in", ["get", "surface_code"], ["literal", coverageLegend[0].codes]];
-  const unpaved = ["==", ["get", "surface_code"], 3];
-  const matchedSurface = ["all", coverageFilter, ["any", paved, unpaved]];
-  const effectiveSurface = ["case", matchedSurface, ["case", paved, "paved", "unpaved"],
-    ["coalesce", ["get", "osm_surface_group"], "unknown"]];
-  const matchedWidth = ["all", ["in", ",width,",
-    ["concat", ",", ["coalesce", ["get", "matched_sources"], ""], ","]],
-    [">", ["number", ["get", "width_cm"], 0], 0]];
-  // Width-only observations redraw only known ordinary surfaces, including
-  // unchanged source matches. A clear matched surface still takes priority.
-  const applicable = ["all", ordinary, ["any", ["all", matchedSurface, changed],
-    ["all", matchedWidth, ["in", effectiveSurface, ["literal", ["paved", "unpaved"]]]]]];
+  // Legacy matched fragments are useful as observations, but independent
+  // width and surface strokes produce gaps and repeated jagged transitions.
+  // Leave the base geometry intact; only explicit diagnostic/condition
+  // layers draw on top until the source can be reconciled along whole roads.
   const line = (id, enabled, filter, paint) => ({
     id, type: "line", source: "digiroad", "source-layer": "digiroad", minzoom: 10,
     ...(filter ? { filter } : {}),
@@ -58,16 +41,7 @@ export function addDigiroadStyle(style, archiveUrl, dark, options, overview = fa
     paint,
   });
   const overlays = [
-    line("digiroad-surface-casing", true, ["all", applicable, ["==", effectiveSurface, "paved"]], {
-      "line-color": roadColor(dark, effectiveSurface, true),
-      "line-width": roadStrokeWidth(effectiveSurface, { measured: true, extra: 2 }),
-    }),
-    line("digiroad-surface", true, applicable, {
-      "line-color": roadColor(dark, effectiveSurface),
-      "line-width": roadStrokeWidth(effectiveSurface, { measured: true, coverOldCasing: true }),
-    }),
-    // Keep details available even when a matched road needs no visual
-    // surface correction and the condition/diagnostic layers are off.
+    // Keep details available even with condition and diagnostics off.
     line("digiroad-details", true, null, {
       "line-color": "#000000", "line-opacity": 0,
       "line-width": baseRoad.paint["line-width"],
@@ -101,11 +75,6 @@ export function addDigiroadStyle(style, archiveUrl, dark, options, overview = fa
       },
     });
   }
-  // Matched fragments must not extend past their ends into unmatched gaps.
-  const surfaces = overlays.splice(0, 2);
-  for (const layer of surfaces) layer.layout["line-cap"] = "butt";
-  // Keep track grades and paths above the ordinary-road corrections.
-  style.layers.splice(style.layers.findIndex(layer => layer.id === "better-tracks"), 0, ...surfaces);
   // Diagnostics and conditions stay above roads, but below labels and gates.
   const index = style.layers.findIndex(layer => layer.id === "road-names" ||
     layer.id === "place-names" || layer.id === "barrier-clusters" || layer.id === "barriers");
