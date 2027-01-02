@@ -190,6 +190,29 @@ test("package action is enabled only with management pairing and sends exact app
     assert.ok(quarantine);
     quarantine.click();
     assert.deepEqual(commands.at(-1), {kind: "sea", action: "quarantine", expected_current: sea.damage_token, expected_candidate: null});
+    inventory.pavement = [{kind: "roads", active: {year: 2026}, years: [
+      {year: 2027, state: "missing", attempt: {state: "failed", at: "2027-01-02T00:00:00Z"}},
+      {year: 2026, state: "installed", data_version: current, archive_bytes: 500,
+        feature_count: 7, retrieved_utc: "2027-01-01T00:00:00Z", previous: {data_version: candidate}},
+    ]}];
+    renderInventory(container, inventory, text, "en", execute);
+    assert.ok(container.querySelectorAll("p").some(node => node.textContent.startsWith("mapPavementFailed")));
+    const sourceUpdate = container.querySelectorAll("button").find(node => node.textContent === "mapOperationUpdate" && node !== remoteUpdate);
+    // The sea package is invalid; the direct-source update must be the one for 2026.
+    assert.ok(sourceUpdate);
+    const sourceButtons = container.querySelectorAll("button").filter(node => node.textContent === "mapOperationUpdate");
+    sourceButtons.at(-1).click();
+    assert.deepEqual(commands.at(-1), {kind: "pavement-roads", action: "source_refresh",
+      source_year: 2026, expected_current: current, expected_candidate: null});
+    inventory.operation = {state: "running", action: "source_refresh", phase: "downloading",
+      kind: "pavement-roads", source_year: 2027};
+    renderInventory(container, inventory, text, "en", execute);
+    const sourceCancel = container.querySelectorAll("button").find(node => node.textContent === "mapPavementCancel");
+    assert.ok(sourceCancel);
+    sourceCancel.click();
+    assert.deepEqual(commands.at(-1), {kind: "pavement-roads", action: "source_cancel",
+      source_year: 2027, expected_current: null, expected_candidate: null});
+
   } finally {
     globalThis.document = originalDocument;
     globalThis.window = originalWindow;

@@ -2485,6 +2485,18 @@ async def test_planner_layers_are_validated_and_persist_per_owner(
     response = await owner.post(URL, json=action)
     assert response.status == 200
     assert (await response.json())["planner_layers"] == layers
+    pavement = {
+        "pavement_roads": True,
+        "pavement_cycling": False,
+        "pavement_gravel": True,
+    }
+    assert (await owner.post(URL, json=action | {"pavement_roads": True})).status == 400
+    response = await owner.post(URL, json=action | pavement)
+    assert response.status == 200
+    layers.update(pavement)
+    assert (await response.json())["planner_layers"] == layers
+    response = await owner.post(URL, json=action)
+    assert (await response.json())["planner_layers"] == layers
     assert await hass.config_entries.async_reload(entry.entry_id)
     await initialize(regular)
     assert "planner_layers" not in await (await regular.get(URL)).json()

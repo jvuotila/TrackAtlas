@@ -6,6 +6,7 @@ import { VectorTile } from "@mapbox/vector-tile";
 import Pbf from "pbf";
 
 const path = process.argv[2];
+const reconciled = process.argv.includes("--reconciled");
 if (!path) throw new Error("Usage: node inspect_country_digiroad.mjs digiroad.pmtiles");
 const file = await open(path, "r");
 try {
@@ -31,12 +32,14 @@ try {
   assert.equal(metadata.name, "trackatlas-finland-digiroad");
   assert.match(metadata.attribution, /Digiroad/);
   assert(metadata.vector_layers.some(layer => layer.id === "digiroad"));
+  if (reconciled) assert(metadata.vector_layers.some(layer => layer.id === "reconciled"));
   const locations = [
     ["Helsinki", 24.94, 60.17], ["Tervakoski", 24.63, 60.81],
     ["Tampere", 23.76, 61.50], ["Joensuu", 29.76, 62.60],
     ["Rovaniemi", 25.73, 66.50], ["Inari", 27.03, 68.91],
   ];
   const samples = [];
+  let wholeWays = 0;
   const counts = { added: 0, conflict: 0, condition: 0, width: 0 };
   for (const [name, lon, lat] of locations) {
     for (const zoom of [10, 12, 14]) {
@@ -49,7 +52,19 @@ try {
         for (let dy = -radius; dy <= radius; dy++) {
           const result = await archive.getZxy(zoom, x + dx, y + dy);
           if (!result) continue;
-          const layer = new VectorTile(new Pbf(new Uint8Array(result.data))).layers.digiroad;
+          const tile = new VectorTile(new Pbf(new Uint8Array(result.data)));
+          if (reconciled) {
+            const whole = tile.layers.reconciled;
+            for (let i = 0; i < (whole?.length ?? 0); i++) {
+              const feature = whole.feature(i);
+              assert.equal(feature.type, 2);
+              assert.match(feature.properties.osm_id, /^w[0-9]+$/);
+              assert(["paved", "unpaved"].includes(feature.properties.candidate_surface));
+              assert([0, 1, 2, 3].includes(feature.properties.width_class ?? 0));
+              wholeWays++;
+            }
+          }
+          const layer = tile.layers.digiroad;
           for (let i = 0; i < (layer?.length ?? 0); i++) {
             const feature = layer.feature(i);
             const p = feature.properties;
@@ -84,7 +99,8 @@ try {
     }
   }
   assert(counts.added && counts.condition && counts.width, "Missing sampled supplemental attributes");
-  console.log(JSON.stringify({ bytes: size, tiles: header.numAddressedTiles, samples, counts }));
+  if (reconciled) assert(wholeWays > 0, "No sampled complete-way display features");
+  console.log(JSON.stringify({ wholeWays, bytes: size, tiles: header.numAddressedTiles, samples, counts }));
 } finally {
   await file.close();
 }

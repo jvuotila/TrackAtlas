@@ -202,7 +202,9 @@ def test_route_planner_layer_toolbar_respects_installed_packages(
     assert bounds["x"] + bounds["width"] / 2 == pytest.approx(
         surface["x"] + surface["width"] / 2, abs=1
     )
-    assert bounds["y"] + bounds["height"] >= surface["y"] + surface["height"] - 40
+    assert bounds["y"] + bounds["height"] == pytest.approx(
+        surface["y"] + surface["height"] - 44, abs=1
+    )
     expect(workspace.get_by_text("Development details", exact=True)).to_be_visible()
     gates = toolbar.get_by_role("switch", name="Gates and barriers")
     condition = toolbar.get_by_role("switch", name="Road condition")
@@ -266,6 +268,44 @@ def test_route_planner_layer_toolbar_respects_installed_packages(
     expect(condition).not_to_be_visible()
     expect(popup.locator(".local-map-terrain-group")).not_to_be_visible()
     expect(popup.locator("section:visible")).to_have_count(1)
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width", [320, 390, 1440])
+def test_route_planner_toolbar_stays_above_expanded_attribution(chromium, width):
+    page = chromium.new_page(viewport={"width": width, "height": 844})
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&plannerActive&plannerBase&plannerAttribution")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    workspace = page.get_by_role("region", name="Route planner")
+    expect(workspace.get_by_role("status")).to_contain_text("Map ready")
+    toolbar = workspace.locator(".local-map-layer-controls")
+    attribution = workspace.locator(".maplibregl-ctrl-attrib")
+    expect(
+        attribution.get_by_text("© OpenStreetMap contributors", exact=False)
+    ).to_be_visible()
+
+    def assert_gap():
+        workspace.evaluate(
+            """async root => {
+                await new Promise(resolve => requestAnimationFrame(() =>
+                    requestAnimationFrame(resolve)));
+            }"""
+        )
+        bar = toolbar.bounding_box()
+        credit = attribution.bounding_box()
+        assert bar and credit
+        assert credit["y"] - bar["y"] - bar["height"] >= 11
+
+    assert_gap()
+    button = attribution.get_by_label("Toggle attribution")
+    button.click()
+    expect(attribution).not_to_have_attribute("open", "")
+    assert_gap()
+    button.click()
+    expect(attribution).to_have_attribute("open", "")
+    assert_gap()
     assert not unexpected
 
 

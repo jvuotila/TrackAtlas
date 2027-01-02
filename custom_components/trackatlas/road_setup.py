@@ -27,6 +27,8 @@ def _app_archive(countries: tuple[str, ...]) -> bytes:
             "map_cache.py",
             "graph_lifecycle.py",
             "public_map.py",
+            "pavement_source.py",
+            "condition_estimate.py",
         ):
             archive.write(_APP_FOLDER / name, f"valhalla_finland/{name}")
     return output.getvalue()

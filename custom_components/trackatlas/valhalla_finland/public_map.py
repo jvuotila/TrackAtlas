@@ -7,6 +7,7 @@ import errno
 import hashlib
 import hmac
 import http.client
+import importlib.util
 import json
 import os
 import re
@@ -20,13 +21,33 @@ import zipfile
 import zlib
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import BoundedSemaphore, Condition, Event, Lock, Thread
 from typing import Any
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from zoneinfo import ZoneInfo
+
+# Companion and standalone test harness both load the fixed sibling file,
+# without importing Home Assistant or relying on the caller's module path.
+pavement_spec = importlib.util.spec_from_file_location(
+    "pavement_source", Path(__file__).with_name("pavement_source.py")
+)
+if pavement_spec is None or pavement_spec.loader is None:
+    raise RuntimeError("Missing pavement source module")
+pavement_source = importlib.util.module_from_spec(pavement_spec)
+pavement_spec.loader.exec_module(pavement_source)
+
+condition_spec = importlib.util.spec_from_file_location(
+    "condition_estimate", Path(__file__).with_name("condition_estimate.py")
+)
+if condition_spec is None or condition_spec.loader is None:
+    raise RuntimeError("Missing condition estimate module")
+condition_estimate = importlib.util.module_from_spec(condition_spec)
+condition_spec.loader.exec_module(condition_estimate)
 
 # Stable public identities are independent of software versions and cache paths.
 PACKAGE_DIRECTORIES = {
@@ -46,6 +67,9 @@ TERRAIN_CACHE = CACHE.with_name(PACKAGE_DIRECTORIES["terrain"])
 RELIEF_CACHE = CACHE.with_name(PACKAGE_DIRECTORIES["relief"])
 HILLSHADE_CACHE = CACHE.with_name(PACKAGE_DIRECTORIES["hillshade"])
 SEA_CACHE = CACHE.with_name(PACKAGE_DIRECTORIES["sea"])
+PAVEMENT_READ = BoundedSemaphore(1)
+ESTIMATE_READ = BoundedSemaphore(1)
+PAVEMENT_KINDS = {f"pavement-{kind}": kind for kind in pavement_source.FAMILIES}
 PACKAGE_FILES = {
     "overview": ("overview.json", "overview.zip"),
     "terrain": ("terrain.json", "contours.pmtiles"),
@@ -60,6 +84,8 @@ MAX_RANGE = 8 * 1024 * 1024
 MAX_MANIFEST = 64 * 1024
 RANGE = re.compile(r"bytes=(\d{1,12})-(\d{1,12})")
 REQUESTS = BoundedSemaphore(4)
+# Permit a small bounded queue for cancelled/replaced viewport requests.
+PENDING_REQUESTS = BoundedSemaphore(8)
 PACKAGE_WRITER = Lock()
 PACKAGE_ACCESS = Condition()
 ACTIVE_READERS = 0
@@ -132,31 +158,48 @@ def load_management_key(options: Path) -> str | None:
 
 def parse_command(raw: bytes) -> dict[str, Any]:
     command = json.loads(raw)
-    if not isinstance(command, dict) or set(command) != {
-        "kind",
-        "action",
-        "expected_current",
-        "expected_candidate",
-    }:
+    if not isinstance(command, dict):
         raise ValueError("Invalid command")
-    if (
-        not isinstance(command["kind"], str)
-        or command["kind"] not in PACKAGE_DIRECTORIES
-    ):
+    fields = {"kind", "action", "expected_current", "expected_candidate"}
+    kind = command.get("kind")
+    if not isinstance(kind, str):
         raise ValueError("Invalid package")
-    if command["action"] not in (
-        "install",
-        "update",
-        "remove",
-        "download",
-        "verified_local_update",
-        "cancel",
-        "rollback",
-        "discard_previous",
-        "discard_download",
-        "quarantine",
+    if kind in PAVEMENT_KINDS:
+        if (
+            set(command) != fields | {"source_year"}
+            or command["action"]
+            not in (
+                "source_refresh",
+                "source_remove",
+                "source_restore",
+                "source_cancel",
+            )
+            or type(command["source_year"]) is not int
+            or not 2024 <= command["source_year"] <= pavement_source.current_year()
+            or (
+                command["action"] != "source_restore"
+                and command["expected_candidate"] is not None
+            )
+        ):
+            raise ValueError("Invalid source operation")
+    elif (
+        set(command) != fields
+        or kind not in PACKAGE_DIRECTORIES
+        or command["action"]
+        not in (
+            "install",
+            "update",
+            "remove",
+            "download",
+            "verified_local_update",
+            "cancel",
+            "rollback",
+            "discard_previous",
+            "discard_download",
+            "quarantine",
+        )
     ):
-        raise ValueError("Invalid operation")
+        raise ValueError("Invalid package operation")
     for field in ("expected_current", "expected_candidate"):
         value = command[field]
         if value is not None and (
@@ -172,6 +215,14 @@ class PackageFailure(ValueError):
         self.code = code
 
 
+def begin_pavement_publication() -> None:
+    """Cancellation is allowed only until the atomic publication begins."""
+    with OPERATION_LOCK:
+        if DOWNLOAD_CANCEL.is_set():
+            raise pavement_source.RefreshCancelled("Refresh cancelled")
+        OPERATION["phase"] = "installing"
+
+
 def run_package_operation(
     command: dict[str, Any],
     catalog_capable: bool = False,
@@ -179,13 +230,24 @@ def run_package_operation(
 ) -> None:
     failure = None
     try:
-        if command["action"] == "download":
+        if command["kind"] in PAVEMENT_KINDS:
+            pavement_source.change_snapshot(
+                CACHE.parent / "pavement",
+                PAVEMENT_KINDS[command["kind"]],
+                command["source_year"],
+                command["action"],
+                command["expected_current"],
+                DOWNLOAD_CANCEL,
+                command["expected_candidate"],
+                begin_pavement_publication,
+            )
+        elif command["action"] == "download":
             run_catalog_download(command, catalog_capable, trackatlas_version)
         elif command["action"] == "verified_local_update":
             run_verified_local_update(command, catalog_capable, trackatlas_version)
         else:
             change_package(CACHE.parent, IMPORT, **command)
-    except DownloadPaused:
+    except (DownloadPaused, pavement_source.RefreshCancelled):
         state = "paused"
     except PackageFailure as error:
         state, failure = "failed", error.code
@@ -195,6 +257,7 @@ def run_package_operation(
         KeyError,
         TypeError,
         RecursionError,
+        OverflowError,
         zipfile.BadZipFile,
         http.client.HTTPException,
     ) as error:
@@ -202,7 +265,8 @@ def run_package_operation(
         if isinstance(error, OSError) and error.errno == errno.ENOSPC:
             failure = "space"
         elif (
-            command["action"] == "download" and OPERATION.get("phase") == "downloading"
+            command["action"] in ("download", "source_refresh")
+            and OPERATION.get("phase") == "downloading"
         ):
             failure = "transfer"
         elif isinstance(error, OSError):
@@ -232,7 +296,7 @@ def is_condition_tile(name: str) -> bool:
     return x < (1 << zoom) and y < (1 << zoom)
 
 
-def validate_overview(path: Path) -> None:
+def validate_overview(path: Path, schema: int = 1) -> None:
     """Bound ZIP contents; never extract or serve arbitrary member names."""
     if path.stat().st_size > 256 * 1024 * 1024:
         raise ValueError("Overview too large")
@@ -255,9 +319,17 @@ def validate_overview(path: Path) -> None:
                 or (
                     member.filename not in {"barriers.geojson", "condition-empty.mvt"}
                     and not is_condition_tile(member.filename)
+                    and not (
+                        schema == 2
+                        and condition_estimate.is_reference_member(member.filename)
+                    )
                 )
             ):
                 raise ValueError("Invalid overview member")
+        if schema == 2 and not any(
+            condition_estimate.is_reference_member(name) for name in names
+        ):
+            raise ValueError("Missing condition references")
         try:
             if archive.testzip() is not None:
                 raise ValueError("Invalid overview checksum")
@@ -300,16 +372,26 @@ def validate_manifest(manifest: Any, kind: str) -> dict[str, Any]:
     elif kind == "digiroad":
         if (
             manifest["region"] != "Finland"
-            or manifest["schema"] != 1
+            or type(manifest["schema"]) is not int
+            or manifest["schema"] not in (1, 2)
             or manifest["format"] != "pmtiles"
             or manifest["status"] != "public-candidate-not-for-production"
             or not re.fullmatch(r"[a-f0-9]{64}", manifest["osm_source"]["sha256"])
         ):
             raise ValueError("Unsupported Digiroad manifest")
+        if manifest["schema"] == 2:
+            sequence = manifest["condition_sequence"]
+            if (
+                type(sequence["bytes"]) is not int
+                or not 1 <= sequence["bytes"] <= 20_000_000_000
+                or not SHA256.fullmatch(sequence["sha256"])
+            ):
+                raise ValueError("Invalid condition sequence identity")
     elif kind == "overview":
         if (
             manifest["region"] != "Finland"
-            or manifest["schema"] != 1
+            or type(manifest["schema"]) is not int
+            or manifest["schema"] not in (1, 2)
             or manifest["format"] != "zip"
             or archive["bytes"] > 256 * 1024 * 1024
             or not re.fullmatch(r"[a-f0-9]{64}", manifest["base_sha256"])
@@ -508,7 +590,11 @@ def package_inventory(cache_root: Path, source: Path | None = None) -> dict[str,
             state="installed",
             archive_bytes=manifest["archive"]["bytes"],
             data_version=manifest["archive"]["sha256"],
-            schema_version=manifest["schema"]["version"] if kind == "base" else 1,
+            schema_version=manifest["schema"]["version"]
+            if kind == "base"
+            else manifest["schema"]
+            if kind in ("digiroad", "overview")
+            else 1,
         )
         distribution = manifest.get("distribution")
         if isinstance(distribution, dict) and all(
@@ -756,6 +842,8 @@ def load_catalog(source: Path, pin: str, origin: str) -> dict[str, dict[str, Any
             raise ValueError("Invalid source date")
         datetime.fromisoformat(entry["source_date"])
         manifest = validate_manifest(entry["manifest"], kind)
+        if kind in ("digiroad", "overview") and manifest["schema"] != 1:
+            raise ValueError("Unsupported legacy catalog schema")
         if len(json.dumps(manifest).encode()) > MAX_MANIFEST - 8192:
             raise ValueError("Manifest too large")
         result[kind] = entry
@@ -1072,7 +1160,9 @@ def compatible_release(
             if current is None or minimum is None or current < minimum:
                 return False
     try:
-        validate_manifest(entry["manifest"], kind)
+        manifest = validate_manifest(entry["manifest"], kind)
+        if kind in ("digiroad", "overview") and manifest["schema"] != entry["schema"]:
+            return False
     except (ValueError, KeyError, TypeError):
         return False
     return True
@@ -1604,7 +1694,7 @@ def install_once(
             (staging / manifest_name).write_text(json.dumps(manifest), encoding="utf-8")
             archive_info(staging, kind)
             if kind == "overview":
-                validate_overview(staging / archive_name)
+                validate_overview(staging / archive_name, manifest["schema"])
             staging.rename(cache)
     return True
 
@@ -2014,6 +2104,82 @@ def parse_range(value: str, size: int) -> tuple[int, int]:
     return start, end
 
 
+def condition_generations(root: Path) -> tuple[tuple[str, int, str], ...]:
+    """Pin all current historical road/conversion inputs, not just the newest."""
+    rows = pavement_source.snapshot_rows(root)
+    relevant = [row for row in rows if row["kind"] in ("roads", "gravel")]
+    if any(entry["state"] == "invalid" for row in relevant for entry in row["years"]):
+        raise ValueError("Invalid pavement evidence")
+    return tuple(
+        (row["kind"], entry["year"], entry["data_version"])
+        for row in relevant
+        for entry in row["years"]
+        if entry["state"] == "installed"
+    )
+
+
+@lru_cache(maxsize=1)
+def estimated_condition_payload(
+    overview_path: Path,
+    overview_version: str,
+    root: Path,
+    versions: tuple[tuple[str, int, str], ...],
+    today: date,
+) -> bytes:
+    """Only public local inputs; the cache key changes on source mutations/date."""
+    deadline = time.monotonic() + 45
+    collections = []
+    total = 0
+    for kind, year, version in versions:
+        body = pavement_source.read_snapshot(
+            pavement_source.snapshot_path(root, kind, year), kind, year
+        )
+        if hashlib.sha256(body).hexdigest() != version:
+            raise ValueError("Pavement generation changed")
+        total += len(body)
+        if total > 64 * 1024 * 1024:
+            raise ValueError("Historical pavement data exceeds estimate budget")
+        collections.append(json.loads(body))
+    works = condition_estimate.works_by_road(collections)
+    features = []
+    payload_bytes = 0
+    with zipfile.ZipFile(overview_path) as archive:
+        members = {condition_estimate.reference_member(road) for road in works}
+        for member in sorted(members & set(archive.namelist())):
+            if archive.getinfo(member).file_size > MAX_RANGE:
+                raise ValueError("Condition references exceed member limit")
+            references = json.loads(archive.read(member))
+            if not isinstance(references, list):
+                raise ValueError("Invalid condition references")
+            for reference in references:
+                if time.monotonic() > deadline:
+                    raise ValueError("Condition estimate time budget exceeded")
+                if not condition_estimate.valid_reference(reference, member):
+                    raise ValueError("Invalid condition reference")
+                if reference["road"] not in works:
+                    continue
+                feature = condition_estimate.estimate(
+                    reference, works[reference["road"]], today
+                )
+                if feature:
+                    features.append(feature)
+                    payload_bytes += len(json.dumps(feature, separators=(",", ":")))
+                    if (
+                        len(features) > condition_estimate.MAX_ESTIMATES
+                        or payload_bytes > 24 * 1024 * 1024
+                    ):
+                        raise ValueError("Condition estimate exceeds resource limit")
+    return json.dumps(
+        {
+            "type": "FeatureCollection",
+            "features": features,
+            "overview_sha256": overview_version,
+            "date": today.isoformat(),
+        },
+        separators=(",", ":"),
+    ).encode()
+
+
 class Handler(BaseHTTPRequestHandler):
     """Fixed public paths; no client-supplied file names or external requests."""
 
@@ -2073,13 +2239,24 @@ class Handler(BaseHTTPRequestHandler):
         ):
             self.send_error(403)
             return
+        if (
+            command["kind"] in PAVEMENT_KINDS
+            and self.headers.get("X-TrackAtlas-Pavement") != "1"
+        ):
+            self.send_error(403)
+            return
         with OPERATION_LOCK:
-            if command["action"] == "cancel":
+            if command["action"] in ("cancel", "source_cancel"):
                 if (
                     OPERATION["state"] != "running"
                     or OPERATION.get("phase") != "downloading"
                     or command["kind"] != OPERATION.get("kind")
                     or command["expected_candidate"] != OPERATION.get("data_version")
+                    or command.get("source_year") != OPERATION.get("source_year")
+                    or (
+                        command["action"] == "source_cancel"
+                        and OPERATION.get("action") != "source_refresh"
+                    )
                 ):
                     self.send_error(409)
                     return
@@ -2098,9 +2275,11 @@ class Handler(BaseHTTPRequestHandler):
                 action=command["action"],
                 data_version=command["expected_candidate"],
                 phase="downloading"
-                if command["action"] == "download"
+                if command["action"] in ("download", "source_refresh")
                 else "installing",
             )
+            if "source_year" in command:
+                OPERATION["source_year"] = command["source_year"]
             Thread(
                 target=run_package_operation,
                 args=(
@@ -2114,14 +2293,23 @@ class Handler(BaseHTTPRequestHandler):
         self._json(result, 202)
 
     def do_GET(self) -> None:
-        if not REQUESTS.acquire(blocking=False):
+        if not PENDING_REQUESTS.acquire(blocking=False):
             self.send_error(503)
             return
         try:
-            with package_read():
-                self._get()
+            # Rapid panning can cancel a proxy request while the companion
+            # is still finishing its range. Avoid rejecting the next tile
+            # immediately, without increasing parallel disk reads.
+            if not REQUESTS.acquire(timeout=0.75):
+                self.send_error(503)
+                return
+            try:
+                with package_read():
+                    self._get()
+            finally:
+                REQUESTS.release()
         finally:
-            REQUESTS.release()
+            PENDING_REQUESTS.release()
 
     def _get(self) -> None:
         name = self.path.removeprefix("/")
@@ -2132,6 +2320,24 @@ class Handler(BaseHTTPRequestHandler):
             with OPERATION_LOCK:
                 result = dict(OPERATION)
             self._json(result)
+            return
+        if name == "condition-estimate":
+            if not ESTIMATE_READ.acquire(blocking=False):
+                self.send_error(503)
+                return
+            try:
+                self._condition_estimate()
+            finally:
+                ESTIMATE_READ.release()
+            return
+        if name == "pavement-status" or name in PAVEMENT_KINDS:
+            if not PAVEMENT_READ.acquire(blocking=False):
+                self.send_error(503)
+                return
+            try:
+                self._pavement(name)
+            finally:
+                PAVEMENT_READ.release()
             return
         if name in ("package-inventory", "package-updates"):
             if name == "package-updates" and not self._authorized_management():
@@ -2169,6 +2375,16 @@ class Handler(BaseHTTPRequestHandler):
                     }
                 )
                 return
+            if self.headers.get("X-TrackAtlas-Pavement") == "1":
+                if not PAVEMENT_READ.acquire(blocking=False):
+                    self.send_error(503)
+                    return
+                try:
+                    inventory["pavement"] = pavement_source.snapshot_rows(
+                        CACHE.parent / "pavement"
+                    )
+                finally:
+                    PAVEMENT_READ.release()
             body = json.dumps(inventory).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -2210,7 +2426,11 @@ class Handler(BaseHTTPRequestHandler):
             body = json.dumps(
                 {
                     "region": "finland",
-                    "schema": manifest["schema"]["version"] if kind == "base" else 1,
+                    "schema": manifest["schema"]["version"]
+                    if kind == "base"
+                    else manifest["schema"]
+                    if kind in ("digiroad", "overview")
+                    else 1,
                     "bytes": manifest["archive"]["bytes"],
                     "sha256": manifest["archive"]["sha256"],
                     **(
@@ -2257,6 +2477,101 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("ETag", f'"{version}"')
         self._write(body)
 
+    def _pavement(self, name: str) -> None:
+        root = CACHE.parent / "pavement"
+        rows = pavement_source.snapshot_rows(root)
+        if name == "pavement-status":
+            self._json(
+                {
+                    "schema": 1,
+                    "families": [
+                        {"kind": row["kind"], "active": row["active"]} for row in rows
+                    ],
+                }
+            )
+            return
+        kind = PAVEMENT_KINDS[name]
+        selected = next(row["active"] for row in rows if row["kind"] == kind)
+        if selected is None:
+            self.send_error(404)
+            return
+        if self.headers.get("If-Match") != f'"{selected["data_version"]}"':
+            self.send_error(412)
+            return
+        try:
+            body = pavement_source.read_snapshot(
+                pavement_source.snapshot_path(root, kind, selected["year"]),
+                kind,
+                selected["year"],
+            )
+        except (OSError, ValueError, TypeError, RecursionError, OverflowError):
+            self.send_error(404)
+            return
+        # A concurrent publication may have replaced the file after status lookup.
+        if hashlib.sha256(body).hexdigest() != selected["data_version"]:
+            self.send_error(412)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self._write(body)
+
+    def _condition_estimate(self) -> None:
+        try:
+            if any(
+                recovery_pending(CACHE.parent, kind)
+                for kind in ("base", "digiroad", "overview")
+            ):
+                raise ValueError("Package recovery required")
+            overview = archive_info(OVERVIEW_CACHE, "overview")
+            digiroad = archive_info(DIGIROAD_CACHE, "digiroad")
+            base = archive_info(CACHE)
+            check_base(overview, base, "overview")
+            check_osm_source(digiroad, base)
+            if (
+                overview["schema"] != 2
+                or digiroad["schema"] != 2
+                or overview["digiroad_sha256"] != digiroad["archive"]["sha256"]
+            ):
+                raise ValueError("Incompatible condition references")
+            version = overview["archive"]["sha256"]
+            if self.headers.get("If-Match") != f'"{version}"':
+                self.send_error(412)
+                return
+            root = CACHE.parent / "pavement"
+            generations = condition_generations(root)
+            # Gravel conversion coverage is needed to rule out contradictions.
+            road_years = {year for kind, year, _ in generations if kind == "roads"}
+            gravel_years = {year for kind, year, _ in generations if kind == "gravel"}
+            if not road_years or not road_years <= gravel_years:
+                self.send_error(404)
+                return
+            body = estimated_condition_payload(
+                OVERVIEW_CACHE / "overview.zip",
+                version,
+                root,
+                generations,
+                datetime.now(ZoneInfo("Europe/Helsinki")).date(),
+            )
+            # Source publication is atomic but not blocked by a long calculation.
+            # Do not send an estimate from a superseded generation.
+            if condition_generations(root) != generations:
+                self.send_error(412)
+                return
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            RecursionError,
+            OverflowError,
+            zipfile.BadZipFile,
+        ):
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self._write(body)
+
     def _overview(self, name: str) -> None:
         try:
             if any(
@@ -2278,9 +2593,12 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.dumps(
                     {
                         "region": "finland",
-                        "schema": 1,
+                        "schema": manifest["schema"],
                         "sha256": manifest["archive"]["sha256"],
                         "base_sha256": manifest["base_sha256"],
+                        "condition_estimate": condition
+                        and manifest["schema"] == 2
+                        and digiroad["schema"] == 2,
                         "digiroad_sha256": manifest["digiroad_sha256"],
                         "barriers": True,
                         "condition": condition,

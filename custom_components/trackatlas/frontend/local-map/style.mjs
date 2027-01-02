@@ -55,7 +55,7 @@ export function plannerLegendEntries(dark) {
     sample("legendPavedWide", mainRoad, 4 * pavedWidths.wideRatio, true),
     sample("legendPavedMiddle", mainRoad, 4 * pavedWidths.middleRatio, true),
     sample("legendPavedNarrow", mainRoad, 4, true),
-    sample("legendGravelWide", surfaceGroups[1], 3 * gravelWidths.wideRatio),
+    sample("legendGravelWide", surfaceGroups[1], 3 * gravelWidths.wideRatio, true),
     sample("legendGravelMiddle", surfaceGroups[1], 3 * gravelWidths.middleRatio),
     sample("legendGravelNarrow", surfaceGroups[1], 3),
     sample("legendLocal", surfaceGroups[0], 3, true),
@@ -89,13 +89,13 @@ const displayRoadSurface = ["case",
 export function roadColor(dark, surface, casing = false) {
   const palette = dark ? "dark" : "light";
   return ["match", surface, "paved", pavedRoadColor(dark, casing),
-    "unpaved", surfaceGroups[1][palette], surfaceGroups[2][palette]];
+    "unpaved", casing ? darker(surfaceGroups[1][palette]) : surfaceGroups[1][palette], surfaceGroups[2][palette]];
 }
 
 // Schema 1 Digiroad observations describe short, independently matched
 // fragments. Use a stable class-based stroke until a complete-road
 // reconciliation can supply consistent surface and width information.
-export function roadStrokeWidth(surface, { extra = 0 } = {}) {
+export function roadStrokeWidth(surface, { extra = 0, measured = false, correction = false } = {}) {
   const highway = ["get", "highway"];
   const widthAt = (reference, secondary, other) => {
     const ordinary = ["match", highway, wideRoadTypes, reference,
@@ -106,7 +106,24 @@ export function roadStrokeWidth(surface, { extra = 0 } = {}) {
     const gravel = ["match", highway,
       wideRoadTypes, ["*", ordinary, gravelWidths.wideRatio],
       gravelMiddleRoadTypes, ["*", ordinary, gravelWidths.middleRatio], ordinary];
-    const stroke = ["match", surface, "paved", paved, "unpaved", gravel, ordinary];
+    const motorway = ["in", highway, ["literal", motorwayTypes]];
+    const numbered = ["in", highway, ["literal", numberedRoadTypes]];
+    let stroke = ["match", surface, "paved", paved, "unpaved", gravel, ordinary];
+    if (measured) {
+      const ratio = (middle, wide) => ["match", ["get", "width_class"], 3, wide, 2, middle, 1];
+      const measuredPaved = ["case", motorway, reference * 2, numbered,
+        ["*", reference, ratio(pavedWidths.middleRatio, pavedWidths.wideRatio)], other];
+      const measuredGravel = ["*", ordinary, ratio(gravelWidths.middleRatio, gravelWidths.wideRatio)];
+      // Sparse measured coverage must not narrow the accepted class-based map.
+      stroke = ["max", stroke,
+        ["match", surface, "paved", measuredPaved, "unpaved", measuredGravel, ordinary]];
+      if (correction) {
+        // Blue must cover a previous visual paved casing, including local roads.
+        const oldPaved = paved;
+        stroke = ["case", ["all", ["==", surface, "unpaved"], ["==", ["get", "osm_surface_group"], "unknown"]],
+          ["max", stroke, ["+", oldPaved, 2]], stroke];
+      }
+    }
     return extra ? ["+", stroke, extra] : stroke;
   };
   const stops = [[4, 2, 1.3, 0.8], [8, 2.8, 1.8, 1.2],
@@ -190,9 +207,14 @@ export function mapStyle(archiveUrl, dark = false, gates = true, contextLayers =
         ["==", displayRoadSurface, "paved"]], null, roadColor(dark, displayRoadSurface, true)),
         paint: { "line-color": roadColor(dark, displayRoadSurface, true),
           "line-width": roadStrokeWidth(displayRoadSurface, { extra: 2 }) } },
+      // Keep the accepted class-based fallback even with sparse reconciled data.
+      { ...roadLayer("wide-gravel-casing", ["all", ["==", displayRoadSurface, "unpaved"],
+        ["in", ["get", "highway"], ["literal", wideRoadTypes]]], null),
+        paint: { "line-color": darker(gravelColor),
+          "line-width": roadStrokeWidth(displayRoadSurface, {extra: 2}) } },
       { ...roadLayer("roads", ["all", ["!", isTrack], ["!", isPath]]),
         paint: { "line-color": roadColor(dark, displayRoadSurface),
-          "line-width": roadStrokeWidth(displayRoadSurface) } },
+          "line-width": roadStrokeWidth(displayRoadSurface, {}) } },
       roadLayer("better-tracks", ["all", isTrack, betterTrack], trackDashes.long, trackColor(dark)),
       roadLayer("other-tracks", ["all", isTrack, ["!", betterTrack]], trackDashes.short, trackColor(dark)),
       roadLayer("paths", isPath, trackDashes.path, pathLegend[dark ? "dark" : "light"]),

@@ -114,9 +114,10 @@ test('planner legend uses the actual road colors, casing and track patterns in b
     ]) {
       const props = {highway, surface};
       assert.equal(samples[key].color, evaluate(layer('roads').paint['line-color'], props));
-      const hasCasing = evaluate(layer('road-casing').filter, props);
-      assert.equal(samples[key].casing, hasCasing ?
-        evaluate(layer('road-casing').paint['line-color'], props) : null);
+      const casing = ['road-casing', 'wide-gravel-casing'].map(layer)
+        .find(item => evaluate(item.filter, props));
+      assert.equal(samples[key].casing, casing ?
+        evaluate(casing.paint['line-color'], props) : null);
     }
     for (const [key, ratio] of [['Wide', 2], ['Middle', 1.5], ['Narrow', 1]]) {
       assert.equal(samples['legendPaved' + key].width / samples.legendPavedNarrow.width, ratio);
@@ -221,7 +222,8 @@ test('a stale or unbound OSM snapshot cannot enable Digiroad observations', () =
   assert.equal(compatibleDigiroadPackage(info, 'newer'), false);
   assert.equal(compatibleDigiroadPackage({...info, base_sha256: undefined}, 'current'), false);
   assert.equal(compatibleDigiroadPackage({...info, base_sha256: undefined}, undefined), false);
-  assert.equal(compatibleDigiroadPackage({...info, schema: 2}, 'current'), false);
+  assert.equal(compatibleDigiroadPackage({...info, schema: 2}, 'current'), true);
+  assert.equal(compatibleDigiroadPackage({...info, schema: 3}, 'current'), false);
   assert.equal(compatibleDigiroadPackage({...info, bytes: 126}, 'current'), false);
 });
 
@@ -348,4 +350,79 @@ test('late missing-package response cannot overwrite a newer planner session', a
     await pending;
     assert.equal(elements.get('.local-map-status').textContent, 'New session');
     assert.equal(elements.get('.local-map-refresh').hidden, true);
+});
+
+test('schema 2 draws coherent measured width classes without narrowing the class-based base', () => {
+  for (const dark of [false, true]) {
+    const style = addDigiroadStyle(mapStyle(archive, dark), overlay, dark, options, false, true);
+    const layer = id => style.layers.find(item => item.id === id);
+    const baseWidth = layer('roads').paint['line-width'];
+    const wholeWidth = layer('reconciled-roads').paint['line-width'];
+    const props = {highway: 'tertiary', surface: 'asphalt', candidate_surface: 'paved', osm_surface_group: 'paved'};
+    const neutral = evaluate(baseWidth, props);
+    assert.equal(evaluate(wholeWidth, {...props, width_class: 1}), neutral);
+    assert.equal(evaluate(wholeWidth, {...props, width_class: 2}), 1.5 * neutral);
+    assert.equal(evaluate(wholeWidth, {...props, width_class: 3}), 2 * neutral);
+    assert.equal(evaluate(layer('reconciled-road-casing').paint['line-width'], {...props, width_class: 3}), 2 * neutral + 2);
+    const gravel = {...props, highway: 'service', surface: 'gravel', candidate_surface: 'unpaved', osm_surface_group: 'unpaved'};
+    const gravelBase = evaluate(baseWidth, gravel);
+    assert.equal(evaluate(wholeWidth, {...gravel, width_class: 1}), gravelBase);
+    assert.equal(evaluate(wholeWidth, {...gravel, width_class: 2}), 1.7 * gravelBase);
+    assert.equal(evaluate(wholeWidth, {...gravel, width_class: 3}), 2.4 * gravelBase);
+    const casing = layer('reconciled-road-casing');
+    for (const highway of ['primary', 'secondary', 'tertiary', 'service']) {
+      for (const width_class of [0, 1, 2, 3]) {
+        for (const sample of [props, gravel]) {
+          const road = {...sample, highway, width_class};
+          assert.ok(evaluate(wholeWidth, road) >= evaluate(baseWidth, road));
+        }
+      }
+    }
+    for (const width_class of [0, 1, 2, 3]) {
+      const measured = {...gravel, width_class};
+      assert.equal(evaluate(casing.filter, measured), width_class === 3);
+      if (width_class === 3) {
+        assert.equal(evaluate(casing.paint['line-color'], measured), '#0F41B0');
+        for (const zoom of [10, 11.7, 13, 17]) {
+          for (const osm_surface_group of ['unpaved', 'unknown']) {
+            const corrected = {...measured, osm_surface_group};
+            assert.ok(Math.abs(evaluate(casing.paint['line-width'], corrected, zoom)
+              - evaluate(wholeWidth, corrected, zoom) - 2) < 1e-8);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('estimated condition has the same toggle and good color but distinct source', () => {
+  const data = {type: 'FeatureCollection', features: [{type: 'Feature', properties: {condition: 2, estimated_condition: 4}, geometry: {type: 'LineString', coordinates: [[24,60],[24.001,60]]}}]};
+  const style = addDigiroadStyle(mapStyle(archive), overlay, false, options, true, true, data);
+  const layer = style.layers.find(item => item.id === 'digiroad-condition-estimate');
+  assert.equal(layer.source, 'condition-estimate');
+  assert.equal(layer.paint['line-color'], '#168344');
+  assert.equal(layer.layout.visibility, 'none');
+  const changes = [];
+  setDigiroadVisibility({getLayer: id => style.layers.find(item => item.id === id), setLayoutProperty: (...args) => changes.push(args)}, {condition:true, coverage:false});
+  assert.ok(changes.some(args => args[0] === layer.id && args[2] === 'visible'));
+  assert.equal(data.features[0].properties.condition, 2);
+});
+
+test('only the widest regular gravel road class receives a darker one-pixel casing', () => {
+  for (const dark of [false, true]) {
+    const style = mapStyle(archive, dark);
+    const layer = id => style.layers.find(item => item.id === id);
+    const casing = layer('wide-gravel-casing');
+    assert.equal(casing.paint['line-color'], '#0F41B0');
+    for (const highway of ['primary', 'primary_link', 'trunk', 'secondary', 'tertiary', 'service', 'track', 'path']) {
+      const props = {highway, surface: 'gravel'};
+      assert.equal(evaluate(casing.filter, props), ['primary', 'primary_link', 'trunk'].includes(highway));
+      assert.equal(evaluate(casing.filter, {...props, surface: 'unknown'}), false);
+      for (const zoom of [4, 10, 11.7, 13, 17]) {
+        assert.ok(Math.abs(evaluate(casing.paint['line-width'], props, zoom)
+          - evaluate(layer('roads').paint['line-width'], props, zoom) - 2) < 1e-8);
+      }
+    }
+    assert.ok(style.layers.indexOf(casing) < style.layers.indexOf(layer('roads')));
+  }
 });

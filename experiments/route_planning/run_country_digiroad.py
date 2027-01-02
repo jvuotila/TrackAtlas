@@ -8,6 +8,7 @@ import math
 import shutil
 import sqlite3
 import subprocess
+import tempfile
 from collections import Counter
 from contextlib import closing
 from pathlib import Path
@@ -17,6 +18,7 @@ from experiments.route_planning.road_enrichment import (
     digiroad_surface,
     osm_surface,
 )
+from experiments.route_planning.road_reconciliation import reconcile_way
 from experiments.route_planning.run_country_enrichment import (
     BOUNDS,
     SOURCES,
@@ -131,7 +133,7 @@ def string(value):
     return str(value) if type(value) in (str, int) else ""
 
 
-def flatten(feature, bounds):
+def flatten(feature, bounds, *, reconciled=False):
     """Keep accepted observations and distinguish raw codes from interpretations."""
     p = feature["properties"]
     observations = p["supplemental"]
@@ -193,6 +195,35 @@ def flatten(feature, bounds):
         "frost_severity": string(raw("frost_inventory", "kelirikon_vaurioluokitus")),
         "matched_sources": ",".join(sorted(observations)),
     }
+    if reconciled:
+        # Keep the raw condition address separate from OSM attributes. The
+        # current source has no observation date; never use retrieval time.
+        props.update(
+            {
+                "record_kind": "observation",
+                "width_class": 0,
+                "width_min_cm": 0,
+                "width_max_cm": 0,
+                "condition_road": integer(raw("condition", "tie")),
+                "condition_carriageway": integer(
+                    raw("condition", "ajr"), minimum=0, maximum=2
+                )
+                if type(raw("condition", "ajr")) is int
+                and raw("condition", "ajr") in (0, 1, 2)
+                else -1,
+                "condition_lane": integer(raw("condition", "kaista")),
+                "condition_start_section": integer(raw("condition", "aosa")),
+                "condition_start_distance": integer(raw("condition", "aet"), minimum=0)
+                if type(raw("condition", "aet")) is int
+                and 0 <= raw("condition", "aet") <= 100000
+                else -1,
+                "condition_end_section": integer(raw("condition", "losa")),
+                "condition_end_distance": integer(raw("condition", "let"), minimum=0)
+                if type(raw("condition", "let")) is int
+                and 0 <= raw("condition", "let") <= 100000
+                else -1,
+            }
+        )
     return {"type": "Feature", "geometry": geometry, "properties": props}
 
 
@@ -201,7 +232,7 @@ def require_space(work):
         raise RuntimeError("Less than 10 GB free; free disk space before resuming")
 
 
-def prepare_sequence(leaves, output):
+def prepare_sequence(leaves, output, *, reconciled=False):
     counts = Counter()
     building = output.with_name("building.geojsonseq.gz")
     with gzip.open(building, "wt", encoding="utf-8", compresslevel=3) as stream:
@@ -223,7 +254,7 @@ def prepare_sequence(leaves, output):
             del data
             previous = None
             for feature in features:
-                current = flatten(feature, report["bbox"])
+                current = flatten(feature, report["bbox"], reconciled=reconciled)
                 p = current["properties"]
                 counts["input_features"] += 1
                 counts[p["surface_change"]] += 1
@@ -263,6 +294,76 @@ def prepare_sequence(leaves, output):
         raise ValueError("No supplemental road geometry")
     building.replace(output)
     return dict(counts)
+
+
+def append_whole_ways(sequence, road_index, counts):
+    """Use a disk-backed grouping so national input never resides in RAM."""
+    with tempfile.TemporaryDirectory(dir=sequence.parent) as directory:
+        database = Path(directory) / "fragments.sqlite"
+        with closing(sqlite3.connect(database)) as conn:
+            conn.execute("CREATE TABLE fragments (osm_id TEXT, feature TEXT)")
+            with gzip.open(sequence, "rt", encoding="utf-8") as stream:
+                for index, raw in enumerate(stream, 1):
+                    if index % 100_000 == 0:
+                        require_space(sequence.parent)
+                    feature = json.loads(raw)
+                    p = feature["properties"]
+                    if p["highway"] != "track" and (p["width_cm"] or p["surface_code"]):
+                        compact = {
+                            "geometry": feature["geometry"],
+                            "properties": {
+                                key: p[key]
+                                for key in (
+                                    "width_cm",
+                                    "surface_code",
+                                    "surface_change",
+                                    "candidate_surface",
+                                )
+                            },
+                        }
+                        conn.execute(
+                            "INSERT INTO fragments VALUES (?, ?)",
+                            (p["osm_id"], json.dumps(compact, separators=(",", ":"))),
+                        )
+            conn.execute("CREATE INDEX fragment_way ON fragments(osm_id)")
+            conn.commit()
+            with (
+                closing(
+                    sqlite3.connect(road_index.as_uri() + "?mode=ro", uri=True)
+                ) as roads,
+                gzip.open(sequence, "at", encoding="utf-8", compresslevel=3) as output,
+            ):
+                for index, (osm_id,) in enumerate(
+                    conn.execute(
+                        "SELECT DISTINCT osm_id FROM fragments ORDER BY osm_id"
+                    ),
+                    1,
+                ):
+                    row = roads.execute(
+                        "SELECT geojson FROM roads WHERE osm_id=? AND eligible=1",
+                        (osm_id,),
+                    ).fetchone()
+                    if row is None:
+                        raise ValueError(
+                            f"Candidate road not in verified OSM index: {osm_id}"
+                        )
+                    # An exceptionally fragmented way is left at its base style.
+                    fragments = conn.execute(
+                        "SELECT feature FROM fragments WHERE osm_id=? LIMIT 20001",
+                        (osm_id,),
+                    ).fetchall()
+                    if len(fragments) <= 20000:
+                        result = reconcile_way(
+                            json.loads(row[0]), [json.loads(f[0]) for f in fragments]
+                        )
+                        if result:
+                            output.write(
+                                json.dumps(result, separators=(",", ":")) + "\n"
+                            )
+                            counts["whole_ways"] = counts.get("whole_ways", 0) + 1
+                            counts["output_features"] += 1
+                    if index % 100000 == 0:
+                        print(f"Reconciled {index:,} candidate ways", flush=True)
 
 
 def verify_gpkg(path, expected_count):
@@ -317,11 +418,15 @@ def ensure_package_plan(work, recipe):
     write_json(plan_path, recipe)
 
 
-def build(source, work):
+def build(source, work, *, reconciled=False, prepare_only=False):
     leaves, provenance = validate_source(source)
     cache = work / "map_cache"
     cache.mkdir(exist_ok=True)
-    schema = HERE / "digiroad_country_schema.yml"
+    schema = HERE / (
+        "digiroad_reconciled_schema.yml"
+        if reconciled
+        else "digiroad_country_schema.yml"
+    )
     recipe = {
         "provenance": provenance,
         "script": file_record(Path(__file__)),
@@ -330,6 +435,12 @@ def build(source, work):
         "image": IMAGE,
         "inspector": file_record(HERE / "inspect_country_digiroad.mjs"),
     }
+    if reconciled:
+        recipe["reconciliation"] = file_record(HERE / "road_reconciliation.py")
+        index = source / "map_cache" / "roads.sqlite"
+        index_record = read_json(index.with_name("index.json"))
+        verify_file(index, index_record)
+        recipe["road_index"] = file_record(index)
     plan_path = work / "package-plan.json"
     ensure_package_plan(work, recipe)
     output = cache / "digiroad.pmtiles"
@@ -351,11 +462,16 @@ def build(source, work):
             flush=True,
         )
     else:
-        seq = {
-            "counts": prepare_sequence(leaves, sequence),
-            "artifact": file_record(sequence),
-        }
+        counts = prepare_sequence(leaves, sequence, reconciled=reconciled)
+        if reconciled:
+            append_whole_ways(sequence, source / "map_cache" / "roads.sqlite", counts)
+            if not counts.get("whole_ways"):
+                raise ValueError("No complete-way display reconciliation")
+        seq = {"counts": counts, "artifact": file_record(sequence)}
         write_json(checkpoint, seq)
+    if prepare_only:
+        print(f"Verified sequence: {sequence}", flush=True)
+        return
     gpkg = cache / "roads.gpkg"
     gpkg_checkpoint = work / "gpkg.json"
     if gpkg_checkpoint.exists():
@@ -423,7 +539,12 @@ def build(source, work):
     )
     verification = json.loads(
         subprocess.check_output(
-            ["node", str(HERE / "inspect_country_digiroad.mjs"), str(building)],
+            [
+                "node",
+                str(HERE / "inspect_country_digiroad.mjs"),
+                str(building),
+                *(["--reconciled"] if reconciled else []),
+            ],
             text=True,
         )
     )
@@ -434,7 +555,8 @@ def build(source, work):
         manifest,
         {
             "dataset": "TrackAtlas Finnish road enrichment",
-            "schema": 1,
+            "schema": 2 if reconciled else 1,
+            **({"condition_sequence": seq["artifact"]} if reconciled else {}),
             "format": "pmtiles",
             "region": "Finland",
             "status": "public-candidate-not-for-production",
@@ -454,6 +576,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("enrichment", type=Path)
     parser.add_argument("--work", required=True, type=Path)
+    parser.add_argument(
+        "--reconciled",
+        action="store_true",
+        help="Build schema 2 with whole-way display and condition references",
+    )
+    parser.add_argument(
+        "--prepare-only",
+        action="store_true",
+        help="Create and verify the road sequence without launching Docker",
+    )
     args = parser.parse_args()
     source = args.enrichment.resolve(strict=True)
     work = args.work.resolve()
@@ -472,7 +604,7 @@ def main():
     ):
         fcntl.flock(source_lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        build(source, work)
+        build(source, work, reconciled=args.reconciled, prepare_only=args.prepare_only)
 
 
 if __name__ == "__main__":

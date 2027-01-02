@@ -121,6 +121,54 @@ def test_handler_serves_only_exact_range(tmp_path, monkeypatch):
     handler.send_error.assert_called_with(404)
 
 
+def test_busy_range_waits_for_an_available_reader(monkeypatch):
+    from threading import BoundedSemaphore, Event, Thread
+    from unittest.mock import Mock
+
+    handler_type = MODULE["Handler"]
+    readers = BoundedSemaphore(1)
+    pending = BoundedSemaphore(2)
+    waiting = Event()
+
+    def acquire_reader(*, timeout):
+        waiting.set()
+        return readers.acquire(timeout=timeout)
+
+    reader_limit = Mock()
+    reader_limit.acquire.side_effect = acquire_reader
+    reader_limit.release.side_effect = readers.release
+    monkeypatch.setitem(handler_type.do_GET.__globals__, "REQUESTS", reader_limit)
+    monkeypatch.setitem(handler_type.do_GET.__globals__, "PENDING_REQUESTS", pending)
+    handler = handler_type.__new__(handler_type)
+    handler._get = Mock()
+    handler.send_error = Mock()
+
+    # Simulate one preceding request that is still finishing its range.
+    readers.acquire()
+    worker = Thread(target=handler.do_GET)
+    worker.start()
+    try:
+        assert waiting.wait(1)
+    finally:
+        readers.release()
+        worker.join(2)
+    assert not worker.is_alive()
+    handler._get.assert_called_once_with()
+    handler.send_error.assert_not_called()
+
+    # A full pending queue must reject extra work without starting a read.
+    handler._get.reset_mock()
+    pending.acquire()
+    pending.acquire()
+    try:
+        handler.do_GET()
+        handler.send_error.assert_called_once_with(503)
+        handler._get.assert_not_called()
+    finally:
+        pending.release()
+        pending.release()
+
+
 @pytest.mark.parametrize(
     "resource",
     [
@@ -1809,3 +1857,250 @@ def test_hillshade_update_range_restore_and_removal(tmp_path, monkeypatch):
     assert archive_info(cache, "hillshade")["archive"]["sha256"] == old
     change(root, source, "hillshade", "remove", old, None)
     assert not cache.exists()
+
+
+def test_direct_source_commands_are_separate_from_signed_catalog():
+    parse = MODULE["parse_command"]
+    command = {
+        "kind": "pavement-roads",
+        "action": "source_refresh",
+        "expected_current": None,
+        "expected_candidate": None,
+        "source_year": 2025,
+    }
+    assert parse(json.dumps(command).encode()) == command
+    for invalid in (
+        command | {"kind": "base"},
+        command | {"action": "download"},
+        command | {"source_year": "../2025"},
+        command | {"source_year": True},
+        command | {"expected_candidate": "a" * 64},
+        command | {"url": "https://example.test/"},
+    ):
+        with pytest.raises(ValueError):
+            parse(json.dumps(invalid).encode())
+
+
+def test_pavement_data_is_pinned_to_verified_local_generation(tmp_path, monkeypatch):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    handler_type = MODULE["Handler"]
+    globals_ = handler_type._get.__globals__
+    source = globals_["pavement_source"]
+    monkeypatch.setitem(globals_, "CACHE", tmp_path / "planner-finland")
+    collection = {
+        "type": "FeatureCollection",
+        "features": [
+            {
+                "type": "Feature",
+                "id": "paallystystyot_tiet_edellinen_vuosi.1",
+                "properties": {"fid": 1, "tienumero": 54},
+                "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[24, 60], [24.01, 60.01]],
+                },
+            }
+        ],
+    }
+    metadata = {
+        "schema": 1,
+        "kind": "roads",
+        "year": 2026,
+        "layer": "hanketiedot:paallystystyot_tiet_edellinen_vuosi",
+        "title": "Synthetic 2026",
+        "source": "Väylävirasto",
+        "endpoint": source.ENDPOINT,
+        "license": source.LICENSE,
+        "retrieved_utc": "2027-01-01T00:00:00Z",
+        "feature_count": 1,
+        "sha256": hashlib.sha256(source.encode(collection)).hexdigest(),
+    }
+    payload = source.encode(collection | {"pavement": metadata})
+    source.atomic_write(tmp_path / "pavement/roads/2026.geojson", payload)
+    handler = handler_type.__new__(handler_type)
+    handler.headers = {}
+    handler.send_response = Mock()
+    handler.send_header = Mock()
+    handler.end_headers = Mock()
+    handler.send_error = Mock()
+    handler.wfile = BytesIO()
+    handler.path = "/pavement-status"
+    handler.do_GET()
+    status = json.loads(handler.wfile.getvalue())
+    version = status["families"][0]["active"]["data_version"]
+    assert version == hashlib.sha256(payload).hexdigest()
+    assert status["families"][1]["active"] is None
+    handler.path = "/pavement-roads"
+    handler.do_GET()
+    handler.send_error.assert_called_once_with(412)
+    handler.headers = {"If-Match": f'"{version}"'}
+    handler.wfile = BytesIO()
+    handler.do_GET()
+    assert handler.wfile.getvalue() == payload
+    handler.path = "/pavement-cycling"
+    handler.do_GET()
+    handler.send_error.assert_called_with(404)
+
+
+def test_schema_two_overview_accepts_only_fixed_reference_members(tmp_path):
+    import zipfile
+
+    path = tmp_path / "overview.zip"
+    members = {
+        "barriers.geojson": b"{}",
+        "condition-empty.mvt": b"",
+        "condition-ref-054.json": b"[]",
+    }
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, value in members.items():
+            archive.writestr(name, value)
+    with pytest.raises(ValueError, match="member"):
+        MODULE["validate_overview"](path, 1)
+    MODULE["validate_overview"](path, 2)
+    with zipfile.ZipFile(path, "a") as archive:
+        archive.writestr("condition-ref-999.json", b"[]")
+    with pytest.raises(ValueError, match="member"):
+        MODULE["validate_overview"](path, 2)
+
+
+def test_condition_estimate_payload_recalculates_on_source_version_and_date(
+    tmp_path, monkeypatch
+):
+    import zipfile
+    from datetime import date
+
+    handler = MODULE["Handler"]
+    source = handler._get.__globals__["pavement_source"]
+    module = handler._get.__globals__["condition_estimate"]
+    calculate = MODULE["estimated_condition_payload"]
+    calculate.cache_clear()
+    reference = {
+        "road": 54,
+        "aosa": 1,
+        "aet": 100,
+        "losa": 1,
+        "let": 200,
+        "lane": 11,
+        "condition": 2,
+        "osm_id": "w123",
+        "observed": "",
+        "coordinates": [[24.5, 60.8], [24.501, 60.8]],
+    }
+    works = {
+        "pavement": {"kind": "roads", "year": 2026},
+        "features": [
+            {
+                "geometry": {
+                    "type": "LineString",
+                    "coordinates": reference["coordinates"],
+                },
+                "properties": {
+                    "tienumero": 54,
+                    "ajorata": 0,
+                    "aosa": 1,
+                    "aet": 0,
+                    "losa": 1,
+                    "let": 300,
+                    "kaista": lane,
+                    "paallystys_valmis_date": "2026-09-10Z",
+                },
+            }
+            for lane in sorted(module.MAIN_LANES)
+        ],
+    }
+    body = json.dumps(works).encode()
+    versions = (("roads", 2026, hashlib.sha256(body).hexdigest()),)
+    monkeypatch.setattr(source, "read_snapshot", lambda *_: body)
+    path = tmp_path / "overview.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(module.reference_member(54), json.dumps([reference]))
+    try:
+        assert not json.loads(
+            calculate(path, "overview", tmp_path, versions, date(2026, 9, 10))
+        )["features"]
+        estimate = json.loads(
+            calculate(path, "overview", tmp_path, versions, date(2026, 9, 11))
+        )
+        assert estimate["features"][0]["properties"]["condition"] == 2
+        assert estimate["features"][0]["properties"]["estimated_condition"] == 4
+        # Removing the input generation must not return the cached estimate.
+        assert not json.loads(
+            calculate(path, "overview", tmp_path, (), date(2026, 9, 11))
+        )["features"]
+        with pytest.raises(ValueError, match="generation"):
+            calculate(
+                path,
+                "overview",
+                tmp_path,
+                (("roads", 2026, "a" * 64),),
+                date(2026, 9, 11),
+            )
+    finally:
+        calculate.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("schema", "pin_matches", "has_gravel", "generation_changes", "status"),
+    [
+        (1, True, True, False, 404),
+        (2, False, True, False, 412),
+        (2, True, False, False, 404),
+        (2, True, True, True, 412),
+        (2, True, True, False, 200),
+    ],
+)
+def test_condition_estimate_endpoint_requires_compatible_current_evidence(
+    monkeypatch, tmp_path, schema, pin_matches, has_gravel, generation_changes, status
+):
+    from io import BytesIO
+    from unittest.mock import Mock
+
+    handler_type = MODULE["Handler"]
+    globals_ = handler_type._condition_estimate.__globals__
+    digiroad = {"schema": schema, "archive": {"sha256": "d" * 64}}
+    overview = {
+        "schema": schema,
+        "archive": {"sha256": "a" * 64},
+        "digiroad_sha256": "d" * 64,
+    }
+    monkeypatch.setitem(globals_, "CACHE", tmp_path / "base")
+    monkeypatch.setitem(globals_, "recovery_pending", lambda *_: False)
+    monkeypatch.setitem(
+        globals_,
+        "archive_info",
+        lambda _, kind="base": {"base": {}, "digiroad": digiroad, "overview": overview}[
+            kind
+        ],
+    )
+    monkeypatch.setitem(globals_, "check_base", lambda *_: None)
+    monkeypatch.setitem(globals_, "check_osm_source", lambda *_: None)
+    generations = (("roads", 2026, "r" * 64),)
+    if has_gravel:
+        generations += (("gravel", 2026, "g" * 64),)
+    read_generations = Mock(
+        side_effect=[generations, () if generation_changes else generations]
+    )
+    monkeypatch.setitem(globals_, "condition_generations", read_generations)
+    body = b'{"type":"FeatureCollection","features":[]}'
+    calculate = Mock(return_value=body)
+    monkeypatch.setitem(globals_, "estimated_condition_payload", calculate)
+    handler = handler_type.__new__(handler_type)
+    handler.headers = {"If-Match": '"' + ("a" if pin_matches else "b") * 64 + '"'}
+    handler.send_response = Mock()
+    handler.send_error = Mock()
+    handler.send_header = Mock()
+    handler.end_headers = Mock()
+    handler.wfile = BytesIO()
+    handler._condition_estimate()
+    if status == 200:
+        handler.send_response.assert_called_once_with(200)
+        handler.send_error.assert_not_called()
+        assert handler.wfile.getvalue() == body
+    else:
+        handler.send_error.assert_called_once_with(status)
+        assert not handler.wfile.getvalue()
+    if status == 200 or generation_changes:
+        calculate.assert_called_once()
+    else:
+        calculate.assert_not_called()

@@ -1,0 +1,70 @@
+schema_name: trackatlas-finland-digiroad
+schema_description: Matched public road enrichment candidates (not routing data)
+version: 2
+is_overlay: true
+attribution: '© OpenStreetMap contributors (ODbL); Digiroad/Fintraffic; Väylävirasto'
+args:
+  minzoom: 10
+  maxzoom: 14
+sources:
+  roads:
+    type: geopackage
+    local_path: /data/roads.gpkg
+    projection: EPSG:4326
+layers:
+  - id: digiroad
+    features:
+      - source: roads
+        geometry: line
+        min_zoom:
+          default_value: 12
+          overrides:
+            10:
+              highway: [motorway, motorway_link, trunk, trunk_link, primary, primary_link,
+                        secondary, secondary_link, tertiary, tertiary_link]
+        include_when:
+          record_kind: observation
+        min_size: 0
+        attributes:
+          - {key: osm_id, tag_value: osm_id}
+          - {key: highway, tag_value: highway}
+          - {key: tracktype, tag_value: tracktype}
+          - {key: osm_surface, tag_value: osm_surface}
+          - {key: osm_surface_group, tag_value: osm_surface_group}
+          - {key: candidate_surface, tag_value: candidate_surface}
+          - {key: surface_change, tag_value: surface_change}
+          - {key: surface_code, tag_value: surface_code, type: integer}
+          - {key: width_cm, tag_value: width_cm, type: integer}
+          - {key: condition, tag_value: condition, type: integer}
+          - {key: seasonal_code, tag_value: seasonal_code}
+          - {key: seasonal_recurring, tag_value: seasonal_recurring}
+          - {key: seasonal_start, tag_value: seasonal_start}
+          - {key: seasonal_end, tag_value: seasonal_end}
+          - {key: gravel_class, tag_value: gravel_class}
+          - {key: frost_type, tag_value: frost_type}
+          - {key: frost_severity, tag_value: frost_severity}
+          - {key: matched_sources, tag_value: matched_sources}
+
+  - id: reconciled
+    features:
+      - source: roads
+        geometry: line
+        include_when:
+          record_kind: whole_way
+        min_zoom:
+          default_value: 12
+          overrides:
+            10:
+              highway: [motorway, motorway_link, trunk, trunk_link, primary, primary_link,
+                        secondary, secondary_link, tertiary, tertiary_link]
+        min_size: 0
+        attributes:
+          - {key: osm_id, tag_value: osm_id}
+          - {key: highway, tag_value: highway}
+          - {key: osm_surface, tag_value: osm_surface}
+          - {key: osm_surface_group, tag_value: osm_surface_group}
+          - {key: candidate_surface, tag_value: candidate_surface}
+          - {key: surface_change, tag_value: surface_change}
+          - {key: width_class, tag_value: width_class, type: integer}
+          - {key: width_min_cm, tag_value: width_min_cm, type: integer}
+          - {key: width_max_cm, tag_value: width_max_cm, type: integer}
