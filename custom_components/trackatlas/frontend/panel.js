@@ -982,13 +982,24 @@ class TrackAtlasPanel extends HTMLElement {
           color: #172127; max-height: 45vh; overflow: auto; overflow-wrap: anywhere;
         }
         .local-map-feature-details strong { display: block; margin-bottom: 6px; }
+        .local-map-detail-row {
+          display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+          gap: 8px; padding: 5px 0; border-top: 1px solid #dfe4e0;
+        }
+        .local-map-detail-row > span:first-child { color: #52605a; }
+        .local-map-detail-note { color: #52605a; font-size: .75rem; line-height: 1.4; }
+
         .local-map-refresh { min-height: 44px; }
         .local-map-panel summary { cursor: pointer; min-height: 44px; align-content: center; }
         .local-map-panel label:not([hidden]) { display: flex; align-items: center; gap: 8px; min-height: 44px; }
         .local-map-panel input { accent-color: var(--primary-color, Highlight); }
         .local-map-panel p { margin: 4px 0; font-size: .8rem; }
+        .route-planner {
+          --planner-layer-bottom: max(44px, calc(var(--planner-attribution-space, 0px) + 12px),
+            calc(env(safe-area-inset-bottom) + 12px));
+        }
         .local-map-layer-controls {
-          position: absolute; z-index: 2; inset: auto auto max(28px, env(safe-area-inset-bottom)) 50%;
+          position: absolute; z-index: 2; inset: auto auto var(--planner-layer-bottom) 50%;
           transform: translateX(-50%); display: flex;
           align-items: center; gap: 4px; padding: 6px; box-sizing: border-box;
           max-width: calc(100% - 112px); border: 1px solid var(--workspace-border);
@@ -1019,7 +1030,9 @@ class TrackAtlasPanel extends HTMLElement {
         .local-map-layer-menu[open] > summary .map-chevron { transform: rotate(180deg); }
         .local-map-layer-popup {
           position: absolute; inset: auto auto calc(100% + 8px) 0;
-          width: min(300px, calc(100cqw - 24px)); max-height: max(100px, calc(100cqh - var(--map-panel-top, 86px) - 112px));
+          width: min(300px, calc(100cqw - 24px));
+          max-height: max(64px, calc(100cqh - var(--map-panel-top, 86px) -
+            var(--planner-layer-bottom) - var(--planner-layer-height, 58px) - 8px));
           padding: 8px; overflow: auto; overscroll-behavior: contain; box-sizing: border-box;
           border: 1px solid var(--workspace-border); border-radius: 16px;
           background: var(--workspace-surface); box-shadow: var(--workspace-shadow);
@@ -1074,8 +1087,10 @@ class TrackAtlasPanel extends HTMLElement {
             display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
           }
           .local-map-layer-controls > label::before { display: none; }
-          .local-map-layer-popup { width: min(300px, calc(100cqw - 24px)); max-height: max(100px, calc(100cqh - var(--map-panel-top, 86px) - 160px)); }
-          .local-map-canvas .maplibregl-ctrl-bottom-right { bottom: 120px; }
+          /* Keep attribution at the map edge; raise only navigation above the toolbar. */
+          .local-map-canvas .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group {
+            margin-bottom: calc(var(--planner-layer-height, 58px) + 32px);
+          }
         }
         .local-map-canvas .maplibregl-ctrl-group button { width: 44px; height: 44px; }
         .map-ribbon svg { width: 16px; height: 16px; flex: none; }
@@ -2293,6 +2308,12 @@ class TrackAtlasPanel extends HTMLElement {
                     <h3 class="local-map-terrain-heading"></h3>
                     <label hidden><input class="local-map-hillshade" role="switch" data-planner-layer="hillshade" type="checkbox" checked disabled><span></span></label>
                     <label hidden><input class="local-map-terrain" role="switch" data-planner-layer="terrain" type="checkbox" disabled><span></span></label>
+                  </section>
+                  <section class="local-map-pavement-group" hidden>
+                    <h3 class="local-map-pavement-heading"></h3>
+                    <label hidden><input class="local-map-pavement-roads" role="switch" data-planner-layer="pavement_roads" type="checkbox" disabled><span></span></label>
+                    <label hidden><input class="local-map-pavement-cycling" role="switch" data-planner-layer="pavement_cycling" type="checkbox" disabled><span></span></label>
+                    <label hidden><input class="local-map-pavement-gravel" role="switch" data-planner-layer="pavement_gravel" type="checkbox" disabled><span></span></label>
                   </section>
                   <section class="local-map-fuel-group" hidden>
                     <h3 class="local-map-fuel-heading"></h3>
@@ -3913,6 +3934,7 @@ class TrackAtlasPanel extends HTMLElement {
     }, {signal: controller.signal});
     dialog.showModal();
     let refreshTimer = 0;
+    let pavementSignature = "";
     const reload = async () => {
       window.clearTimeout(refreshTimer);
       refresh.disabled = true;
@@ -3941,6 +3963,10 @@ class TrackAtlasPanel extends HTMLElement {
               body: JSON.stringify(command),
             });
             if (!response.ok) throw new Error("Package operation unavailable");
+            if (command.kind.startsWith("pavement-") && this.#plannerActive) {
+              this.shadowRoot?.querySelector(".route-planner")?.dispatchEvent(
+                new Event("trackatlas-pavement-changing"));
+            }
             await reload();
           } catch {
             if (!controller.signal.aborted) {
@@ -3948,7 +3974,15 @@ class TrackAtlasPanel extends HTMLElement {
               refresh.disabled = false;
             }
           }
-        }, (/** @type {{management_enabled?: boolean, update_discovery?: unknown, update_count?: unknown} | null} */ inventory) => {
+        }, (/** @type {{management_enabled?: boolean, update_discovery?: unknown, update_count?: unknown, pavement?: {kind: string, active?: {data_version?: string}, years?: {year: number, data_version?: string, state?: string}[]}[], operation?: {state?: string}} | null} */ inventory) => {
+          if (Array.isArray(inventory?.pavement) && inventory.operation?.state !== "running") {
+            const signature = JSON.stringify(inventory.pavement.map(row => [row.kind, row.years?.map(year => [year.year, year.state, year.data_version]) ?? row.active?.data_version]));
+            if (signature !== pavementSignature) {
+              pavementSignature = signature;
+              if (this.#plannerActive) this.shadowRoot?.querySelector(".route-planner")?.dispatchEvent(
+                new Event("trackatlas-pavement-changed"));
+            }
+          }
           this.#acceptPackageUpdates(inventory?.management_enabled === true ? inventory : {});
           checking = inventory?.update_discovery === "checking";
         });
@@ -4027,6 +4061,10 @@ class TrackAtlasPanel extends HTMLElement {
     label(".local-map-options > summary", text.localMapDevelopment);
     label(".local-map-layer-menu > summary > span", text.localMapLayers);
     label(".local-map-terrain-heading", text.localMapTerrainLayers);
+    label(".local-map-pavement-heading", text.mapPavementHeading);
+    label(".local-map-pavement-roads + span", text.mapPavementRoads);
+    label(".local-map-pavement-cycling + span", text.mapPavementCycling);
+    label(".local-map-pavement-gravel + span", text.mapPavementGravel);
     label(".local-map-fuel-heading", text.localMapFuelStations);
     label(".local-map-outdoor-heading", text.localMapOutdoorAccommodation);
     label(".local-map-speed-limits + span", text.localMapSpeedLimits);

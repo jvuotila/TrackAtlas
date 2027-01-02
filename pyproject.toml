@@ -21,6 +21,8 @@ spike = ["sqlcipher3==0.6.5"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+# Offline map builders are repository modules, not installed packages.
+pythonpath = ["."]
 
 [tool.ruff.per-file-target-version]
 # Valhalla uses its own Python runtime, independent of Home Assistant Core.

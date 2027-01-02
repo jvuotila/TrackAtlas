@@ -80,6 +80,7 @@ def _frontend_assets(frontend_path: Path) -> dict[str, Path]:
                 "barriers.mjs",
                 "digiroad-style.mjs",
                 "terrain-style.mjs",
+                "pavement-style.mjs",
                 "package-inventory.mjs",
                 "maplibre-gl.js",
                 "maplibre-gl.css",

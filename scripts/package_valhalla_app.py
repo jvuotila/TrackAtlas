@@ -20,6 +20,8 @@ FILES = (
     "map_cache.py",
     "graph_lifecycle.py",
     "public_map.py",
+    "pavement_source.py",
+    "condition_estimate.py",
     "CHANGELOG.md",
 )
 

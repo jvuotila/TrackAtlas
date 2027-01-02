@@ -45,6 +45,24 @@
         Map: class {
           constructor(options) {
             this.style = options.style;
+            if (params.has("plannerAttribution")) {
+              this.controls = document.createElement("div");
+              this.controls.className = "maplibregl-ctrl-bottom-right";
+              const attribution = document.createElement("details");
+              attribution.className = "maplibregl-ctrl maplibregl-ctrl-attrib maplibregl-compact maplibregl-compact-show";
+              attribution.open = true;
+              const button = document.createElement("summary");
+              button.className = "maplibregl-ctrl-attrib-button";
+              button.setAttribute("aria-label", "Toggle attribution");
+              const inner = document.createElement("div");
+              inner.className = "maplibregl-ctrl-attrib-inner";
+              inner.textContent = "© OpenStreetMap contributors | © Digiroad/Fintraffic | Väylävirasto | © Maanmittauslaitos – Korkeusmalli, Rinnevarjoste, CC BY 4.0, modified data";
+              attribution.append(button, inner);
+              attribution.addEventListener("toggle", () =>
+                attribution.classList.toggle("maplibregl-compact-show", attribution.open));
+              this.controls.append(attribution);
+              options.container.append(this.controls);
+            }
             window.plannerGestureOptions = {
               touchZoomRotate: options.touchZoomRotate,
               dragPan: options.dragPan,
@@ -53,7 +71,7 @@
           }
           on(event, callback) { if (event === "idle") queueMicrotask(callback); }
           addControl() {}
-          remove() {}
+          remove() { this.controls?.remove(); }
           getZoom() { return 12; }
           queryRenderedFeatures() { return []; }
           getLayer(id) { return this.style.layers.find(layer => layer.id === id); }

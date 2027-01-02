@@ -65,7 +65,7 @@ jobs:
           test "$(docker image inspect --format '{{.Architecture}}' "$TAG")" = "$PLATFORM"
           # Do not start the app entrypoint: that would download routing data.
           docker run --rm --network none --entrypoint python3 "$TAG" \
-            -m py_compile /map_cache.py /graph_lifecycle.py /public_map.py
+            -m py_compile /map_cache.py /graph_lifecycle.py /public_map.py /pavement_source.py /condition_estimate.py
           docker run --rm --network none --entrypoint bash "$TAG" -n /run.sh
           test "$(docker run --rm --network none --entrypoint cat "$TAG" /usr/local/valhalla_version)" = '266e7d5da'
           docker run --rm --network none --entrypoint valhalla_build_config "$TAG" | jq -e 'type == "object"'

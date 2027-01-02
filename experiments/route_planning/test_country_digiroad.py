@@ -206,3 +206,38 @@ def test_gdal_fix_only_migrates_verified_old_sequence(tmp_path, issue):
         assert builder.read_json(plan) == new
         assert sequence.read_bytes() == b"finished sequence"
         builder.ensure_package_plan(tmp_path, new)
+
+
+def test_schema_two_preserves_condition_address_and_adds_only_complete_way(tmp_path):
+    candidate = feature(original="asphalt", surface=1, effective="paved")
+    observation = candidate["properties"]["supplemental"]["condition"]["properties"]
+    observation.update(tie=54, ajr=0, kaista=11, aosa=1, aet=0, losa=1, let=100)
+    flattened = builder.flatten(candidate, BOUNDS, reconciled=True)
+    p = flattened["properties"]
+    assert p["condition_start_distance"] == 0
+    assert p["condition_carriageway"] == 0
+    assert p["condition_road"] == 54
+    assert p["record_kind"] == "observation"
+    seq = tmp_path / "roads.geojsonseq.gz"
+    with gzip.open(seq, "wt") as stream:
+        stream.write(json.dumps(flattened) + "\n")
+    index = tmp_path / "roads.sqlite"
+    complete = {
+        "id": "w123",
+        "geometry": candidate["geometry"],
+        "properties": {"highway": "unclassified", "surface": "asphalt"},
+    }
+    with sqlite3.connect(index) as db:
+        db.execute("CREATE TABLE roads (osm_id TEXT, geojson TEXT, eligible INTEGER)")
+        db.execute(
+            "INSERT INTO roads VALUES (?, ?, ?)", ("w123", json.dumps(complete), 1)
+        )
+    counts = {"output_features": 1}
+    builder.append_whole_ways(seq, index, counts)
+    assert counts["whole_ways"] == 1
+    with gzip.open(seq, "rt") as stream:
+        rows = [json.loads(line) for line in stream]
+    assert len(rows) == 2
+    assert rows[1]["geometry"] == complete["geometry"]
+    assert rows[1]["properties"]["record_kind"] == "whole_way"
+    assert rows[1]["properties"]["condition"] == 0

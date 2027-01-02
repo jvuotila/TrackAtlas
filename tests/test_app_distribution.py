@@ -25,7 +25,14 @@ def test_store_bundle_keeps_runtime_and_data_contract(tmp_path):
     assert f"## {config['version']}" in (store / "CHANGELOG.md").read_text()
     assert config["backup_exclude"] == ["map_cache", "map_cache/**"]
     assert config["map"] == ["share:ro"]
-    for name in ("run.sh", "map_cache.py", "graph_lifecycle.py", "public_map.py"):
+    for name in (
+        "run.sh",
+        "map_cache.py",
+        "graph_lifecycle.py",
+        "public_map.py",
+        "pavement_source.py",
+        "condition_estimate.py",
+    ):
         assert (store / name).read_bytes() == (APP / name).read_bytes()
     assert (
         (store / "Dockerfile")

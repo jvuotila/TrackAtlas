@@ -1475,3 +1475,37 @@ features. No PMTiles build or HAOS memory/latency measurement is claimed.
 The next step after visual acceptance is a separate companion package
 and direct-source refresh implementation with atomic validation/rollback;
 no public distribution is part of this experiment.
+
+### Reconciled national road package (schema 2, RP02 bundle 1)
+
+Use a **new** work directory and the original validated Finland enrichment
+cache; the existing schema-1 archive remains untouched. Prepare the line
+sequence without Docker first, if desired; resume the same command without
+`--prepare-only` for the GDAL/Planetiler stages. Recipe and source hashes
+must match the checkpoint.
+
+```sh
+npm ci --prefix experiments/route_planning
+uv run --locked python -m experiments.route_planning.run_country_digiroad \
+  "$HOME/trackatlas-rp02-finland-enrichment" \
+  --work "$HOME/trackatlas-rp02-finland-reconciled" --reconciled --prepare-only
+uv run --locked python -m experiments.route_planning.run_country_digiroad \
+  "$HOME/trackatlas-rp02-finland-enrichment" \
+  --work "$HOME/trackatlas-rp02-finland-reconciled" --reconciled
+```
+
+With the matching verified OSM base directory (both map.json and
+finland.pmtiles), build the overview from the exact resulting Digiroad
+archive and its verified line sequence:
+
+```sh
+WORK="$HOME/trackatlas-rp02-finland-reconciled"
+uv run --locked python -m experiments.route_planning.run_haos_overviews \
+  --base "$BASE" --digiroad "$WORK/map_cache" \
+  --condition-sequence "$WORK/map_cache/roads.geojsonseq.gz" \
+  --output "$HOME/trackatlas-rp02-finland-overview-v2"
+```
+
+The optional schema-2 overview needs the matching schema-2 Digiroad.
+Build and inspect before installation; do not overwrite existing packages.
+Local testing only until release and data licensing acceptance.

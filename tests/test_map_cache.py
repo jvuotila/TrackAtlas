@@ -133,6 +133,8 @@ def test_downloaded_app_includes_migration_and_backup_configuration():
             "valhalla_finland/map_cache.py",
             "valhalla_finland/graph_lifecycle.py",
             "valhalla_finland/public_map.py",
+            "valhalla_finland/pavement_source.py",
+            "valhalla_finland/condition_estimate.py",
         }
         dockerfile = archive.read("valhalla_finland/Dockerfile").decode()
         for line in dockerfile.splitlines():

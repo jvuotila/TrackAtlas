@@ -143,6 +143,7 @@ async def test_first_ui_setup_and_lifecycle(
     assert "fetchWithAuth" in await preview_asset.text()
     for name in (
         "package-inventory.mjs",
+        "pavement-style.mjs",
         "maplibre-gl.js",
         "maplibre-gl.css",
         "pmtiles.js",
@@ -167,6 +168,8 @@ async def test_first_ui_setup_and_lifecycle(
             "valhalla_finland/map_cache.py",
             "valhalla_finland/graph_lifecycle.py",
             "valhalla_finland/public_map.py",
+            "valhalla_finland/pavement_source.py",
+            "valhalla_finland/condition_estimate.py",
         }
         run_script = archive.read("valhalla_finland/run.sh")
         assert b"download.geofabrik.de/europe/" in run_script

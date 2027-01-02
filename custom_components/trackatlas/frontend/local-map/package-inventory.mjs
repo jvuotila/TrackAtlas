@@ -14,6 +14,10 @@ const localFiles = {
   overview: "overview.json + overview.zip", sea: "sea.json + sea.pmtiles",
   relief: "relief.json + relief.pmtiles", hillshade: "hillshade.json + hillshade.pmtiles", terrain: "terrain.json + contours.pmtiles",
 };
+const pavementNames = {
+  roads: "mapPavementRoads", cycling: "mapPavementCycling", gravel: "mapPavementGravel",
+};
+const versionValid = value => /^[a-f0-9]{64}$/.test(value);
 const states = {
   installed: "mapPackageInstalled", missing: "mapPackageMissing",
   invalid: "mapPackageInvalid", incompatible: "mapPackageIncompatible",
@@ -196,9 +200,69 @@ export function renderInventory(container, inventory, text, language, onChange) 
     }
     list.append(item);
   }
+  // Direct-source snapshots have independent years and never use the signed catalog.
+  const pavement = Array.isArray(inventory.pavement) ? inventory.pavement.filter(row =>
+    Object.hasOwn(pavementNames, row?.kind) && Array.isArray(row.years) &&
+    row.years.every(entry => Number.isInteger(entry.year) && entry.year >= 2024 &&
+      entry.year <= 2099 && ["missing", "installed", "invalid"].includes(entry.state))) : [];
+  const pavementList = element("ul", "", "map-package-list");
+  for (const family of pavement) {
+    const item = element("li", "", "map-package-row");
+    item.append(element("strong", text[pavementNames[family.kind]]),
+      element("p", text.mapPavementSource));
+    for (const year of family.years) {
+      const row = element("div", "", "map-package-staged");
+      const title = element("div", "", "map-package-title");
+      const selected = family.active?.year === year.year && year.state === "installed";
+      title.append(element("strong", String(year.year)),
+        element("span", selected ? text.mapPavementActive : text[states[year.state]], "map-package-state"));
+      row.append(title);
+      if (year.state === "installed") {
+        row.append(element("p", formatBytes(year.archive_bytes, language) +
+          " · " + text.mapPavementFeatureCount.replace("{count}", String(year.feature_count))));
+        const date = new Date(year.retrieved_utc);
+        if (!Number.isNaN(date.getTime())) row.append(element("p", text.mapPackageRetrieved + ": " + date.toLocaleString(language)));
+      }
+      const attempt = year.attempt?.state;
+      if (attempt === "failed" || attempt === "cancelled" ||
+          (attempt === "running" && !(running && inventory.operation.kind === "pavement-" + family.kind &&
+            inventory.operation.source_year === year.year))) {
+        const label = attempt === "failed" ? text.mapPavementFailed :
+          attempt === "cancelled" ? text.mapPavementCancelled : text.mapPavementInterrupted;
+        const date = new Date(year.attempt.at);
+        row.append(element("p", label + (Number.isNaN(date.getTime()) ? "" : " · " + date.toLocaleString(language))));
+      }
+      if (management && !running && year.state !== "invalid") {
+        const actions = element("div", "", "map-package-actions");
+        const current = versionValid(year.data_version) ? year.data_version : null;
+        const addSourceAction = (action, label, candidate = null) => {
+          const button = element("button", label);
+          button.type = "button";
+          button.setAttribute("data-action", action);
+          button.setAttribute("data-package-focus", `pavement:${family.kind}:${year.year}:${action}`);
+          button.addEventListener("click", () => {
+            const notice = action === "source_refresh" ? "\n" + text.mapPavementDownloadNotice : "";
+            if (!window.confirm(label + ": " + text[pavementNames[family.kind]] + " " + year.year + notice)) return;
+            for (const control of container.querySelectorAll("button")) control.disabled = true;
+            void onChange({kind: "pavement-" + family.kind, action, source_year: year.year,
+              expected_current: current, expected_candidate: candidate});
+          });
+          actions.append(button);
+        };
+        addSourceAction("source_refresh", current ? text.mapOperationUpdate : text.mapDownloadInstall);
+        if (current && versionValid(year.previous?.data_version)) {
+          addSourceAction("source_restore", text.mapOperationRollback, year.previous.data_version);
+        }
+        if (current) addSourceAction("source_remove", text.mapOperationRemove);
+        row.append(actions);
+      }
+      item.append(row);
+    }
+    pavementList.append(item);
+  }
   const summary = element("div", "", "map-package-summary");
   summary.append(element("p", `${text.mapPackagesFree}: ${formatBytes(inventory.free_bytes, language)}`));
-  const installed = inventory.packages.filter(row => row.state === "installed");
+  const installed = [...inventory.packages, ...pavement.flatMap(row => row.years)].filter(row => row.state === "installed");
   const totalBytes = installed.reduce((sum, row) => sum + row.archive_bytes, 0);
   if (installed.every(row => Number.isSafeInteger(row.archive_bytes) && row.archive_bytes >= 0) &&
       Number.isSafeInteger(totalBytes)) {
@@ -249,7 +313,10 @@ export function renderInventory(container, inventory, text, language, onChange) 
     container.append(element("p", text.mapCatalog + ": " + inventory.catalog_origin));
   if (management && Object.hasOwn(operationText, inventory.operation?.state)) {
     const kind = inventory.operation.kind;
-    const label = Object.hasOwn(names, kind) ? text[names[kind]] + ": " : "";
+    const pavementKind = typeof kind === "string" ? kind.replace(/^pavement-/, "") : "";
+    const isPavement = kind === "pavement-" + pavementKind && Object.hasOwn(pavementNames, pavementKind);
+    const label = Object.hasOwn(names, kind) ? text[names[kind]] + ": " :
+      isPavement ? text[pavementNames[pavementKind]] + " " + inventory.operation.source_year + ": " : "";
     const operationCard = element("div", "", "map-package-operation");
     operationCard.setAttribute("data-state", inventory.operation.state);
     const status = element("p", label + operationText[inventory.operation.state]);
@@ -285,9 +352,22 @@ export function renderInventory(container, inventory, text, language, onChange) 
         operationCard.append(cancel);
       }
     }
+    if (running && isPavement && inventory.operation.action === "source_refresh" &&
+        inventory.operation.phase === "downloading" && Number.isInteger(inventory.operation.source_year)) {
+      const cancel = element("button", text.mapPavementCancel);
+      cancel.type = "button";
+      cancel.setAttribute("data-package-focus", "pavement-cancel");
+      cancel.addEventListener("click", () => {
+        cancel.disabled = true;
+        void onChange({kind, action: "source_cancel", source_year: inventory.operation.source_year,
+          expected_current: null, expected_candidate: null});
+      });
+      operationCard.append(cancel);
+    }
     container.append(operationCard);
   }
   container.append(element("h3", text.mapPackageFinland, "map-package-country"), list);
+  if (pavement.length) container.append(element("h3", text.mapPavementHeading, "map-package-country"), pavementList);
 }
 
 export async function loadInventory(container, load, signal, text, language, onChange, onResult) {

@@ -172,13 +172,18 @@ class PlannerLayers(TypedDict):
     condition: bool
     hillshade: bool
     terrain: bool
+    pavement_roads: NotRequired[bool]
+    pavement_cycling: NotRequired[bool]
+    pavement_gravel: NotRequired[bool]
 
 
 def parse_planner_layers(value: object) -> PlannerLayers | None:
     """Accept only the supported layer switches, with boolean values."""
+    existing = {"gates", "dark", "condition", "hillshade", "terrain"}
+    pavement = {"pavement_roads", "pavement_cycling", "pavement_gravel"}
     if (
         not isinstance(value, dict)
-        or value.keys() != {"gates", "dark", "condition", "hillshade", "terrain"}
+        or value.keys() not in (existing, existing | pavement)
         or not all(isinstance(enabled, bool) for enabled in value.values())
     ):
         return None
@@ -1247,7 +1252,11 @@ class Vault:
             self._require_transport(transport)
             if self._database is None:
                 raise VaultError("vault_locked", 409)
-            self._store_options({**self._options(), "planner_layers": layers})
+            options = self._options()
+            previous = parse_planner_layers(options.get("planner_layers"))
+            self._store_options(
+                {**options, "planner_layers": {**(previous or {}), **layers}}
+            )
             return self._status()
 
     async def async_set_planner_active(

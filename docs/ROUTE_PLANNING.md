@@ -1611,3 +1611,59 @@ using an isolated external link, not an embedded panorama. Mobile OS
 link handling and proximity/same-road limitations would need verification.
 Never send private activity data or route geometry to Google. No Google
 runtime integration has been implemented.
+
+#### Reconciled road display and estimated condition (RP02 bundle 1)
+
+The schema-2 implementation supersedes the earlier proposed neutral base
+when enrichment is installed. The nationwide conservative match has sparse
+complete-way coverage; keep the accepted class-based map as the minimum.
+The complete-way display layer may widen it using the approved measured
+classes or add a clearly agreed missing surface. Widths remain visual,
+not physical. The widest gravel class (class-based fallback or certified
+wide measured way) retains its blue #155DFC fill and gains a one-pixel
+dark #0F41B0 casing on each side. Other gravel classes, unknown surfaces
+and track/path styles remain without casing. Road details retain the actual
+measured range and raw source observations.
+
+Schema-2 overview references are tied to the exact schema-2 Digiroad and
+base archives. The estimate layer is green only for eligible matched
+class 1–3 fragments, using address containment plus close geometry
+agreement, both directions on an undivided road, and a past reported
+completion date. It does not replace the original measurement, imply
+actual work completion, infer a measurement date, or change routing.
+Uncertain evidence, missing relevant gravel conversion years, incompatible
+packages, a newer measurement or a resource-limit failure keep the measured
+condition visible. The 2026 source snapshot is the first acceptance case;
+historical road years without an available conversion dataset currently
+prevent the estimate. The separate installed work overlays continue to
+be available independently. Recalculate for active local source generations
+and Finnish calendar date, with no external map/viewport requests.
+
+HAOS acceptance: test existing schema-1 packages before upgrading,
+then install matching schema-2 Digiroad and overview packages, refresh
+2026 road/cycling/gravel work sources, check condition and work toggles
+independently, compare original/estimated condition details, remove or
+restore a work source and verify the estimated layer disappears or
+recalculates. Check prior problem roads (Rehakantie, Kartanontie and
+Helsingintie), major and minor gravel casing, both themes, pan/pinch,
+and persistence across reloads. New data and companion releases require
+separate maintainer approval; no automatic replacement of existing packages.
+
+For the first HAOS condition-estimate comparison, the verified 2026 pilot
+snapshot and national schema-2 references reproduced these example
+fragments as of 2027-01-02. Coordinates are latitude, longitude (WGS84);
+zoom in closely, turn off the work overlay when inspecting the condition
+feature, and compare the reported original class with the estimated green
+stroke. The live source may have changed since that snapshot.
+
+| Road | Fragment coordinate | Original class | Reported paving date |
+| --- | --- | --- | --- |
+| 110 | 60.376631, 22.957418 | 3 | 2026-08-17 |
+| 54 | 60.826580, 24.020760 | 3 | 2026-09-07 |
+| 52 | 60.749753, 23.433794 | 1 | 2026-10-12 |
+
+These are reference sample points, not proof of actual work completion
+nor a claim that the entire road qualifies. Repeat after temporarily
+removing the installed gravel-conversion evidence; the original measured
+condition should remain, and the estimate should return on reinstallation
+of compatible evidence.

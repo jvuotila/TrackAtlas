@@ -1,3 +1,4 @@
+import { addPavementStyle, compatiblePavement, pavementKinds, pavementDetailsRows } from "./pavement-style.mjs";
 import { addTerrainStyle, setTerrainVisibility, conditionDateLabel } from "./terrain-style.mjs";
 import { mapStyle, plannerLegendEntries } from "./style.mjs";
 import { addDigiroadStyle, setDigiroadVisibility } from "./digiroad-style.mjs";
@@ -86,14 +87,14 @@ export function renderPlannerLegend(target, dark, text) {
 }
 
 export function compatibleDigiroadPackage(info, baseVersion) {
-  return info.region === "finland" && info.schema === 1 &&
+  return info.region === "finland" && [1, 2].includes(info.schema) &&
     Number.isSafeInteger(info.bytes) && info.bytes >= 127 &&
     typeof baseVersion === "string" && info.base_sha256 === baseVersion;
 }
 
 // Select the topmost relevant local feature, preserving cluster expansion
 // and giving visible barriers precedence over the underlying road.
-export function pickMapFeature(map, point, gates) {
+export function pickMapFeature(map, point, gates, pavement = {}, selected = []) {
   if (!map.isStyleLoaded()) return;
   if (gates && expandBarrierCluster(map, point)) return;
   const barrier = gates && barrierHits(map, point)[0];
@@ -102,14 +103,74 @@ export function pickMapFeature(map, point, gates) {
     const layers = ids.filter(id => map.getLayer(id));
     return layers.length ? map.queryRenderedFeatures(point, {layers})[0] : undefined;
   };
+  const work = hit(selected.filter(kind => Object.hasOwn(pavement, kind)).map(kind => "pavement-" + kind));
+  if (work) {
+    const kind = work.source.replace(/^pavement-/, "");
+    return {feature: work, title: pavementKinds[kind].label, pavement: pavement[kind].pavement};
+  }
+  const estimated = hit(["digiroad-condition-estimate"]);
+  if (estimated) return {feature: estimated, title: "roadDetailEstimatedCondition"};
   const supplemental = hit(["digiroad-condition-overview", "digiroad-condition",
     "digiroad-coverage", "digiroad-details"]);
+  const reconciledRoad = hit(["reconciled-roads"]);
   if (supplemental) {
+    if (reconciledRoad && supplemental.properties?.osm_id === reconciledRoad.properties?.osm_id) {
+      return {feature: {...supplemental, properties: {
+        ...supplemental.properties,
+        width_min_cm: reconciledRoad.properties.width_min_cm,
+        width_max_cm: reconciledRoad.properties.width_max_cm,
+      }}, title: "localMapDigiroadDetails"};
+    }
     return {feature: supplemental, title: supplemental.source === "condition-overview"
       ? "localMapConditionOverviewDetails" : "localMapDigiroadDetails"};
   }
+  if (reconciledRoad) return {feature: reconciledRoad, title: "roadDetailReconciled"};
   const road = hit(["roads", "better-tracks", "other-tracks", "paths"]);
   if (road) return {feature: road, title: "localMapRoadDetails"};
+}
+
+function appendDetailRows(details, rows, text, document) {
+  for (const [key, value] of rows) {
+    if (value == null || value === "") continue;
+    const row = document.createElement("div");
+    row.className = "local-map-detail-row";
+    const label = document.createElement("span");
+    label.textContent = text[key];
+    const content = document.createElement("span");
+    content.textContent = String(value);
+    row.append(label, content);
+    details.append(row);
+  }
+}
+
+export function roadDetailRows(properties, text) {
+  const p = properties ?? {};
+  const surfaces = {paved: "roadSurfacePaved", unpaved: "roadSurfaceUnpaved",
+    unknown: "roadSurfaceUnknown", asphalt: "roadSurfaceAsphalt", gravel: "roadSurfaceGravel",
+    compacted: "roadSurfaceCompacted", concrete: "roadSurfaceConcrete", dirt: "roadSurfaceDirt",
+    ground: "roadSurfaceDirt", sand: "roadSurfaceSand"};
+  const highway = {motorway: "roadClassMotorway", trunk: "roadClassMain", primary: "roadClassMain",
+    secondary: "roadClassRegional", tertiary: "roadClassConnecting", residential: "roadClassResidential",
+    service: "roadClassService", unclassified: "roadClassLocal", track: "roadClassTrack", path: "roadClassPath"};
+  const conditions = {1: "roadConditionVeryPoor", 2: "roadConditionPoor", 3: "roadConditionFair",
+    4: "roadConditionGood", 5: "roadConditionVeryGood"};
+  const label = (values, value) => Object.hasOwn(values, value) ? text[values[value]] : value;
+  const measured = Number.isInteger(p.condition) && p.condition >= 1 && p.condition <= 5;
+  return [
+    ["roadDetailName", p.name],
+    ["roadDetailClass", label(highway, p.highway)],
+    ["roadDetailSurface", label(surfaces, p.osm_surface || p.surface || p.osm_surface_group)],
+    ["roadDetailCandidateSurface", label(surfaces, p.candidate_surface)],
+    ["roadDetailWidth", Number.isFinite(p.width_cm) && p.width_cm > 0 ? p.width_cm : undefined],
+    ["roadDetailWidthRange", Number.isFinite(p.width_min_cm) && p.width_min_cm > 0
+      ? p.width_min_cm + "–" + p.width_max_cm : undefined],
+    ["roadDetailCondition", measured ? label(conditions, p.condition) + " (" + p.condition + "/5)" : undefined],
+    ["roadDetailPavingDate", p.paving_date],
+    ["roadDetailMeasurementDate", p.observed],
+    ["roadDetailSourceYears", p.source_years],
+    ["roadDetailGravelClass", p.gravel_class],
+    ["roadDetailTrackClass", p.tracktype],
+  ];
 }
 
 export function mapFeatureDetails(selection, text, document) {
@@ -118,14 +179,80 @@ export function mapFeatureDetails(selection, text, document) {
   const heading = document.createElement("strong");
   heading.textContent = text[selection.title];
   details.append(heading);
-  for (const [name, value] of Object.entries(selection.feature.properties ?? {})) {
-    if (value == null || value === "" || (selection.feature.source === "digiroad" && value === 0)) continue;
+  const properties = selection.feature.properties ?? {};
+  const note = value => {
+    const paragraph = document.createElement("p");
+    paragraph.className = "local-map-detail-note";
+    paragraph.textContent = value;
+    details.append(paragraph);
+  };
+  if (selection.pavement) {
+    note(text.pavementScheduleNote);
+    appendDetailRows(details, pavementDetailsRows(properties, selection.pavement), text, document);
+    return details;
+  }
+  if (selection.title !== "localMapBarrierDetails") {
+    appendDetailRows(details, roadDetailRows(properties, text), text, document);
+    if (selection.feature.source === "condition-estimate") {
+      note(text.roadDetailEstimateNote);
+      if (!properties.observed) note(text.roadDetailConditionDateUnknown);
+    }
+    if (selection.feature.source === "digiroad" || selection.feature.source === "condition-overview") {
+      note(text.roadDetailCandidateNote);
+      if (Number.isInteger(properties.condition) && properties.condition >= 1 && properties.condition <= 5) {
+        note(text.roadDetailConditionDateUnknown);
+      }
+      if (properties.surface_change === "conflict") note(text.roadDetailConflict);
+    }
+    const raw = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = text.roadDetailSourceFields;
+    raw.append(summary);
+    for (const [name, value] of Object.entries(properties)) {
+      if (value == null || value === "" || (selection.feature.source === "digiroad" && value === 0)) continue;
+      const row = document.createElement("div");
+      row.textContent = `${name}: ${value}`;
+      raw.append(row);
+    }
+    details.append(raw);
+    return details;
+  }
+  // Gate fields retain their existing source semantics (including zero values).
+  for (const [name, value] of Object.entries(properties)) {
+    if (value == null || value === "") continue;
     const row = document.createElement("div");
-    // Map attributes are untrusted source data, not HTML.
     row.textContent = `${name}: ${value}`;
     details.append(row);
   }
   return details;
+}
+
+// MapLibre emits errors for individual sources/tiles as well as startup errors.
+// A cancelled request while panning is not a map service failure.
+export function plannerErrorSource(event) {
+  const error = event?.error;
+  if (error?.name === "AbortError" || error?.message === "AbortError") return null;
+  const labels = {
+    osm: "mapPackageBase", digiroad: "mapPackageDigiroad",
+    "condition-estimate": "localMapDigiroadCondition", "condition-overview": "localMapDigiroadCondition", "barrier-overview": "localMapGates",
+    sea: "mapPackageSea", relief: "mapPackageRelief", hillshade: "mapPackageHillshade",
+    terrain: "localMapTerrain", contours: "localMapTerrain",
+    "pavement-roads": "mapPavementRoads", "pavement-cycling": "mapPavementCycling",
+    "pavement-gravel": "mapPavementGravel",
+  };
+  return Object.hasOwn(labels, event?.sourceId) ? labels[event.sourceId] : "localMapUnknownSource";
+}
+
+export async function fetchLocalRange(fetch, resource, options) {
+  let response = await fetch(resource, options);
+  // A busy local companion may briefly reject a range. Retry once, never
+  // relax the pinned version, range or integrity checks.
+  if (response.status === 503 && !options.signal.aborted) {
+    await new Promise(resolve => setTimeout(resolve, 150));
+    options.signal.throwIfAborted();
+    response = await fetch(resource, options);
+  }
+  return response;
 }
 
 export async function openPreview(workspace, hass, signal, text) {
@@ -141,6 +268,18 @@ export async function openPreview(workspace, hass, signal, text) {
   const hillshade = workspace.querySelector(".local-map-hillshade");
   const toolbar = workspace.querySelector(".local-map-layer-controls");
   const terrainGroup = workspace.querySelector(".local-map-terrain-group");
+  const pavementGroup = workspace.querySelector(".local-map-pavement-group");
+  const pavementControls = Object.fromEntries(Object.keys(pavementKinds).map(kind =>
+    [kind, workspace.querySelector(".local-map-pavement-" + kind)]));
+  const pavement = {};
+  const selectedPavement = () => Object.keys(pavement).filter(kind => pavementControls[kind]?.checked);
+  if (pavementGroup) pavementGroup.hidden = true;
+  for (const control of Object.values(pavementControls)) {
+    if (control) {
+      control.disabled = true;
+      control.closest("label").hidden = true;
+    }
+  }
   const received = workspace.querySelector(".local-map-condition-date");
   received.hidden = true;
   toolbar.hidden = true;
@@ -163,7 +302,14 @@ export async function openPreview(workspace, hass, signal, text) {
   let popup;
   let registered = false;
   let overviewRegistered = false;
+  let controlObserver;
   const close = () => {
+    if (controlObserver) {
+      controlObserver.disconnect();
+      controlObserver = undefined;
+      workspace.style.removeProperty("--planner-attribution-space");
+      workspace.style.removeProperty("--planner-layer-height");
+    }
     popup?.remove();
     map?.remove();
     map = undefined;
@@ -202,7 +348,7 @@ export async function openPreview(workspace, hass, signal, text) {
             offset < 0 || length < 1 || length > 8 * 1024 * 1024 || end >= packageInfo.bytes) {
           throw new Error("Invalid local map byte range");
         }
-        const result = await hass.fetchWithAuth(endpoint + resource, {
+        const result = await fetchLocalRange((url, options) => hass.fetchWithAuth(url, options), endpoint + resource, {
           signal: tileSignal ? AbortSignal.any([signal, tileSignal]) : signal,
           headers: { Range: `bytes=${offset}-${end}`, "If-Match": `"${packageInfo.sha256}"` },
           cache: "no-store",
@@ -228,6 +374,7 @@ export async function openPreview(workspace, hass, signal, text) {
     protocol.add(archive);
     let digiroadUrl;
     let digiroadVersion;
+    let reconciled = false;
     try {
       const response = await hass.fetchWithAuth(endpoint + "digiroad-status", { signal });
       if (response.ok) {
@@ -242,13 +389,17 @@ export async function openPreview(workspace, hass, signal, text) {
         if (header.specVersion !== 3 || !metadata.vector_layers?.some(layer => layer.id === "digiroad")) {
           throw new Error("Unsupported Digiroad archive");
         }
+        if (info.schema === 2 && !metadata.vector_layers.some(layer => layer.id === "reconciled")) {
+          throw new Error("Missing reconciled road layer");
+        }
+        reconciled = info.schema === 2;
         protocol.add(digiroad);
         digiroadUrl = url;
         digiroadVersion = info.sha256;
         diagnostics.hidden = false;
         condition.closest("label").hidden = false;
         condition.disabled = false;
-        note.textContent = text.localMapDigiroadNote;
+        note.textContent = reconciled ? text.localMapReconciledNote : text.localMapDigiroadNote;
         note.hidden = false;
         received.textContent = conditionDateLabel(info.condition_retrieved, text, hass.language);
         received.hidden = !condition.checked;
@@ -299,16 +450,90 @@ export async function openPreview(workspace, hass, signal, text) {
       }
     }
     if (!active()) return;
+    // Optional source data stays local; the HA proxy pins the verified snapshot.
+    let pavementGeneration = 0;
+    const pavementVersions = {};
+    const loadPavement = async () => {
+      const generation = ++pavementGeneration;
+      const next = {};
+      const versions = {};
+      try {
+        const response = await hass.fetchWithAuth(endpoint + "pavement-status", {signal});
+        if (response.ok && active()) {
+          const status = await response.json();
+          if (status.schema === 1 && Array.isArray(status.families)) {
+            for (const kind of Object.keys(pavementKinds)) {
+              if (!active() || generation !== pavementGeneration) return false;
+              const entry = status.families.find(row => row.kind === kind)?.active;
+              if (!pavementControls[kind] || !entry || !/^[a-f0-9]{64}$/.test(entry.data_version)) continue;
+              if (pavementVersions[kind] === entry.data_version) {
+                next[kind] = pavement[kind];
+                versions[kind] = entry.data_version;
+                continue;
+              }
+              try {
+                const result = await hass.fetchWithAuth(endpoint + "pavement-" + kind, {
+                  signal, cache: "no-store", headers: {"If-Match": `"${entry.data_version}"`},
+                });
+                if (!result.ok || !active()) continue;
+                const data = await result.json();
+                if (!compatiblePavement(data, kind, entry) || !active()) continue;
+                next[kind] = data;
+                versions[kind] = entry.data_version;
+              } catch {
+                // Failure of one family must not prevent other map data from loading.
+              }
+            }
+          }
+        }
+      } catch {
+        // Older companion versions have no pavement source capability.
+      }
+      if (!active() || generation !== pavementGeneration) return false;
+      const changed = Object.keys(pavementKinds).some(kind => versions[kind] !== pavementVersions[kind]);
+      for (const [kind, control] of Object.entries(pavementControls)) {
+        if (next[kind]) {
+          pavement[kind] = next[kind];
+          pavementVersions[kind] = versions[kind];
+        } else {
+          delete pavement[kind];
+          delete pavementVersions[kind];
+        }
+        if (control) {
+          control.disabled = !next[kind];
+          control.closest("label").hidden = !next[kind];
+        }
+      }
+      if (pavementGroup) pavementGroup.hidden = !Object.keys(pavement).length;
+      return changed;
+    };
+    await loadPavement();
+    if (!active()) return;
     let barrierOverview;
     let conditionOverview = false;
     let overviewVersion;
+    let estimateAvailable = false;
+    const emptyEstimate = {type: "FeatureCollection", features: []};
+    let estimates = null;
+    let estimateGeneration = 0;
+    let estimateState = "unavailable";
+    const conditionDateText = received.textContent;
+    const estimateMessage = () => {
+      if (!estimateAvailable) return;
+      received.textContent = conditionDateText + " · " + text[
+        estimateState === "loading" ? "roadEstimateLoading" :
+        estimateState === "ready" ? "roadEstimateReady" : "roadEstimateUnavailable"
+      ];
+    };
     const conditionUrl = /^trackatlas-condition:\/\/tile\/([89])\/(\d{1,3})\/(\d{1,3})$/;
     try {
       const result = await hass.fetchWithAuth(endpoint + "overview-status", { signal });
       if (result.ok) {
         const overview = await result.json();
-        if (overview.region === "finland" && overview.schema === 1 && (!overview.base_sha256 || overview.base_sha256 === baseVersion)) {
+        if (overview.region === "finland" && [1, 2].includes(overview.schema) && (!overview.base_sha256 || overview.base_sha256 === baseVersion)) {
           overviewVersion = overview.sha256;
+          estimateAvailable = reconciled && overview.schema === 2 && overview.condition_estimate === true &&
+            overview.digiroad_sha256 === digiroadVersion;
           conditionOverview = overview.condition === true && Boolean(digiroadUrl) && (!overview.digiroad_sha256 || overview.digiroad_sha256 === digiroadVersion);
           if (overview.barriers === true) {
             const response = await hass.fetchWithAuth(endpoint + "barriers-overview", { signal, headers: overviewVersion ? { "If-Match": `"${overviewVersion}"` } : {} });
@@ -337,6 +562,29 @@ export async function openPreview(workspace, hass, signal, text) {
       });
       overviewRegistered = true;
     }
+    const loadEstimates = async () => {
+      const generation = ++estimateGeneration;
+      if (!estimateAvailable || !overviewVersion || !condition.checked) return false;
+      estimateState = "loading";
+      estimateMessage();
+      let next = null;
+      try {
+        const response = await fetchLocalRange((url, options) => hass.fetchWithAuth(url, options),
+          endpoint + "condition-estimate", {signal, headers: {"If-Match": '"' + overviewVersion + '"'}});
+        if (response.ok) {
+          const data = await response.json();
+          if (data.type === "FeatureCollection" && Array.isArray(data.features) &&
+              data.overview_sha256 === overviewVersion) next = data;
+        }
+      } catch {
+        // Measured condition remains usable if the optional estimate fails.
+      }
+      if (!active() || generation !== estimateGeneration) return false;
+      estimates = next;
+      estimateState = next ? "ready" : "unavailable";
+      estimateMessage();
+      return true;
+    };
     window.maplibregl.addProtocol("pmtiles", protocol.tile);
     registered = true;
     const style = () => {
@@ -344,7 +592,8 @@ export async function openPreview(workspace, hass, signal, text) {
         barrierOverview ? [...layers, "barriers"] : layers);
       if (barrierOverview) result.sources["barrier-overview"].data = barrierOverview;
       addTerrainStyle(result, terrainArchives, dark.checked, terrainOptions());
-      return addDigiroadStyle(result, digiroadUrl, dark.checked, options(), conditionOverview);
+      addDigiroadStyle(result, digiroadUrl, dark.checked, options(), conditionOverview, reconciled, estimateAvailable ? estimates ?? emptyEstimate : null);
+      return addPavementStyle(result, pavement, dark.checked, selectedPavement());
     };
     map = new window.maplibregl.Map({
       container,
@@ -366,17 +615,63 @@ export async function openPreview(workspace, hass, signal, text) {
       },
     });
     bindBarrierIcons(map);
+    const syncEstimates = () => {
+      if (active() && map) map.getSource("condition-estimate")?.setData(estimates ?? emptyEstimate);
+    };
+    const clearEstimates = () => {
+      estimateGeneration++;
+      estimates = null;
+      estimateState = "unavailable";
+      estimateMessage();
+      syncEstimates();
+      popup?.remove();
+    };
+    const updateEstimates = async () => {
+      if (await loadEstimates()) {
+        popup?.remove();
+        syncEstimates();
+      }
+    };
+    if (estimateAvailable) {
+      map.on("style.load", syncEstimates);
+      estimateMessage();
+      if (condition.checked) void updateEstimates();
+    }
+    const refreshSourceLayers = async () => {
+      clearEstimates();
+      const changed = await loadPavement();
+      if (changed && active() && map) map.setStyle(style());
+      if (condition.checked) await updateEstimates();
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && active()) void refreshSourceLayers();
+    }, {signal});
+    workspace.addEventListener("trackatlas-pavement-changing", clearEstimates, {signal});
+    workspace.addEventListener("trackatlas-pavement-changed", refreshSourceLayers, {signal});
     map.on("click", event => {
       popup?.remove();
-      const selection = pickMapFeature(map, event.point, gates.checked);
+      const selection = pickMapFeature(map, event.point, gates.checked, pavement, selectedPavement());
       if (!selection) return;
-      popup = new window.maplibregl.Popup({closeOnClick: false})
+      popup = new window.maplibregl.Popup({closeOnClick: false, maxWidth: "min(360px, calc(100vw - 32px))"})
         .setLngLat(event.lngLat)
         .setDOMContent(mapFeatureDetails(selection, text, document))
         .addTo(map);
     });
     map.addControl(new window.maplibregl.NavigationControl(), "bottom-right");
     toolbar.hidden = false;
+    // The attribution control may wrap as sources change or be expanded by
+    // the user. Reserve its actual space instead of assuming a single row.
+    const attribution = container.querySelector(".maplibregl-ctrl-attrib");
+    const positionControls = () => {
+      const bounds = attribution?.getBoundingClientRect();
+      const space = bounds?.height ? Math.max(0, workspace.getBoundingClientRect().bottom - bounds.top) : 0;
+      workspace.style.setProperty("--planner-attribution-space", Math.ceil(space) + "px");
+      workspace.style.setProperty("--planner-layer-height", toolbar.offsetHeight + "px");
+    };
+    controlObserver = new ResizeObserver(positionControls);
+    if (attribution) controlObserver.observe(attribution);
+    controlObserver.observe(toolbar);
+    positionControls();
     gates.addEventListener("change", () => {
       popup?.remove();
       if (map) setBarrierVisibility(map, gates.checked);
@@ -393,25 +688,39 @@ export async function openPreview(workspace, hass, signal, text) {
     }, { signal });
     condition.addEventListener("change", () => {
       received.hidden = !condition.checked || !digiroadUrl;
+      if (condition.checked) void updateEstimates();
+      else clearEstimates();
     }, { signal });
+    for (const [kind, control] of Object.entries(pavementControls)) {
+      control?.addEventListener("change", () => {
+        popup?.remove();
+        const id = "pavement-" + kind;
+        if (map?.getLayer(id)) map.setLayoutProperty(id, "visibility", control.checked ? "visible" : "none");
+      }, {signal});
+    }
     dark.addEventListener("change", () => {
       popup?.remove();
       map?.setStyle(style());
     }, { signal });
     let loadMs;
-    let failed = false;
-    map.on("error", () => {
+    const warnings = new Set();
+    const warningText = () => text.localMapPartialFailure.replace("{sources}",
+      [...warnings].map(key => text[key]).filter(Boolean).join(", "));
+    map.on("error", event => {
       if (!active()) return;
-      failed = true;
-      status.textContent = text.localMapFailed;
+      const source = plannerErrorSource(event);
+      if (source === null) return;
+      warnings.add(source);
+      status.textContent = warningText();
       refresh.hidden = false;
     });
     map.on("idle", () => {
-      if (!active() || failed || !map) return;
+      if (!active() || !map) return;
       loadMs ??= Math.round(performance.now() - start);
       const roads = map.queryRenderedFeatures({ layers: ["roads", "better-tracks", "other-tracks", "paths"] }).length;
       status.textContent = text.localMapReady.replace("{ms}", String(loadMs))
-        .replace("{zoom}", map.getZoom().toFixed(1)).replace("{roads}", String(roads));
+        .replace("{zoom}", map.getZoom().toFixed(1)).replace("{roads}", String(roads)) +
+        (warnings.size ? " · " + warningText() : "");
     });
   } catch {
     close();

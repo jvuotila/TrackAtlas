@@ -3014,3 +3014,62 @@ maintainer approval for software releases, Docker publication and
 public data distribution. Street View remains deferred. Combined
 desktop/mobile HAOS acceptance on both reference systems still precedes
 RP03. See ROADMAP.md and ROUTE_PLANNING.md for bundle acceptance.
+
+### RP02 — Local map partial failure handling (2027-01-02)
+
+Individual optional source/tile failures are not proof that the entire map
+service is unavailable. Ignore explicit request cancellation; distinguish
+startup failure from a partial map-load warning identifying affected
+sources. Keep persistent errors visible and offer refresh. For a temporary
+503 on an archive range, retry once using the same bounded range and
+pinned version; respect cancellation. Let up to eight pending/active
+companion requests wait at most 750 ms for one of four read slots, without
+increasing parallel disk reads. This is a bounded overload mitigation,
+not a confirmed diagnosis of the reported HAOS issue. The published
+package integrity, authentication and private-data boundaries do not
+change. Verify on HAOS after both software components are updated.
+
+### RP02 — Conservative road reconciliation and condition estimation (2027-01-02)
+
+Use a new local schema-2 Digiroad archive from the same verified OSM
+snapshot and national candidate cache. Preserve schema-1 installation and
+rendering. Raw fragments remain observations, not automatic road strokes.
+Only a complete OSM way, with union of matched intervals covering every
+original segment (2 cm rounding tolerance), can receive an agreed surface
+or width class. Reject conflicting surface evidence, mixed width classes
+and incomplete coverage; preserve all raw observations for road details.
+The national run produced 5,720 accepted whole-way features, a small
+subset of candidate ways. Keep the existing class-based widths as the
+minimum rather than neutralising the entire fallback map. The maintainer
+confirmed the stable class-based presentation removed the jagged widths.
+Add a 1 CSS-pixel casing on each side of the widest blue gravel stroke
+only (30% darker, #0F41B0), including the matching legend sample; no extra
+fill width or casing on other gravel classes or tracks. Where a measured
+class cannot exceed the minimum, report the measured range in details
+rather than claiming the visual stroke represents a physical measurement.
+
+Condition estimation is display-only, uses the existing condition toggle,
+and retains the original measured class. Require a schema-2 overview
+bound to the actual base and Digiroad checksums. Only an eligible measured
+class 1–3, a matched single-carriageway/main-lane address, full work address
+containment, compatible geometry in both main directions, and a past
+reported completion date are eligible. Conflicting or uncertain overlap,
+gravel conversion and newer/same-day measured dates block improvement.
+Unknown measurement dates are disclosed, not manufactured from retrieval.
+The source is also a plan; a past completion date is not verified physical
+completion. Require installed road and gravel conversion evidence for
+every installed road-work year; the first tested year is 2026. Preserve
+measured condition when requirements or resource limits are unmet. Recompute
+from local inputs after changes and calendar-day rollover. No routing
+changes, new runtime dependencies, external map requests or public
+distribution. Review data licensing before any public release.
+
+### RP02 — Planner toolbar and attribution separation (2027-01-02)
+
+Keep on-map attribution and the standard renderer toggle rather than
+defaulting all credits to hidden or shortening them before a source-by-source
+license review. The centered layer toolbar reserves the actual attribution
+space plus 12 CSS pixels, with a 44-pixel minimum bottom inset; the mobile
+navigation controls stay above the toolbar while attribution remains on the
+bottom edge. The layer menu scrolls within the remaining height. Preserve
+existing source credits, links and Data and licenses dialog.

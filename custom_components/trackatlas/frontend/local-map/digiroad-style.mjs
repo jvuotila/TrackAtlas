@@ -1,4 +1,5 @@
 // Local candidate data only; never alters routing or access decisions.
+import { roadColor, roadStrokeWidth } from "./style.mjs";
 
 export const conditionLegend = [
   { value: 4, label: "Good / very good", light: "#168344", dark: "#54df86" },
@@ -21,7 +22,7 @@ const coverageFilter = ["in", ",surface,",
   ["concat", ",", ["coalesce", ["get", "matched_sources"], ""], ","]];
 const visibility = enabled => enabled ? "visible" : "none";
 
-export function addDigiroadStyle(style, archiveUrl, dark, options, overview = false) {
+export function addDigiroadStyle(style, archiveUrl, dark, options, overview = false, reconciled = false, estimates = null) {
   if (!archiveUrl) return style;
   const theme = dark ? "dark" : "light";
   style.sources.digiroad = {
@@ -75,6 +76,40 @@ export function addDigiroadStyle(style, archiveUrl, dark, options, overview = fa
       },
     });
   }
+  if (reconciled) {
+    const surface = ["get", "candidate_surface"];
+    const whole = (id, filter, paint) => ({
+      id, type: "line", source: "digiroad", "source-layer": "reconciled", minzoom: 10,
+      ...(filter ? {filter} : {}),
+      layout: {"line-cap": "round", "line-join": "round"}, paint,
+    });
+    overlays.unshift(
+      whole("reconciled-road-casing", ["any", ["==", surface, "paved"],
+        ["all", ["==", surface, "unpaved"], ["==", ["get", "width_class"], 3]]], {
+        "line-color": roadColor(dark, surface, true),
+        "line-width": roadStrokeWidth(surface, {measured: true, correction: true, extra: 2}),
+      }),
+      whole("reconciled-roads", null, {
+        "line-color": roadColor(dark, surface),
+        "line-width": roadStrokeWidth(surface, {measured: true, correction: true}),
+      }),
+    );
+  }
+  if (estimates) {
+    style.sources["condition-estimate"] = {
+      type: "geojson", data: estimates,
+      attribution: "© Väylävirasto; estimated condition, not a measurement",
+    };
+    overlays.push({
+      id: "digiroad-condition-estimate", type: "line", source: "condition-estimate",
+      minzoom: overview ? 8 : 10,
+      layout: {visibility: visibility(options.condition), "line-cap": "round", "line-join": "round"},
+      paint: {
+        "line-color": conditionLegend[0][theme],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 8, 2.5, 10, 5, 14, 8, 17, 12],
+      },
+    });
+  }
   // Diagnostics and conditions stay above roads, but below labels and gates.
   const index = style.layers.findIndex(layer => layer.id === "road-names" ||
     layer.id === "place-names" || layer.id === "barrier-clusters" || layer.id === "barriers");
@@ -83,7 +118,7 @@ export function addDigiroadStyle(style, archiveUrl, dark, options, overview = fa
 }
 
 export function setDigiroadVisibility(map, options) {
-  for (const [ids, enabled] of [[[conditionLayer, overviewLayer], options.condition], [[coverageLayer], options.coverage]]) {
+  for (const [ids, enabled] of [[[conditionLayer, overviewLayer, "digiroad-condition-estimate"], options.condition], [[coverageLayer], options.coverage]]) {
     for (const id of ids) {
       if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visibility(enabled));
     }

@@ -6535,3 +6535,169 @@ requirements and decision records before starting work.
   passed; local Playwright launch again blocked by Mach port permissions.
   Updated browser test still needs execution on the maintainer's machine
   or CI; no production code changed in this follow-up.
+
+### Session — 2027-01-02 / RP02 pavement production bundle (in progress)
+
+- Maintainer reported PR #139 merged and confirmed fetch. Started the
+  approved first larger RP02 bundle from clean main
+  `03e0a35070ccb290a7e9a8fd6ef3567a9b8a6227` on
+  `codex/rp02-pavement-production`.
+- Implemented the first internal companion source-acquisition component
+  (`pavement_source.py`): fixed HTTPS WFS, no credentials or viewport data,
+  metadata-based year discovery, bounded stable-fid paging, before/after
+  count and identity checks, Finnish WGS84 geometry and typed attribute
+  validation, explicit cancellation, checksummed snapshots, atomic writes,
+  and retained previous same-year and separate historical-year files.
+  No network operation is scheduled or invoked by existing app startup.
+- Verified the public data catalog's CC BY 4.0 license and its warning
+  about empty current-year collections. The data includes plans as well
+  as performed work. No public redistribution or release was performed.
+- Local synthetic source tests: 16 passed; Ruff lint/format and mypy for
+  the new module passed. Replayed all three maintainer-provided 2026
+  downloads through synthetic WFS responses, verifying their original
+  manifest hashes and the resulting local snapshot contents:
+  roads 4,180 (5,162,990 bytes), cycling 471 (506,934 bytes), gravel
+  conversion 32 (43,146 bytes). No raw data committed. This validates the
+  known snapshot schema, not a live WFS request on the current date.
+- **Not yet runtime-integrated or ready for PR:** companion operation
+  endpoints and image packaging, authenticated HA proxy, package
+  inventory/actions/cancellation, planner layer controls and details,
+  and HAOS validation remain pending. The existing app behavior is
+  unchanged. Keep this work on the same branch until bundle acceptance.
+- Existing schema-1 Digiroad encoder retains candidate OSM ID, highway,
+  surface, width, condition class and matched source names, but not the
+  condition measurement observation date or road address/carriageway/lane.
+  Existing OSM tile schema lacks road-number `ref`. Investigate a compatible
+  reconciled road-data revision before enabling estimated green or actual
+  whole-road width/surface styling. Do not equate spatial proximity with
+  reliable road-address matching or dataset retrieval with observation
+  time. Road details redesign remains in scope; Street View remains
+  deferred. No speed limits or POI work started.
+- Continued the same uncommitted branch: connected direct-source refresh,
+  version-pinned public snapshot delivery through authenticated HA, manual
+  install/refresh/remove/restore and cancellation, source/year inventory,
+  and three independently selectable installed-only map overlays. Added
+  localized source/work details and revised local road detail cards with
+  source observations and a collapsed diagnostic section. Persist terrain,
+  condition and pavement layer choices in owner preferences, preserving
+  the new settings when an older client submits the legacy key set. The
+  older companion remains usable without the optional pavement capability.
+- Found the original national enrichment cache, including raw condition
+  road number, carriageway, lane and road address observations and the
+  complete OSM way index. The installed Digiroad archive does not retain
+  these fields. A compatible new data revision and validated direction,
+  lane, geometry and whole-way matching are still needed before estimated
+  condition or measured-width/surface reconciliation can be enabled.
+  No estimated-green layer or new road-surface claim has been introduced.
+- Maintainer reported recurring generic map-service failure on installed
+  `03e0a35` while the map remained visible. Browser console showed HTTP
+  503; Network showed an unsuccessful hillshade byte-range request but
+  not its response status/headers. Root cause is not confirmed. Previously
+  any map renderer error left the entire map marked failed until reload.
+  Treat explicit cancellation as normal, name affected sources on partial
+  failure, retry an archive range once after a short 503 delay (same
+  Range/If-Match, no retry after cancellation), and allow a bounded short
+  wait for one of the existing four companion read slots. Do not mask
+  persistent failures or loosen byte-range/ETag rules. The queue correction
+  requires a new companion image; neither change is deployed yet. HAOS
+  retest with pan, zoom and hillshade enabled remains required.
+- Local validation: 39 Node tests passed; the TypeScript check, frontend
+  syntax build, Ruff lint/format (122 files), mypy (34 source files) and
+  diff check passed. The focused Python companion/source/distribution/cache
+  selection passed 103 tests; eight socket-based proxy tests were excluded
+  after earlier loopback binding failures in the execution sandbox. The
+  wider integration/vault selection could not be validated here because
+  the local environment lacks SQLCipher and restricts loopback binding.
+  CI and both HAOS installations remain unverified. No commit/push/release.
+- Completed the conservative schema-2 sequence and overview reference
+  implementation on the same branch. The national prepare-only run verified
+  all 1,170 root regions (1,182 leaves), produced 9,455,543 output lines
+  including 5,720 accepted whole-way display features, and saved the verified
+  641,029,865-byte sequence (SHA-256
+  a19dca48bb93319e32ecc0a2e5cc96baf33312f65c10d2855220c146540a5249)
+  with resumable recipe/checkpoint in the local test work directory. No raw
+  public data committed. The sparse accepted coverage justifies keeping the
+  class-based stroke as a minimum, rather than reducing the fallback map.
+- Maintainer confirmed the previous stable class-based road style resolved
+  the jagged alternating widths. Added an equally darkened one-pixel casing
+  on each side of the widest blue gravel class only (#0F41B0), including the
+  legend; no width or other palette changes. Both legacy class-based and
+  schema-2 measured-width styles retain the agreed visible floor. New
+  casing still needs HAOS visual verification.
+- Built and validated all 508,761 eligible nationwide condition references
+  in 128 members: 137,162,009 bytes uncompressed, largest 3,232,969 bytes;
+  reference-only ZIP 26,486,789 bytes passed overview validation. Replayed
+  the verified 2026 road/gravel work snapshot as of 2027-01-02: 112,899
+  references on roads with work, 28,038 estimated fragments, 10,537,478
+  serialized feature bytes, 5.6 s on the development Mac (not HAOS).
+  These are fragment counts, not unique roads or evidence that work was
+  completed. End-to-end PMTiles/overview generation remains pending.
+- Added separate bounded estimate request handling, generation recheck,
+  lazy loading and source replacement without recreating the map style.
+  Clear stale estimates when source operations start; retain measured
+  condition on incompatibility or failed estimate. Local endpoint tests
+  cover schema/version mismatch, missing conversion-year evidence and
+  concurrent changes. No change to Valhalla routing.
+- Final local round: 148 focused Python tests passed, eight socket-based
+  proxy tests deselected (sandbox loopback restriction); 42 Node tests,
+  TypeScript, frontend build, Ruff lint/format (126 files), mypy (35 source
+  files) and diff check passed. Docker socket inaccessible in this session;
+  maintainer must resume GDAL/Planetiler from the checkpoint and build the
+  matching overview before final package and HAOS acceptance. Full
+  SQLCipher/lifecycle and physical-device validation still outstanding.
+  No commit, push, PR, publication or installation attempted.
+- Maintainer reported the centered layer toolbar overlapped the map's
+  expanded attribution strip. Raised its minimum bottom inset from 28 to
+  44 CSS pixels and reserve the actual attribution height plus a 12-pixel
+  gap with a resize observer. The popup uses the remaining viewport height;
+  on mobile only navigation is raised, not attribution. Preserve the
+  renderer's attribution toggle, full source credits and links, and
+  existing default attribution behavior. Do not hide or shorten required
+  credit text without a source-by-source review. No new dependencies.
+  Added browser regressions for collapsed/expanded attribution at 320,
+  390 and 1440 pixels. All 42 Node tests, TypeScript, frontend build and
+  Ruff checks of the changed browser tests passed. Local browser test
+  launch failed before executing assertions (Mac Mach port permission
+  denied); visual verification and CI remain pending. Same branch, no push.
+- Maintainer completed the GDAL/Planetiler build on Mac Studio (arm64).
+  Reviewed the supplied log: GDAL compressed sequence smoke test passed;
+  Planetiler's container-local hostname resolution error was nonfatal and
+  archive generation completed in 2m29s. Independently decoded six
+  locations at zooms 10/12/14 with the schema-2 inspector: 292,378 tiles,
+  1,683 sampled reconciled feature occurrences (not unique ways), and both
+  expected source layers. The final Digiroad archive is 559,385,692 bytes,
+  SHA-256 756f3abccf383ddd1a51889ff0df32169fe93a5cd6ed454b6b81406bded90183.
+- Built the matching schema-2 overview using the verified original OSM base,
+  new Digiroad and line sequence. 45,366 barriers, condition z8/z9 and
+  508,761 eligible condition references. Final archive 34,230,086 bytes,
+  SHA-256 bc6178bb92a18355c9f2dc8af446513bf017c30e2e36aaffd913e45a9a77f65b.
+  Archive members, checksums and manifest dependency pins verified.
+- Exercised the actual production local package installation/change
+  functions with real archives in an isolated temporary cache: install
+  original base, Digiroad and overview; update Digiroad then overview;
+  restore the old overview and Digiroad; restore the new pair again.
+  All passed, previous versions retained, and mismatched overview condition
+  availability correctly disabled while barriers remained available.
+  No HAOS installation or share changes; isolated test cache removed.
+- Replayed the three original 2026 source files, checking original SHA-256
+  and validating all pages via production snapshot functions. The actual
+  built overview and validated snapshots produce 28,038 estimated
+  fragments, retaining original measured classes 1–3, in 10,565,662
+  bytes and 5.97 s on Mac Studio (cache reuse also verified).
+  No live WFS, HAOS performance or actual pavement completion asserted.
+  Both local data packages are ready for a subsequent HAOS test after
+  compatible TrackAtlas and companion software updates. The combined
+  branch has not been committed or pushed; CI and HAOS acceptance pending.
+- PR CI run 53308876761 (head 4da91b0): Hassfest, Ruff, mypy,
+  TypeScript, Node tests/build, experiment Node tests and barrier/hillshade
+  tests passed. Main pytest collection stopped because the console-script
+  entry point did not include the repository root in sys.path; the new
+  road reconciliation test imports the offline experiments module. Reproduced
+  with the local pytest executable, then configured pytest's repository-relative
+  pythonpath in pyproject.toml (test environment only, no runtime or builder
+  changes). The four previously uncollectable tests and all 148 focused
+  tests passed via the same console entry point; eight socket tests remain
+  excluded locally. Ruff lint/format (126 files), mypy (35 files) and diff
+  check passed. Full local collection separately remains blocked by absent
+  fitdecode and SQLCipher dependencies; the experiments import error is
+  gone. Full CI rerun required; no checks removed or weakened.

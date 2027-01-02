@@ -22,6 +22,8 @@ _ARCHIVES = (
     "hillshade.pmtiles",
     "sea.pmtiles",
 )
+_PAVEMENT = ("pavement-roads", "pavement-cycling", "pavement-gravel")
+_PAVEMENT_LIMIT = 32 * 1024 * 1024
 _VERSION = re.compile(r'"[0-9a-f]{64}"')
 MANAGEMENT_KEY = "trackatlas_map_management_key"
 _LIMIT_KEY = "trackatlas_public_map_requests"
@@ -48,6 +50,7 @@ async def catalog_headers(hass: HomeAssistant, key: str) -> dict[str, str]:
         "X-TrackAtlas-Management": key,
         "X-TrackAtlas-Catalog": "2",
         "X-TrackAtlas-Hillshade": "1",
+        "X-TrackAtlas-Pavement": "1",
     }
     versions = await software_versions(hass)
     running = versions["trackatlas_running_version"]
@@ -104,12 +107,16 @@ class PublicMapView(HomeAssistantView):
             "relief-status",
             "hillshade-status",
             "sea-status",
+            "pavement-status",
+            "condition-estimate",
+            *_PAVEMENT,
         ):
             return web.Response(status=404)
         byte_range = None
         headers = {}
         if resource in ("package-inventory", "package-updates"):
             headers["X-TrackAtlas-Hillshade"] = "1"
+            headers["X-TrackAtlas-Pavement"] = "1"
             if key := hass.data.get(MANAGEMENT_KEY):
                 headers.update(await catalog_headers(hass, key))
             elif resource == "package-updates":
@@ -119,19 +126,36 @@ class PublicMapView(HomeAssistantView):
             if byte_range is None:
                 return web.Response(status=416)
             headers["Range"] = f"bytes={byte_range[0]}-{byte_range[1]}"
-        if resource in _ARCHIVES or is_binary:
+        if (
+            resource in _ARCHIVES
+            or is_binary
+            or resource in _PAVEMENT
+            or resource == "condition-estimate"
+        ):
             version = request.headers.get("If-Match")
             if version is not None:
                 if not _VERSION.fullmatch(version):
                     return web.Response(status=400)
                 headers["If-Match"] = version
-        limit = hass.data.setdefault(_LIMIT_KEY, asyncio.Semaphore(4))
+            elif resource in _PAVEMENT or resource == "condition-estimate":
+                return web.Response(status=400)
+        if resource == "condition-estimate":
+            limit = hass.data.setdefault(
+                "trackatlas_condition_estimate_requests", asyncio.Semaphore(1)
+            )
+        elif resource in _PAVEMENT or resource == "pavement-status":
+            limit = hass.data.setdefault(
+                "trackatlas_pavement_requests", asyncio.Semaphore(1)
+            )
+        else:
+            limit = hass.data.setdefault(_LIMIT_KEY, asyncio.Semaphore(4))
+        timeout = 60 if resource == "condition-estimate" else 10
         try:
             async with (
-                asyncio.timeout(12),
+                asyncio.timeout(timeout + 2),
                 limit,
                 ClientSession(
-                    timeout=ClientTimeout(total=10),
+                    timeout=ClientTimeout(total=timeout),
                     cookie_jar=DummyCookieJar(),
                     trust_env=False,
                     auto_decompress=False,
@@ -157,6 +181,10 @@ class PublicMapView(HomeAssistantView):
                     maximum = _MAX_RANGE if is_binary else 4096
                     if resource == "package-inventory":
                         maximum = 64 * 1024
+                    if resource in _PAVEMENT or resource == "condition-estimate":
+                        maximum = _PAVEMENT_LIMIT
+                    if resource == "pavement-status":
+                        maximum = 16 * 1024
                     if byte_range is not None:
                         content_range = response.headers.get("Content-Range", "")
                         match = _CONTENT_RANGE.fullmatch(content_range)
@@ -189,6 +217,15 @@ class PublicMapView(HomeAssistantView):
                         byte_range is not None and len(body) != maximum
                     ):
                         return web.Response(status=502)
+                    if resource in _PAVEMENT:
+                        # Validate the advertised generation across the local proxy.
+                        from hashlib import sha256
+
+                        digest = await hass.async_add_executor_job(
+                            lambda: sha256(body).hexdigest()
+                        )
+                        if f'"{digest}"' != headers["If-Match"]:
+                            return web.Response(status=502)
                     return web.Response(
                         status=expected,
                         body=bytes(body),
@@ -239,12 +276,13 @@ class PublicMapView(HomeAssistantView):
                 async with asyncio.timeout(5):
                     body = await request.content.readexactly(length)
                 command = json.loads(body)
-                if not isinstance(command, dict) or set(command) != {
-                    "kind",
-                    "action",
-                    "expected_current",
-                    "expected_candidate",
-                }:
+                fields = {"kind", "action", "expected_current", "expected_candidate"}
+                if not isinstance(command, dict):
+                    return web.Response(status=400)
+                if command.get("kind") in _PAVEMENT:
+                    if set(command) != fields | {"source_year"}:
+                        return web.Response(status=400)
+                elif set(command) != fields:
                     return web.Response(status=400)
             except (
                 ValueError,
