@@ -7710,17 +7710,49 @@ def test_touch_pinch_zooms_history_map_without_opening_activity(chromium, mode):
     page.goto(f"{ORIGIN}/?locked&bulk&farTrack")
     page.get_by_label("Vault passphrase").fill("synthetic pinch test")
     page.get_by_role("button", name="Unlock vault").click()
-    page.get_by_role("button", name=mode, exact=True).click()
-    page.wait_for_function("window.mapDetails.some(Boolean)")
-    initial = page.evaluate("window.mapDetails.filter(Boolean).at(-1)[2]")
+    # Wait for the initial routes result before switching modes. A pending
+    # restore can otherwise replace the canvas during the touch gesture.
+    expect(page.locator(".map-summary dd").first).to_have_text("2")
+    page.wait_for_function("window.mapDetails.at(-1)?.length === 4")
+    if mode == "Heatmap":
+        requests = page.evaluate("window.mapRequests")
+        page.get_by_role("button", name=mode, exact=True).click()
+        expect(page.locator(".map-heat-legend")).to_be_visible()
+        page.wait_for_function(
+            "count => window.mapRequests > count "
+            "&& window.mapDetails.at(-1)?.length === 4",
+            arg=requests,
+        )
+    expect(page.get_by_role("button", name=mode, exact=True)).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(page.locator(".map-status")).to_have_text("")
+    initial = page.evaluate("window.mapDetails.at(-1)[2]")
+    # The heatmap's taller summary and basemap consent controls may cover
+    # fixed screen coordinates. Find an actual unobstructed canvas row for
+    # all four touch positions, without dismissing or hiding controls.
+    canvas = page.locator(".map-surface > canvas")
+    y = canvas.evaluate(
+        """canvas => {
+            const rect = canvas.getBoundingClientRect();
+            const root = canvas.getRootNode();
+            for (const fraction of [.45, .40, .35, .30, .25, .50, .55]) {
+                const y = Math.round(rect.top + rect.height * fraction);
+                if ([75, 155, 235, 315].every(x =>
+                    root.elementFromPoint(x, y) === canvas)) return y;
+            }
+            return null;
+        }"""
+    )
+    assert y is not None, "No unobstructed map surface for the two-finger gesture"
     client = page.context.new_cdp_session(page)
     client.send(
         "Input.dispatchTouchEvent",
         {
             "type": "touchStart",
             "touchPoints": [
-                {"x": 155, "y": 400, "id": 1},
-                {"x": 235, "y": 400, "id": 2},
+                {"x": 155, "y": y, "id": 1},
+                {"x": 235, "y": y, "id": 2},
             ],
         },
     )
@@ -7729,8 +7761,8 @@ def test_touch_pinch_zooms_history_map_without_opening_activity(chromium, mode):
         {
             "type": "touchMove",
             "touchPoints": [
-                {"x": 75, "y": 400, "id": 1},
-                {"x": 315, "y": 400, "id": 2},
+                {"x": 75, "y": y, "id": 1},
+                {"x": 315, "y": y, "id": 2},
             ],
         },
     )

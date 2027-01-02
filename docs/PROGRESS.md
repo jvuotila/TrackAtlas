@@ -6523,3 +6523,15 @@ requirements and decision records before starting work.
   mypy (33 files), TypeScript, root Node tests (35), frontend build,
   map pilot Node tests (37), and barrier/hillshade Python tests (18)
   passed. Browser and remaining CI results are still pending after push.
+
+- PR #139 second CI run (53277183320): all earlier checks passed;
+  pytest reported 878 passed, one skipped and one failure in the Heatmap
+  variant of the new pinch-zoom regression (viewport detail did not change
+  before timeout). Routes variant passed. Wait for the selected mode and
+  map result before recording the baseline, and verify touch coordinates
+  hit unobstructed canvas rather than the taller heatmap summary or
+  consent controls. Preserve the actual two-pointer gesture and required
+  reduction in requested map radius. Ruff lint/format and diff checks
+  passed; local Playwright launch again blocked by Mach port permissions.
+  Updated browser test still needs execution on the maintainer's machine
+  or CI; no production code changed in this follow-up.
