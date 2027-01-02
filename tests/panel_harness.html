@@ -19,6 +19,48 @@
     import "/trackatlas-assets/test-version/panel.js";
 
     const params = new URLSearchParams(location.search);
+    // A renderer/PMTiles test double; the production preview still validates
+    // package metadata and builds the real styles without requiring WebGL.
+    if (params.has("plannerBase")) {
+      window.plannerInstalledPackages = new Set(
+        ["plannerDigiroad", "plannerTerrain", "plannerHillshade"].filter(flag => params.has(flag))
+      );
+      window.pmtiles = {
+        PMTiles: class {
+          constructor(source) { this.url = source.getKey(); }
+          async getHeader() {
+            return this.url.endsWith("hillshade.pmtiles")
+              ? {specVersion: 3, tileType: 2, minZoom: 8, maxZoom: 11}
+              : {specVersion: 3, minZoom: 4, maxZoom: 14};
+          }
+          async getMetadata() {
+            const ids = this.url.endsWith("digiroad.pmtiles") ? ["digiroad"]
+              : this.url.endsWith("contours.pmtiles") ? ["contours"] : ["roads", "barriers"];
+            return {vector_layers: ids.map(id => ({id}))};
+          }
+        },
+        Protocol: class { add() {} tile() {} },
+      };
+      window.maplibregl = {
+        Map: class {
+          constructor(options) { this.style = options.style; }
+          on(event, callback) { if (event === "idle") queueMicrotask(callback); }
+          addControl() {}
+          remove() {}
+          getZoom() { return 12; }
+          queryRenderedFeatures() { return []; }
+          getLayer(id) { return this.style.layers.find(layer => layer.id === id); }
+          getLayoutProperty(id, name) { return this.getLayer(id)?.layout?.[name]; }
+          setLayoutProperty(id, name, value) {
+            (this.getLayer(id).layout ??= {})[name] = value;
+          }
+          setStyle(style) { this.style = style; }
+        },
+        NavigationControl: class {},
+        addProtocol() {},
+        removeProtocol() {},
+      };
+    }
     function syntheticSpeedRoutes(routes, range) {
       const speeds = [108, 75, 120, 45, 168, 93];
       let maximum = null;
@@ -57,7 +99,11 @@
     let recoveryPending = false;
     let localHttpEnabled = params.has("localHttpEnabled");
     let osmAllowed = params.has("osmAllowed");
-    const transport = params.get("transport") ?? "secure";
+    let transport = params.get("transport") ?? "secure";
+    window.setVaultTransport = (value) => { transport = value; };
+    window.setVaultState = (value) => { state = value; };
+    window.pauseNextVaultStatus = false;
+    window.failNextVaultStatus = false;
     window.vaultRequests = [];
     window.archiveRequests = [];
     let archives = params.has("archiveLayout")
@@ -330,7 +376,25 @@
           window.plannerStatusSignal = options.signal;
           const missing = () => resolve(Response.json({error: "not_installed"}, {status: 404}));
           if (params.has("waitPlanner")) window.finishPlannerStatus = missing;
+          else if (params.has("plannerBase")) resolve(Response.json({
+            region: "finland", schema: 5, bytes: 1024, sha256: "a".repeat(64),
+          }));
           else missing();
+          return;
+        }
+        if (path.startsWith("/api/trackatlas/public-map/") && path.endsWith("-status")) {
+          const kinds = {
+            "digiroad-status": "plannerDigiroad",
+            "terrain-status": "plannerTerrain",
+            "hillshade-status": "plannerHillshade",
+          };
+          const flag = kinds[path.split("/").at(-1)];
+          if (flag && window.plannerInstalledPackages?.has(flag)) {
+            resolve(Response.json({
+              region: "finland", schema: 1, bytes: 1024, sha256: "b".repeat(64),
+              base_sha256: "a".repeat(64), delivered: "2027-01-01",
+            }));
+          } else resolve(Response.json({error: "not_installed"}, {status: 404}));
           return;
         }
         if (path === "/api/trackatlas/usage-report") {
@@ -1325,6 +1389,11 @@
           },
         };
         window.finishStatus = () => {
+          if (!body.action && window.failNextVaultStatus) {
+            window.failNextVaultStatus = false;
+            reject(new Error("synthetic status connection failure"));
+            return;
+          }
           if (params.has("deny")) {
             resolve(Response.json({error: "forbidden"}, {status: 403}));
             return;
@@ -1375,7 +1444,9 @@
             }),
           }));
         };
-        if (!params.has("wait") &&
+        if (!body.action && window.pauseNextVaultStatus) {
+          window.pauseNextVaultStatus = false;
+        } else if (!params.has("wait") &&
             !(params.has("waitPassphraseChange") && body.action === "change_passphrase")) {
           window.finishStatus();
         }

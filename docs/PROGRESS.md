@@ -6362,3 +6362,55 @@ requirements and decision records before starting work.
   the explicit visual assumption. 35 Node tests, frontend build, strict
   TypeScript, two package tests, four MapLibre style validations and diff
   checks passed. Actual HAOS visual acceptance remains pending.
+
+### RP02 — Planner resume regression (2027-01-02)
+
+- PR #137 merged; this fix starts at main `6b6d176`. The user reports
+  an unintended return to Routes/Heatmap after an inactive tab without
+  a vault unlock prompt. Identified gaps: the previous polling loop
+  stopped after a failed status request, restored only on a change of
+  vault state rather than a change of permitted access, and discarded
+  an explicit queued mode choice if the status request failed.
+- Restore saved planner mode and layers after an authorized status
+  response, including recovery from denied transport with an unlocked
+  vault. Recheck status on visibility, online and page restoration;
+  keep 30-second retries for transient status failures. Reconcile
+  an outstanding explicit mode save only after successful authorized
+  recovery. Do not automatically unlock or replay private mutations.
+  No package, companion image or data migration is needed.
+- Added five controlled browser regression scenarios for background
+  failure in both history modes, transport restoration, a queued mode
+  selection and reconnect, and a real vault lock on resume. Local
+  Chromium launch was denied by macOS Mach port restrictions; the
+  browser scenarios require CI and the actual reported HAOS lifecycle
+  still requires maintainer acceptance. TypeScript, build, 35 Node
+  tests, two package tests, Python lint and diff validation passed.
+
+- Existing backend preference/idle-deadline tests could not collect in the
+  local Python environment because `sqlcipher3` is missing; CI must run
+  them with the normal dependency set.
+
+- Added the approved bottom-centered layer toolbar to the same planner
+  resume branch, with a grouped upward disclosure, touch targets,
+  keyboard focus, sage hover and green active styling. Kept development
+  details/status/refresh at upper left. The existing five layer preferences
+  and API contract are unchanged. Show the toolbar only with compatible
+  base data, condition only with compatible Digiroad, and terrain choices
+  only with their validated archives. Hide whole empty groups (including
+  heading and divider). Speed limits, service-station chains and outdoor
+  accommodation are prepared as hidden controls pending their respective
+  package implementations. No data downloads, dependencies or migrations.
+  Added synthetic renderer-boundary browser scenarios for desktop/mobile
+  layout, package presence/removal, hidden groups, hover, keyboard/outside
+  dismissal, persistence and all supported languages. TypeScript, build,
+  35 Node tests, two package/locale tests, Ruff and diff checks passed.
+  Twelve targeted browser cases were attempted but Chromium could not
+  start because macOS denied its Mach port; CI and visual HAOS QA remain.
+
+- PR #138 CI initially reported 874 passed, two failed and one skipped.
+  Both failures targeted a hidden backup passphrase input instead of the
+  vault entry form in the localized mobile planner test. Scoped the
+  locator to the real unlock form; no product behavior or assertions
+  changed. Ruff lint/format and diff checks passed. Local Chromium
+  still cannot launch due to macOS Mach port permissions; CI rerun
+  required before merge.

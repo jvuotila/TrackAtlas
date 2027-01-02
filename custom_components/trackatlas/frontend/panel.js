@@ -534,7 +534,9 @@ class TrackAtlasPanel extends HTMLElement {
   /** @type {MapMode} */
   #mapMode = "routes";
   #historyRestorePending = false;
-  #restorePlanner = false;
+  /** @type {boolean | undefined} Explicit mode selection awaiting persistence. */
+  #pendingPlannerPreference;
+  #statusRetryPending = false;
   /** @type {LibraryMap | undefined} */
   #mapResult;
   /** @type {number | undefined} */
@@ -962,7 +964,7 @@ class TrackAtlasPanel extends HTMLElement {
           .activity-launcher, .map-information, .map-zoom, .map-attribution,
           .map-tiles, .map-profile-marker, .map-speed-tooltip) { display: none; }
         .map-surface[data-mode="planner"] > canvas { display: none; }
-        .route-planner { position: absolute; inset: 0; overflow: hidden; z-index: 0; }
+        .route-planner { position: absolute; inset: 0; overflow: hidden; z-index: 0; container-type: size; }
         /* MapLibre loads its own position: relative rule after these styles. */
         .route-planner > .local-map-canvas { position: absolute; inset: 0; }
         .local-map-panel {
@@ -983,6 +985,96 @@ class TrackAtlasPanel extends HTMLElement {
         .local-map-panel label:not([hidden]) { display: flex; align-items: center; gap: 8px; min-height: 44px; }
         .local-map-panel input { accent-color: var(--primary-color, Highlight); }
         .local-map-panel p { margin: 4px 0; font-size: .8rem; }
+        .local-map-layer-controls {
+          position: absolute; z-index: 2; inset: auto auto max(28px, env(safe-area-inset-bottom)) 50%;
+          transform: translateX(-50%); display: flex;
+          align-items: center; gap: 4px; padding: 6px; box-sizing: border-box;
+          max-width: calc(100% - 112px); border: 1px solid var(--workspace-border);
+          border-radius: 16px; background: var(--workspace-surface); box-shadow: var(--workspace-shadow);
+          color: var(--primary-text-color, CanvasText); font-size: .85rem;
+        }
+        .local-map-layer-controls > label, .local-map-layer-menu > summary {
+          min-height: 44px; padding: 4px 10px; box-sizing: border-box;
+          border-radius: 10px; font-weight: 600; cursor: pointer;
+        }
+        .local-map-layer-controls > label { position: relative; }
+        .local-map-layer-controls > label::before {
+          content: ""; position: absolute; inset: 10px auto 10px -2px;
+          border-inline-start: 1px solid var(--workspace-border);
+        }
+        .local-map-layer-menu > summary {
+          list-style: none; display: flex; align-items: center; gap: 8px;
+        }
+        .local-map-layer-menu > summary::-webkit-details-marker { display: none; }
+        .local-map-layer-menu > summary svg {
+          width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor;
+          stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+        }
+        .local-map-layer-menu > summary .map-chevron { width: 12px; height: 12px; }
+        .local-map-layer-menu[open] > summary {
+          color: var(--workspace-accent); background: var(--workspace-selected);
+        }
+        .local-map-layer-menu[open] > summary .map-chevron { transform: rotate(180deg); }
+        .local-map-layer-popup {
+          position: absolute; inset: auto auto calc(100% + 8px) 0;
+          width: min(300px, calc(100cqw - 24px)); max-height: max(100px, calc(100cqh - var(--map-panel-top, 86px) - 112px));
+          padding: 8px; overflow: auto; overscroll-behavior: contain; box-sizing: border-box;
+          border: 1px solid var(--workspace-border); border-radius: 16px;
+          background: var(--workspace-surface); box-shadow: var(--workspace-shadow);
+        }
+        .local-map-layer-controls[hidden], .local-map-layer-controls [hidden] { display: none; }
+        .local-map-layer-popup section:not([hidden]) ~ section:not([hidden]) {
+          border-top: 1px solid var(--workspace-border); margin-top: 6px; padding-top: 8px;
+        }
+        .local-map-layer-popup h3 {
+          margin: 8px 10px 4px; font-size: .68rem; letter-spacing: .08em;
+          text-transform: uppercase; color: var(--secondary-text-color, CanvasText);
+        }
+        .local-map-layer-controls label {
+          display: flex; flex-direction: row-reverse; align-items: center; justify-content: space-between;
+          gap: 10px; min-width: 0;
+        }
+        .local-map-layer-controls label > span { min-width: 0; overflow-wrap: anywhere; }
+        .local-map-layer-popup label {
+          min-height: 44px; padding: 4px 10px; box-sizing: border-box;
+          border-radius: 10px; font-weight: 600; cursor: pointer;
+        }
+        .local-map-layer-controls input[type="checkbox"] {
+          appearance: none; inline-size: 32px; block-size: 18px; flex: none; margin: 0;
+          border: 0; border-radius: 999px;
+          background: radial-gradient(circle, #fff 0 5px, transparent 6px) left center / 18px 18px no-repeat,
+            light-dark(#c5cec5, #59665c);
+          cursor: pointer;
+        }
+        .local-map-layer-controls input[type="checkbox"]:checked {
+          background-position: right center; background-color: var(--workspace-action);
+        }
+        .local-map-layer-controls label:has(input:disabled) {
+          color: var(--secondary-text-color, CanvasText); cursor: default;
+        }
+        .local-map-layer-controls input:disabled { opacity: .48; cursor: default; }
+        .local-map-layer-controls input:disabled:checked { background-color: light-dark(#c5cec5, #59665c); }
+        .local-map-layer-controls label:has(input:focus-visible) {
+          outline: 2px solid var(--workspace-accent); outline-offset: -2px;
+        }
+        .local-map-layer-controls input:focus-visible { outline: none; }
+        .local-map-layer-menu > summary:focus-visible { outline-color: var(--workspace-accent); }
+        @media (hover: hover) {
+          .local-map-layer-controls label:not(:has(input:disabled)):hover,
+          .local-map-layer-menu:not([open]) > summary:hover {
+            background: color-mix(in srgb, var(--workspace-surface) 82%, #879179);
+          }
+          .local-map-layer-menu[open] > summary:hover { background: var(--workspace-tint); }
+        }
+        @container (max-width: 760px) {
+          .local-map-layer-controls {
+            width: min(430px, calc(100% - 24px)); max-width: none;
+            display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+          }
+          .local-map-layer-controls > label::before { display: none; }
+          .local-map-layer-popup { width: min(300px, calc(100cqw - 24px)); max-height: max(100px, calc(100cqh - var(--map-panel-top, 86px) - 160px)); }
+          .local-map-canvas .maplibregl-ctrl-bottom-right { bottom: 120px; }
+        }
         .local-map-canvas .maplibregl-ctrl-group button { width: 44px; height: 44px; }
         .map-ribbon svg { width: 16px; height: 16px; flex: none; }
         .map-filters .map-chevron { width: 12px; height: 12px; }
@@ -1894,7 +1986,7 @@ class TrackAtlasPanel extends HTMLElement {
         #activity-editor .editor-actions { display: flex; flex-wrap: wrap; gap: 8px; }
         #activity-editor legend, #classification-editor legend, #bulk-editor legend, #delete-editor legend { font-weight: bold; margin-bottom: 8px; }
         .activity-name { display: block; }
-        :is(.workspace, .map-ribbon, .map-filter-popover, .map-track-detail, .map-library-controls, .archives-dialog, .backup-dialog) {
+        :is(.workspace, .map-ribbon, .map-filter-popover, .map-track-detail, .map-library-controls, .archives-dialog, .backup-dialog, .local-map-layer-controls) {
           --workspace-surface: var(--card-background-color, Canvas);
           --workspace-accent: light-dark(#087135, #8bdb9e);
           --workspace-action: #087135;
@@ -2172,11 +2264,6 @@ class TrackAtlasPanel extends HTMLElement {
             <div class="local-map-panel">
               <details class="local-map-options">
                 <summary></summary>
-                <label><input class="local-map-gates" data-planner-layer="gates" type="checkbox"><span></span></label>
-                <label><input class="local-map-dark" data-planner-layer="dark" type="checkbox"><span></span></label>
-                <label hidden><input class="local-map-digiroad-condition" data-planner-layer="condition" type="checkbox"><span></span></label>
-                <label hidden><input class="local-map-hillshade" data-planner-layer="hillshade" type="checkbox" checked><span></span></label>
-                <label hidden><input class="local-map-terrain" data-planner-layer="terrain" type="checkbox"><span></span></label>
                 <details class="local-map-diagnostics" hidden>
                   <summary></summary>
                   <label><input class="local-map-digiroad-coverage" type="checkbox"><span></span></label>
@@ -2188,6 +2275,41 @@ class TrackAtlasPanel extends HTMLElement {
               <p class="local-map-status" role="status"></p>
               <p class="local-map-preference-status" aria-live="polite" hidden></p>
               <button type="button" class="local-map-refresh" hidden></button>
+            </div>
+            <div class="local-map-layer-controls" hidden>
+              <details class="local-map-layer-menu">
+                <summary>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"/></svg>
+                  <span></span>
+                  <svg class="map-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+                </summary>
+                <div class="local-map-layer-popup">
+                  <section>
+                    <label><input class="local-map-dark" role="switch" data-planner-layer="dark" type="checkbox"><span></span></label>
+                  </section>
+                  <section class="local-map-terrain-group" hidden>
+                    <h3 class="local-map-terrain-heading"></h3>
+                    <label hidden><input class="local-map-hillshade" role="switch" data-planner-layer="hillshade" type="checkbox" checked disabled><span></span></label>
+                    <label hidden><input class="local-map-terrain" role="switch" data-planner-layer="terrain" type="checkbox" disabled><span></span></label>
+                  </section>
+                  <section class="local-map-fuel-group" hidden>
+                    <h3 class="local-map-fuel-heading"></h3>
+                    <label><input role="switch" type="checkbox" disabled><span>ABC</span></label>
+                    <label><input role="switch" type="checkbox" disabled><span>Neste</span></label>
+                    <label><input role="switch" type="checkbox" disabled><span>SEO</span></label>
+                    <label><input role="switch" type="checkbox" disabled><span>ST1</span></label>
+                  </section>
+                  <section class="local-map-outdoor-group" hidden>
+                    <h3 class="local-map-outdoor-heading"></h3>
+                    <label><input class="local-map-campsites" role="switch" type="checkbox" disabled><span></span></label>
+                    <label><input class="local-map-shelters" role="switch" type="checkbox" disabled><span></span></label>
+                    <label><input class="local-map-cabins" role="switch" type="checkbox" disabled><span></span></label>
+                  </section>
+                </div>
+              </details>
+              <label><input class="local-map-gates" role="switch" data-planner-layer="gates" type="checkbox"><span></span></label>
+              <label hidden><input class="local-map-digiroad-condition" role="switch" data-planner-layer="condition" type="checkbox" disabled><span></span></label>
+              <label hidden><input class="local-map-speed-limits" role="switch" type="checkbox" disabled><span></span></label>
             </div>
           </section>
           <div class="map-profile-marker" aria-hidden="true" hidden></div>
@@ -3418,7 +3540,7 @@ class TrackAtlasPanel extends HTMLElement {
           const leavingPlanner = this.#plannerActive;
           this.#closeRoutePlanner();
           this.#mapMode = action;
-          if (leavingPlanner) this.#saveSetting({action: "set_planner_active", active: false});
+          if (leavingPlanner) this.#rememberPlannerMode(false);
           if (this.#historyRestorePending) void this.#loadLibraryMap("restore", false, action);
           else void this.#loadLibraryMap("remember");
         }
@@ -3501,6 +3623,9 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   connectedCallback() {
+    document.addEventListener("visibilitychange", this.#resumeStatus);
+    window.addEventListener("online", this.#resumeStatus);
+    window.addEventListener("pageshow", this.#resumeStatus);
     this.#toolbarObserver.observe(this.#mapToolbar);
     this.#toolbarObserver.observe(this.#mapSurface);
     this.#toolbarObserver.observe(this.#workspace);
@@ -3521,10 +3646,21 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    document.removeEventListener("visibilitychange", this.#resumeStatus);
+    window.removeEventListener("online", this.#resumeStatus);
+    window.removeEventListener("pageshow", this.#resumeStatus);
     this.#toolbarObserver.disconnect();
     this.#map.disconnect();
     this.#resetSession();
   }
+
+  // Returning to a suspended tab must recheck authorization, not unlock the vault.
+  #resumeStatus = () => {
+    if (document.visibilityState === "visible" &&
+        (this.#state === "unlocked" || this.#statusRetryPending)) {
+      void this.#load();
+    }
+  };
 
   #clearSoftwareVersions() {
     window.clearTimeout(this.#softwareVersionsTimer);
@@ -3851,6 +3987,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#plannerAbort?.abort();
     this.#plannerAbort = undefined;
     this.#plannerActive = false;
+    const menu = this.shadowRoot?.querySelector(".local-map-layer-menu");
+    if (menu instanceof HTMLDetailsElement) menu.open = false;
   }
 
   async #openRoutePlanner(remember = false) {
@@ -3862,7 +4000,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#closeMapTrack(false);
     this.#closeRoutePlanner();
     this.#plannerActive = true;
-    if (remember) this.#saveSetting({action: "set_planner_active", active: true});
+    if (remember) this.#rememberPlannerMode(true);
     // The persisted history mode and filters remain independent of this local map.
     this.#mapAbort?.abort();
     this.#mapAbort = undefined;
@@ -3884,7 +4022,29 @@ class TrackAtlasPanel extends HTMLElement {
       if (element) element.textContent = value;
     };
     workspace.setAttribute("aria-label", text.mapRoutePlanner);
-    label(".local-map-options > summary", text.localMapLayers);
+    label(".local-map-options > summary", text.localMapDevelopment);
+    label(".local-map-layer-menu > summary > span", text.localMapLayers);
+    label(".local-map-terrain-heading", text.localMapTerrainLayers);
+    label(".local-map-fuel-heading", text.localMapFuelStations);
+    label(".local-map-outdoor-heading", text.localMapOutdoorAccommodation);
+    label(".local-map-speed-limits + span", text.localMapSpeedLimits);
+    label(".local-map-campsites + span", text.localMapCampsites);
+    label(".local-map-shelters + span", text.localMapShelters);
+    label(".local-map-cabins + span", text.localMapCabins);
+    const menu = /** @type {HTMLDetailsElement} */ (workspace.querySelector(".local-map-layer-menu"));
+    /** @type {HTMLElement} */ (workspace.querySelector(".local-map-layer-controls")).hidden = true;
+    // A disclosure stays open for repeated selection, but an outside click or Escape closes it.
+    this.shadowRoot?.addEventListener("pointerdown", (event) => {
+      if (event.target instanceof Node &&
+          !workspace.querySelector(".local-map-layer-controls")?.contains(event.target)) menu.open = false;
+    }, {signal: controller.signal});
+    workspace.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && menu.open) {
+        menu.open = false;
+        menu.querySelector("summary")?.focus();
+        event.stopPropagation();
+      }
+    }, {signal: controller.signal});
     label(".local-map-gates + span", text.localMapGates);
     label(".local-map-dark + span", text.localMapDark);
     label(".local-map-diagnostics summary", text.localMapDiagnostics);
@@ -3961,7 +4121,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#clearMap();
     this.#mapMode = "routes";
     this.#historyRestorePending = false;
-    this.#restorePlanner = false;
+    this.#pendingPlannerPreference = undefined;
+    this.#statusRetryPending = false;
     this.#drawerSide = "";
     this.#drawerOpener = undefined;
     this.#selectedId = undefined;
@@ -3992,6 +4153,10 @@ class TrackAtlasPanel extends HTMLElement {
     const request = ++this.#request;
     clearTimeout(this.#timer);
     const previousState = this.#state;
+    const previouslyAccessible = previousState === "unlocked" && this.#transportPermitted();
+    let restoreWorkspace = false;
+    let restorePlanner = false;
+    this.#statusRetryPending = false;
     const previousIdle = this.#idleMinutes;
     const restoreIdleFocus = body?.action === "set_idle" &&
       this.shadowRoot?.activeElement === this.#settingsControls.querySelector('select[name="idle"]');
@@ -4048,15 +4213,6 @@ class TrackAtlasPanel extends HTMLElement {
       if (request !== this.#request) return;
       if (response.ok && ["uninitialized", "locked", "unlocked"].includes(result.state)) {
         this.#state = result.state;
-        if (result.state === "unlocked" && previousState !== "unlocked") {
-          this.#restorePlanner = result.planner_active === true;
-          for (const input of this.shadowRoot?.querySelectorAll("input[data-planner-layer]") ?? []) {
-            if (input instanceof HTMLInputElement && input.dataset.plannerLayer) {
-              const value = result.planner_layers?.[input.dataset.plannerLayer];
-              input.checked = typeof value === "boolean" ? value : input.defaultChecked;
-            }
-          }
-        }
         this.#recoveryConfigured = result.recovery_configured === true;
         if (result.state !== "locked") this.#recoveryNotice = "";
         else if (body?.action === "reset_passphrase") this.#recoveryNotice = "recoveryResetSuccess";
@@ -4066,6 +4222,24 @@ class TrackAtlasPanel extends HTMLElement {
         this.#idleMinutes = result.idle_minutes;
         this.#transport = result.transport;
         this.#localHttpEnabled = result.local_http_enabled === true;
+        if (result.state === "unlocked" && this.#transportPermitted()) {
+          if (this.#pendingPlannerPreference === result.planner_active) {
+            this.#pendingPlannerPreference = undefined;
+          }
+          restoreWorkspace = !previouslyAccessible || this.#closingVault ||
+            body?.action === "restore_archive";
+          if (restoreWorkspace) {
+            restorePlanner = this.#pendingPlannerPreference ?? (result.planner_active === true);
+            for (const input of this.shadowRoot?.querySelectorAll("input[data-planner-layer]") ?? []) {
+              if (input instanceof HTMLInputElement && input.dataset.plannerLayer) {
+                const value = result.planner_layers?.[input.dataset.plannerLayer];
+                input.checked = typeof value === "boolean" ? value : input.defaultChecked;
+              }
+            }
+          }
+        } else if (result.state !== "unlocked") {
+          this.#pendingPlannerPreference = undefined;
+        }
         this.#osmAllowed = result.osm_allowed === true;
         this.#roadEnabled = result.road_matching_enabled;
         this.#roadRemoteActive = result.road_matching_active === true;
@@ -4089,11 +4263,17 @@ class TrackAtlasPanel extends HTMLElement {
           ? "recoveryBadKey" : result.error || "unavailable";
         if (!body || ["vault_locked", "passphrase_change_uncertain", "abandon_uncertain", "restore_uncertain", "not_loaded", "forbidden", "vault_unavailable"].includes(this.#error)) {
           this.#state = ["vault_locked", "passphrase_change_uncertain"].includes(this.#error) ? "locked" : "unavailable";
+          this.#statusRetryPending = !body && response.status >= 500;
+        }
+        if (body?.action === "set_planner_active" && !this.#queuedSettings.has(body.action)) {
+          this.#pendingPlannerPreference = undefined;
         }
       }
     } catch {
       if (request !== this.#request) return;
       this.#state = "unavailable";
+      // Only a read or a non-sensitive mode preference save is safe to recover automatically.
+      this.#statusRetryPending = !body || body.action === "set_planner_active";
       if (body?.action === "change_passphrase" || body?.action === "reset_passphrase") this.#error = "passphrase_change_uncertain";
       if (body?.action === "abandon") this.#error = "abandon_uncertain";
       if (body?.action === "restore_archive") this.#error = "restore_uncertain";
@@ -4141,24 +4321,22 @@ class TrackAtlasPanel extends HTMLElement {
           const control = this.#policy.querySelector('button[role="switch"]:not(:disabled), input[type="checkbox"]');
           if (control instanceof HTMLElement) control.focus();
         }
-        if (this.#state === "unlocked") {
+        if (this.#state === "unlocked" && this.#transportPermitted()) {
           void this.#checkPackageUpdates();
-          if (this.#refreshFilesPending || previousState !== "unlocked" || body?.action === "restore_archive" ||
+          if (restoreWorkspace || this.#refreshFilesPending || body?.action === "restore_archive" ||
               body?.action === "lock" || body?.action === "set_local_http" ||
               previousTransport !== this.#transport ||
               previousLocalHttp !== this.#localHttpEnabled) {
             this.#refreshFilesPending = false;
-            const restore = previousState !== "unlocked" || body?.action === "restore_archive";
-            if (restore) {
+            if (restoreWorkspace) {
               this.#historyRestorePending = true;
-              if (this.#restorePlanner) {
-                this.#restorePlanner = false;
+              if (restorePlanner) {
                 void this.#openRoutePlanner();
               } else {
                 void this.#loadFiles("", false);
                 void this.#loadLibraryMap("restore");
               }
-            } else void this.#loadFiles();
+            } else if (!this.#plannerActive) void this.#loadFiles();
           } else if (!this.#historyRestorePending &&
               (previousRoad !== this.#roadEnabled || (previousRoadActive && !this.#roadRemoteActive) ||
               this.#framingPending || previousQuality !== this.#mapQuality)) {
@@ -4182,10 +4360,19 @@ class TrackAtlasPanel extends HTMLElement {
             // Let the completed save publish its status before the next request starts.
             window.setTimeout(() => this.#flushSettings(), 0);
           }
+          if (restoreWorkspace && this.#pendingPlannerPreference !== undefined) {
+            this.#rememberPlannerMode(this.#pendingPlannerPreference);
+          }
         } else {
           this.#queuedIdleMinutes = undefined;
           this.#queuedFraming = undefined;
           this.#queuedSettings.clear();
+          if (!this.#statusRetryPending && this.#state !== "unlocked") {
+            this.#pendingPlannerPreference = undefined;
+          }
+          if (this.#statusRetryPending || this.#state === "unlocked") {
+            this.#timer = window.setTimeout(() => void this.#load(), 30000);
+          }
         }
         void this.#refreshArchives();
       }
@@ -5350,6 +5537,12 @@ class TrackAtlasPanel extends HTMLElement {
       event.preventDefault();
       save();
     };
+  }
+
+  /** @param {boolean} active */
+  #rememberPlannerMode(active) {
+    this.#pendingPlannerPreference = active;
+    this.#saveSetting({action: "set_planner_active", active});
   }
 
   /** @param {{action: string} & Record<string, string | number | boolean | null>} body

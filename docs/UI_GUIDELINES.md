@@ -168,10 +168,18 @@ All core functions must be available on both mobile and desktop: setup/unlock, G
   status label, not color alone. Clearly distinguish unverified manual
   sections from failed or pending automatic routing.
 
-- Group independent overlays in an accessible Map layers control, usable
-  with mouse, touch and keyboard. Show only implemented layers, preserve
-  map position and active route when toggling, and distinguish unavailable
-  from disabled layers. Keep the private history overlay non-interactive.
+- Center the planner layer toolbar at the bottom of the map. Show the
+  Map layers disclosure, gates, road condition and future speed limits
+  as quick controls; the upward-opening menu groups dark map, terrain,
+  fuel chains and outdoor/overnight locations. Show only implemented layers
+  whose required local packages are installed and compatible. Hide an empty
+  group together with its heading and divider; show no toolbar without the
+  base map. Keep saved preferences for temporarily missing packages.
+  Match the existing green active treatment, subdued sage hover and keyboard
+  focus states; on narrow screens wrap the toolbar and scroll the menu.
+  Retain the upper-left development panel for diagnostics and status only.
+  Preserve the map position and active route when toggling layers. Keep the
+  private history overlay non-interactive.
 - For optional terrain, use muted zoom-dependent contours with readable
   index labels beneath road and route geometry. Maintain legibility in
   both map themes; validate independently with other overlays enabled.
