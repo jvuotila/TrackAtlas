@@ -139,16 +139,23 @@ export async function openPreview(workspace, hass, signal, text) {
   const condition = workspace.querySelector(".local-map-digiroad-condition");
   const terrain = workspace.querySelector(".local-map-terrain");
   const hillshade = workspace.querySelector(".local-map-hillshade");
+  const toolbar = workspace.querySelector(".local-map-layer-controls");
+  const terrainGroup = workspace.querySelector(".local-map-terrain-group");
   const received = workspace.querySelector(".local-map-condition-date");
   received.hidden = true;
+  toolbar.hidden = true;
+  terrainGroup.hidden = true;
   terrain.closest("label").hidden = true;
   hillshade.closest("label").hidden = true;
+  terrain.disabled = true;
+  hillshade.disabled = true;
   let hillshadeDelivered;
   const terrainOptions = () => ({ terrain: terrain.checked, hillshade: hillshade.checked, hillshadeDelivered });
   const note = workspace.querySelector(".local-map-digiroad-note");
   const controls = [coverage, condition];
   diagnostics.hidden = true;
   condition.closest("label").hidden = true;
+  condition.disabled = true;
   note.hidden = true;
   const options = () => ({ coverage: coverage.checked, condition: condition.checked });
   const start = performance.now();
@@ -240,6 +247,7 @@ export async function openPreview(workspace, hass, signal, text) {
         digiroadVersion = info.sha256;
         diagnostics.hidden = false;
         condition.closest("label").hidden = false;
+        condition.disabled = false;
         note.textContent = text.localMapDigiroadNote;
         note.hidden = false;
         received.textContent = conditionDateLabel(info.condition_retrieved, text, hass.language);
@@ -281,7 +289,11 @@ export async function openPreview(workspace, hass, signal, text) {
         }
         protocol.add(optional);
         terrainArchives[kind] = url;
-        if (control) control.closest("label").hidden = false;
+        if (control) {
+          control.closest("label").hidden = false;
+          control.disabled = false;
+          terrainGroup.hidden = false;
+        }
       } catch {
         // Optional data never prevents the base from opening.
       }
@@ -361,6 +373,7 @@ export async function openPreview(workspace, hass, signal, text) {
         .addTo(map);
     });
     map.addControl(new window.maplibregl.NavigationControl(), "bottom-right");
+    toolbar.hidden = false;
     gates.addEventListener("change", () => {
       popup?.remove();
       if (map) setBarrierVisibility(map, gates.checked);

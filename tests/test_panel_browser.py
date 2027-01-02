@@ -107,7 +107,7 @@ def test_panel_waits_for_status_and_handles_denial(chromium, query, message):
 def test_route_planner_replaces_history_controls_and_preserves_filters(chromium, width):
     page = chromium.new_page(viewport={"width": width, "height": 844})
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&bulk&restoreMap&packages&packageUpdates")
+    page.goto(f"{ORIGIN}/?locked&bulk&restoreMap&packages&packageUpdates&plannerBase")
     page.get_by_label("Vault passphrase").fill("synthetic current")
     page.get_by_role("button", name="Unlock vault").click()
     heatmap = page.get_by_role("button", name="Heatmap", exact=True)
@@ -117,9 +117,7 @@ def test_route_planner_replaces_history_controls_and_preserves_filters(chromium,
     expect(page.locator('[data-map="rating"]')).to_have_attribute("data-active", "")
     planner.click()
     workspace = page.get_by_role("region", name="Route planner")
-    expect(workspace.get_by_role("status")).to_have_text(
-        "Finland map package is not installed."
-    )
+    expect(workspace.get_by_role("status")).to_contain_text("Map ready")
     expect(planner).to_have_attribute("aria-pressed", "true")
     expect(planner.locator("span")).to_be_visible()
     expect(heatmap).to_have_attribute("aria-pressed", "false")
@@ -173,17 +171,101 @@ def test_route_planner_replaces_history_controls_and_preserves_filters(chromium,
     expect(page.locator('[data-map="rating"]')).to_have_attribute("data-active", "")
     page.wait_for_function("window.lastMapFilters.rating_range?.[0] === 5")
     planner.click()
-    expect(workspace.get_by_role("status")).to_have_text(
-        "Finland map package is not installed."
-    )
+    expect(workspace.get_by_role("status")).to_contain_text("Map ready")
     expect(workspace.get_by_label("Dark map")).to_be_checked()
     expect(workspace.get_by_label("Gates and barriers")).to_be_checked()
-    workspace.get_by_role("button", name="Refresh", exact=True).click()
-    expect(workspace.get_by_role("status")).to_have_text(
-        "Finland map package is not installed."
-    )
-    assert page.evaluate("window.plannerStatusRequests") == 3
+    assert page.evaluate("window.plannerStatusRequests") == 2
     assert page.evaluate("document.documentElement.scrollWidth === innerWidth")
+    assert not unexpected
+
+
+@pytest.mark.parametrize("width,height", [(320, 568), (390, 844), (1440, 900)])
+def test_route_planner_layer_toolbar_respects_installed_packages(
+    chromium, width, height
+):
+    page = chromium.new_page(
+        viewport={"width": width, "height": height}, has_touch=width < 768
+    )
+    unexpected = serve_panel(page)
+    packages = "&plannerDigiroad&plannerHillshade" if width >= 768 else ""
+    page.goto(f"{ORIGIN}/?locked&plannerActive&plannerBase{packages}")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    workspace = page.get_by_role("region", name="Route planner")
+    expect(workspace.get_by_role("status")).to_contain_text("Map ready")
+    toolbar = workspace.locator(".local-map-layer-controls")
+    bounds = toolbar.bounding_box()
+    surface = workspace.bounding_box()
+    assert bounds and surface
+    assert bounds["x"] >= surface["x"]
+    assert bounds["x"] + bounds["width"] <= surface["x"] + surface["width"]
+    assert bounds["x"] + bounds["width"] / 2 == pytest.approx(
+        surface["x"] + surface["width"] / 2, abs=1
+    )
+    assert bounds["y"] + bounds["height"] >= surface["y"] + surface["height"] - 40
+    expect(workspace.get_by_text("Development details", exact=True)).to_be_visible()
+    gates = toolbar.get_by_role("switch", name="Gates and barriers")
+    condition = toolbar.get_by_role("switch", name="Road condition")
+    speed = toolbar.get_by_role("switch", name="Speed limits")
+    expect(gates).to_be_enabled()
+    if width >= 768:
+        expect(condition).to_be_visible()
+        expect(condition).to_be_enabled()
+    else:
+        expect(condition).not_to_be_visible()
+    expect(speed).not_to_be_visible()
+    trigger = toolbar.get_by_text("Map layers", exact=True)
+    popup = toolbar.locator(".local-map-layer-popup")
+    expect(popup).not_to_be_visible()
+    trigger.click()
+    expect(popup).to_be_visible()
+    popup_bounds = popup.bounding_box()
+    assert popup_bounds
+    assert popup_bounds["x"] >= surface["x"]
+    assert popup_bounds["x"] + popup_bounds["width"] <= surface["x"] + surface["width"]
+    assert popup_bounds["y"] + popup_bounds["height"] < bounds["y"]
+    expect(popup.locator(".local-map-fuel-group")).not_to_be_visible()
+    expect(popup.locator(".local-map-outdoor-group")).not_to_be_visible()
+    expect(popup.locator("section:visible")).to_have_count(2 if width >= 768 else 1)
+    if width >= 768:
+        expect(popup.get_by_text("Terrain layers", exact=True)).to_be_visible()
+        expect(popup.get_by_role("switch", name="Hillshade")).to_be_enabled()
+        expect(popup.get_by_role("switch", name="Contours")).not_to_be_visible()
+    else:
+        expect(popup.locator(".local-map-terrain-group")).not_to_be_visible()
+    dark = popup.get_by_role("switch", name="Dark map")
+    if width >= 768:
+        row = dark.locator("..")
+        before = row.evaluate("node => getComputedStyle(node).backgroundColor")
+        row.hover()
+        after = row.evaluate("node => getComputedStyle(node).backgroundColor")
+        assert after != before
+    dark.check()
+    gates.check()
+    expect(popup).to_be_visible()
+    page.wait_for_function(
+        """window.vaultRequests.some(request =>
+            request.action === 'set_planner_layers' && request.layers.dark &&
+            request.layers.gates)"""
+    )
+    page.keyboard.press("Escape")
+    expect(popup).not_to_be_visible()
+    expect(gates).to_be_checked()
+    trigger.click()
+    page.locator(".local-map-canvas").click(position={"x": 4, "y": 2})
+    expect(popup).not_to_be_visible()
+    trigger.click()
+    page.get_by_role("button", name="Routes", exact=True).click()
+    expect(toolbar).not_to_be_visible()
+    page.evaluate("window.plannerInstalledPackages.clear()")
+    page.get_by_role("button", name="Route planner", exact=True).click()
+    expect(toolbar).to_be_visible()
+    expect(popup).not_to_be_visible()
+    expect(gates).to_be_checked()
+    trigger.click()
+    expect(condition).not_to_be_visible()
+    expect(popup.locator(".local-map-terrain-group")).not_to_be_visible()
+    expect(popup.locator("section:visible")).to_have_count(1)
     assert not unexpected
 
 
@@ -191,7 +273,10 @@ def test_route_planner_replaces_history_controls_and_preserves_filters(chromium,
 def test_route_planner_mobile_labels_fit_in_every_mode(chromium, language):
     page = chromium.new_page(viewport={"width": 320, "height": 568}, has_touch=True)
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked&panelLanguage={language}")
+    page.goto(
+        f"{ORIGIN}/?locked&panelLanguage={language}"
+        "&plannerBase&plannerDigiroad&plannerTerrain&plannerHillshade"
+    )
     # Use the stable action selectors to cover all supported translations.
     page.locator('input[type="password"]').first.fill("synthetic current")
     page.get_by_role(
@@ -215,6 +300,16 @@ def test_route_planner_mobile_labels_fit_in_every_mode(chromium, language):
             assert bounds["height"] >= 44
             assert bounds["x"] >= 0
             assert bounds["x"] + bounds["width"] <= 320
+        if mode == "planner":
+            toolbar = page.locator(".local-map-layer-controls")
+            expect(toolbar).to_be_visible()
+            toolbar.locator("summary").click()
+            for item in toolbar.locator("label:visible").all():
+                bounds = item.bounding_box()
+                assert bounds and bounds["x"] >= 0
+                assert bounds["x"] + bounds["width"] <= 320
+                assert bounds["height"] >= 44
+                assert item.evaluate("node => node.scrollWidth <= node.clientWidth")
     assert not unexpected
 
 
@@ -222,7 +317,7 @@ def test_route_planner_mobile_labels_fit_in_every_mode(chromium, language):
 def test_route_planner_legend_is_accessible_and_matches_map_theme(chromium, width):
     page = chromium.new_page(viewport={"width": width, "height": 844})
     unexpected = serve_panel(page)
-    page.goto(f"{ORIGIN}/?locked")
+    page.goto(f"{ORIGIN}/?locked&plannerBase")
     page.get_by_label("Vault passphrase").fill("synthetic current")
     page.get_by_role("button", name="Unlock vault").click()
     trigger = page.get_by_role("button", name="Map legend", exact=True)
@@ -277,6 +372,7 @@ def test_route_planner_restores_active_mode_without_history_geometry(
         "Finland map package is not installed."
     )
     assert page.evaluate("window.mapRequests") == 0
+    expect(page.locator(".local-map-layer-controls")).not_to_be_visible()
     history = page.get_by_role("button", name=history_mode, exact=True)
     history.click()
     expect(history).to_have_attribute("aria-pressed", "true")
@@ -461,9 +557,12 @@ def test_route_planner_resume_requires_manual_unlock_if_vault_locked(chromium):
     expect(unlock).to_be_visible()
     page.evaluate("window.dispatchEvent(new Event('online'))")
     expect(unlock).to_be_visible()
-    assert page.evaluate(
-        "window.vaultRequests.filter(request => request.action === 'unlock').length"
-    ) == 1
+    assert (
+        page.evaluate(
+            "window.vaultRequests.filter(request => request.action === 'unlock').length"
+        )
+        == 1
+    )
     page.get_by_label("Vault passphrase").fill("synthetic current")
     unlock.click()
     expect(workspace.get_by_role("status")).to_have_text(
@@ -2227,6 +2326,19 @@ def serve_panel(page, tile_requests=None):
             and url.path.removeprefix(asset_prefix) in files
         ):
             route.fulfill(path=files[url.path.removeprefix(asset_prefix)])
+        elif (
+            url.netloc == "trackatlas.test"
+            and url.path
+            in (
+                asset_prefix + "/local-map/maplibre-gl.js",
+                asset_prefix + "/local-map/pmtiles.js",
+            )
+            and "plannerBase" in urlsplit(page.url).query
+        ):
+            route.fulfill(
+                body="/* Renderer test double is supplied by the harness. */",
+                content_type="application/javascript",
+            )
         elif tile_requests is not None and url.netloc == "tile.openstreetmap.org":
             tile_requests.append(route.request)
             route.fulfill(

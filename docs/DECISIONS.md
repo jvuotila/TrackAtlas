@@ -2899,3 +2899,21 @@ reconcile it with the next authorized response, and do not replay other
 mutations. Discard pending state on lock, terminal failure, account
 change or disconnect. Keep the existing fail-closed teardown and
 manual unlock requirement. No browser storage, new data or dependency.
+
+### RP02 — Bottom-centered planner layer controls (2027-01-02)
+
+Move the existing layer switches into a bottom-centered toolbar, with an
+upward-opening menu. Place gates, road condition and future speed limits
+in the quick controls. The menu groups dark map, hillshade/contours,
+ABC/Neste/SEO/ST1 and campsites/lean-tos/wilderness cabins. Keep the
+upper-left development panel for status, refresh and diagnostics. Use
+native keyboard/touch controls, green selected and sage hover states,
+responsive wrapping and scrollable menu. Close the menu on outside click,
+Escape and leaving the planner. The maintainer clarified that visibility
+depends on installed compatible data: no unavailable switches or empty
+groups, including their headings and dividers. Existing saved layer
+preferences remain unchanged when their packages disappear. The future
+speed, fuel and outdoor controls remain hidden until their supported
+data and rendering are implemented, not just disabled or falsely active.
+This UI-only work joins the planner resume PR; the separate data package
+work and release/licensing gates remain unchanged.

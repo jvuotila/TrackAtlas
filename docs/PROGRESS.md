@@ -6389,3 +6389,20 @@ requirements and decision records before starting work.
 - Existing backend preference/idle-deadline tests could not collect in the
   local Python environment because `sqlcipher3` is missing; CI must run
   them with the normal dependency set.
+
+- Added the approved bottom-centered layer toolbar to the same planner
+  resume branch, with a grouped upward disclosure, touch targets,
+  keyboard focus, sage hover and green active styling. Kept development
+  details/status/refresh at upper left. The existing five layer preferences
+  and API contract are unchanged. Show the toolbar only with compatible
+  base data, condition only with compatible Digiroad, and terrain choices
+  only with their validated archives. Hide whole empty groups (including
+  heading and divider). Speed limits, service-station chains and outdoor
+  accommodation are prepared as hidden controls pending their respective
+  package implementations. No data downloads, dependencies or migrations.
+  Added synthetic renderer-boundary browser scenarios for desktop/mobile
+  layout, package presence/removal, hidden groups, hover, keyboard/outside
+  dismissal, persistence and all supported languages. TypeScript, build,
+  35 Node tests, two package/locale tests, Ruff and diff checks passed.
+  Twelve targeted browser cases were attempted but Chromium could not
+  start because macOS denied its Mach port; CI and visual HAOS QA remain.
