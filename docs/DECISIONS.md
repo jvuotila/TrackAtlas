@@ -2882,3 +2882,20 @@ width-only observations. Unknown source classification, diagnostics,
 track/path styles, routing and access behavior remain unchanged.
 A recognized matched surface remains authoritative for display. This
 is a visual assumption, not a finding that all unknown roads are gravel.
+
+### RP02 — Restore the planner after interrupted panel access (2027-01-02)
+
+The maintainer observed a return to the last history view after leaving
+the HAOS tab inactive, without a vault unlock prompt. The panel must
+restore the saved mode and layer preferences after authorized access is
+re-established, including transport recovery while the vault still
+reports unlocked. Do not initialize history geometry in that case.
+Recheck read-only vault status when the document becomes visible,
+the browser returns online or a page is restored; continue the existing
+30-second status checks after transient read failures. These checks do
+not renew the vault idle deadline. Preserve only a pending explicit
+planner-mode preference across a recoverable status interruption,
+reconcile it with the next authorized response, and do not replay other
+mutations. Discard pending state on lock, terminal failure, account
+change or disconnect. Keep the existing fail-closed teardown and
+manual unlock requirement. No browser storage, new data or dependency.

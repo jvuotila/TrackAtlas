@@ -57,7 +57,11 @@
     let recoveryPending = false;
     let localHttpEnabled = params.has("localHttpEnabled");
     let osmAllowed = params.has("osmAllowed");
-    const transport = params.get("transport") ?? "secure";
+    let transport = params.get("transport") ?? "secure";
+    window.setVaultTransport = (value) => { transport = value; };
+    window.setVaultState = (value) => { state = value; };
+    window.pauseNextVaultStatus = false;
+    window.failNextVaultStatus = false;
     window.vaultRequests = [];
     window.archiveRequests = [];
     let archives = params.has("archiveLayout")
@@ -1325,6 +1329,11 @@
           },
         };
         window.finishStatus = () => {
+          if (!body.action && window.failNextVaultStatus) {
+            window.failNextVaultStatus = false;
+            reject(new Error("synthetic status connection failure"));
+            return;
+          }
           if (params.has("deny")) {
             resolve(Response.json({error: "forbidden"}, {status: 403}));
             return;
@@ -1375,7 +1384,9 @@
             }),
           }));
         };
-        if (!params.has("wait") &&
+        if (!body.action && window.pauseNextVaultStatus) {
+          window.pauseNextVaultStatus = false;
+        } else if (!params.has("wait") &&
             !(params.has("waitPassphraseChange") && body.action === "change_passphrase")) {
           window.finishStatus();
         }

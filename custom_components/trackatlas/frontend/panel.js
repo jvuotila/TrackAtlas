@@ -534,7 +534,9 @@ class TrackAtlasPanel extends HTMLElement {
   /** @type {MapMode} */
   #mapMode = "routes";
   #historyRestorePending = false;
-  #restorePlanner = false;
+  /** @type {boolean | undefined} Explicit mode selection awaiting persistence. */
+  #pendingPlannerPreference;
+  #statusRetryPending = false;
   /** @type {LibraryMap | undefined} */
   #mapResult;
   /** @type {number | undefined} */
@@ -3418,7 +3420,7 @@ class TrackAtlasPanel extends HTMLElement {
           const leavingPlanner = this.#plannerActive;
           this.#closeRoutePlanner();
           this.#mapMode = action;
-          if (leavingPlanner) this.#saveSetting({action: "set_planner_active", active: false});
+          if (leavingPlanner) this.#rememberPlannerMode(false);
           if (this.#historyRestorePending) void this.#loadLibraryMap("restore", false, action);
           else void this.#loadLibraryMap("remember");
         }
@@ -3501,6 +3503,9 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   connectedCallback() {
+    document.addEventListener("visibilitychange", this.#resumeStatus);
+    window.addEventListener("online", this.#resumeStatus);
+    window.addEventListener("pageshow", this.#resumeStatus);
     this.#toolbarObserver.observe(this.#mapToolbar);
     this.#toolbarObserver.observe(this.#mapSurface);
     this.#toolbarObserver.observe(this.#workspace);
@@ -3521,10 +3526,21 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    document.removeEventListener("visibilitychange", this.#resumeStatus);
+    window.removeEventListener("online", this.#resumeStatus);
+    window.removeEventListener("pageshow", this.#resumeStatus);
     this.#toolbarObserver.disconnect();
     this.#map.disconnect();
     this.#resetSession();
   }
+
+  // Returning to a suspended tab must recheck authorization, not unlock the vault.
+  #resumeStatus = () => {
+    if (document.visibilityState === "visible" &&
+        (this.#state === "unlocked" || this.#statusRetryPending)) {
+      void this.#load();
+    }
+  };
 
   #clearSoftwareVersions() {
     window.clearTimeout(this.#softwareVersionsTimer);
@@ -3862,7 +3878,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#closeMapTrack(false);
     this.#closeRoutePlanner();
     this.#plannerActive = true;
-    if (remember) this.#saveSetting({action: "set_planner_active", active: true});
+    if (remember) this.#rememberPlannerMode(true);
     // The persisted history mode and filters remain independent of this local map.
     this.#mapAbort?.abort();
     this.#mapAbort = undefined;
@@ -3961,7 +3977,8 @@ class TrackAtlasPanel extends HTMLElement {
     this.#clearMap();
     this.#mapMode = "routes";
     this.#historyRestorePending = false;
-    this.#restorePlanner = false;
+    this.#pendingPlannerPreference = undefined;
+    this.#statusRetryPending = false;
     this.#drawerSide = "";
     this.#drawerOpener = undefined;
     this.#selectedId = undefined;
@@ -3992,6 +4009,10 @@ class TrackAtlasPanel extends HTMLElement {
     const request = ++this.#request;
     clearTimeout(this.#timer);
     const previousState = this.#state;
+    const previouslyAccessible = previousState === "unlocked" && this.#transportPermitted();
+    let restoreWorkspace = false;
+    let restorePlanner = false;
+    this.#statusRetryPending = false;
     const previousIdle = this.#idleMinutes;
     const restoreIdleFocus = body?.action === "set_idle" &&
       this.shadowRoot?.activeElement === this.#settingsControls.querySelector('select[name="idle"]');
@@ -4048,15 +4069,6 @@ class TrackAtlasPanel extends HTMLElement {
       if (request !== this.#request) return;
       if (response.ok && ["uninitialized", "locked", "unlocked"].includes(result.state)) {
         this.#state = result.state;
-        if (result.state === "unlocked" && previousState !== "unlocked") {
-          this.#restorePlanner = result.planner_active === true;
-          for (const input of this.shadowRoot?.querySelectorAll("input[data-planner-layer]") ?? []) {
-            if (input instanceof HTMLInputElement && input.dataset.plannerLayer) {
-              const value = result.planner_layers?.[input.dataset.plannerLayer];
-              input.checked = typeof value === "boolean" ? value : input.defaultChecked;
-            }
-          }
-        }
         this.#recoveryConfigured = result.recovery_configured === true;
         if (result.state !== "locked") this.#recoveryNotice = "";
         else if (body?.action === "reset_passphrase") this.#recoveryNotice = "recoveryResetSuccess";
@@ -4066,6 +4078,24 @@ class TrackAtlasPanel extends HTMLElement {
         this.#idleMinutes = result.idle_minutes;
         this.#transport = result.transport;
         this.#localHttpEnabled = result.local_http_enabled === true;
+        if (result.state === "unlocked" && this.#transportPermitted()) {
+          if (this.#pendingPlannerPreference === result.planner_active) {
+            this.#pendingPlannerPreference = undefined;
+          }
+          restoreWorkspace = !previouslyAccessible || this.#closingVault ||
+            body?.action === "restore_archive";
+          if (restoreWorkspace) {
+            restorePlanner = this.#pendingPlannerPreference ?? (result.planner_active === true);
+            for (const input of this.shadowRoot?.querySelectorAll("input[data-planner-layer]") ?? []) {
+              if (input instanceof HTMLInputElement && input.dataset.plannerLayer) {
+                const value = result.planner_layers?.[input.dataset.plannerLayer];
+                input.checked = typeof value === "boolean" ? value : input.defaultChecked;
+              }
+            }
+          }
+        } else if (result.state !== "unlocked") {
+          this.#pendingPlannerPreference = undefined;
+        }
         this.#osmAllowed = result.osm_allowed === true;
         this.#roadEnabled = result.road_matching_enabled;
         this.#roadRemoteActive = result.road_matching_active === true;
@@ -4089,11 +4119,17 @@ class TrackAtlasPanel extends HTMLElement {
           ? "recoveryBadKey" : result.error || "unavailable";
         if (!body || ["vault_locked", "passphrase_change_uncertain", "abandon_uncertain", "restore_uncertain", "not_loaded", "forbidden", "vault_unavailable"].includes(this.#error)) {
           this.#state = ["vault_locked", "passphrase_change_uncertain"].includes(this.#error) ? "locked" : "unavailable";
+          this.#statusRetryPending = !body && response.status >= 500;
+        }
+        if (body?.action === "set_planner_active" && !this.#queuedSettings.has(body.action)) {
+          this.#pendingPlannerPreference = undefined;
         }
       }
     } catch {
       if (request !== this.#request) return;
       this.#state = "unavailable";
+      // Only a read or a non-sensitive mode preference save is safe to recover automatically.
+      this.#statusRetryPending = !body || body.action === "set_planner_active";
       if (body?.action === "change_passphrase" || body?.action === "reset_passphrase") this.#error = "passphrase_change_uncertain";
       if (body?.action === "abandon") this.#error = "abandon_uncertain";
       if (body?.action === "restore_archive") this.#error = "restore_uncertain";
@@ -4141,24 +4177,22 @@ class TrackAtlasPanel extends HTMLElement {
           const control = this.#policy.querySelector('button[role="switch"]:not(:disabled), input[type="checkbox"]');
           if (control instanceof HTMLElement) control.focus();
         }
-        if (this.#state === "unlocked") {
+        if (this.#state === "unlocked" && this.#transportPermitted()) {
           void this.#checkPackageUpdates();
-          if (this.#refreshFilesPending || previousState !== "unlocked" || body?.action === "restore_archive" ||
+          if (restoreWorkspace || this.#refreshFilesPending || body?.action === "restore_archive" ||
               body?.action === "lock" || body?.action === "set_local_http" ||
               previousTransport !== this.#transport ||
               previousLocalHttp !== this.#localHttpEnabled) {
             this.#refreshFilesPending = false;
-            const restore = previousState !== "unlocked" || body?.action === "restore_archive";
-            if (restore) {
+            if (restoreWorkspace) {
               this.#historyRestorePending = true;
-              if (this.#restorePlanner) {
-                this.#restorePlanner = false;
+              if (restorePlanner) {
                 void this.#openRoutePlanner();
               } else {
                 void this.#loadFiles("", false);
                 void this.#loadLibraryMap("restore");
               }
-            } else void this.#loadFiles();
+            } else if (!this.#plannerActive) void this.#loadFiles();
           } else if (!this.#historyRestorePending &&
               (previousRoad !== this.#roadEnabled || (previousRoadActive && !this.#roadRemoteActive) ||
               this.#framingPending || previousQuality !== this.#mapQuality)) {
@@ -4182,10 +4216,19 @@ class TrackAtlasPanel extends HTMLElement {
             // Let the completed save publish its status before the next request starts.
             window.setTimeout(() => this.#flushSettings(), 0);
           }
+          if (restoreWorkspace && this.#pendingPlannerPreference !== undefined) {
+            this.#rememberPlannerMode(this.#pendingPlannerPreference);
+          }
         } else {
           this.#queuedIdleMinutes = undefined;
           this.#queuedFraming = undefined;
           this.#queuedSettings.clear();
+          if (!this.#statusRetryPending && this.#state !== "unlocked") {
+            this.#pendingPlannerPreference = undefined;
+          }
+          if (this.#statusRetryPending || this.#state === "unlocked") {
+            this.#timer = window.setTimeout(() => void this.#load(), 30000);
+          }
         }
         void this.#refreshArchives();
       }
@@ -5350,6 +5393,12 @@ class TrackAtlasPanel extends HTMLElement {
       event.preventDefault();
       save();
     };
+  }
+
+  /** @param {boolean} active */
+  #rememberPlannerMode(active) {
+    this.#pendingPlannerPreference = active;
+    this.#saveSetting({action: "set_planner_active", active});
   }
 
   /** @param {{action: string} & Record<string, string | number | boolean | null>} body

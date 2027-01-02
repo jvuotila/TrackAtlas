@@ -302,6 +302,177 @@ def test_route_planner_restores_active_mode_without_history_geometry(
     assert not unexpected
 
 
+@pytest.mark.parametrize("history_mode", ["Routes", "Heatmap"])
+def test_route_planner_resumes_after_background_status_failure(chromium, history_mode):
+    page = chromium.new_page()
+    page.clock.install()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&plannerLayers")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    history = page.get_by_role("button", name=history_mode, exact=True)
+    history.click()
+    expect(history).to_have_attribute("aria-pressed", "true")
+    planner = page.get_by_role("button", name="Route planner", exact=True)
+    planner.click()
+    workspace = page.get_by_role("region", name="Route planner")
+    expect(workspace.get_by_role("status")).to_have_text(
+        "Finland map package is not installed."
+    )
+    page.wait_for_function(
+        """window.vaultRequests.some(request =>
+            request.action === 'set_planner_active' && request.active === true)"""
+    )
+    map_requests = page.evaluate("window.mapRequests")
+    page.evaluate(
+        """() => {
+            Object.defineProperty(document, 'visibilityState', {
+                configurable: true, value: 'hidden'
+            });
+            document.dispatchEvent(new Event('visibilitychange'));
+            window.failNextVaultStatus = true;
+        }"""
+    )
+    page.clock.fast_forward(31_000)
+    expect(workspace).not_to_be_visible()
+    if history_mode == "Heatmap":
+        # The read-only status polling must also recover without a browser event.
+        page.clock.fast_forward(31_000)
+        expect(planner).to_have_attribute("aria-pressed", "true")
+    page.evaluate(
+        """() => {
+            Object.defineProperty(document, 'visibilityState', {
+                configurable: true, value: 'visible'
+            });
+            document.dispatchEvent(new Event('visibilitychange'));
+        }"""
+    )
+    expect(planner).to_have_attribute("aria-pressed", "true")
+    expect(workspace.get_by_role("status")).to_have_text(
+        "Finland map package is not installed."
+    )
+    for layer in ("gates", "dark", "condition", "terrain"):
+        expect(workspace.locator(f'[data-planner-layer="{layer}"]')).to_be_checked()
+    assert page.evaluate("window.mapRequests") == map_requests
+    assert not page.evaluate(
+        """window.vaultRequests.some(request =>
+            request.action === 'set_planner_active' && !request.active)"""
+    )
+    assert not unexpected
+
+
+def test_route_planner_restores_when_transport_recovers_without_unlock(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&plannerActive&plannerLayers")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    workspace = page.get_by_role("region", name="Route planner")
+    expect(workspace.get_by_role("status")).to_have_text(
+        "Finland map package is not installed."
+    )
+    page.evaluate(
+        """() => {
+            window.setVaultTransport('local_http');
+            window.dispatchEvent(new Event('online'));
+        }"""
+    )
+    expect(workspace).not_to_be_visible()
+    page.evaluate(
+        """() => {
+            window.setVaultTransport('secure');
+            window.dispatchEvent(new Event('online'));
+        }"""
+    )
+    expect(page.get_by_role("button", name="Route planner")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(workspace.get_by_role("status")).to_have_text(
+        "Finland map package is not installed."
+    )
+    assert page.evaluate("window.mapRequests") == 0
+    assert not unexpected
+
+
+def test_route_planner_preserves_selection_queued_during_failed_status(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    page.get_by_role("button", name="Route planner").wait_for()
+    page.evaluate(
+        """() => {
+            window.pauseNextVaultStatus = true;
+            window.dispatchEvent(new Event('online'));
+        }"""
+    )
+    planner = page.get_by_role("button", name="Route planner")
+    planner.click()
+    workspace = page.get_by_role("region", name="Route planner")
+    expect(workspace.get_by_role("status")).to_have_text(
+        "Finland map package is not installed."
+    )
+    assert not page.evaluate(
+        "window.vaultRequests.some(request => request.action === 'set_planner_active')"
+    )
+    page.evaluate("window.failNextVaultStatus = true; window.finishStatus()")
+    expect(workspace).not_to_be_visible()
+    page.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(planner).to_have_attribute("aria-pressed", "true")
+    page.wait_for_function(
+        """window.vaultRequests.some(request =>
+            request.action === 'set_planner_active' && request.active === true)"""
+    )
+    # Simulate HA removing and reconnecting the custom panel element.
+    page.evaluate(
+        """() => {
+            const panel = document.querySelector('trackatlas-panel');
+            const parent = panel.parentElement;
+            panel.remove();
+            parent.append(panel);
+        }"""
+    )
+    expect(planner).to_have_attribute("aria-pressed", "true")
+    expect(workspace.get_by_role("status")).to_have_text(
+        "Finland map package is not installed."
+    )
+    assert not unexpected
+
+
+def test_route_planner_resume_requires_manual_unlock_if_vault_locked(chromium):
+    page = chromium.new_page()
+    unexpected = serve_panel(page)
+    page.goto(f"{ORIGIN}/?locked&plannerActive")
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    page.get_by_role("button", name="Unlock vault").click()
+    workspace = page.get_by_role("region", name="Route planner")
+    expect(workspace.get_by_role("status")).to_have_text(
+        "Finland map package is not installed."
+    )
+    page.evaluate(
+        """() => {
+            window.setVaultState('locked');
+            window.dispatchEvent(new Event('online'));
+        }"""
+    )
+    expect(workspace).not_to_be_visible()
+    unlock = page.get_by_role("button", name="Unlock vault")
+    expect(unlock).to_be_visible()
+    page.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(unlock).to_be_visible()
+    assert page.evaluate(
+        "window.vaultRequests.filter(request => request.action === 'unlock').length"
+    ) == 1
+    page.get_by_label("Vault passphrase").fill("synthetic current")
+    unlock.click()
+    expect(workspace.get_by_role("status")).to_have_text(
+        "Finland map package is not installed."
+    )
+    assert page.evaluate("window.mapRequests") == 0
+    assert not unexpected
+
+
 def test_route_planner_restores_owner_layer_preferences(chromium):
     page = chromium.new_page(viewport={"width": 390, "height": 844})
     unexpected = serve_panel(page)

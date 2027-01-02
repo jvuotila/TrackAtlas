@@ -6362,3 +6362,30 @@ requirements and decision records before starting work.
   the explicit visual assumption. 35 Node tests, frontend build, strict
   TypeScript, two package tests, four MapLibre style validations and diff
   checks passed. Actual HAOS visual acceptance remains pending.
+
+### RP02 — Planner resume regression (2027-01-02)
+
+- PR #137 merged; this fix starts at main `6b6d176`. The user reports
+  an unintended return to Routes/Heatmap after an inactive tab without
+  a vault unlock prompt. Identified gaps: the previous polling loop
+  stopped after a failed status request, restored only on a change of
+  vault state rather than a change of permitted access, and discarded
+  an explicit queued mode choice if the status request failed.
+- Restore saved planner mode and layers after an authorized status
+  response, including recovery from denied transport with an unlocked
+  vault. Recheck status on visibility, online and page restoration;
+  keep 30-second retries for transient status failures. Reconcile
+  an outstanding explicit mode save only after successful authorized
+  recovery. Do not automatically unlock or replay private mutations.
+  No package, companion image or data migration is needed.
+- Added five controlled browser regression scenarios for background
+  failure in both history modes, transport restoration, a queued mode
+  selection and reconnect, and a real vault lock on resume. Local
+  Chromium launch was denied by macOS Mach port restrictions; the
+  browser scenarios require CI and the actual reported HAOS lifecycle
+  still requires maintainer acceptance. TypeScript, build, 35 Node
+  tests, two package tests, Python lint and diff validation passed.
+
+- Existing backend preference/idle-deadline tests could not collect in the
+  local Python environment because `sqlcipher3` is missing; CI must run
+  them with the normal dependency set.
