@@ -1,5 +1,5 @@
 import { addTerrainStyle, setTerrainVisibility, conditionDateLabel } from "./terrain-style.mjs";
-import { mapStyle } from "./style.mjs";
+import { mapStyle, plannerLegendEntries } from "./style.mjs";
 import { addDigiroadStyle, setDigiroadVisibility } from "./digiroad-style.mjs";
 import { bindBarrierIcons, setBarrierVisibility, barrierHits, expandBarrierCluster } from "./barriers.mjs";
 
@@ -40,6 +40,49 @@ function loadStyles(workspace) {
     };
     workspace.prepend(link);
   });
+}
+
+// Rendering the legend does not load MapLibre or request any map data.
+export function renderPlannerLegend(target, dark, text) {
+  const document = target.ownerDocument;
+  const svgNamespace = "http://www.w3.org/2000/svg";
+  const content = document.createDocumentFragment();
+  let list = document.createElement("ul");
+  list.className = "map-legend-list";
+  content.append(list);
+  for (const entry of plannerLegendEntries(dark)) {
+    if (entry.key === "legendTrack1") {
+      const heading = document.createElement("h3");
+      heading.textContent = text.legendTracks;
+      list = document.createElement("ul");
+      list.className = "map-legend-list";
+      content.append(heading, list);
+    }
+    const row = document.createElement("li");
+    const swatch = document.createElementNS(svgNamespace, "svg");
+    swatch.setAttribute("viewBox", "0 0 84 26");
+    swatch.setAttribute("aria-hidden", "true");
+    swatch.style.backgroundColor = dark ? "#294c40" : "#c5dfb2";
+    const line = (color, width) => {
+      const stroke = document.createElementNS(svgNamespace, "line");
+      for (const [name, value] of Object.entries({
+        x1: 5, y1: 13, x2: 79, y2: 13, stroke: color, "stroke-width": width,
+      })) stroke.setAttribute(name, String(value));
+      if (entry.dash) stroke.setAttribute("stroke-dasharray", entry.dash.map(length => length * width).join(" "));
+      stroke.setAttribute("stroke-linecap", "round");
+      swatch.append(stroke);
+    };
+    if (entry.casing) line(entry.casing, entry.width + 2);
+    line(entry.color, entry.width);
+    const label = document.createElement("span");
+    label.textContent = text[entry.key];
+    row.append(swatch, label);
+    list.append(row);
+  }
+  const note = document.createElement("p");
+  note.className = "map-legend-note";
+  note.textContent = text.legendWidthNote;
+  target.replaceChildren(content, note);
 }
 
 export function compatibleDigiroadPackage(info, baseVersion) {

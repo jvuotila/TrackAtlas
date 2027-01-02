@@ -138,7 +138,7 @@ automatic network-coverage optimization is not a prerequisite.
   Follow RP02-A04 and the matching ROUTE_PLANNING.md requirements.
   Production hosting and public distribution still require approval
   and RP02-A03 license review.
-- RP02 remaining implementation order (approved 2027-01-01):
+- RP02 remaining implementation order (updated and approved 2027-01-02):
   1. PR #130 merged. Private end-to-end relief distribution pilot
      accepted on reference HAOS (install, update notifications, update,
      restart/offline and rollback); see PROGRESS.md. Pilot PR #131 merged
@@ -155,18 +155,31 @@ automatic network-coverage optimization is not a prerequisite.
      and history summary only in Route planner. Retain shared map settings,
      update badge, mode navigation and vault controls. Design new planning
      controls separately; do not wait for the full RP03 route editor.
-  4. Pilot the three nationwide 2026 Väylävirasto pavement-work/change
+  4. Once PR #136 is merged and planner acceptance is confirmed, implement
+     the approved road-readability style refinement in a separate PR from
+     clean main: wider paved road hierarchy, unified gold on main/smaller
+     numbered roads, and matched gravel width classes. Iterate after HAOS
+     visual QA; retain current archives, routing and layer behavior.
+  5. Pilot the three nationwide 2026 Väylävirasto pavement-work/change
      datasets; repeat with validated 2027 data when available.
-  5. Add the separate optional pavement package in its own PR after pilot
+  6. Add the separate optional pavement package in its own PR after pilot
      acceptance, with direct nationwide Väylävirasto source acquisition,
      local validation and owner-controlled refresh; no TrackAtlas artifact
      hosting required for this package. Keep planned and actual work distinct.
-  6. Validate the companion build, obtain approval for Valhalla 1.7.0
+  7. Validate the companion build, obtain approval for Valhalla 1.7.0
      release, and perform real acceptance on both HAOS instances.
-  7. Approve production distribution, licenses, hosting and signed catalog
-     publication only after the remaining mandatory RP02 gates.
+  8. Add an optional speed-limit package with direct source refresh,
+     regular/winter selection, simultaneous road-condition and speed
+     styling and sign-like labels.
+  9. Add an optional fuel-station package with chain-specific layer filters
+     (ABC, Neste, SEO, St1, other), source/license review and freshness.
+  10. Add an optional outdoor/overnight package with campsites, lean-tos
+      and wilderness huts independently selectable.
+  11. Approve production distribution, licenses, hosting and signed catalog
+      publication only after the remaining mandatory RP02 gates.
   See [pavement pilot](ROUTE_PLANNING.md#rp02--pavement-works-and-surface-change-pilot)
-  and DECISIONS.md. The integrated workspace does not waive any release gate.
+  and [road readability and additional layers](ROUTE_PLANNING.md#rp02--road-readability-and-additional-optional-map-layers-approved-2027-01-02).
+  The integrated workspace does not waive any release gate.
 - RP03–RP04 routing preferences: evaluate avoid highways, tolls, ferries,
   unpaved/poor-condition roads, gates and private roads. Distinguish
   preferences from verified strict exclusion; no silent relaxation.

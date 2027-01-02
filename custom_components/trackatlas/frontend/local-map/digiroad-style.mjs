@@ -1,5 +1,5 @@
 // Local candidate data only; never alters routing or access decisions.
-import { pavedRoadColor, surfaceGroups, pathTypes } from "./style.mjs";
+import { roadColor, roadStrokeWidth, osmRoadSurface, pathTypes } from "./style.mjs";
 
 export const conditionLegend = [
   { value: 4, label: "Good / very good", light: "#168344", dark: "#54df86" },
@@ -31,7 +31,9 @@ export function addDigiroadStyle(style, archiveUrl, dark, options, overview = fa
     attribution: "© Digiroad/Fintraffic (CC BY 4.0); Väylävirasto · candidate road data",
   };
   const baseRoad = style.layers.find(layer => layer.id === "roads");
-  const baseCasing = style.layers.find(layer => layer.id === "paved-minor-casing");
+  const baseCasing = style.layers.find(layer => layer.id === "road-casing");
+  baseRoad.paint["line-width"] = roadStrokeWidth(osmRoadSurface, { underlay: true });
+  baseCasing.paint["line-width"] = roadStrokeWidth(osmRoadSurface, { underlay: true, extra: 2 });
   // Legacy schema 1 stores only accepted, reciprocal fragment matches in
   // matched_sources. candidate_surface deliberately says "unknown" on a
   // conflict; the raw code is the authoritative input for this display rule.
@@ -39,9 +41,16 @@ export function addDigiroadStyle(style, archiveUrl, dark, options, overview = fa
   const changed = ["in", ["get", "surface_change"], ["literal", ["added", "conflict"]]];
   const paved = ["in", ["get", "surface_code"], ["literal", coverageLegend[0].codes]];
   const unpaved = ["==", ["get", "surface_code"], 3];
-  const applicable = ["all", coverageFilter, ordinary, changed, ["any", paved, unpaved]];
-  const minor = ["!", ["in", ["get", "highway"], ["literal", ["motorway", "motorway_link",
-    "trunk", "trunk_link", "primary", "primary_link", "secondary", "secondary_link"]]]];
+  const matchedSurface = ["all", coverageFilter, ["any", paved, unpaved]];
+  const effectiveSurface = ["case", matchedSurface, ["case", paved, "paved", "unpaved"],
+    ["coalesce", ["get", "osm_surface_group"], "unknown"]];
+  const matchedWidth = ["all", ["in", ",width,",
+    ["concat", ",", ["coalesce", ["get", "matched_sources"], ""], ","]],
+    [">", ["number", ["get", "width_cm"], 0], 0]];
+  // Width-only observations redraw only known ordinary surfaces, including
+  // unchanged source matches. A clear matched surface still takes priority.
+  const applicable = ["all", ordinary, ["any", ["all", matchedSurface, changed],
+    ["all", matchedWidth, ["in", effectiveSurface, ["literal", ["paved", "unpaved"]]]]]];
   const line = (id, enabled, filter, paint) => ({
     id, type: "line", source: "digiroad", "source-layer": "digiroad", minzoom: 10,
     ...(filter ? { filter } : {}),
@@ -49,16 +58,13 @@ export function addDigiroadStyle(style, archiveUrl, dark, options, overview = fa
     paint,
   });
   const overlays = [
-    // For an unpaved correction to a paved minor road, cover the old paved
-    // casing too; otherwise it would still look like a paved road.
-    line("digiroad-surface-casing", true, ["all", applicable, minor,
-      ["any", paved, ["all", unpaved, ["==", ["get", "osm_surface_group"], "paved"]]]], {
-      ...baseCasing.paint,
-      "line-color": ["case", paved, baseCasing.paint["line-color"], surfaceGroups[1][theme]],
+    line("digiroad-surface-casing", true, ["all", applicable, ["==", effectiveSurface, "paved"]], {
+      "line-color": roadColor(dark, effectiveSurface, true),
+      "line-width": roadStrokeWidth(effectiveSurface, { measured: true, extra: 2 }),
     }),
     line("digiroad-surface", true, applicable, {
-      "line-color": ["case", paved, pavedRoadColor(dark), surfaceGroups[1][theme]],
-      "line-width": baseRoad.paint["line-width"],
+      "line-color": roadColor(dark, effectiveSurface),
+      "line-width": roadStrokeWidth(effectiveSurface, { measured: true, coverOldCasing: true }),
     }),
     // Keep details available even when a matched road needs no visual
     // surface correction and the condition/diagnostic layers are off.

@@ -1,20 +1,22 @@
 import { barrierLayers } from "./barriers.mjs";
 
 // Surface and road purpose are independent. Do not infer either from the other.
+const gravelColor = "#155DFC";
 export const surfaceGroups = [
   { label: "Paved", values: ["paved", "asphalt", "concrete", "concrete:lanes",
     "concrete:plates", "paving_stones", "sett", "cobblestone"], light: "#fffdfa", dark: "#d8d6cb" },
   { label: "Gravel / unpaved", values: ["gravel", "fine_gravel", "unpaved", "compacted", "dirt", "earth",
-    "ground", "sand", "grass", "mud", "pebblestone"], light: "#326eb6", dark: "#82b7ff" },
-  { label: "Unknown / other surface", values: [], light: "#78766d", dark: "#a7adb3" },
+    "ground", "sand", "grass", "mud", "pebblestone"], light: gravelColor, dark: gravelColor },
+  { label: "Unknown / other surface (displayed as unpaved)", values: [], light: gravelColor, dark: gravelColor },
 ];
 
 export const pathTypes = ["path", "footway", "cycleway", "bridleway", "steps"];
 
-const motorway = { label: "Paved motorway", light: "#b56d47", dark: "#efad85" };
-const mainRoad = { label: "Paved main road", light: "#c5a14f", dark: "#e8c972" };
+const motorway = { label: "Paved motorway", light: "#FE7F01", dark: "#FE7F01" };
+const mainRoad = { label: "Paved main road", light: "#F4D03F", dark: "#F4D03F" };
 const motorwayTypes = ["motorway", "motorway_link"];
 const mainRoadTypes = ["trunk", "trunk_link", "primary", "primary_link", "secondary", "secondary_link"];
+const numberedRoadTypes = [...mainRoadTypes, "tertiary", "tertiary_link"];
 export const trackLegend = [
   { value: "grade1", label: "Track grade 1", light: "#14849a", dark: "#67d2e0", pattern: "long-dash" },
   { value: "grade2", label: "Track grade 2", light: "#247b52", dark: "#74d7a0", pattern: "long-dash" },
@@ -25,21 +27,102 @@ export const trackLegend = [
 ];
 export const pathLegend = { label: "Path", light: "#626e63", dark: "#aebbb0", pattern: "dots" };
 export const roadLegend = [
-  motorway, mainRoad, { ...surfaceGroups[0], label: "Paved minor road", pattern: "paved-minor" },
+  motorway, mainRoad, { ...surfaceGroups[0], label: "Paved local road", pattern: "paved-minor" },
   ...surfaceGroups.slice(1), ...trackLegend, pathLegend,
 ];
 
-export function pavedRoadColor(dark) {
-  const palette = dark ? "dark" : "light";
-  return ["match", ["get", "highway"],
-    motorwayTypes, motorway[palette], mainRoadTypes, mainRoad[palette], surfaceGroups[0][palette]];
+const pavedWidths = { middle: 650, wide: 700, middleRatio: 1.5, wideRatio: 2 };
+const gravelWidths = { middle: 450, wide: 600, middleRatio: 1.7, wideRatio: 2.4 };
+const trackDashes = { long: [5, 2], short: [2, 2], path: [0.5, 2] };
+
+function darker(color) {
+  return "#" + color.slice(1).match(/.{2}/g).map(channel =>
+    Math.round(parseInt(channel, 16) * 0.7).toString(16).padStart(2, "0")).join("").toUpperCase();
 }
 
-function surfaceColor(dark) {
+// Representative strokes, not a physical or zoom-specific scale. Share the
+// map's palette, casing, ratios and dash lengths rather than duplicating them.
+export function plannerLegendEntries(dark) {
+  const theme = dark ? "dark" : "light";
+  const sample = (key, entry, width, casing = false, dash = null) => ({
+    key, color: entry[theme], width, casing: casing ? darker(entry[theme]) : null, dash,
+  });
+  return [
+    sample("legendMotorway", motorway, 8, true),
+    sample("legendPavedWide", mainRoad, 4 * pavedWidths.wideRatio, true),
+    sample("legendPavedMiddle", mainRoad, 4 * pavedWidths.middleRatio, true),
+    sample("legendPavedNarrow", mainRoad, 4, true),
+    sample("legendGravelWide", surfaceGroups[1], 3 * gravelWidths.wideRatio),
+    sample("legendGravelMiddle", surfaceGroups[1], 3 * gravelWidths.middleRatio),
+    sample("legendGravelNarrow", surfaceGroups[1], 3),
+    sample("legendLocal", surfaceGroups[0], 3, true),
+    sample("legendUnknown", surfaceGroups[2], 3),
+    ...trackLegend.map((entry, index) => sample(
+      entry.value ? "legendTrack" + (index + 1) : "legendTrackUnknown", entry, 2.5,
+      false, entry.pattern === "long-dash" ? trackDashes.long : trackDashes.short,
+    )),
+    sample("legendPath", pathLegend, 2, false, trackDashes.path),
+  ];
+}
+
+export function pavedRoadColor(dark, casing = false) {
   const palette = dark ? "dark" : "light";
-  return ["match", ["get", "surface"],
-    surfaceGroups[0].values, pavedRoadColor(dark),
-    surfaceGroups[1].values, surfaceGroups[1][palette], surfaceGroups[2][palette]];
+  const color = group => casing ? darker(group[palette]) : group[palette];
+  return ["match", ["get", "highway"],
+    motorwayTypes, color(motorway), numberedRoadTypes, color(mainRoad), color(surfaceGroups[0])];
+}
+
+export const osmRoadSurface = ["match", ["get", "surface"],
+  surfaceGroups[0].values, "paved", surfaceGroups[1].values, "unpaved", "unknown"];
+
+export function roadColor(dark, surface, casing = false) {
+  const palette = dark ? "dark" : "light";
+  // Unknown ordinary surfaces are visually treated as the narrowest
+  // gravel class, without changing their recorded surface classification.
+  return ["match", surface, "paved", pavedRoadColor(dark, casing),
+    "unpaved", surfaceGroups[1][palette], surfaceGroups[2][palette]];
+}
+
+const widthObservation = ["case", ["in", ",width,",
+  ["concat", ",", ["coalesce", ["get", "matched_sources"], ""], ","]],
+  ["number", ["get", "width_cm"], 0], 0];
+
+// The original motorway width defines the scale, not a physical map width.
+// A compatible overlay uses the 100% golden base stroke everywhere.
+// Gravel widths use their existing class-specific base as 100%, so no
+// measured width overlay is narrower than its corresponding base stroke.
+export function roadStrokeWidth(surface, { measured = false, underlay = false, extra = 0,
+  coverOldCasing = false } = {}) {
+  const highway = ["get", "highway"];
+  const isMotorway = ["in", highway, ["literal", motorwayTypes]];
+  const isNumbered = ["in", highway, ["literal", numberedRoadTypes]];
+  const isMain = ["in", highway, ["literal", mainRoadTypes]];
+  const widthAt = (reference, secondary, other) => {
+    const ordinary = ["match", highway,
+      [...motorwayTypes, "trunk", "trunk_link", "primary", "primary_link"], reference,
+      ["secondary", "secondary_link"], secondary, other];
+    const fallbackPaved = ["case", isMain, reference * (underlay ? 1 : 1.5), reference];
+    const paved = ["case", isMotorway, reference * 2, isNumbered,
+      measured ? ["case", [">=", widthObservation, pavedWidths.wide], reference * pavedWidths.wideRatio,
+        [">=", widthObservation, pavedWidths.middle], reference * pavedWidths.middleRatio,
+        [">", widthObservation, 0], reference, fallbackPaved] : fallbackPaved, other];
+    const gravel = measured ? ["case", [">=", widthObservation, gravelWidths.wide], ["*", ordinary, gravelWidths.wideRatio],
+      [">=", widthObservation, gravelWidths.middle], ["*", ordinary, gravelWidths.middleRatio], ordinary] : ordinary;
+    // A surface correction cannot erase the old non-blue line behind it.
+    // Cover its casing with the same solid blue, without a contrasting edge.
+    const oldPaved = ["case", isMotorway, reference * 2, isNumbered, reference, other];
+    const correctedGravel = coverOldCasing ? ["case",
+      ["==", ["get", "osm_surface_group"], "paved"],
+      ["max", gravel, ["+", oldPaved, 2]],
+      gravel] : gravel;
+    const stroke = ["match", surface, "paved", paved, "unpaved", correctedGravel, ordinary];
+    return extra ? ["+", stroke, extra] : stroke;
+  };
+  const stops = [[4, 2, 1.3, 0.8], [8, 2.8, 1.8, 1.2],
+    [13, 4.5, 3.4, 2.5], [17, 7, 5.8, 5]];
+  return ["interpolate", ["linear"], ["zoom"],
+    ...stops.flatMap(([zoom, reference, secondary, other]) =>
+      [zoom, widthAt(reference, secondary, other)])];
 }
 
 function trackColor(dark) {
@@ -59,7 +142,7 @@ export function mapStyle(archiveUrl, dark = false, gates = true, contextLayers =
     "text-halo-color": dark ? "#202b32" : "#f2f3f2",
     "text-halo-width": 1.4,
   };
-  const roadLayer = (id, filter, dash, color = surfaceColor(dark), extraWidth = 0) => ({
+  const roadLayer = (id, filter, dash, color = roadColor(dark, osmRoadSurface), extraWidth = 0) => ({
     id, type: "line", source: "osm", "source-layer": "roads", filter,
     layout: { "line-cap": "round", "line-join": "round" },
     paint: {
@@ -112,14 +195,16 @@ export function mapStyle(archiveUrl, dark = false, gates = true, contextLayers =
               4, 3.5 + extraWidth, 10, 4.5 + extraWidth, 16, 6 + extraWidth] },
         })),
       ] : []),
-      roadLayer("paved-minor-casing", ["all", ["!", isTrack], ["!", isPath],
-        ["in", ["get", "surface"], ["literal", surfaceGroups[0].values]],
-        ["!", ["in", ["get", "highway"], ["literal", [...motorwayTypes, ...mainRoadTypes]]]]],
-        null, dark ? "#52605c" : "#899381", 1.2),
-      roadLayer("roads", ["all", ["!", isTrack], ["!", isPath]]),
-      roadLayer("better-tracks", ["all", isTrack, betterTrack], [5, 2], trackColor(dark)),
-      roadLayer("other-tracks", ["all", isTrack, ["!", betterTrack]], [2, 2], trackColor(dark)),
-      roadLayer("paths", isPath, [0.5, 2], pathLegend[dark ? "dark" : "light"]),
+      { ...roadLayer("road-casing", ["all", ["!", isTrack], ["!", isPath],
+        ["==", osmRoadSurface, "paved"]], null, roadColor(dark, osmRoadSurface, true)),
+        paint: { "line-color": roadColor(dark, osmRoadSurface, true),
+          "line-width": roadStrokeWidth(osmRoadSurface, { extra: 2 }) } },
+      { ...roadLayer("roads", ["all", ["!", isTrack], ["!", isPath]]),
+        paint: { "line-color": roadColor(dark, osmRoadSurface),
+          "line-width": roadStrokeWidth(osmRoadSurface) } },
+      roadLayer("better-tracks", ["all", isTrack, betterTrack], trackDashes.long, trackColor(dark)),
+      roadLayer("other-tracks", ["all", isTrack, ["!", betterTrack]], trackDashes.short, trackColor(dark)),
+      roadLayer("paths", isPath, trackDashes.path, pathLegend[dark ? "dark" : "light"]),
       ...(contextLayers.includes("places") ? [
         // No glyph URL: MapLibre draws glyphs using the local system font.
         { id: "road-names", type: "symbol", source: "osm", "source-layer": "roads",

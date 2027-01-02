@@ -913,16 +913,18 @@ class TrackAtlasPanel extends HTMLElement {
         .map-shortcuts, .map-ribbon, .map-zoom {
           display: flex; align-items: center; flex-wrap: wrap; gap: 5px;
         }
-        .map-shortcuts button, .map-library-controls button, .map-ribbon, .map-zoom, .map-summary {
+        .map-shortcuts button, .map-library-controls button, .map-legend-open, .map-ribbon, .map-zoom, .map-summary {
           background: var(--card-background-color, Canvas);
           border: 1px solid var(--divider-color, #c0d0cc);
           border-radius: 12px; box-shadow: var(--ha-card-box-shadow, 0 4px 16px rgb(0 0 0 / 12%));
         }
         .map-shortcuts { --map-shortcut-gap: 12px; gap: var(--map-shortcut-gap); justify-self: start; }
         .map-library-controls { display: flex; align-items: center; gap: 8px; justify-self: end; }
-        .map-library-controls .map-icon-button { display: grid; place-items: center; width: 46px; padding: 0; }
+        .map-library-controls .map-icon-button, .map-legend-open { display: grid; place-items: center; width: 46px; padding: 0; }
+        .map-legend-open { flex: none; }
+        .map-legend-open[hidden] { display: none; }
         .map-toolbar button, .map-zoom button, .drawer-close, .detail-close { min-height: 44px; }
-        .map-library-controls .map-icon-button svg { width: 22px; height: 22px; }
+        .map-library-controls .map-icon-button svg, .map-legend-open svg { width: 22px; height: 22px; }
         .map-library-controls .activity-launcher {
           display: flex; align-items: center; gap: 8px; padding: 4px 11px;
           text-align: start; white-space: nowrap;
@@ -942,6 +944,10 @@ class TrackAtlasPanel extends HTMLElement {
         .map-ribbons {
           display: flex; justify-content: center; align-items: start;
           flex-wrap: wrap; gap: 8px; min-width: 0;
+        }
+        .map-mode-controls {
+          display: flex; align-items: center; justify-content: center;
+          flex-wrap: wrap; gap: 8px; max-width: 100%; min-width: 0;
         }
         .map-ribbon { padding: 4px; justify-content: center; box-sizing: border-box; max-width: 100%; }
         .map-ribbon button { display: flex; align-items: center; gap: 7px; border: 0; }
@@ -2244,21 +2250,29 @@ class TrackAtlasPanel extends HTMLElement {
                   <span class="map-filter-count" aria-hidden="true"></span>
                 </button>
               </div>
-              <div class="map-ribbon map-layers" role="group">
-                <button type="button" data-map="routes">
+              <div class="map-mode-controls">
+                <div class="map-ribbon map-layers" role="group">
+                  <button type="button" data-map="routes">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/>
+                      <path d="M8 18h8a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h8"/>
+                    </svg><span></span>
+                  </button>
+                  <button type="button" data-map="heatmap">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 22c-4 0-7-2.9-7-7 0-3.1 2-5.3 4-7 .2 2 1.3 3 2 3 1-2.1 1.4-5.2 1-9 4.7 3.2 7 8.3 7 13 0 4.1-3 7-7 7Z"/>
+                      <path d="M12 22a3 3 0 0 1-3-3c0-1.6 1.4-3 3-4.5 1.6 1.5 3 2.9 3 4.5a3 3 0 0 1-3 3Z"/>
+                    </svg><span></span>
+                  </button>
+                  <button type="button" data-map="planner" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Zm6-2v16m6-14v16"/></svg><span></span>
+                  </button>
+                </div>
+                <button type="button" class="map-icon-button map-legend-open" aria-haspopup="dialog" aria-controls="map-legend-dialog" hidden>
                   <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <circle cx="6" cy="18" r="2"/><circle cx="18" cy="6" r="2"/>
-                    <path d="M8 18h8a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h8"/>
-                  </svg><span></span>
-                </button>
-                <button type="button" data-map="heatmap">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 22c-4 0-7-2.9-7-7 0-3.1 2-5.3 4-7 .2 2 1.3 3 2 3 1-2.1 1.4-5.2 1-9 4.7 3.2 7 8.3 7 13 0 4.1-3 7-7 7Z"/>
-                    <path d="M12 22a3 3 0 0 1-3-3c0-1.6 1.4-3 3-4.5 1.6 1.5 3 2.9 3 4.5a3 3 0 0 1-3 3Z"/>
-                  </svg><span></span>
-                </button>
-                <button type="button" data-map="planner" aria-pressed="false">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2V5Zm6-2v16m6-14v16"/></svg><span></span>
+                    <path d="M3 5h5m4 0h9M3 12h5m4 0h9M3 19h5m4 0h9"/>
+                    <path d="M3 5h5" stroke-width="3"/><path d="M3 12h5" stroke-width="2.4"/>
+                  </svg>
                 </button>
               </div>
             </div>
@@ -2747,6 +2761,13 @@ class TrackAtlasPanel extends HTMLElement {
             </div>
           </div>
         </dialog>
+        <dialog class="map-legend-dialog" id="map-legend-dialog" aria-labelledby="map-legend-heading">
+          <div class="map-legend-header">
+            <h2 id="map-legend-heading"></h2>
+            <button type="button" class="detail-close map-legend-close" autofocus>×</button>
+          </div>
+          <div class="map-legend-content"></div>
+        </dialog>
         <dialog class="map-about-dialog" id="map-about-dialog" aria-labelledby="map-about-heading">
           <div class="map-about-header">
             <h2 id="map-about-heading"></h2>
@@ -2991,6 +3012,26 @@ class TrackAtlasPanel extends HTMLElement {
     });
     this.#workspace = /** @type {HTMLElement} */ (root.querySelector(".workspace"));
     this.#lockButton = /** @type {HTMLButtonElement} */ (root.querySelector(".map-lock"));
+    const legend = /** @type {HTMLDialogElement} */ (root.querySelector(".map-legend-dialog"));
+    root.querySelector(".map-legend-open")?.addEventListener("click", async () => {
+      if (legend.open || !this.#plannerActive || this.#state !== "unlocked" ||
+          this.#closingVault || !this.#transportPermitted()) return;
+      const text = messages[this.#language()];
+      const content = /** @type {HTMLElement} */ (legend.querySelector(".map-legend-content"));
+      const dark = root.querySelector(".local-map-dark");
+      content.textContent = text.legendLoading;
+      legend.showModal();
+      try {
+        const moduleUrl = new URL("./local-map/preview.mjs", import.meta.url).href;
+        const { renderPlannerLegend } = await import(moduleUrl);
+        if (legend.open && this.#plannerActive) {
+          renderPlannerLegend(content, dark instanceof HTMLInputElement && dark.checked, text);
+        }
+      } catch {
+        if (legend.open) content.textContent = text.legendUnavailable;
+      }
+    });
+    legend.querySelector(".map-legend-close")?.addEventListener("click", () => legend.close());
     const about = /** @type {HTMLDialogElement} */ (root.querySelector(".map-about-dialog"));
     root.querySelector(".map-about")?.addEventListener("click", () => {
       if (!about.open) about.showModal();
@@ -3336,7 +3377,7 @@ class TrackAtlasPanel extends HTMLElement {
     this.#drawerClose.addEventListener("click", () => this.#closeDrawer(true));
     root.addEventListener("keydown", (event) => {
       if (!(event instanceof KeyboardEvent) || event.key !== "Escape") return;
-      if (root.querySelector("dialog.map-packages-dialog[open], dialog.map-about-dialog[open]")) return;
+      if (root.querySelector("dialog.map-packages-dialog[open], dialog.map-about-dialog[open], dialog.map-legend-dialog[open]")) return;
       if (event.composedPath().some((item) => item instanceof HTMLDialogElement &&
           (item.classList.contains("poster-dialog") || item.classList.contains("recovery-dialog") ||
            item.classList.contains("recovery-reset-dialog") || item.classList.contains("archives-dialog")))) return;
@@ -3805,6 +3846,8 @@ class TrackAtlasPanel extends HTMLElement {
   }
 
   #closeRoutePlanner() {
+    const legend = this.shadowRoot?.querySelector(".map-legend-dialog");
+    if (legend instanceof HTMLDialogElement && legend.open) legend.close();
     this.#plannerAbort?.abort();
     this.#plannerAbort = undefined;
     this.#plannerActive = false;
@@ -8007,6 +8050,19 @@ class TrackAtlasPanel extends HTMLElement {
     }
     this.#mapSurface.hidden = !unlocked;
     this.#mapSurface.dataset.mode = this.#plannerActive ? "planner" : this.#mapMode;
+    const legendButton = this.shadowRoot?.querySelector(".map-legend-open");
+    if (legendButton instanceof HTMLButtonElement) {
+      legendButton.hidden = !unlocked || !this.#plannerActive;
+      legendButton.setAttribute("aria-label", text.mapLegendTitle);
+      legendButton.title = text.mapLegendTitle;
+    }
+    const legendHeading = this.shadowRoot?.querySelector("#map-legend-heading");
+    if (legendHeading) legendHeading.textContent = text.mapLegendTitle;
+    const legendClose = this.shadowRoot?.querySelector(".map-legend-close");
+    if (legendClose) {
+      legendClose.setAttribute("aria-label", text.localMapClose);
+      legendClose.setAttribute("title", text.localMapClose);
+    }
     const planner = this.#mapSurface.querySelector(".route-planner");
     if (planner instanceof HTMLElement) planner.hidden = !unlocked || !this.#plannerActive;
     const brandHost = unlocked ? this.#mapShortcuts : this.#mapSurface.parentElement;

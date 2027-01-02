@@ -175,6 +175,36 @@ All core functions must be available on both mobile and desktop: setup/unlock, G
 - For optional terrain, use muted zoom-dependent contours with readable
   index labels beneath road and route geometry. Maintain legibility in
   both map themes; validate independently with other overlays enabled.
+- Make motorway and main paved roads visibly dominant and smaller
+  numbered paved roads use the same golden color and width steps as main
+  roads when matched width exists. Use 100/150/200% for gold, 200% for
+  orange motorways, and 100/170/240% of each existing blue base stroke
+  for known narrow/intermediate/wide unpaved roads. Never let a measured
+  overlay be narrower than its underlying stroke. Start with motorway `#FE7F01`, numbered paved `#F4D03F` and
+  ordinary gravel/unpaved `#155DFC`. Use a one-pixel darker edge on each
+  side of non-blue ordinary roads (30% lower RGB channels), but no casing
+  on the blue strokes. Keep local streets, tracks and paths distinct. Check both
+  themes at regional and close-up zoom levels with contours/hillshade and
+  optional overlays enabled. Iterate style after maintainer visual QA.
+- Render ordinary roads with unknown or other surface using the narrowest
+  blue class-specific stroke without casing. The map legend explains the
+  display assumption; unknown source data remains unknown, and an accepted
+  surface observation still takes precedence.
+- The route planner has a separate square Map legend button immediately
+  after the mode ribbon, with the same 8 px gap as the settings/about
+  controls. On narrow displays it may wrap rather than hiding map mode
+  labels. Use an accessible, scrollable modal with the standard × close
+  control and keyboard Escape; show the current map theme's road colors,
+  widths, casings and track patterns. Explain width-data limitations.
+- For future speed limits, use red-rimmed yellow circles with black limit
+  numerals, collision-aware placement and separate legends. Show speed
+  and condition together as an outer speed stroke plus central condition
+  color; retaining one layer must not require disabling the other. The
+  labels describe road-section restrictions, not physical sign locations.
+- Group future fuel-station chain switches (ABC, Neste, SEO, St1, other)
+  and outdoor/overnight-location switches (campsites, lean-tos, wilderness
+  huts) under independent map-layer groups; preserve owner selections.
+  Distinguish stale/unverified, unavailable and disabled data in details.
 
 
 ## Map package management (planned)

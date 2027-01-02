@@ -2834,3 +2834,51 @@ owner authorization, secure transport and unlocked-state requirements.
 Use local map feature attributes for road and gate popups independently of
 condition coloring. Preserve the existing cluster zoom and layer switches.
 Keep all three map mode labels visible on mobile in every mode.
+
+
+### RP02 — Road readability and further optional Finland layers (2027-01-02)
+
+The maintainer approved the documented road-stroke hierarchy and refined
+it to 200% of the old motorway width for motorways; golden main and smaller
+numbered paved roads use 100/150/200% at matched 650/700 cm cutoffs. Blue
+ordinary gravel/unpaved strokes use the existing class-specific base as
+100%, with 100/170/240% at 450/600 cm cutoffs (normalized 50:85:120).
+A measured overlay must never be narrower than its underlying base stroke. The older identical-width decision is superseded
+only for this approved visual rule. Keep unknown values and tracks/paths
+unchanged. The current schema lacks road numbers; use existing road classes
+as the first style-only approximation and validate the visual result.
+This is not a classification, routing, access or physical-scale change.
+The nationwide analysis supports the cutoffs; see ROUTE_PLANNING.md for
+input digest, methodology, lengths and scope limitations.
+
+Also approved as later separate packages: speed limits (summer/winter,
+manual source refresh, condition and speed visible together, circular
+red/yellow/black limit labels), fuel stations (ABC/Neste/SEO/St1/other,
+verified source/freshness and closures), and outdoor/overnight locations
+(campsites, lean-tos, wilderness huts). Source licensing, operational status,
+coverage and safe refresh validation remain mandatory. No provider feed,
+release, hosting or redistribution has been approved solely by this scope
+approval. Do the style-only PR after #136 merges and before the pavement
+pilot; iterate visual styles after acceptance, then follow ROADMAP.md.
+
+The maintainer subsequently specified motorway `#FE7F01`, gold main and
+smaller numbered paved `#F4D03F`, and blue ordinary gravel/unpaved
+`#155DFC`. Add a one-pixel casing on each side of ordinary non-blue roads,
+30% darker by RGB channel (motorway `#B25901`, golden paved `#AB922C`),
+without casing on blue roads; retain track/path patterns. These supersede
+the prior proposed muted palette, subject to light/dark visual QA.
+
+Add the road legend to the same style PR. The planner-only icon button
+sits after the map mode ribbon, with the shared toolbar gap; the native
+modal reuses production style definitions and the existing × close
+control. Show width classes as illustrative matched-data categories,
+not measured screen scale or a promise of access/road condition.
+
+
+The maintainer's subsequent visual review overrides the grey unknown
+ordinary-road styling only: draw unknown/other surfaces using the
+narrow blue class-specific base stroke without casing, regardless of
+width-only observations. Unknown source classification, diagnostics,
+track/path styles, routing and access behavior remain unchanged.
+A recognized matched surface remains authoritative for display. This
+is a visual assumption, not a finding that all unknown roads are gravel.
