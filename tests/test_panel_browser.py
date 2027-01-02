@@ -277,8 +277,8 @@ def test_route_planner_mobile_labels_fit_in_every_mode(chromium, language):
         f"{ORIGIN}/?locked&panelLanguage={language}"
         "&plannerBase&plannerDigiroad&plannerTerrain&plannerHillshade"
     )
-    # Use the stable action selectors to cover all supported translations.
-    page.locator('input[type="password"]').first.fill("synthetic current")
+    # Target the vault entry form rather than hidden backup/recovery dialogs.
+    page.locator('#vault-entry input[type="password"]').fill("synthetic current")
     page.get_by_role(
         "button",
         name={

@@ -6406,3 +6406,11 @@ requirements and decision records before starting work.
   35 Node tests, two package/locale tests, Ruff and diff checks passed.
   Twelve targeted browser cases were attempted but Chromium could not
   start because macOS denied its Mach port; CI and visual HAOS QA remain.
+
+- PR #138 CI initially reported 874 passed, two failed and one skipped.
+  Both failures targeted a hidden backup passphrase input instead of the
+  vault entry form in the localized mobile planner test. Scoped the
+  locator to the real unlock form; no product behavior or assertions
+  changed. Ruff lint/format and diff checks passed. Local Chromium
+  still cannot launch due to macOS Mach port permissions; CI rerun
+  required before merge.
